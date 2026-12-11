@@ -436,7 +436,7 @@ export async function loadFundRecInput(
   for (const row of securityDown) securityOf.set(row.parent_entity_id, row.child_entity_id);
   for (const row of securityUp) if (!securityOf.has(row.child_entity_id)) securityOf.set(row.child_entity_id, row.parent_entity_id);
   const termRecords = positionIds.length
-    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: periodEnd })
+    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: periodEnd, knowledge })
     : { securities: new Map(), contracts: new Map(), curves: [] };
   const parId = facts.attributeId('FUNDED_PAR_AMOUNT');
   const couponId = facts.attributeId('POSITION_COUPON');

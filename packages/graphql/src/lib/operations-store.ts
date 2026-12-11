@@ -435,7 +435,7 @@ export async function loadOperationsBook(
 
   const [{ facilityRules, tests, unscoredFacilityIds }, terms, industries] = await Promise.all([
     loadFacilityTests(supabase, facilities, asOf, knowledge),
-    loadSecurityTermRecords(supabase, { securityIds: positions.filter((p) => !p.nonAccrual && ((p.par ?? 0) > 0 || (p.unfunded ?? 0) > 0)).map((p) => p.securityId ?? ''), asOf }),
+    loadSecurityTermRecords(supabase, { securityIds: positions.filter((p) => !p.nonAccrual && ((p.par ?? 0) > 0 || (p.unfunded ?? 0) > 0)).map((p) => p.securityId ?? ''), asOf, knowledge }),
     industryLabels(supabase),
   ]);
   const projection = projectOperations({
