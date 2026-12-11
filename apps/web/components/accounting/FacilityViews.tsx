@@ -7,7 +7,7 @@ import { attrBind } from '@/components/detail/InspectValue';
 import { formatMoney, runAccounting, setAccountingPolicy, type FacilityTabs } from '@/lib/accounting';
 import type { AccountingFacilityView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { FACILITY_TAB_INFO, type FacilityTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
-import { FACILITY_LEDGER_PART_KEYS, FACILITY_LEDGER_PARTS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
+import { contractsForList, contractWindow, FACILITY_LEDGER_PART_KEYS, FACILITY_LEDGER_PARTS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import { Bars, bridgeFloor, bridgeRows, More, signed, Tile } from './OverviewViews';
 import { Col, ContractForm, CouponSchedule, Fig, IssueList, Line, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
 import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
@@ -217,11 +217,15 @@ function Lifecycle({ data }: { data: Data<'overview'> }) {
   const life = data.lifecycle;
   const start = life.openedOn || data.period.from;
   const end = life.maturity && life.maturity > data.period.to ? life.maturity : data.period.to;
-  const contracts = life.contracts.filter((item) => item.from);
+  // Years of rolls would make a tall chart: draw a window around the one in force (all are on Accruals).
+  const drawn = contractWindow(life.contracts.filter((item) => item.from));
+  const contracts = drawn.shown;
   const rowHeight = 22;
   const height = 64 + contracts.length * rowHeight + 28;
   const day = (date: string) => Date.parse(`${date}T00:00:00Z`);
   return (
+    <>
+    {drawn.earlier + drawn.later > 0 && <p className="acct-muted">Drawn: the {contracts.length} contracts around the one in force, of {contracts.length + drawn.earlier + drawn.later}; Accruals lists them all.</p>}
     <ChartFrame label={`Lifecycle of ${data.facility}`} height={height}>
       {({ width }) => {
         const left = 12;
@@ -261,6 +265,7 @@ function Lifecycle({ data }: { data: Data<'overview'> }) {
         );
       }}
     </ChartFrame>
+    </>
   );
 }
 
@@ -381,8 +386,11 @@ const COMPONENT_WORK: Record<string, ScopedKey | undefined> = {
 
 /** Each contract as a bar from its start to the day the engine runs it to, with the end day marked. */
 function TermsTimeline({ data }: { data: Data<'accruals'> }) {
-  const spans = data.contracts.filter((span) => span.from);
-  if (!spans.length) return <p className="resp-note">No interest contracts on this facility: each holder accrues on the security's terms or its own coupon.</p>;
+  const dated = data.contracts.filter((span) => span.from);
+  if (!dated.length) return <p className="resp-note">No interest contracts on this facility: each holder accrues on the security's terms or its own coupon.</p>;
+  // Years of quarterly rolls would make a tall chart: draw a window around the one in force; the list below has every one.
+  const drawn = contractWindow(dated);
+  const spans = drawn.shown;
   const start = spans.map((span) => span.from!).sort()[0];
   const lastEnd = spans.map((span) => span.runsTo || data.period.to).sort().pop()!;
   const end = lastEnd > data.period.to ? (Date.parse(lastEnd) - Date.parse(data.period.to) > 400 * 86400000 ? addDaysText(data.period.to, 120) : lastEnd) : addDaysText(data.period.to, 30);
@@ -390,6 +398,8 @@ function TermsTimeline({ data }: { data: Data<'accruals'> }) {
   const height = spans.length * rowHeight + 34;
   const day = (date: string) => Date.parse(`${date}T00:00:00Z`);
   return (
+    <>
+    {drawn.earlier + drawn.later > 0 && <p className="acct-muted">Drawn: the {spans.length} contracts around the one in force. {drawn.earlier ? `${drawn.earlier} earlier` : ''}{drawn.earlier && drawn.later ? ' and ' : ''}{drawn.later ? `${drawn.later} later` : ''} are in the list below.</p>}
     <ChartFrame label="Interest contracts over time" height={height}>
       {({ width }) => {
         const left = Math.min(220, Math.max(140, Math.round(width * 0.2)));
@@ -425,6 +435,7 @@ function TermsTimeline({ data }: { data: Data<'accruals'> }) {
         );
       }}
     </ChartFrame>
+    </>
   );
 }
 
@@ -444,7 +455,8 @@ const NEEDED = new Set(['CONTRACT_PAYMENT_FREQUENCY', 'CONTRACT_CURRENCY', 'CONT
 
 /** The contracts as cards; the chosen one's terms in groups, each value opening its sources; add or change one. */
 function Contracts({ view, data, onChanged }: { view: AccountingFacilityView; data: Data<'accruals'>; onChanged: () => Promise<void> }) {
-  const spans = data.contracts;
+  // The one in force first, then those to come, then the latest ended; the list scrolls past what fits.
+  const spans = contractsForList(data.contracts);
   const rows = data.terms.contracts;
   const [chosen, setChosen] = useState<string | null>(spans.find((span) => span.status === 'In force')?.id || spans[spans.length - 1]?.id || null);
   const [editing, setEditing] = useState<ContractRow | 'new' | null>(null);
@@ -455,13 +467,16 @@ function Contracts({ view, data, onChanged }: { view: AccountingFacilityView; da
   return (
     <>
       <div className="acct-contracts">
-        <div className="acct-contract-cards" role="listbox" aria-label="Interest contracts">
+        <div className="acct-contract-cards">
+          <div className="acct-contract-list" role="listbox" aria-label={`Interest contracts, ${spans.length}`} tabIndex={0}>
           {spans.map((item) => (
             <button key={item.id} type="button" role="option" aria-selected={item.id === chosen} className={`acct-contract-card${item.id === chosen ? ' is-chosen' : ''}`} onClick={() => setChosen(item.id)}>
-              <span className="acct-contract-name">{item.name}<span className={`acct-badge is-${item.openEnded ? 'warn' : item.status === 'In force' ? 'ok' : 'muted'}`}>{item.openEnded && item.status !== 'In force' ? 'No end date' : item.status}</span></span>
+              <span className="acct-contract-name">{item.name}<span className="acct-contract-badges"><span className={`acct-badge is-${item.openEnded ? 'warn' : item.status === 'In force' ? 'ok' : 'muted'}`}>{item.openEnded && item.status !== 'In force' ? 'No end date' : item.status}</span>{item.nameSays != null && <span className="acct-badge is-warn" title={`The name says ${item.nameSays}%; the terms are ${item.rate}. Rename it under Change terms.`}>Name says {item.nameSays}%</span>}</span></span>
               <small>{item.from || '—'} to {item.endOnFile || (item.openEnded ? `${item.runsTo} (next contract)` : 'maturity')} · {item.rate}{item.election ? ` · ${item.election}` : ''}</small>
             </button>
           ))}
+          </div>
+          {spans.length > 4 && <small className="acct-muted">{spans.length} contracts · scroll for the rest</small>}
           {view.canManage && !editing && <button type="button" className="btn btn-sm" onClick={() => { setMessage(''); setEditing('new'); }}>Add a contract</button>}
         </div>
         {contract && span && !editing && (

@@ -161,7 +161,7 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
   for (const row of securityDown) securityOf.set(row.parent_entity_id, row.child_entity_id);
   for (const row of securityUp) if (!securityOf.has(row.child_entity_id)) securityOf.set(row.child_entity_id, row.parent_entity_id);
   const termRecords = securityOf.size
-    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: today })
+    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: today, knowledge: knownAt })
     : { securities: new Map(), contracts: new Map(), curves: [] as Curve[] };
 
   // Currencies: the book's, and each position's own, else its security's, else the book's.
@@ -286,7 +286,7 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
       links(supabase, MOVEMENT_LINK, 'child_entity_id', facilityIds, today, knowledge),
       links(supabase, PLEDGE_LINK, 'parent_entity_id', facilityIds, today, knowledge),
       links(supabase, PLEDGE_LINK, 'child_entity_id', facilityIds, today, knowledge),
-      loadFacilityContracts(supabase, { facilityIds, asOf: today }),
+      loadFacilityContracts(supabase, { facilityIds, asOf: today, knowledge: knownAt }),
     ]);
     const facilityOf = new Map<string, string>();
     for (const row of moveDown) facilityOf.set(row.child_entity_id, row.parent_entity_id);

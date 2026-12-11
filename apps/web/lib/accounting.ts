@@ -97,9 +97,10 @@ export async function loadAccountingFacilities(dates: AccountingDates): Promise<
   return { facilities: result.data?.accountingFacilities || [], error: problem(result.error) };
 }
 
-export async function loadAccountingFacility(securityId: string, basis: string | null, from: string, dates: AccountingDates): Promise<{ view: AccountingFacilityView | null; tabs: FacilityTabs | null; error: string }> {
-  const result = await graphqlQuery<{ accountingFacility: { view: AccountingFacilityView; tabs: FacilityTabs } | null }>(FACILITY, { securityId, basis, from, ...dates }, 'network-only');
-  return { view: result.data?.accountingFacility?.view || null, tabs: result.data?.accountingFacility?.tabs || null, error: problem(result.error) || (result.data && !result.data.accountingFacility ? 'No position the engine keeps is linked to this facility, or you cannot see it.' : '') };
+export async function loadAccountingFacility(securityId: string, basis: string | null, from: string, dates: AccountingDates): Promise<{ view: AccountingFacilityView | null; tabs: FacilityTabs | null; known: KnownBooks; error: string }> {
+  const result = await graphqlQuery<{ accountingFacility: { view: AccountingFacilityView | null; tabs: FacilityTabs; known?: KnownBooks } | null }>(FACILITY, { securityId, basis, from, ...dates }, 'network-only');
+  const facility = result.data?.accountingFacility;
+  return { view: facility?.view || null, tabs: facility?.view ? facility.tabs : null, known: facility?.known || { status: 'LIVE' }, error: problem(result.error) || (result.data && !facility ? 'No position the engine keeps is linked to this facility, or you cannot see it.' : '') };
 }
 
 export async function loadAccountingSetup(): Promise<{ view: AccountingSetupView | null; tabs: SetupTabs | null; error: string }> {
