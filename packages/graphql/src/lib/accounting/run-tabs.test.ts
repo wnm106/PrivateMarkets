@@ -136,4 +136,17 @@ describe('the Accounting tabs', () => {
     const tab = accountingBooksTab([{ bookId: 'B1', bookCode: 'F1', bookName: 'Fund One', basis: 'CASH', mode: 'SHADOW', startsOn: '2026-01-01', lockedThrough: null, positionOverrides: 0, lastRun: null, eventsSinceRun: 0, canManage: true }]);
     expect(tab.data).toMatchObject({ accounted: 1, reportedOnly: 0 });
   });
+
+  it('the books tab lists a fund once, its bases rolled up', () => {
+    const base = { bookId: 'B1', bookCode: 'F1', bookName: 'Fund One', startsOn: '2026-01-01', positionOverrides: 0, canManage: true };
+    const tab = accountingBooksTab([
+      { ...base, basis: 'CASH', mode: 'SHADOW', lockedThrough: '2026-11-30', closedThrough: '2026-11-30', lastRun: { finishedAt: '2026-12-08T10:00:00Z', flags: 1, events: 1, entries: 1 } as never, eventsSinceRun: 2 },
+      { ...base, basis: 'GAAP', mode: 'BOOK_OF_RECORD', lockedThrough: '2026-10-31', closedThrough: '2026-10-31', lastRun: { finishedAt: '2026-12-09T10:00:00Z', flags: 2, events: 1, entries: 1 } as never, eventsSinceRun: 3 },
+    ], 0, '2026-12-10');
+    const funds = tab.data!.funds;
+    expect(funds).toHaveLength(1);
+    expect(funds[0]).toMatchObject({ bases: ['CASH', 'GAAP'], coverage: 'Book of record', lockedThrough: '2026-10-31', lastRun: '2026-12-09T10:00:00Z', flags: 3, eventsSinceRun: 5 });
+    expect(funds[0].close).toMatchObject({ closedThrough: 'October 2026', basisFurthestBehind: 'GAAP', line: 'GAAP: November 2026 is open.' });
+    expect(tab.data!.close).toMatchObject({ toClose: 1, closed: 0 });
+  });
 });
