@@ -22,7 +22,7 @@ async function main() {
   client.on('notice', (notice) => console.log(`${notice.severity}: ${notice.message}`));
   await client.connect();
   try {
-    const { rows } = await client.query(`SELECT to_regprocedure('public.accounting_capital(uuid,text,date,date)') IS NOT NULL AS applied`);
+    const { rows } = await client.query(`SELECT to_regproc('public.accounting_capital') IS NOT NULL AS applied`);
     const applied = Boolean(rows[0]?.applied);
     const closeApplied = Boolean((await client.query(`SELECT to_regprocedure('public.accounting_post_investor_close(uuid,date,jsonb,jsonb,text)') IS NOT NULL AS applied`)).rows[0]?.applied);
     const setup = [

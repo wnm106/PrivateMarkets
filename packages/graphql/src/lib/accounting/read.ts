@@ -118,22 +118,22 @@ export async function loadAccountingBook(
     supabase.rpc('accounting_prior_period_adjustments', { p_book_id: bookId, p_basis_code: basis }),
     // Manual journals are listed as they stand now: waiting ones are in no run yet.
     supabase.rpc('accounting_manual_journals', { p_book_id: bookId }),
-    // The fund book: who keeps each part, and the administrator's side to the end day.
-    supabase.rpc('accounting_admin_book', { p_book_id: bookId, p_to: to }),
+    // The fund book: who keeps each part, and the administrator's side to the end day, as known at the run's instant.
+    supabase.rpc('accounting_admin_book', { p_book_id: bookId, p_to: to, ...run }),
     // The structure: what the book holds and who holds it, with each investee's figures for the period.
-    from && to ? supabase.rpc('accounting_structure', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_structure', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
     // The owners: classes, interests and capital events to the end day, with the ledger accounts they must agree to.
-    from && to ? supabase.rpc('accounting_capital', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_capital', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
     // Fees and carry: the terms, the accruals booked and the accounts they must agree to.
-    from && to ? supabase.rpc('accounting_fees_and_carry', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_fees_and_carry', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
     // The allocations kept at each close, and the ledger's figures for the days after the last one kept.
-    from && to ? supabase.rpc('accounting_owner_allocations', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_owner_allocations', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
     // The family of entities joined to this book by holdings, with each one's lock, for the close order.
     to ? supabase.rpc('accounting_close_order', { p_book_id: bookId, p_basis_code: basis, p_to: to }) : Promise.resolve({ data: null, error: null }),
     // The general ledger feed: the client's external ledgers, what waits for each and the batches built.
     supabase.rpc('accounting_gl_feed', { p_book_id: bookId, p_basis_code: basis }),
     // The fund and every entity under it, each with its balances, for the consolidated view.
-    from && to ? supabase.rpc('accounting_consolidation', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to }) : Promise.resolve({ data: null, error: null }),
+    from && to ? supabase.rpc('accounting_consolidation', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
   ]);
   if (book.error) throw Object.assign(new Error(book.error.message), { code: book.error.code });
   // The roll-forward and transactions are read beside the book; a database without them yet leaves those tabs empty.
@@ -212,6 +212,20 @@ export function basesOf(books: readonly AccountingBookSummary[], bookId: string)
  * read_surface for the Accounting page: the book's tabs on its first basis, for the month to As Of, as
  * known at Known. Books as known at an earlier time not worked out yet are queued, and the tabs say so.
  */
+/**
+ * A book as known at a past Known also reads the entities its structure and consolidation reach, each from
+ * its own as-known run for the same instant. Asks for the runs not worked out yet; PENDING while any is.
+ */
+export async function knownFamilyFor(supabase: SupabaseClient, view: AccountingBookView, basis: string, knowledge: string | null): Promise<Extract<KnownBooks, { status: 'PENDING' }> | null> {
+  if (!knowledge || !view.asKnown) return null;
+  const missing = new Set<string>();
+  for (const row of view.structure?.holds || []) if ((row as { knownRunMissing?: boolean }).knownRunMissing) missing.add(row.investeeId);
+  for (const row of view.consolidation?.entities || []) if ((row as { knownRunMissing?: boolean }).knownRunMissing) missing.add(row.id);
+  if (!missing.size) return null;
+  const asked = await Promise.all([...missing].map((bookId) => knownBooksFor(supabase, bookId, basis, knowledge).catch(() => null)));
+  return (asked.find((known) => known?.status === 'PENDING') as Extract<KnownBooks, { status: 'PENDING' }> | undefined) || null;
+}
+
 export async function readAccountingTabs(supabase: SupabaseClient, bookId: string, asOfDate?: string | null, knowledgeDate?: string | null) {
   const books = await loadAccountingBooks(supabase);
   const basis = basesOf(books, bookId)[0];
@@ -220,7 +234,10 @@ export async function readAccountingTabs(supabase: SupabaseClient, bookId: strin
   const known = await knownBooksFor(supabase, bookId, basis, knownOf(knowledgeDate));
   if (known.status === 'PENDING') return accountingTabs(null, { pending: known.knowledgeAt });
   if (known.status === 'NONE' || known.status === 'FAILED') return accountingTabs(null, { unavailable: { at: known.knowledgeAt, reason: known.reason } });
-  return accountingTabs(await loadAccountingBook(supabase, bookId, basis, period.from, period.to, known.status === 'READY' ? known.runId : null));
+  const view = await loadAccountingBook(supabase, bookId, basis, period.from, period.to, known.status === 'READY' ? known.runId : null);
+  const family = await knownFamilyFor(supabase, view, basis, knownOf(knowledgeDate));
+  if (family?.status === 'PENDING') return accountingTabs(null, { pending: family.knowledgeAt });
+  return accountingTabs(view);
 }
 
 /** The caller's client's chart, posting rules and policies (accounting_setup). */
