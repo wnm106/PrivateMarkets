@@ -856,6 +856,21 @@ export function AccountingWorkspace() {
                 </label>
                 <PeriodControls from={from} to={to} onChange={setPeriod} />
               </div>
+              {(() => {
+                const structure = bookTabs?.fund?.data?.structure;
+                if (!structure || !(structure.holds.length || structure.heldBy.length)) return null;
+                const name = summary?.bookName || '';
+                const piece = (who: string, percent: number, method: string, key: string) => (
+                  <span key={key} className="acct-structure-piece"><Text name={`${name}: ${who}`} value={`${who} ${percent}%`} formula="A holding recorded on Fund > Structure: the share held and the method it is accounted for by." rows={[{ label: 'Share', value: `${percent}%` }, { label: 'Method', value: method }]} /></span>
+                );
+                return (
+                  <p className="acct-structure-line">
+                    {structure.heldBy.length > 0 && <span><strong>Held by</strong> {structure.heldBy.map((row) => piece(row.holder, row.sharePercent, row.methodLabel, `by:${row.holderId}`))}</span>}
+                    {structure.holds.length > 0 && <span><strong>Holds</strong> {structure.holds.map((row) => piece(row.investee, row.sharePercent, row.methodLabel, `holds:${row.investeeId}`))}</span>}
+                    <button type="button" className="acct-linkbtn" onClick={() => { setTabState('fund'); setPartState('structure'); writeUrl({ tab: 'fund', part: 'structure' }); }}>See the structure</button>
+                  </p>
+                );
+              })()}
               {view?.asKnown && (
                 <p className="resp-note acct-known" role="status">The books as known at <Text name="Known at" value={new Date(view.asKnown.knowledgeAt).toLocaleString()} formula="The Known date in the top bar: these books were worked out from the values, links, coverage, locks, posted entries and manual events on record then. A booking recorded later is not in them." />. Set Known to now to change them.</p>
               )}
