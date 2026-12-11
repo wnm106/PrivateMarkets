@@ -16077,6 +16077,7 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-chart-bar.is-total { fill: var(--accent); }
 .acct-chart-bar.is-up { fill: #3c8c62; }
 .acct-chart-bar.is-down { fill: #b4413b; }
+.acct-chart-bar.is-muted { fill: #94a3b8; }
 .acct-chart-link { cursor: pointer; }
 .acct-chart-link:hover .acct-chart-bar { opacity: 0.8; }
 .acct-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -16111,6 +16112,13 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-life-text { paint-order: stroke; stroke: var(--surface, #fff); stroke-width: 3px; stroke-linejoin: round; }
 .acct-life-open { fill: #f3d58a; opacity: 0.6; }
 .acct-life-today { stroke: var(--ink, #1e293b); stroke-width: 1.5; }
+/* The global facility against what we hold (facility Overview band, Global tab). */
+.acct-global-band { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); font-size: 13px; line-height: 1.6; }
+.acct-row-muted td, .acct-tablewrap .acct-table tbody .acct-row-muted td:first-child { color: var(--muted, #64748b); background: color-mix(in srgb, var(--line) 30%, var(--surface)); }
+.acct-share-global { fill: none; stroke: #94a3b8; stroke-width: 2; }
+.acct-share-ours { fill: none; stroke: #3c8c62; stroke-width: 2.5; }
+.acct-share-dot { fill: #3c8c62; }
+.acct-scroll { max-height: 280px; }
 .acct-calc { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg-alt); border-radius: 6px; font-size: 13px; }
 .acct-contracts { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .acct-contracts { grid-template-columns: minmax(0, 1fr); } }

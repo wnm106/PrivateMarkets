@@ -4,7 +4,7 @@
  * lines, transactions and the values on file. Nothing here reads the database or changes a figure; it
  * puts the figures the way a reviewer reads a loan: what to resolve, where par and value came from,
  * what is accruing and why, what moved, what it earned, and the ledger behind it. Pure: no React.
- * See docs/INVESTMENT_ACCOUNTING.md, "A facility's six tabs".
+ * See docs/INVESTMENT_ACCOUNTING.md, "A facility's tabs".
  */
 
 import { addMonths, FREQUENCY_MONTHS, yearFraction, type DayCount, type Frequency } from '../cashflow-engine/dates';
@@ -47,7 +47,7 @@ export const FACILITY_LEDGER_PART_KEYS = Object.keys(FACILITY_LEDGER_PARTS) as F
 /** Something on the facility that keeps a story from being whole, and the tab that shows it. */
 export interface FacilityIssue {
   key: string;
-  tab: 'accruals' | 'positions' | 'activity' | 'pnl' | 'ledger';
+  tab: 'global' | 'accruals' | 'positions' | 'activity' | 'pnl' | 'ledger';
   title: string;
   detail: string;
 }
