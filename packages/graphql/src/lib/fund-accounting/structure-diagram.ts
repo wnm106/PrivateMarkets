@@ -6,11 +6,18 @@
  */
 import type { CloseOrderStory } from './close-order';
 
+/** The fund's own balance sheet as the Overview tab works it out. Liabilities are positive amounts owed. */
+export interface DiagramSheet { investments: number; cash: number; receivables: number; otherAssets: number; assets: number; borrowings: number; payables: number; nav: number }
+/** What the fund carries for each entity it holds, and who holds the fund, from its Structure. */
+export interface DiagramHoldings { holds: Array<{ investeeId: string; investee: string; carrying: number; sharePercent: number }>; heldBy: Array<{ holderId: string; holder: string; sharePercent: number }> }
+
+const money = (amount: number) => Math.round((Number(amount) || 0) * 100) / 100 + 0;
+
 export interface DiagramBox { id: string; name: string; isThisFund: boolean; standingLabel: string; canOpen: boolean; ownedByFund: number | null }
 export interface DiagramEdge { from: string; to: string; holder: string; investee: string; sharePercent: number; methodLabel: string }
 
 /** Rows top to bottom: an entity sits one row above the highest of the entities it holds, so feeders are above the master and an SPV below its blocker. */
-export function structureDiagram(story: CloseOrderStory | null | undefined) {
+export function structureDiagram(story: CloseOrderStory | null | undefined, sheet?: DiagramSheet | null, holdings?: DiagramHoldings | null) {
   if (!story || story.steps.length <= 1) return null;
   const edges: DiagramEdge[] = story.steps.flatMap((row) => row.holds.map((item) => ({ from: row.id, to: item.investeeId, holder: row.name, investee: item.investee, sharePercent: item.sharePercent, methodLabel: item.methodLabel })));
   const fund = story.steps.find((row) => row.isThisFund) || null;
@@ -48,7 +55,36 @@ export function structureDiagram(story: CloseOrderStory | null | undefined) {
     };
     rows[index].boxes = [...rows[index].boxes].sort((a, b) => place(a.id) - place(b.id) || a.name.localeCompare(b.name));
   }
+  // The fund itself as a balance sheet: what it owns on one side, what it owes and the owners' net assets on the other.
+  // Holders above own a share of the net assets, not of the assets; the entities below are among its assets.
+  const balance = sheet ? (() => {
+    const held = (holdings?.holds || []).map((row) => ({ id: row.investeeId, label: row.investee, amount: money(row.carrying), sharePercent: row.sharePercent }));
+    const carried = money(held.reduce((sum, row) => sum + row.amount, 0));
+    const owners = (holdings?.heldBy || []).map((row) => ({ id: row.holderId, label: row.holder, sharePercent: row.sharePercent, amount: money(sheet.nav * row.sharePercent / 100) }));
+    const ownedAbove = owners.reduce((sum, row) => sum + row.sharePercent, 0);
+    return {
+      assets: [
+        { key: 'investments', label: 'Loans and other investments', amount: money(sheet.investments) },
+        ...held.map((row) => ({ key: `held:${row.id}`, label: row.label, amount: row.amount, entityId: row.id })),
+        { key: 'cash', label: 'Cash', amount: money(sheet.cash) },
+        { key: 'receivables', label: 'Interest and fees receivable', amount: money(sheet.receivables) },
+        { key: 'other', label: 'Other assets', amount: money(sheet.otherAssets - carried) },
+      ].filter((row) => row.amount !== 0 || ('entityId' in row)),
+      totalAssets: money(sheet.assets),
+      liabilities: [
+        { key: 'borrowings', label: 'Borrowings', amount: money(sheet.borrowings) },
+        { key: 'payables', label: 'Payables and other liabilities', amount: money(sheet.payables) },
+      ].filter((row) => row.amount !== 0),
+      netAssets: money(sheet.nav),
+      owners: [
+        ...owners,
+        ...(owners.length && ownedAbove < 99.9999 ? [{ id: 'others', label: 'Owners not recorded here', sharePercent: Math.round((100 - ownedAbove) * 1e4) / 1e4, amount: money(sheet.nav * (100 - ownedAbove) / 100) }] : []),
+      ],
+    };
+  })() : null;
   return {
+    thisFund: fund ? fund.id : null,
+    balance,
     rows: rows.map((row) => ({
       level: row.level,
       boxes: row.boxes.map((box): DiagramBox => ({

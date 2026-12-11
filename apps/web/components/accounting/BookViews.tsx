@@ -2122,11 +2122,20 @@ function OwnershipDiagram({ diagram, name }: { diagram: Data<'fund'>['structureD
       const box = (id: string) => { const node = root.querySelector<HTMLElement>(`[data-box="${CSS.escape(id)}"]`); return node ? node.getBoundingClientRect() : null; };
       const into = new Map<string, number>();
       for (const edge of diagram.edges) into.set(edge.to, (into.get(edge.to) || 0) + 1);
+      const part = (id: string) => { const node = root.querySelector<HTMLElement>(`[data-part="${CSS.escape(id)}"]`); return node ? node.getBoundingClientRect() : null; };
+      // Into this fund, a line lands on its net assets; out of it, a line leaves from its assets.
+      const centre = (id: string) => { const rect = box(id); return rect ? rect.left + rect.width / 2 : 0; };
+      // Spread in the order the other ends sit, so no two lines cross.
+      const intoFund = diagram.edges.filter((edge) => edge.to === diagram.thisFund).sort((a, b) => centre(a.from) - centre(b.from));
+      const outOfFund = diagram.edges.filter((edge) => edge.from === diagram.thisFund).sort((a, b) => centre(a.to) - centre(b.to));
+      const spread = (rect: DOMRect, index: number, count: number) => rect.left + (rect.width * (index + 1)) / (count + 1) - base.left;
       const edges = diagram.edges.flatMap((edge) => {
         const from = box(edge.from); const to = box(edge.to);
         if (!from || !to) return [];
-        const x1 = from.left + from.width / 2 - base.left; const y1 = from.bottom - base.top;
-        const x2 = to.left + to.width / 2 - base.left; const y2 = to.top - base.top;
+        const equity = diagram.balance && edge.to === diagram.thisFund ? part('equity') : null;
+        const assets = diagram.balance && edge.from === diagram.thisFund ? part('assets') : null;
+        const x1 = assets ? spread(assets, outOfFund.indexOf(edge), outOfFund.length) : from.left + from.width / 2 - base.left; const y1 = from.bottom - base.top;
+        const x2 = equity ? spread(equity, intoFund.indexOf(edge), intoFund.length) : to.left + to.width / 2 - base.left; const y2 = to.top - base.top;
         const mid = y1 + (y2 - y1) / 2;
         // The share sits on the end of the edge that is not shared: near the entity held, unless several hold it.
         const shared = (into.get(edge.to) || 0) > 1;
@@ -2150,6 +2159,31 @@ function OwnershipDiagram({ diagram, name }: { diagram: Data<'fund'>['structureD
       {diagram.rows.map((row) => (
         <div key={row.level} className="acct-own-row">
           {row.boxes.map((box) => (
+            box.isThisFund && diagram.balance ? (
+              <div key={box.id} data-box={box.id} className="acct-own-box is-this acct-own-sheet">
+                <strong>{box.name}</strong>
+                <div className="acct-own-sides">
+                  <div data-part="assets" className="acct-own-side">
+                    <span className="acct-own-side-head">What it owns</span>
+                    {diagram.balance.assets.map((row) => (
+                      <span key={row.key} className={`acct-own-line${'entityId' in row ? ' is-held' : ''}`}><span>{row.label}</span><Fig name={`${row.label}, ${name}`} value={row.amount} formula={'entityId' in row ? 'What this fund carries for the entity it holds: what its pickups have booked to the investment.' : 'From the balance sheet on Overview, at the end day.'} /></span>
+                    ))}
+                    <span className="acct-own-line is-total"><span>Total assets</span><Fig name={`Total assets, ${name}`} value={diagram.balance.totalAssets} formula="Everything the fund owns at the end day." /></span>
+                  </div>
+                  <div data-part="equity" className="acct-own-side">
+                    <span className="acct-own-side-head">What it owes and who owns the rest</span>
+                    {diagram.balance.liabilities.map((row) => (
+                      <span key={row.key} className="acct-own-line"><span>{row.label}</span><Fig name={`${row.label}, ${name}`} value={row.amount} formula="Owed by the fund at the end day, from the balance sheet on Overview. Lenders are paid before the owners." /></span>
+                    ))}
+                    <span className="acct-own-line is-total"><span>Net assets</span><Fig name={`Net assets, ${name}`} value={diagram.balance.netAssets} formula="Total assets less what the fund owes: the part its owners own." rows={[mRow('Total assets', diagram.balance.totalAssets), ...diagram.balance.liabilities.map((row) => mRow(`less ${row.label}`, -row.amount)), tRow('= Net assets', formatMoney(diagram.balance.netAssets))]} /></span>
+                    {diagram.balance.owners.map((row) => (
+                      <span key={row.id} className="acct-own-line is-owner"><span>{row.label} <span className="acct-own-pct">{row.sharePercent}%</span></span><Fig name={`${row.label}'s part of ${name}'s net assets`} value={row.amount} formula="The owner's share of the fund times its net assets: an owner holds a share of what is left after the fund's debts, not of its assets." rows={[mRow('Net assets', diagram.balance!.netAssets), tRow('× Share held', `${row.sharePercent}%`)]} /></span>
+                    ))}
+                  </div>
+                </div>
+                <span className="acct-own-meta">This fund · <Text name={`${box.name} close`} value={box.standingLabel} formula="Where the entity's books stand for the period's end: Locked, Ready to lock, Waiting, or Not kept here." /></span>
+              </div>
+            ) :
             <div key={box.id} data-box={box.id} className={`acct-own-box${box.isThisFund ? ' is-this' : ''}`}>
               {box.canOpen ? <a className="acct-linkbtn" href={`?book=${box.id}&tab=fund&part=structure`}>{box.name}</a> : <strong>{box.name}</strong>}
               <span className="acct-own-meta">
@@ -2219,7 +2253,7 @@ function Structure({ story, diagram, view, name, onChanged }: { story: Data<'fun
     <>
       <Section title={`Ownership · ${story.heldBy.length ? `${pct(story.heldByOthers)} of this fund held by the entities above it` : 'nothing holds this fund here'}`}>
         {diagram ? <OwnershipDiagram diagram={diagram} name={name} /> : <p className="resp-note">This fund is joined to no other entity by a holding. Add one below: a feeder holds its master, a fund holds a blocker or a holding company, a GP vehicle holds its fund interest. A feeder's holding is recorded on the feeder's own Structure.</p>}
-        <p className="acct-muted">Each line is one holding, with the share the entity above holds of the one below. Choose an entity to open its own Structure.</p>
+        <p className="acct-muted">Each line is one holding with its share. A line from above lands on this fund's net assets: an owner holds a share of what is left after the fund's debts. A line below leaves from its assets: what the fund holds is among what it owns. Choose an entity to open its own Structure.</p>
       </Section>
       <Section title={`Entities this fund holds · ${story.holds.length}`}>
         {story.holds.length === 0 && <p className="resp-note">This fund holds no other entity. Add one below: a feeder holds its master, a fund holds a blocker or a holding company, a GP vehicle holds its fund interest.</p>}
