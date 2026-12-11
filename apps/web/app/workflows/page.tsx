@@ -431,66 +431,66 @@ export default function WorkflowsPage() {
         <strong>Workflows</strong>
       </div>
 
-      <header className="da-ribbon">
-        <div className="da-title">
-          <span className="da-chip">Automation</span>
-          <h1>Workflows</h1>
-          <p>Agents propose, people approve, fixed steps apply.</p>
-        </div>
-        <div className="da-facts">
-          <div className="da-fact big">
-            <span>Waiting for you</span>
-            <strong className={figures?.overdue ? 'dn' : ''}>
-              {figures ? (
-                <Derived name="Waiting for you" how={() => counted('Waiting for you', waitingCount, 'Open reviews you can decide now, added to open forms you can fill in.', yourItems)}>{waitingCount}</Derived>
-              ) : '—'}
-            </strong>
-            <small>{figures ? (figures.overdue ? `${figures.overdue} overdue` : 'None overdue') : ''}</small>
+      <div className="da-stick">
+        <header className="da-ribbon">
+          <div className="da-title">
+            <span className="da-chip">Automation</span>
+            <h1>Workflows</h1>
+            <p>Agents propose, people approve, fixed steps apply.</p>
           </div>
-          <div className="da-fact">
-            <span>Running</span>
-            <strong>
-              {figures ? (
-                <Derived name="Running" how={() => counted('Runs running now', figures.running, 'Runs queued or running now, among the newest 500 runs.', runsWhere((run) => run.status === 'QUEUED' || run.status === 'RUNNING'))}>{figures.running}</Derived>
-              ) : '—'}
-            </strong>
-            <small>{figures ? `${figures.waiting} waiting for review` : ''}</small>
+          <div className="da-facts">
+            <div className="da-fact big">
+              <span>Waiting for you</span>
+              <strong className={figures?.overdue ? 'dn' : ''}>
+                {figures ? (
+                  <Derived name="Waiting for you" how={() => counted('Waiting for you', waitingCount, 'Open reviews you can decide now, added to open forms you can fill in.', yourItems)}>{waitingCount}</Derived>
+                ) : '—'}
+              </strong>
+              <small>{figures ? (figures.overdue ? `${figures.overdue} overdue` : 'None overdue') : ''}</small>
+            </div>
+            <div className="da-fact">
+              <span>Running</span>
+              <strong>
+                {figures ? (
+                  <Derived name="Running" how={() => counted('Runs running now', figures.running, 'Runs queued or running now, among the newest 500 runs.', runsWhere((run) => run.status === 'QUEUED' || run.status === 'RUNNING'))}>{figures.running}</Derived>
+                ) : '—'}
+              </strong>
+              <small>{figures ? `${figures.waiting} waiting for review` : ''}</small>
+            </div>
+            <div className="da-fact">
+              <span>Failed · last 7 days</span>
+              <strong className={figures?.failedThisWeek ? 'dn' : ''}>
+                {figures ? (
+                  <Derived name="Failed in the last 7 days" how={() => counted('Runs failed in the last 7 days', figures.failedThisWeek, 'Runs started in the last 7 days that stopped with an error.', runsWhere((run) => run.status === 'FAILED' && Date.parse(run.createdAt) >= weekAgo))}>{figures.failedThisWeek}</Derived>
+                ) : '—'}
+              </strong>
+            </div>
+            <div className="da-fact">
+              <span>Published</span>
+              <strong>
+                {figures ? (
+                  <Derived name="Published" how={() => counted('Published workflows', `${figures.published} of ${figures.workflows}`, 'Workflows with a published version, out of every workflow set up. Only a published version runs.', (hub?.workflows || []).map(workflowRow))}>
+                    {figures.published} of {figures.workflows}
+                  </Derived>
+                ) : '—'}
+              </strong>
+              <small>workflows</small>
+            </div>
           </div>
-          <div className="da-fact">
-            <span>Failed · last 7 days</span>
-            <strong className={figures?.failedThisWeek ? 'dn' : ''}>
-              {figures ? (
-                <Derived name="Failed in the last 7 days" how={() => counted('Runs failed in the last 7 days', figures.failedThisWeek, 'Runs started in the last 7 days that stopped with an error.', runsWhere((run) => run.status === 'FAILED' && Date.parse(run.createdAt) >= weekAgo))}>{figures.failedThisWeek}</Derived>
-              ) : '—'}
-            </strong>
-          </div>
-          <div className="da-fact">
-            <span>Published</span>
-            <strong>
-              {figures ? (
-                <Derived name="Published" how={() => counted('Published workflows', `${figures.published} of ${figures.workflows}`, 'Workflows with a published version, out of every workflow set up. Only a published version runs.', (hub?.workflows || []).map(workflowRow))}>
-                  {figures.published} of {figures.workflows}
-                </Derived>
-              ) : '—'}
-            </strong>
-            <small>workflows</small>
-          </div>
-        </div>
-      </header>
-
-      {message && <p role="alert" className="wf-alert">{message}</p>}
-
-      <div className="da-tabs" role="tablist">
-        {WORKFLOW_HUB_TABS.map((key) => (
-          <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
-            {WORKFLOW_HUB_TAB_INFO[key].label}
-            {key === 'inbox' && waitingCount > 0 && <i className="da-count">{waitingCount}</i>}
+        </header>
+        <div className="da-tabs" role="tablist">
+          {WORKFLOW_HUB_TABS.map((key) => (
+            <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>
+              {WORKFLOW_HUB_TAB_INFO[key].label}
+              {key === 'inbox' && waitingCount > 0 && <i className="da-count">{waitingCount}</i>}
+            </button>
+          ))}
+          <button type="button" role="tab" aria-selected={false} onClick={() => router.push('/workflows/analytics')}>
+            {WORKFLOW_HUB_TAB_INFO.analytics.label}
           </button>
-        ))}
-        <button type="button" role="tab" aria-selected={false} onClick={() => router.push('/workflows/analytics')}>
-          {WORKFLOW_HUB_TAB_INFO.analytics.label}
-        </button>
+        </div>
       </div>
+      {message && <p role="alert" className="wf-alert">{message}</p>}
 
       {/* Every panel stays mounted, so its grid keeps its sort and filters and the forms count is known. */}
       <div hidden={tab !== 'inbox'} role="tabpanel">

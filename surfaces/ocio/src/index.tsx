@@ -403,29 +403,31 @@ function ClientManagement() {
           <div className="crumbs">
             {client ? <><a className="crumb-link" href={`${host.basePath}?fund=${client.id}`} onClick={(e) => { e.preventDefault(); setFundParam(client.id); }}>{client.name}</a><span className="sep">›</span><span className="crumb-current">Mandate sleeve</span></> : <span className="crumb-current">Client program</span>}
           </div>
-          <Ribbon s={open} asOf={asOf} editable={editable} onCompliance={() => setTabParam('compliance')} onBasis={(basis) => { if (basis !== f.basis) void change(f, { basis }, `OCIO: percent basis set to ${basis === 'PROGRAM' ? 'program' : 'parent level'}`); }} onCopy={() => setCopying(true)} scoreError={scoreErrors[0] || null} onEdit={(next, reason) => void change(f, next, reason)} />
+          <div className="da-stick">
+            <Ribbon s={open} asOf={asOf} editable={editable} onCompliance={() => setTabParam('compliance')} onBasis={(basis) => { if (basis !== f.basis) void change(f, { basis }, `OCIO: percent basis set to ${basis === 'PROGRAM' ? 'program' : 'parent level'}`); }} onCopy={() => setCopying(true)} scoreError={scoreErrors[0] || null} onEdit={(next, reason) => void change(f, next, reason)} />
+            <div className="x-tabrow">
+              <div className="da-tabs x-tabs" role="tablist">
+                {TABS.map((t, i) => {
+                  const about = t === 'pacing' ? 'Annual deployment by year' : t === 'commitments' ? 'Original commitments and attributes' : t === 'compliance' ? 'Rules, limits and results' : LENS_INFO[t].path;
+                  return (
+                    <span key={t} style={{ display: 'contents' }}>
+                      {i === 3 && <span className="x-tabsep" aria-hidden="true" />}
+                      <button className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={about} onClick={() => setTabParam(t === 'strategy' ? null : t)}>
+                        {CLIENT_TAB_INFO[t as ClientTabKey].label}
+                        {(t === 'strategy' || t === 'region' || t === 'structure') && <span className="cr-n">{open.targets[t]}</span>}
+                        {t === 'commitments' && <span className="cr-n">{open.list.length}</span>}
+                        {t === 'compliance' && (scoreErrors.length ? <span className="da-st na" title={scoreErrors[0]}>Not scored</span> : breaches == null ? <span className="cr-n">…</span> : breaches ? <span className="da-st breach">{breaches} breach{breaches === 1 ? '' : 'es'}</span> : <span className="da-st ok">Pass</span>)}
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+              {!sideOpen && <button className="btn btn-sm" onClick={() => setSideOpen(true)}>Assigned targets ({open.targetCount})</button>}
+            </div>
+          </div>
           {adding && <AddSleeveDialog clients={data.funds.filter((x) => x.kind === 'client')} initial={client?.id || f.id} asOf={host.asOfDate} onClose={() => setAdding(false)} onCreate={addSleeve} />}
           {copying && <CopyDialog target={f} funds={data.funds} onClose={() => setCopying(false)} onApply={(matrix, reason) => { setCopying(false); void change(f, { matrix }, reason); }} />}
           {saveError && <ErrorPanel message={saveError} />}
-          <div className="x-tabrow">
-            <div className="da-tabs x-tabs" role="tablist">
-              {TABS.map((t, i) => {
-                const about = t === 'pacing' ? 'Annual deployment by year' : t === 'commitments' ? 'Original commitments and attributes' : t === 'compliance' ? 'Rules, limits and results' : LENS_INFO[t].path;
-                return (
-                  <span key={t} style={{ display: 'contents' }}>
-                    {i === 3 && <span className="x-tabsep" aria-hidden="true" />}
-                    <button className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={about} onClick={() => setTabParam(t === 'strategy' ? null : t)}>
-                      {CLIENT_TAB_INFO[t as ClientTabKey].label}
-                      {(t === 'strategy' || t === 'region' || t === 'structure') && <span className="cr-n">{open.targets[t]}</span>}
-                      {t === 'commitments' && <span className="cr-n">{open.list.length}</span>}
-                      {t === 'compliance' && (scoreErrors.length ? <span className="da-st na" title={scoreErrors[0]}>Not scored</span> : breaches == null ? <span className="cr-n">…</span> : breaches ? <span className="da-st breach">{breaches} breach{breaches === 1 ? '' : 'es'}</span> : <span className="da-st ok">Pass</span>)}
-                    </button>
-                  </span>
-                );
-              })}
-            </div>
-            {!sideOpen && <button className="btn btn-sm" onClick={() => setSideOpen(true)}>Assigned targets ({open.targetCount})</button>}
-          </div>
           <div className={`x-work${sideOpen ? '' : ' x-noside'}`}>
           <div className="x-workc">
           {(tab === 'strategy' || tab === 'region' || tab === 'structure') && (

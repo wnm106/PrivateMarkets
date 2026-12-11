@@ -50,7 +50,7 @@ LEGIBILITY. Dense is not cramped. The redesign is read by a person and then buil
 
 Rules for the redesign:
 - Keep the view's information architecture: every region, heading, figure, row, column, control, status and label it shows, in the same order. Do not drop rows or columns, do not summarise, do not invent data. Use the figures as they appear.
-- Map each region to the closest house pattern: a header strip of figures is a da-ribbon with da-facts; a tab strip is da-tabs; a panel is a da-sec with da-sechead; a table is a da-grid inside da-gridwrap; a side detail is da-panel; a status is a da-chip or status-pill.
+- Map each region to the closest house pattern: a header strip of figures is a da-ribbon with da-facts; a tab strip is da-tabs, and a ribbon and the tab strip under it are wrapped together in a da-stick so they stay in view on scroll; a panel is a da-sec with da-sechead; a table is a da-grid inside da-gridwrap; a side detail is da-panel; a status is a da-chip or status-pill.
 - Every figure, date and status value carries a binding, with no exceptions:
   - data-attr="<ATTRIBUTE_CODE>" on each value that comes from an attribute, using the bindings given. Put it on the value itself: each cell of a grid, each figure in a rail, side list, card, ribbon or footer. Never on a table, a row or a wrapper around many values, and never once under a grid in place of its cells.
   - data-derived="<one sentence: what is added up or divided>" on each figure worked out from other values (a total, a share, a count, a ratio, a status). The build turns this into a right-click panel.
