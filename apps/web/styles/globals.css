@@ -16262,6 +16262,20 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .acct-tab.acct-tab-flat.is-hidden { display: none; }
 .acct-wf-title { font-size: 20px; font-weight: 700; }
 .acct-wf-rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 8px; }
+/* Accounting scrolls as one page, on the page's own scroller: no frame of its own on the detail
+   panel or on its tables (components/accounting/page-scroll.ts). Pinned, top down: the ribbon
+   (.da-stick), the open item's tab menu, each table's header row, each a pixel into the one above
+   so no row shows through a rounding gap. The tree beside it pins too and
+   scrolls on its own only when it is taller than the window. A table wider than the panel
+   (.is-wide) scrolls sideways in its box, and its header stays at the top of the table. */
+.acct-split > .resp-pane:first-child { position: sticky; top: var(--da-stick-h, 0px); max-height: calc(100vh - 80px - var(--da-stick-h, 0px)); }
+.acct-split > .resp-detail { position: static; max-height: none; overflow: visible; }
+.acct-split > .resp-detail > .da-tabs { position: sticky; top: calc(var(--da-stick-h, 0px) - 1px); z-index: 6; margin-inline: -16px; padding-inline: 16px; background: var(--surface); }
+.acct-split .acct-tablewrap { max-height: none; overflow: visible; }
+.acct-split .acct-tablewrap.is-wide { overflow-x: auto; }
+.acct-split .acct-table thead th { top: calc(var(--da-stick-h, 0px) + var(--acct-tabs-h, 0px) - 2px); z-index: 3; }
+.acct-split .acct-wf-rail { top: calc(var(--da-stick-h, 0px) + var(--acct-tabs-h, 0px) + 8px); }
+@media (max-width: 1100px) { .acct-split > .resp-pane:first-child { position: static; max-height: 40vh; } }
 .acct-rail-box { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; background: var(--surface); }
 .acct-rail-box.is-primary { border: 2px solid var(--accent); }
 .acct-rail-box > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 6px 6px 0 0; font-size: 14px; font-weight: 700; }
