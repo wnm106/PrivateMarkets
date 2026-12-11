@@ -66,6 +66,14 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   // Made by the engine with a carry: the accrued interest that moves with it.
   { code: 'TRANSFER_INTEREST_OUT', label: 'Accrued interest carried out', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: [] },
   { code: 'TRANSFER_INTEREST_IN', label: 'Accrued interest carried in', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: [] },
+  // Interest owed and not received, settled without cash by the Write off interest workflow.
+  { code: 'INTEREST_WRITE_OFF', label: 'Interest written off', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['INTEREST_WRITE_OFF'] },
+  { code: 'INTEREST_RESERVE', label: 'Interest reserved', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['INTEREST_RESERVE'] },
+  { code: 'INTEREST_RESERVE_RELEASE', label: 'Interest reserve released', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['INTEREST_RESERVE_RELEASE'] },
+  // Made by the engine on non-accrual: the receivable reversed the day it goes on, and interest received while on.
+  { code: 'NON_ACCRUAL_REVERSAL', label: 'Accrued interest reversed on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'NON_ACCRUAL_PIK_REVERSAL', label: 'Accrued PIK reversed on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'INTEREST_ON_NON_ACCRUAL', label: 'Interest received on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
 ];
 
 /** The event type a book's opening borrowings on each facility are brought in by. */
@@ -78,7 +86,7 @@ export const STANDARD_ROLES = [
   'CASH', 'INVESTMENT_COST', 'OPENING_BALANCE', 'REALIZED_GAIN', 'INTEREST_INCOME', 'FEE_INCOME', 'DIVIDEND_INCOME', 'PIK_INCOME',
   'INTEREST_RECEIVABLE', 'PIK_RECEIVABLE', 'UNREALIZED_APPRECIATION', 'UNREALIZED_GAIN', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_INCOME',
   'FEE_RECEIVABLE', 'COMMITMENT_FEE_INCOME', 'DEFERRED_FEE_INCOME', 'FX_REALIZED_GAIN', 'FX_UNREALIZED_GAIN',
-  'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE', 'TRANSFER_CLEARING',
+  'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE', 'TRANSFER_CLEARING', 'INTEREST_RESERVE',
 ] as const;
 
 /**
@@ -91,6 +99,7 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '1000', name: 'Cash', type: 'ASSET', parent: '10', isControl: false, isHeader: false },
   { code: '11', name: 'Receivables', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
   { code: '1100', name: 'Interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '1105', name: 'Reserve for uncollectible interest', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1120', name: 'Fee receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1150', name: 'PIK interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1190', name: 'Transfers and exchanges clearing', type: 'ASSET', parent: '11', isControl: false, isHeader: false },
@@ -133,7 +142,7 @@ export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
   ['INVESTMENT_AMORTIZATION', '1210'], ['AMORTIZATION_INCOME', '4050'], ['FEE_RECEIVABLE', '1120'], ['COMMITMENT_FEE_INCOME', '4110'],
   ['DEFERRED_FEE_INCOME', '2150'], ['FX_REALIZED_GAIN', '4510'], ['FX_UNREALIZED_GAIN', '4610'],
   ['BORROWINGS', '2200'], ['BORROWING_INTEREST_PAYABLE', '2210'], ['INTEREST_EXPENSE', '5100'], ['UNUSED_FEE_EXPENSE', '5110'],
-  ['TRANSFER_CLEARING', '1190'],
+  ['TRANSFER_CLEARING', '1190'], ['INTEREST_RESERVE', '1105'],
 ].map(([role, account]) => ({ basis: null, bookId: null, role, account }));
 
 const rule = (eventType: string, lineNo: number, side: 'DEBIT' | 'CREDIT', role: string, amountKey: string, cause: string, basis: string | null = null): PostingRule =>
@@ -256,6 +265,22 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
     rule(code, 3, 'DEBIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED', 'TRANSFER_IN'),
     rule(code, 4, 'CREDIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'TRANSFER_IN'),
   ]),
+  // Interest written off comes out of income and the receivable; reserved, out of income into a reserve held
+  // against the receivable, and released back. Only a basis that accrues has a receivable to settle.
+  rule('INTEREST_WRITE_OFF', 1, 'DEBIT', 'INTEREST_INCOME', 'INCOME', 'INTEREST_WRITTEN_OFF', 'GAAP'),
+  rule('INTEREST_WRITE_OFF', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'INCOME', 'INTEREST_WRITTEN_OFF', 'GAAP'),
+  rule('INTEREST_RESERVE', 1, 'DEBIT', 'INTEREST_INCOME', 'INCOME', 'INTEREST_RESERVED', 'GAAP'),
+  rule('INTEREST_RESERVE', 2, 'CREDIT', 'INTEREST_RESERVE', 'INCOME', 'INTEREST_RESERVED', 'GAAP'),
+  rule('INTEREST_RESERVE_RELEASE', 1, 'DEBIT', 'INTEREST_RESERVE', 'INCOME', 'RESERVE_RELEASED', 'GAAP'),
+  rule('INTEREST_RESERVE_RELEASE', 2, 'CREDIT', 'INTEREST_INCOME', 'INCOME', 'RESERVE_RELEASED', 'GAAP'),
+  // Non-accrual: what is accrued and not received is reversed out of income the day it goes on, and interest
+  // received while on is income when it comes in.
+  rule('NON_ACCRUAL_REVERSAL', 1, 'DEBIT', 'INTEREST_INCOME', 'INCOME', 'NON_ACCRUAL_REVERSED', 'GAAP'),
+  rule('NON_ACCRUAL_REVERSAL', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'INCOME', 'NON_ACCRUAL_REVERSED', 'GAAP'),
+  rule('NON_ACCRUAL_PIK_REVERSAL', 1, 'DEBIT', 'PIK_INCOME', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED', 'GAAP'),
+  rule('NON_ACCRUAL_PIK_REVERSAL', 2, 'CREDIT', 'PIK_RECEIVABLE', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED', 'GAAP'),
+  rule('INTEREST_ON_NON_ACCRUAL', 1, 'DEBIT', 'CASH', 'INCOME', 'INTEREST_ON_NON_ACCRUAL', 'GAAP'),
+  rule('INTEREST_ON_NON_ACCRUAL', 2, 'CREDIT', 'INTEREST_INCOME', 'INCOME', 'INTEREST_ON_NON_ACCRUAL', 'GAAP'),
   rule('TRANSFER_INTEREST_OUT', 1, 'DEBIT', 'TRANSFER_CLEARING', 'AMOUNT', 'TRANSFER_OUT'),
   rule('TRANSFER_INTEREST_OUT', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'TRANSFER_OUT'),
   rule('TRANSFER_INTEREST_IN', 1, 'DEBIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'TRANSFER_IN'),

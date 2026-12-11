@@ -124,6 +124,8 @@ export interface AmortizerOptions {
   methodOf: (positionId: string, date: string) => AmortizationMethod;
   /** Prospective or retrospective when a position's expected cash flows change; prospective when absent. */
   recastOf?: (positionId: string, date: string) => AmortizationRecast;
+  /** Days a position is on non-accrual (nothing accretes or amortizes), and the days it goes on or comes off between two days. */
+  nonAccrual?: { on: (positionId: string, date: string) => boolean; cuts: (positionId: string, from: string, to: string) => string[] };
 }
 
 function monthStartsBetween(from: string, endExclusive: string): string[] {
@@ -248,7 +250,8 @@ export class Amortizer {
     // Days from `start` up to maturity: amortized cost is face by the maturity day, and nothing amortizes after.
     const last = schedule.maturity < end ? schedule.maturity : end;
     if (last <= start) return;
-    const cuts = [start, ...monthStartsBetween(start, last), last];
+    const pauses = (this.options.nonAccrual?.cuts(lot.positionId, start, last) || []).filter((day) => day > start && day < last);
+    const cuts = [...new Set([start, ...monthStartsBetween(start, last), ...pauses, last])].sort();
     for (let index = 0; index < cuts.length - 1; index += 1) this.stretch(lot, schedule, cuts[index], cuts[index + 1]);
   }
 
@@ -263,6 +266,17 @@ export class Amortizer {
     const remaining = daysBetween(startsOn, maturity);
     if (count <= 0 || remaining <= 0) return;
     const toMaturity = endsOn >= maturity;
+    // On non-accrual nothing accretes or amortizes; it picks up from the carrying it stopped at.
+    if (this.options.nonAccrual?.on(lot.positionId, startsOn)) {
+      this.segments.push({
+        lotId: lot.id, positionId: lot.positionId, startsOn, endsOn, days: count, face, carryingStart: carrying, carryingEnd: carrying, amount: 0,
+        method: schedule.method === 'STRAIGHT_LINE' ? 'STRAIGHT_LINE' : 'EFFECTIVE_INTEREST', yield: null, couponRate: null, maturity, redemption: target,
+        note: 'On non-accrual: nothing accretes or amortizes.',
+      });
+      // A pause is not a yield the retrospective method can re-solve over: it goes on prospectively.
+      schedule.broken = true;
+      return;
+    }
 
     let method: AmortizationSegment['method'] = schedule.method === 'STRAIGHT_LINE' ? 'STRAIGHT_LINE' : 'EFFECTIVE_INTEREST';
     let note: string | null = null;

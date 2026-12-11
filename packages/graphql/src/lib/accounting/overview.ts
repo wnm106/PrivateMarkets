@@ -10,7 +10,7 @@ import { cents, money } from './money';
 import { PNL_GROUPS, type BalanceKey, type MoveColumn, type PositionRoll } from './rollforward';
 
 /** What GAV is made of here: the investments at fair value and the income accrued on them. */
-export const GAV_PARTS: readonly BalanceKey[] = ['cost', 'amortization', 'unrealized', 'interestReceivable', 'pikReceivable', 'feeReceivable'];
+export const GAV_PARTS: readonly BalanceKey[] = ['cost', 'amortization', 'unrealized', 'interestReceivable', 'interestReserve', 'pikReceivable', 'feeReceivable'];
 
 export const BRIDGE_LABELS = {
   opening: 'Opening GAV',

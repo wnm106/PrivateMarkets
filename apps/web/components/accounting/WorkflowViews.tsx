@@ -73,6 +73,8 @@ interface PanelProps {
   onGo: (target: InboxTarget) => void;
   /** A contract the Inbox asked to roll: ticked when Contract roll opens. */
   rollContract: string | null;
+  /** What an Inbox next step fills Set up with: the fund, position and amount it names. */
+  seed?: { kind: WorkflowKind; input: Record<string, unknown> } | null;
   /** The draft, or booking awaiting approval, open in its workflow: its inputs fill Set up. */
   opened: WorkflowBatch | null;
   /** Open a draft or a booking awaiting approval in its workflow, checked again from its inputs. */
@@ -102,7 +104,7 @@ export function WorkflowsPanel(props: PanelProps) {
 // ---------------------------------------------------------------------------------------------
 // Inbox
 
-const SIGNAL_TONES: Record<string, string> = { AWAITING_APPROVAL: 'is-stop', SENT_BACK: 'is-warn', ROLL_DUE: 'is-info', ROLL_OVERDUE: 'is-stop', NEGATIVE_ACCRUAL: 'is-warn', OVERLAPPING_TERMS: 'is-warn', FLAGS: 'is-warn' };
+const SIGNAL_TONES: Record<string, string> = { AWAITING_APPROVAL: 'is-stop', SENT_BACK: 'is-warn', ROLL_DUE: 'is-info', ROLL_OVERDUE: 'is-stop', NEGATIVE_ACCRUAL: 'is-warn', INTEREST_SHORT: 'is-warn', INTEREST_UNPAID: 'is-stop', OVERLAPPING_TERMS: 'is-warn', FLAGS: 'is-warn' };
 
 /** A headline figure of the Inbox and History. */
 function Tile({ label, children, sub, tone }: { label: string; children: ReactNode; sub?: ReactNode; tone?: 'warn' }) {
@@ -147,6 +149,9 @@ function InboxTab({ view, onItem, onGo }: PanelProps) {
         <Tile label="Needs review first" tone={tiles.needsReview.count ? 'warn' : undefined} sub="Before any workflow touches them">
           <Text name="Needs review first" rows={itemRows(signals(['NEGATIVE_ACCRUAL', 'OVERLAPPING_TERMS', 'FLAGS']), tiles.needsReview.count)} value={tiles.needsReview.count} formula="Negative accruals, facilities with overlapping terms and books with flags, each a row under Needs attention." />
         </Tile>
+        <Tile label="Interest short or unpaid" tone={tiles.paymentsOwed.count ? 'warn' : undefined} sub={tiles.paymentsOwed.count ? <>Owed <Fig name="Interest still owed" value={tiles.paymentsOwed.amount} formula="Interest accrued for payments whose day has passed, less what came in, was written off or was reversed, added over the positions in the row count." /></> : 'Every payment due came in'}>
+          <Text name="Interest short or unpaid" rows={itemRows(signals(['INTEREST_SHORT', 'INTEREST_UNPAID']), tiles.paymentsOwed.count)} value={tiles.paymentsOwed.count} formula={`Positions with a payment due by ${inbox.date} that came in short (${tiles.paymentsOwed.count - tiles.paymentsOwed.unpaid}) or not at all (${tiles.paymentsOwed.unpaid}), from the books' last run.`} />
+        </Tile>
         <Tile label="Drafts" sub="Yours, not booked">
           <Text name="Drafts" rows={itemRows(batchItems((batch) => batch.status === 'DRAFT' && Boolean(batch.isMine)), tiles.drafts.count)} value={tiles.drafts.count} formula={tiles.drafts.note} />
         </Tile>
@@ -173,8 +178,10 @@ function InboxTab({ view, onItem, onGo }: PanelProps) {
                   <td><Text name={`${row.label}: what it is on`} value={row.subject} formula="The facility and contract, the position and book, or the books and how many items each run flagged." /></td>
                   <td>{row.amount == null
                     ? <Text name={`${row.label}: why it matters`} value={row.why} formula="Worked out from the contracts, the roll-forward and the last runs on file on the As Of day." />
-                    : <Derived name={`${row.label}, ${row.subject}`} how={() => ({ title: `Interest receivable, ${row.subject}`, value: formatMoney(row.amount), formula: 'The position\'s interest receivable at the end of the As Of day, from its roll-forward on the basis named: accrued interest less interest received. Below nil means cash was received before the interest it pays was accrued.' })}>{row.why}</Derived>}</td>
-                  <td className="acct-nowrap"><Text name={`${row.label}: due`} value={row.due} formula={row.dueDate ? 'The contract\'s end date and the days from the As Of day to it.' : 'The step it must be cleared before.'} /></td>
+                    : row.signal === 'INTEREST_SHORT' || row.signal === 'INTEREST_UNPAID'
+                      ? <Derived name={`${row.label}, ${row.subject}`} how={() => ({ title: `Interest still owed, ${row.subject}`, value: formatMoney(row.amount), formula: 'Interest accrued for each payment whose day has passed, less the cash that came in for it and anything written off or reversed, from the books\' last run (its true-ups) on the basis named, added over the payments still owed.' })}>{row.why}</Derived>
+                      : <Derived name={`${row.label}, ${row.subject}`} how={() => ({ title: `Interest receivable, ${row.subject}`, value: formatMoney(row.amount), formula: 'The position\'s interest receivable at the end of the As Of day, from its roll-forward on the basis named: accrued interest less interest received. Below nil means cash was received before the interest it pays was accrued.' })}>{row.why}</Derived>}</td>
+                  <td className="acct-nowrap"><Text name={`${row.label}: due`} value={row.due} formula={row.signal === 'INTEREST_SHORT' || row.signal === 'INTEREST_UNPAID' ? 'The oldest payment still owed: its pay date, and the days from it to the As Of day.' : row.dueDate ? 'The contract\'s end date and the days from the As Of day to it.' : 'The step it must be cleared before.'} /></td>
                   <td><button type="button" className="acct-linkbtn" onClick={() => onGo(row.next.target)}>{row.next.label}</button></td>
                 </tr>
               ))}
@@ -297,8 +304,10 @@ function WorkflowTab(props: PanelProps & { kind: WorkflowKind }) {
   const checked = planned && planned.kind === kind ? planned : null;
   const shown: WorkflowStep = step === 'check' && !checked ? 'setup' : step;
   const opened = props.opened && props.opened.kind === kind ? props.opened : null;
-  const seed = (opened?.input?.input as Seed) || null;
-  const seedKey = opened?.id || 'new';
+  // An opened draft fills Set up with its inputs; an Inbox next step with the position it names.
+  const inboxSeed = !opened && props.seed && props.seed.kind === kind ? props.seed.input : null;
+  const seed = (opened?.input?.input as Seed) || inboxSeed || null;
+  const seedKey = opened?.id || (inboxSeed ? `inbox:${JSON.stringify(inboxSeed)}` : 'new');
   return (
     <div className="acct-tab">
       <Stepper step={shown} checked={Boolean(checked)} onStep={onStep} />
@@ -314,6 +323,8 @@ function WorkflowTab(props: PanelProps & { kind: WorkflowKind }) {
             {kind === 'CONTRACT_ROLL' && <RollForm key={seedKey} view={view} onPreview={props.onPreview} onWindow={props.onWindow} pick={props.rollContract} initial={seed} />}
             {kind === 'CROSS_TRANSFER' && <TransferForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
             {kind === 'RESTRUCTURING' && <RestructureForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
+            {kind === 'INTEREST_SHORTFALL' && <InterestShortfallForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
+            {kind === 'NON_ACCRUAL' && <NonAccrualForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
           </div>
           {shown === 'check' && checked && <CheckMain kind={kind} planned={checked} onEdit={() => onStep('setup')} />}
           {shown === 'approve' && <ApproveStep kind={kind} view={view} onChanged={props.onBooked} onOpen={props.onOpen} onBooked={async () => { await props.onBooked(); onStep('booked'); }} />}
@@ -395,6 +406,155 @@ function PaydownForm({ view, onPreview, initial }: { view: WorkflowsView; onPrev
         <PreviewButton busy={preview.busy} disabled={!securityId || !date || !num(amount)} message={preview.message} />
       </form>
     </Section>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Write off interest and Non-accrual
+
+const SHORTFALL_ACTIONS: Array<[string, string]> = [['WRITE_OFF', 'Write off'], ['RESERVE', 'Reserve'], ['RELEASE', 'Release reserve']];
+
+/** The fund, position and day a write-off or non-accrual is booked on, with what the position carries on each basis. */
+function usePositionPick(view: WorkflowsView, initial: Seed) {
+  const [bookId, setBookId] = useState(str(initial?.bookId, view.books.length === 1 ? view.books[0].bookId : ''));
+  const [positionId, setPositionId] = useState(str(initial?.positionId));
+  const [date, setDate] = useState(str(initial?.date, view.date));
+  const [holdings, setHoldings] = useState<WorkflowHolding[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    setHoldings(null);
+    if (!bookId || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    void loadWorkflowHoldings({ bookId }, date).then((result) => { setHoldings(result.holdings.filter((row) => row.face > 0)); setLoadError(result.error); });
+  }, [bookId, date]);
+  const holding = (holdings || []).find((row) => row.positionId === positionId) || null;
+  return { bookId, setBookId: (id: string) => { setBookId(id); setPositionId(''); }, positionId, setPositionId, date, setDate, holdings, holding, loadError };
+}
+
+function PositionPickFields({ view, pick, dateLabel }: { view: WorkflowsView; pick: ReturnType<typeof usePositionPick>; dateLabel: string }) {
+  return (
+    <>
+      <label className="sup-field acct-grow">
+        <span>Fund</span>
+        <select className="text-input" value={pick.bookId} onChange={(event) => pick.setBookId(event.target.value)}>
+          <option value="">Choose a fund</option>
+          {view.books.map((book) => <option key={book.bookId} value={book.bookId}>{book.bookName}</option>)}
+        </select>
+      </label>
+      <label className="sup-field acct-grow">
+        <span>Position</span>
+        <select className="text-input" value={pick.positionId} disabled={!pick.holdings} onChange={(event) => pick.setPositionId(event.target.value)}>
+          <option value="">{!pick.bookId ? 'Choose a fund first' : !pick.holdings ? 'Loading positions…' : 'Choose a position'}</option>
+          {(pick.holdings || []).map((row) => <option key={row.positionId} value={row.positionId}>{row.securityName} · {row.positionName}</option>)}
+        </select>
+      </label>
+      <label className="sup-field"><span>{dateLabel}</span><input className="text-input" type="date" value={pick.date} onChange={(event) => pick.setDate(event.target.value)} /></label>
+      {pick.loadError && <p className="resp-note resp-error acct-wide" role="alert">{pick.loadError}</p>}
+    </>
+  );
+}
+
+/** What the picked position carries on each basis at the start of the day: interest receivable and reserve. */
+function CarriedTable({ pick }: { pick: ReturnType<typeof usePositionPick> }) {
+  const holding = pick.holding;
+  if (!holding) return <p className="resp-note">Pick a position to see the interest it carries on {pick.date}.</p>;
+  return (
+    <div className="acct-tablewrap">
+      <table className="acct-table">
+        <thead><tr><th>Basis</th><th className="num">Face</th><th className="num">Interest receivable</th><th className="num">Reserve held</th></tr></thead>
+        <tbody>
+          {holding.bases.map((row) => (
+            <tr key={row.basis}>
+              <td>{row.basis}</td>
+              <td className="num"><Fig name={`Face, ${holding.positionName}, ${row.basis}`} value={row.face} formula={`Face held at the end of ${pick.date}, from the position's roll-forward on ${row.basis}.`} /></td>
+              <td className="num"><Fig name={`Interest receivable, ${holding.positionName}, ${row.basis}`} value={row.interestReceivable} formula={`Interest accrued and not yet received at the start of ${pick.date} (before that day's accrual), from the position's roll-forward on ${row.basis}. A cash basis never accrues, so it carries none.`} /></td>
+              <td className="num"><Fig name={`Reserve held, ${holding.positionName}, ${row.basis}`} value={row.interestReserve ?? 0} formula={`The reserve for uncollectible interest held against the position at the end of ${pick.date} on ${row.basis}: reserves taken less releases.`} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** The Inbox's interest short or unpaid rows for a fund. */
+function PaymentsOwed({ view, bookId, onPick }: { view: WorkflowsView; bookId: string; onPick: (positionId: string, amount: number | null) => void }) {
+  const rows = view.inbox.attention.filter((row) => (row.signal === 'INTEREST_SHORT' || row.signal === 'INTEREST_UNPAID') && row.next.target.kind === 'workflow' && (!bookId || row.next.target.bookId === bookId));
+  return (
+    <div className="acct-tablewrap">
+      <table className="acct-table">
+        <thead><tr><th>Signal</th><th>Position · book</th><th>Due</th><th className="num">Still owed</th><th /></tr></thead>
+        <tbody>
+          {rows.length === 0 && <tr><td colSpan={5} className="resp-note">No payment is short or unpaid on {view.date}{bookId ? ' in this fund' : ''}.</td></tr>}
+          {rows.map((row) => {
+            const target = row.next.target as Extract<InboxTarget, { kind: 'workflow' }>;
+            return (
+              <tr key={row.key}>
+                <td><span className={`acct-pill ${SIGNAL_TONES[row.signal] || ''}`}>{row.label}</span></td>
+                <td><Text name={`${row.label}: what it is on`} value={row.subject} formula={row.why} /></td>
+                <td className="acct-nowrap"><Text name={`${row.label}: due`} value={row.due} formula="The payment's pay date, and the days since it to the As Of day." /></td>
+                <td className="num"><Fig name={`Still owed, ${row.subject}`} value={row.amount} formula="Interest accrued for the payment (and any later ones still owed) less what came in, was written off or was reversed, from the books' last run on the first basis that accrues." /></td>
+                <td><button type="button" className="acct-linkbtn" onClick={() => onPick(target.positionId || '', row.amount)}>Use</button></td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function InterestShortfallForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
+  const pick = usePositionPick(view, initial);
+  const [action, setAction] = useState(str(initial?.action, 'WRITE_OFF'));
+  const [amount, setAmount] = useState(str(initial?.amount));
+  const [reason, setReason] = useState(str(initial?.reason));
+  const preview = usePreview(onPreview);
+  return (
+    <>
+      <Section title="Interest to write off or reserve" aside="Against interest income">
+        <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void preview.run('INTEREST_SHORTFALL', { bookId: pick.bookId, positionId: pick.positionId, date: pick.date, action, amount: num(amount), reason }); }}>
+          <PositionPickFields view={view} pick={pick} dateLabel="Booked on" />
+          <label className="sup-field">
+            <span>Action</span>
+            <select className="text-input" value={action} onChange={(event) => setAction(event.target.value)}>
+              {SHORTFALL_ACTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+          <label className="sup-field"><span>Amount</span><Derived name="Amount to write off or reserve" how={() => ({ title: 'Amount', value: amount || 'Not given', formula: 'The interest taken out of income (written off or reserved) or put back (a reserve released), in the position\'s currency. From the Inbox it is what is still owed on the payment.' })}><input className="text-input" type="number" step="0.01" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} /></Derived></label>
+          <label className="sup-field acct-wide"><span>Reason</span><input className="text-input" value={reason} placeholder="Why, for the audit trail" onChange={(event) => setReason(event.target.value)} /></label>
+          <PreviewButton busy={preview.busy} disabled={!pick.positionId || !pick.date || !num(amount) || !reason.trim()} message={preview.message} />
+        </form>
+      </Section>
+      <Section title="What the position carries"><CarriedTable pick={pick} /></Section>
+      <Section title="Payments short or unpaid"><PaymentsOwed view={view} bookId={pick.bookId} onPick={(positionId, owed) => { pick.setPositionId(positionId); if (owed != null) setAmount(String(owed)); }} /></Section>
+    </>
+  );
+}
+
+function NonAccrualForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
+  const pick = usePositionPick(view, initial);
+  const [action, setAction] = useState(str(initial?.action, 'ON'));
+  const [reason, setReason] = useState(str(initial?.reason));
+  const preview = usePreview(onPreview);
+  return (
+    <>
+      <Section title="Non-accrual" aside="Dated, read As Of and Known">
+        <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void preview.run('NON_ACCRUAL', { bookId: pick.bookId, positionId: pick.positionId, date: pick.date, action, reason }); }}>
+          <PositionPickFields view={view} pick={pick} dateLabel="From" />
+          <label className="sup-field">
+            <span>Action</span>
+            <select className="text-input" value={action} onChange={(event) => setAction(event.target.value)}>
+              <option value="ON">Put on non-accrual</option>
+              <option value="OFF">Take off non-accrual</option>
+            </select>
+          </label>
+          <label className="sup-field acct-wide"><span>Reason</span><input className="text-input" value={reason} placeholder="Why, for the audit trail" onChange={(event) => setReason(event.target.value)} /></label>
+          <PreviewButton busy={preview.busy} disabled={!pick.positionId || !pick.date || !reason.trim()} message={preview.message} />
+        </form>
+      </Section>
+      <Section title="What the position carries"><CarriedTable pick={pick} /></Section>
+      <Section title="Payments short or unpaid"><PaymentsOwed view={view} bookId={pick.bookId} onPick={(positionId) => pick.setPositionId(positionId)} /></Section>
+    </>
   );
 }
 
@@ -951,8 +1111,11 @@ function RestructureForm({ view, onPreview, initial }: { view: WorkflowsView; on
 // The working of a plan's figures: the legs and cash flows they add up.
 
 type Plan = PlannedWorkflow['plan'];
-type EffectKey = 'face' | 'cost' | 'amortization' | 'unrealized' | 'accruedInterest' | 'proceeds' | 'gain';
-const EFFECT_LABELS: Record<EffectKey, string> = { face: 'Face', cost: 'Cost', amortization: 'Amortization', unrealized: 'Unrealized', accruedInterest: 'Accrued interest', proceeds: 'Proceeds', gain: 'Realized gain' };
+type EffectKey = 'face' | 'cost' | 'amortization' | 'unrealized' | 'accruedInterest' | 'proceeds' | 'gain' | 'income';
+const EFFECT_LABELS: Record<EffectKey, string> = { face: 'Face', cost: 'Cost', amortization: 'Amortization', unrealized: 'Unrealized', accruedInterest: 'Accrued interest', proceeds: 'Proceeds', gain: 'Realized gain', income: 'Interest income' };
+/** The workflows that move interest, not face: their legs show accrued interest and income, not cost and gain. */
+const INTEREST_KINDS: readonly WorkflowKind[] = ['INTEREST_SHORTFALL', 'NON_ACCRUAL'];
+const effectValue = (effect: Partial<Record<EffectKey, number>>, key: EffectKey) => Number(effect[key] ?? 0);
 
 /** Each cash flow of some types the plan writes. */
 function planFlowRows(plan: Plan, types: readonly string[]): DerivationRow[] {
@@ -965,12 +1128,12 @@ function planFlowRows(plan: Plan, types: readonly string[]): DerivationRow[] {
 
 /** Each leg's part of an effect on one basis, each opening on everything the leg moves. */
 function planEffectRows(plan: Plan, basis: string, key: EffectKey, keep: (value: number) => boolean = (value) => value !== 0): DerivationRow[] {
-  return plan.effects.filter((effect) => effect.basis === basis && keep(effect[key])).map((effect) => {
+  return plan.effects.filter((effect) => effect.basis === basis && keep(effectValue(effect, key))).map((effect) => {
     const leg = plan.legs.find((item) => item.key === effect.leg);
     return {
       label: leg ? `${leg.positionName} · ${leg.what}` : effect.leg,
       sub: leg?.bookName,
-      value: formatMoney(effect[key]),
+      value: formatMoney(effectValue(effect, key)),
       how: () => legEffect(plan, effect.leg, basis),
     };
   });
@@ -983,12 +1146,23 @@ function legEffect(plan: Plan, legKey: string, basis: string): Derivation {
   const title = `${leg?.positionName || legKey}, ${leg?.what || 'leg'} on ${basis}`;
   if (!effect) return { title, formula: 'The leg moves nothing on this basis.' };
   const relieved = effect.cost + effect.amortization;
+  if (INTEREST_KINDS.includes(plan.kind)) {
+    return {
+      title,
+      value: formatMoney(effectValue(effect, 'income')),
+      formula: `What the leg moves on ${basis}: the interest receivable it takes off, and the interest income it takes out or puts back. It moves no face or cost and realizes no gain.`,
+      rows: [
+        { label: EFFECT_LABELS.accruedInterest, sub: 'Interest receivable taken off (a write-off, or unpaid accrued reversed on non-accrual)', value: formatMoney(effect.accruedInterest) },
+        { label: '= Interest income', sub: EFFECT_FORMULA.income, value: formatMoney(effectValue(effect, 'income')) },
+      ],
+    };
+  }
   return {
     title,
     value: formatMoney(effect.gain),
     formula: `What the leg moves on ${basis}, scaled from the position's carrying at the effective day by the face it moves. Realized gain is proceeds less the amortized cost relieved (cost plus amortization); a carry at carrying value books none.`,
     rows: [
-      ...(Object.keys(EFFECT_LABELS) as EffectKey[]).filter((key) => key !== 'gain').map((key) => ({ label: EFFECT_LABELS[key], sub: EFFECT_FORMULA[key], value: formatMoney(effect[key]) })),
+      ...(Object.keys(EFFECT_LABELS) as EffectKey[]).filter((key) => key !== 'gain').map((key) => ({ label: EFFECT_LABELS[key], sub: EFFECT_FORMULA[key], value: formatMoney(effectValue(effect, key)) })),
       ...(effect.proceeds ? [{ label: 'Amortized cost relieved', sub: 'Cost plus amortization the leg takes out', value: formatMoney(relieved) }] : []),
       { label: '= Realized gain', sub: effect.proceeds ? `${formatMoney(effect.proceeds)} proceeds less ${formatMoney(-relieved)} amortized cost` : 'No proceeds: a carry', value: formatMoney(effect.gain) },
     ],
@@ -1003,6 +1177,7 @@ const EFFECT_FORMULA: Record<string, string> = {
   accruedInterest: 'Interest receivable carried with the leg.',
   proceeds: 'What the leg is settled for: the paydown at par, or the fair value of the tranches taken in exchange.',
   gain: 'Realized gain on this basis: proceeds less the amortized cost of the face relieved. A carry books none.',
+  income: 'Interest income the leg takes out (a write-off, a reserve, or the unpaid accrued reversed on non-accrual: negative) or puts back (a reserve released: positive).',
 };
 
 /** What was set up, in one line, with Edit back to Set up. */
@@ -1018,6 +1193,8 @@ function SetupRecap({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pl
   }
   if (kind === 'CONTRACT_ROLL') facts.push(['Contracts', String(((params.rolls as unknown[]) || []).length)]);
   if (kind === 'CROSS_TRANSFER') facts.push(['Positions', String(((params.positionIds as unknown[]) || []).length)]);
+  if (kind === 'INTEREST_SHORTFALL') facts.push(['Action', ({ WRITE_OFF: 'Write off', RESERVE: 'Reserve', RELEASE: 'Release reserve' } as Record<string, string>)[String(params.action)] || String(params.action || '')], ['Amount', formatMoney(Number(params.amount) || 0)], ['Reason', String(params.reason || '')]);
+  if (kind === 'NON_ACCRUAL') facts.push(['Action', params.action === 'OFF' ? 'Take off non-accrual' : 'Put on non-accrual'], ['Reason', String(params.reason || '')]);
   if (kind === 'RESTRUCTURING') facts.push(['Method', params.method === 'FAIR_VALUE' ? 'Fair value (realize)' : 'Carry over (no gain)'], ['Tranches', String(((params.tranches as unknown[]) || []).length)]);
   return (
     <Section title={planned.plan.title} aside={<button type="button" className="acct-linkbtn" onClick={onEdit}>Edit</button>}>
@@ -1047,7 +1224,7 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
       ) : undefined}>
         <div className="acct-tablewrap">
           <table className="acct-table">
-            <thead><tr><th>Fund</th><th>Position</th><th>What</th><th className="num">{kind === 'CONTRACT_ROLL' ? 'Period' : 'Face'}</th><th className="num">Amount</th><th className="num">Share</th>{kind !== 'CONTRACT_ROLL' && <><th className="num">Cost</th><th className="num">Gain</th></>}<th>Detail</th></tr></thead>
+            <thead><tr><th>Fund</th><th>Position</th><th>What</th><th className="num">{kind === 'CONTRACT_ROLL' ? 'Period' : 'Face'}</th><th className="num">Amount</th><th className="num">Share</th>{kind !== 'CONTRACT_ROLL' && (INTEREST_KINDS.includes(kind) ? <><th className="num">Accrued interest</th><th className="num">Interest income</th></> : <><th className="num">Cost</th><th className="num">Gain</th></>)}<th>Detail</th></tr></thead>
             <tbody>
               {shown.legs.length === 0 && <tr><td colSpan={9} className="resp-note">Nothing to book.</td></tr>}
               {shown.legs.map((leg) => {
@@ -1060,8 +1237,8 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
                     <td className="num">{leg.face == null ? <Text name={name('Period', leg.positionName)} value={leg.detail?.split(';')[0] || null} formula="The new contract's start (the old end) to its end." /> : <Fig name={name('Face', leg.positionName)} value={leg.face} formula={EFFECT_FORMULA.face} />}</td>
                     <td className="num">{leg.amount == null ? '—' : <Fig name={name('Amount', leg.positionName)} value={leg.amount} formula="The cash flow's amount: the paydown, the carrying value carried, or the fair value exchanged." />}</td>
                     <td className="num">{leg.sharePct == null ? '—' : <Pct name={name('Share', leg.positionName)} value={leg.sharePct} formula="A paydown: the holder's face over the global outstanding. A transfer: the part of the position moved. A restructuring: the holder's part of the note, or the tranche's part of the carrying value." />}</td>
-                    {kind !== 'CONTRACT_ROLL' && (['cost', 'gain'] as const).map((key) => (
-                      <td key={key} className="num">{effect ? <Fig name={name(`${key} on ${chosen}`, leg.positionName)} value={effect[key]} formula={EFFECT_FORMULA[key]} rows={legEffect(planned.plan, leg.key, chosen).rows} /> : '—'}</td>
+                    {kind !== 'CONTRACT_ROLL' && (INTEREST_KINDS.includes(kind) ? (['accruedInterest', 'income'] as const) : (['cost', 'gain'] as const)).map((key) => (
+                      <td key={key} className="num">{effect ? <Fig name={name(`${EFFECT_LABELS[key]} on ${chosen}`, leg.positionName)} value={effectValue(effect, key)} formula={EFFECT_FORMULA[key]} rows={legEffect(planned.plan, leg.key, chosen).rows} /> : '—'}</td>
                     ))}
                     <td>{leg.detail ? <Text name={name('Detail', leg.positionName)} value={leg.detail} formula="What the plan says of the leg: the lots it relieves, the contract it rolls, or the tranche it opens." /> : '—'}</td>
                   </tr>
@@ -1208,7 +1385,9 @@ function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
   rows.push(['Cash flows', <Text key="f" name="Cash flows" rows={[...planFlowRows(planned.plan, [...new Set(planned.plan.flows.map((flow) => flow.type))]), { label: '= Count', value: String(summary.cashFlows) }]} value={summary.cashFlows} formula="Cash flows the booking writes on positions." />]);
   if (summary.newRecords) rows.push(['New records', <Text key="n" name="New records" rows={itemRows([...planned.plan.positions.map((row) => ({ label: row.name, sub: 'New position' })), ...planned.plan.securities.map((row) => ({ label: row.name, sub: 'New tranche' }))], summary.newRecords)} value={summary.newRecords} formula="Positions and tranches the booking creates." />]);
   if (summary.accruedCarried != null) rows.push(['Accrued carried', <Fig key="a" name="Accrued carried" rows={planEffectRows(planned.plan, planned.plan.effects[0]?.basis || '', 'accruedInterest', (value) => value > 0)} value={summary.accruedCarried} formula="Interest receivable carried into the receiving legs on the first basis." />]);
-  for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'gain')} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
+  for (const row of summary.incomeByBasis || []) rows.push([`Income · ${row.basis}`, <Fig key={`i${row.basis}`} name={`Interest income on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'income')} value={row.income} formula={`Interest income the booking takes out (negative) or puts back on ${row.basis}. A basis that does not accrue books nothing.`} />]);
+  // Write-offs and non-accrual move interest, not face: they realize no gain.
+  if (!INTEREST_KINDS.includes(planned.kind)) for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'gain')} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
   rows.push(['Approver', <Text key="ap" name="Approver" value={waiting ? (waiting.approverName || 'Anyone who can approve') : summary.approver} formula={on ? 'Maker-checker is on: a second person who manages every book touched approves, and it books then. The maker cannot approve their own.' : 'Maker-checker is off: whoever manages every book touched books it, or can ask a second person to approve.'} />]);
   rows.push(['Rollback', <Text key="rb" name="Rollback" value={summary.rollback} formula="A booking can be rolled back until its effective day is locked in a book it touches." />]);
   return (

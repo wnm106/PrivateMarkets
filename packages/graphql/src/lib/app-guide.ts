@@ -1701,9 +1701,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See what needs doing before a workflow',
         steps: [
           'Choose Workflows in the tree. It opens on the Inbox tab.',
-          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Review accruals, Fix terms or Close.',
+          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Interest short, Interest unpaid, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Write off or reserve, Consider non-accrual, Review accruals, Fix terms or Close.',
+          'Interest short or unpaid counts the positions with a payment due that came in short or not at all, and what is still owed.',
           'Drafts counts your own drafts; Awaiting approval counts bookings waiting for a second person, and says how many are yours to approve.',
-          'Start a workflow has a card for Global paydown, Contract roll, Cross transfer and Restructuring. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
+          'Start a workflow has a card for New loan, Global paydown, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
         ],
       },
       {
@@ -1715,6 +1716,24 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Under Fees and since funding choose Add a fee for an origination, closing or arrangement fee, and Add a paydown for principal repaid off schedule since funding. Leave Book past interest and PIK ticked to book each period already paid at what the books accrue: cash interest received on its pay date, PIK added to principal at its end.',
           'Choose Check. What it books lists the purchase, fees, interest, PIK and paydowns in date order, Interest contracts the contracts it writes, and the rail What this will book: Funded, OID, Fees received, Interest received, PIK capitalized, Paid down and Face today.',
           'Choose Book (or Request approval with maker-checker on). The fund\'s books run from the funding day. The loan appears under the fund, and under Facilities in the tree.',
+        ],
+      },
+      {
+        title: 'Write off or reserve interest that came in short or late',
+        steps: [
+          'Choose Workflows in the tree. On the Inbox, an Interest short or Interest unpaid row shows the payment and what is still owed; choose Write off or reserve. Or choose the Write off interest tab.',
+          'Under Interest to write off or reserve choose the Fund, the Position and the day it is Booked on. What the position carries shows its interest receivable and reserve on each basis. Under Payments short or unpaid choose Use on a row to fill in the position and amount.',
+          'Choose the Action: Write off (it will not be collected), Reserve (it may not be) or Release reserve (it was collected after all). Give the Amount and a Reason.',
+          'Choose Check, then Book (or Request approval with maker-checker on). A cash basis books nothing. On the position\'s Activity, the payment reads Written off.',
+        ],
+      },
+      {
+        title: 'Put a position on non-accrual, or take it off',
+        steps: [
+          'Choose Workflows in the tree, then the Non-accrual tab, or choose Consider non-accrual on an Inbox row for a payment unpaid 90 days or more.',
+          'Choose the Fund, the Position and the day it applies From. Choose the Action: Put on non-accrual or Take off non-accrual, and give a Reason.',
+          'Choose Check. Put on shows the unpaid accrued interest it reverses on each basis. Choose Book. From that day the books stop accruing and amortizing, and interest received is taken straight to income.',
+          'Take off non-accrual starts accrual again from the day you give. What was reversed is not put back; it is income when it is paid.',
         ],
       },
       {

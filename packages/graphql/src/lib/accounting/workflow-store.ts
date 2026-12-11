@@ -20,7 +20,8 @@ import { links, loadEntitiesOfDomain, loadEntityStates, numeric, read, text, val
 import { writeGoldenValues, type GoldenListItem } from '../golden-write';
 import { money } from './money';
 import { loadAccountingBooks, loadAccountingFacilities, type AccountingFacilitySummary } from './read';
-import { addDays, DUE_DAYS, workflowInbox, type Receivable } from './workflow-inbox';
+import { addDays, DUE_DAYS, workflowInbox, type PaymentDue, type Receivable } from './workflow-inbox';
+import type { InterestTrueUp } from './true-up';
 import { positionRolls, type RollforwardData } from './rollforward';
 import { CARRY_LINK, ROLLED_BACK_STATUS } from './store';
 import {
@@ -30,6 +31,7 @@ import {
 } from './workflows';
 import { allWorkflowTabs, type WorkflowsView } from './workflow-tabs';
 import { planNewLoan, type NewLoanInput } from './new-loan';
+import { flagOn, NON_ACCRUAL_ATTRIBUTE, planInterestShortfall, planNonAccrual, type InterestShortfallInput, type NonAccrualInput } from './interest-shortfalls';
 import { FLOWS } from '../onboarding/flows';
 import { nodeLayout } from '../onboarding/plan';
 import { loadOnboardingCatalog } from '../onboarding/store';
@@ -157,6 +159,8 @@ export async function loadHoldings(
       const key = `${roll.bookId}|${roll.positionId}`;
       carrying.set(key, [...(carrying.get(key) || []), {
         basis, face: closing('par'), cost: closing('cost'), amortization: atEvent('amortization', 'amortized'), unrealized: closing('unrealized'), interestReceivable: atEvent('interestReceivable', 'accrued'),
+        // The reserve is a credit (negative on the roll-forward), carried as a positive amount held.
+        interestReserve: money(-closing('interestReserve')),
       }]);
     }
   }));
@@ -346,6 +350,20 @@ export async function planWorkflow(supabase: SupabaseClient, workflow: WorkflowI
         positions: new Map(trancheHoldings.map((holding) => [`${holding.bookId}|${holding.securityId}`, { id: holding.positionId, name: holding.positionName }])),
         securityNames: named,
       }, today);
+    }
+    case 'INTEREST_SHORTFALL': {
+      const input = workflow.input as InterestShortfallInput;
+      const holdings = input.bookId ? await loadHoldings(supabase, { bookId: input.bookId }, input.date) : [];
+      return planInterestShortfall(input, holdings.find((holding) => holding.positionId === input.positionId) || null);
+    }
+    case 'NON_ACCRUAL': {
+      const input = workflow.input as NonAccrualInput;
+      const [holdings, flags] = await Promise.all([
+        input.bookId ? loadHoldings(supabase, { bookId: input.bookId }, input.date) : Promise.resolve([] as Holding[]),
+        input.positionId && /^\d{4}-\d{2}-\d{2}$/.test(String(input.date)) ? currentValues(supabase, [input.positionId], NON_ACCRUAL_ATTRIBUTE, input.date) : Promise.resolve(new Map<string, string | null>()),
+      ]);
+      const raw = flags.get(input.positionId) ?? null;
+      return planNonAccrual(input, holdings.find((holding) => holding.positionId === input.positionId) || null, { on: flagOn(raw), raw });
     }
     default:
       throw new Error('There is no such workflow.');
@@ -769,10 +787,10 @@ export async function loadWorkflowsView(supabase: SupabaseClient, date: string, 
   const rollWindow = { from: window?.from || fallback.from, to: window?.to || fallback.to };
   const [choices, batches, settings] = await Promise.all([loadWorkflowChoices(supabase, date, rollWindow), loadWorkflowBatches(supabase), loadApprovalSettings(supabase)]);
   const { summaries, allFacilities, contracts, ...picked } = choices;
-  const receivables = await loadReceivables(supabase, allFacilities, date);
+  const [receivables, paymentsDue] = await Promise.all([loadReceivables(supabase, allFacilities, date), loadPaymentsDue(supabase, allFacilities, date, new Map(summaries.map((book) => [book.bookId, book.bookName])))]);
   const inbox = workflowInbox({
     date, books: summaries, facilities: allFacilities.filter((facility) => !facility.outsideScope), contracts,
-    rolls: rollCandidates(contracts, { from: fallback.from, to: addDays(date, DUE_DAYS) }), receivables, batches,
+    rolls: rollCandidates(contracts, { from: fallback.from, to: addDays(date, DUE_DAYS) }), receivables, paymentsDue, batches,
     approvalRequired: settings.approval.some((row) => row.approvalRequired),
   });
   const locks = summaries.filter((book) => book.mode !== 'REPORTING_ONLY').map((book) => ({
@@ -810,6 +828,45 @@ async function loadReceivables(supabase: SupabaseClient, facilities: readonly Ac
     }
   }));
   // The engine's first basis leads: GAAP before the rest.
+  return out.sort((a, b) => Number(b.basis === 'GAAP') - Number(a.basis === 'GAAP') || a.basis.localeCompare(b.basis));
+}
+
+/** Positions per accounting_activity call: it takes at most 200. */
+const ACTIVITY_CHUNK = 200;
+
+/**
+ * Payments whose day has passed by the As Of day with less cash than was accrued for them: the true-ups of
+ * each book's last run on each engine basis, short or unpaid. What the Inbox reads for interest short or unpaid.
+ */
+async function loadPaymentsDue(supabase: SupabaseClient, facilities: readonly AccountingFacilitySummary[], date: string, bookNames: ReadonlyMap<string, string>): Promise<PaymentDue[]> {
+  const rows = facilities.filter((facility) => !facility.outsideScope).flatMap((facility) => facility.holders.map((holder) => ({ ...holder, securityName: facility.name })));
+  if (!rows.length) return [];
+  const out: PaymentDue[] = [];
+  const bases = [...new Set(rows.map((row) => row.basis))];
+  await Promise.all(bases.map(async (basis) => {
+    const positionIds = [...new Set(rows.filter((row) => row.basis === basis).map((row) => row.positionId))];
+    const chunks: string[][] = [];
+    for (let i = 0; i < positionIds.length; i += ACTIVITY_CHUNK) chunks.push(positionIds.slice(i, i + ACTIVITY_CHUNK));
+    await Promise.all(chunks.map(async (chunk) => {
+      let data: { trueUps?: Array<InterestTrueUp & { bookId: string }> };
+      try {
+        data = await rpc(supabase, 'accounting_activity', { p_basis_code: basis, p_from: date, p_to: date, p_book_id: null, p_position_ids: chunk });
+      } catch {
+        return;
+      }
+      for (const trueUp of data.trueUps || []) {
+        if (trueUp.status !== 'SHORT' && trueUp.status !== 'UNPAID') continue;
+        if (!trueUp.payDate || trueUp.payDate > date) continue;
+        const held = rows.find((row) => row.positionId === trueUp.positionId && row.bookId === trueUp.bookId && row.basis === basis);
+        if (!held) continue;
+        out.push({
+          bookId: trueUp.bookId, bookName: bookNames.get(trueUp.bookId) || trueUp.bookId, positionId: trueUp.positionId, positionName: held.securityName,
+          securityName: held.securityName, basis, payDate: trueUp.payDate, accrued: money(trueUp.accrued), received: money(trueUp.received),
+          owed: money(-trueUp.difference), status: trueUp.status,
+        });
+      }
+    }));
+  }));
   return out.sort((a, b) => Number(b.basis === 'GAAP') - Number(a.basis === 'GAAP') || a.basis.localeCompare(b.basis));
 }
 

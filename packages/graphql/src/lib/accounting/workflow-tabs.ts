@@ -10,7 +10,7 @@ import type { WorkflowApproval, WorkflowApprover, WorkflowBatch } from './workfl
 import { WORKFLOW_LABELS, type BatchKind, type RollCandidate, type WorkflowKind, type WorkflowPlan } from './workflows';
 
 export type WorkflowItem = 'INBOX' | WorkflowKind | 'BATCHES';
-export const WORKFLOW_ITEMS: WorkflowItem[] = ['INBOX', 'NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'BATCHES'];
+export const WORKFLOW_ITEMS: WorkflowItem[] = ['INBOX', 'NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'INTEREST_SHORTFALL', 'NON_ACCRUAL', 'BATCHES'];
 export const WORKFLOW_ITEM_LABELS: Record<WorkflowItem, string> = {
   INBOX: 'Inbox',
   NEW_LOAN: WORKFLOW_LABELS.NEW_LOAN,
@@ -18,6 +18,8 @@ export const WORKFLOW_ITEM_LABELS: Record<WorkflowItem, string> = {
   CONTRACT_ROLL: WORKFLOW_LABELS.CONTRACT_ROLL,
   CROSS_TRANSFER: WORKFLOW_LABELS.CROSS_TRANSFER,
   RESTRUCTURING: WORKFLOW_LABELS.RESTRUCTURING,
+  INTEREST_SHORTFALL: WORKFLOW_LABELS.INTEREST_SHORTFALL,
+  NON_ACCRUAL: WORKFLOW_LABELS.NON_ACCRUAL,
   BATCHES: 'History',
 };
 /** What each tab says under the Workflows title. */
@@ -28,11 +30,13 @@ export const WORKFLOW_ITEM_SUBTITLES: Record<WorkflowItem, string> = {
   CONTRACT_ROLL: 'Reset floating contracts as their periods end, across every book that holds them.',
   CROSS_TRANSFER: 'Move face between funds with its carrying value, accrued interest and lot history handled together.',
   RESTRUCTURING: 'Replace a note with new tranches, carrying cost, mark, accrued interest and lot history.',
+  INTEREST_SHORTFALL: 'Write off or reserve interest accrued and not paid when a payment comes in short or late, or release a reserve.',
+  NON_ACCRUAL: 'Put a position on non-accrual from a day, reversing unpaid accrued interest, or take it off.',
   BATCHES: 'Every booking from every workflow, who booked it, and what a rollback reversed.',
 };
 /** The tab's key in the URL (?workflow=). Booked batches was the History tab's old key. */
 export const WORKFLOW_SLUGS: Record<WorkflowItem, string> = {
-  INBOX: 'inbox', NEW_LOAN: 'loan', GLOBAL_PAYDOWN: 'paydown', CONTRACT_ROLL: 'roll', CROSS_TRANSFER: 'transfer', RESTRUCTURING: 'restructure', BATCHES: 'history',
+  INBOX: 'inbox', NEW_LOAN: 'loan', GLOBAL_PAYDOWN: 'paydown', CONTRACT_ROLL: 'roll', CROSS_TRANSFER: 'transfer', RESTRUCTURING: 'restructure', INTEREST_SHORTFALL: 'writeoff', NON_ACCRUAL: 'nonaccrual', BATCHES: 'history',
 };
 export const workflowOfSlug = (slug: string | null): WorkflowItem | null => (slug === 'batches' ? 'BATCHES' : WORKFLOW_ITEMS.find((item) => WORKFLOW_SLUGS[item] === slug) || null);
 
@@ -90,6 +94,14 @@ const WHAT: Record<WorkflowKind, { purpose: string; howToRead: string }> = {
     purpose: 'A note restructured into one or more tranches: the old holding goes out and the tranches come in, in every fund that holds it, carried over at carrying value or exchanged at fair value.',
     howToRead: "Carried over, each basis splits the old note's carrying value over the tranches by new face, with no gain, and the lots keep their trade dates. At fair value, the old note is sold at what the tranches are worth (face times price), the difference from its carrying value is realized, and the tranches open at fair value; the sale and the purchases settle through clearing, not cash. A tranche with Facility left blank is created from the old note's terms and contract, with its own pricing. Price is fair value in percent of face.",
   },
+  INTEREST_SHORTFALL: {
+    purpose: 'Interest accrued and not paid on one position, taken out of income: written off (it will not be collected), reserved (it may not be), or a reserve released (it was collected after all).',
+    howToRead: "Write off posts Dr Interest income, Cr Interest receivable (1100): the receivable goes and the payment's true-up reads Written off. Reserve posts Dr Interest income, Cr Reserve for uncollectible interest (1105): the receivable stays, net of the reserve, until it is paid or written off. Release reverses a reserve back to income. Only bases that accrue book it; a cash basis never took the interest in, so it books nothing. Amount is in the position's currency; the receivable and reserve shown are each basis's at the start of the day. Each is a cash flow that moves no cash, dated on the day, so As Of and Known read it like any other.",
+  },
+  NON_ACCRUAL: {
+    purpose: "A position put on non-accrual from a day, or taken off: its Non-Accrual Status Flag, dated, so the books read it as of each day.",
+    howToRead: "On: from the day, the engine stops accruing interest and PIK and stops amortizing; on that day it reverses the interest and PIK accrued and not yet paid (Dr Interest income, Cr Interest receivable), and interest received while on non-accrual is taken straight to income (Dr Cash, Cr Interest income). Off: accrual and amortization start again from the day; what was reversed is not put back. Accrued interest shown is each basis's at the start of the day. The flag is written with a valid-from day, so an As Of before it reads the position accruing, and a Known before the booking reads it as it was.",
+  },
 };
 
 /** What each step of a workflow says, added to the workflow's own purpose. */
@@ -113,8 +125,8 @@ export const WORKFLOW_STEP_INFO: Record<WorkflowStep, { purpose: string; howToRe
 };
 
 const INBOX_INFO = {
-  purpose: 'What needs doing before a workflow is booked, and what has been booked: rolls due in 30 days, positions and facilities to review first, the books in scope, the workflows to start and the latest bookings.',
-  howToRead: 'Awaiting your approval: a booking someone sent for approval that you can approve. Sent back: your draft an approver returned with a reason. Roll due: a floating contract ends within 30 days with no contract after it (Roll overdue: it has ended). Negative accrual: a position\'s interest receivable is below nil at the end of the As Of day on a basis, so a payment landed before its accrual. Overlapping terms: two live contracts in one currency on a facility cover the same days; the engine reads the later from its start. Flags: items the books\' last run flagged, by book. Drafts counts your own drafts; Awaiting approval counts every booking waiting for a second person. Booked and standing counts bookings not rolled back.',
+  purpose: 'What needs doing before a workflow is booked, and what has been booked: rolls due in 30 days, interest payments short or unpaid, positions and facilities to review first, the books in scope, the workflows to start and the latest bookings.',
+  howToRead: 'Awaiting your approval: a booking someone sent for approval that you can approve. Sent back: your draft an approver returned with a reason. Roll due: a floating contract ends within 30 days with no contract after it (Roll overdue: it has ended). Interest short: a payment day has passed and less came in than the books accrued for it; Interest unpaid: nothing came in. The amount is what is still owed, from the books\' last run on the first basis that accrues, and the next step is to write it off or reserve it, or, unpaid 90 days or more, to consider non-accrual. Negative accrual: a position\'s interest receivable is below nil at the end of the As Of day on a basis, so a payment landed before its accrual. Overlapping terms: two live contracts in one currency on a facility cover the same days; the engine reads the later from its start. Flags: items the books\' last run flagged, by book. Drafts counts your own drafts; Awaiting approval counts every booking waiting for a second person. Booked and standing counts bookings not rolled back.',
 };
 const HISTORY_INFO = {
   purpose: 'Every booking from every workflow, and every transaction rolled back on its own: who booked it, its status, and what a rollback reversed, with the rollback rules.',
@@ -184,6 +196,7 @@ export function previewOf(plan: WorkflowPlan) {
         basis,
         face: sum((row) => row.face), cost: sum((row) => row.cost), amortization: sum((row) => row.amortization),
         unrealized: sum((row) => row.unrealized), accruedInterest: sum((row) => row.accruedInterest), proceeds: sum((row) => row.proceeds), gain: sum((row) => row.gain),
+        income: sum((row) => row.income ?? 0),
       };
     }),
     writes: {
@@ -279,6 +292,13 @@ export function checksOf(plan: WorkflowPlan, view: WorkflowsView): WorkflowCheck
     const held = plan.legs.reduce((sum, leg) => sum + (leg.face ?? 0), 0);
     if (amount && held) out.push({ level: 'ok', text: `${shownMoney(amount)} is within the ${shownMoney(Math.abs(held))} face the books hold before it.` });
   }
+  if (plan.kind === 'INTEREST_SHORTFALL' && !plan.blocking.length) {
+    const action = (plan.params as { action?: string }).action;
+    out.push({ level: 'ok', text: action === 'RELEASE' ? 'The release is within the reserve each basis holds.' : 'The amount is within the interest receivable each accruing basis carries.' });
+  }
+  if (plan.kind === 'NON_ACCRUAL' && !plan.blocking.length) {
+    out.push({ level: 'ok', text: `The flag is dated ${day}: As Of before it reads the position accruing, and the next run re-works every day from ${day}.` });
+  }
   const order: Record<CheckLevel, number> = { stop: 0, warn: 1, ok: 2 };
   return out.sort((a, b) => order[a.level] - order[b.level]);
 }
@@ -306,6 +326,7 @@ export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
       faceNow: money((funded.face ?? 0) + loanIn(['PIK']) - loanIn(['PREPAYMENT', 'PAYDOWN'])),
     } : null,
     contractsRolled: plan.kind === 'CONTRACT_ROLL' ? plan.contracts.length : null,
+    incomeByBasis: plan.kind === 'INTEREST_SHORTFALL' || plan.kind === 'NON_ACCRUAL' ? bases.map((basis) => ({ basis, income: sumOn(basis, (effect) => effect.income ?? 0), accruedInterest: sumOn(basis, (effect) => effect.accruedInterest) })) : null,
     cashFlows: plan.flows.length,
     newRecords: plan.positions.length + plan.securities.length,
     contracts: plan.contracts.length,
@@ -321,8 +342,8 @@ export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
 /** Impact by basis: each effect's total on each basis, and where the bases differ, by how much. */
 export function impactOf(plan: WorkflowPlan) {
   const preview = previewOf(plan);
-  const keys = ['face', 'cost', 'amortization', 'unrealized', 'accruedInterest', 'proceeds', 'gain'] as const;
-  const labels: Record<(typeof keys)[number], string> = { face: 'Face', cost: 'Cost', amortization: 'Amortization', unrealized: 'Unrealized', accruedInterest: 'Accrued interest', proceeds: 'Proceeds', gain: 'Realized gain' };
+  const keys = ['face', 'cost', 'amortization', 'unrealized', 'accruedInterest', 'proceeds', 'gain', 'income'] as const;
+  const labels: Record<(typeof keys)[number], string> = { face: 'Face', cost: 'Cost', amortization: 'Amortization', unrealized: 'Unrealized', accruedInterest: 'Accrued interest', proceeds: 'Proceeds', gain: 'Realized gain', income: 'Interest income' };
   return keys.map((key) => {
     const byBasis = Object.fromEntries(preview.totals.map((row) => [row.basis, row[key]]));
     const values = preview.totals.map((row) => row[key]);
@@ -388,6 +409,14 @@ function setupData(view: WorkflowsView, kind: WorkflowKind): TabData {
       return { date: view.date, facilities: view.facilities };
     case 'CONTRACT_ROLL':
       return { date: view.date, window: view.window, upForRoll: view.rolls };
+    case 'INTEREST_SHORTFALL':
+    case 'NON_ACCRUAL':
+      return {
+        date: view.date,
+        funds: view.books.map((book) => ({ fund: book.bookName, bases: book.bases, lockedThrough: book.lockedThrough })),
+        paymentsOwed: view.inbox.attention.filter((row: InboxSignal) => row.signal === 'INTEREST_SHORT' || row.signal === 'INTEREST_UNPAID')
+          .map((row) => ({ position: row.subject, status: row.label, why: row.why, due: row.due, owed: row.amount, next: row.next.label })),
+      };
     case 'CROSS_TRANSFER':
       return { date: view.date, funds: view.books, positionsToReview: view.inbox.attention.filter((row: InboxSignal) => row.signal === 'NEGATIVE_ACCRUAL').map((row) => ({ position: row.subject, why: row.why })) };
     default:
