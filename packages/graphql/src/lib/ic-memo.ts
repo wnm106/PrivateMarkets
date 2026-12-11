@@ -297,3 +297,69 @@ export async function loadIcMemo(
     })),
   };
 }
+
+/** The committee's standing on a deal: the memo's status and each member's vote. */
+export interface IcStanding {
+  memoStatus: string;
+  votes: Array<{ id: string; member: string; decision: string; decidedOn: string }>;
+  approved: number;
+  declined: number;
+  pending: number;
+  abstained: number;
+  /** True when the memo is Approved, or every vote is in with at least one approval and none declined. */
+  clear: boolean;
+  /** One sentence on the standing, for the stage control's warning and the assistant. */
+  summary: string;
+}
+
+/** Works out the committee's standing from the memo status and the votes. */
+export function icStanding(memoStatus: string, votes: IcStanding['votes']): IcStanding {
+  const status = (memoStatus || 'DRAFT').toUpperCase();
+  const count = (decision: string) => votes.filter((vote) => vote.decision.toUpperCase() === decision).length;
+  const approved = count('APPROVED');
+  const declined = count('DECLINED');
+  const abstained = count('ABSTAINED');
+  const pending = votes.length - approved - declined - abstained;
+  const memoApproved = status === 'APPROVED';
+  const votesClear = votes.length > 0 && approved > 0 && declined === 0 && pending === 0;
+  const clear = memoApproved || votesClear;
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+  const tally = votes.length
+    ? `${plural(approved, 'approval')}, ${plural(declined, 'decline')}, ${pending} pending${abstained ? `, ${abstained} abstained` : ''}`
+    : 'no committee votes recorded';
+  const memo = `The IC memo is ${status.charAt(0)}${status.slice(1).toLowerCase()}`;
+  const summary = clear
+    ? `${memo}; ${tally}. The committee has approved the deal.`
+    : `${memo}; ${tally}. The committee has not approved the deal.`;
+  return { memoStatus: status, votes, approved, declined, pending, abstained, clear, summary };
+}
+
+/**
+ * The committee's standing on a deal as of a date and as known at a knowledge instant: only the
+ * memo status and the votes, read the way the IC memo reads them.
+ */
+export async function loadIcStanding(
+  supabase: SupabaseClient,
+  dealId: string,
+  asOfInput: string | null | undefined,
+  knowledgeInput?: string | null,
+): Promise<IcStanding> {
+  const asOf = asOfDate(asOfInput);
+  const knowledge = knowledgeInstant(knowledgeInput);
+  const all = await attributeDefs(supabase);
+  const defs = new Map([...all].filter(([code]) => code === 'DEAL_MEMO_STATUS' || code.startsWith('APPROVAL_')));
+  const approvals = await linked(supabase, 'APPROVAL_DEAL', [dealId], knowledge);
+  const values = await valuesFor(supabase, [dealId, ...approvals.map((row) => row.id)], defs, asOf, knowledge);
+  const value = (id: string, code: string) => read(values, id, defs, code);
+  const votes = approvals
+    .map((row) => ({
+      id: row.id,
+      member: text(value(row.id, 'APPROVAL_MEMBER')) || row.name,
+      decision: text(value(row.id, 'APPROVAL_DECISION')) || 'PENDING',
+      decidedOn: text(value(row.id, 'APPROVAL_DATE')),
+      sortOrder: numeric(value(row.id, 'APPROVAL_ORDER')) ?? 0,
+    }))
+    .sort(byOrder)
+    .map(({ sortOrder: _order, ...vote }) => vote);
+  return icStanding(text(value(dealId, 'DEAL_MEMO_STATUS')) || 'DRAFT', votes);
+}

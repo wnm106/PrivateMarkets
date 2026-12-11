@@ -29,6 +29,7 @@ import { DEAL_CONDITIONAL_PANEL_KEYS, DEAL_PANEL_KEYS, mountedPanel, shownPages,
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { attrBind, InspectValue, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { Bound, Derived, type Derivation } from '@/components/detail/DerivedValue';
+import { dealStageSnapshot, useDealStage, useDealStageControl } from './DealStageControl';
 import { certifyBlockedBy, type Figures } from '@/lib/certification';
 import { CertifiedBanner, ReopenButton, SurfaceDatesProvider, useCertification } from '@/components/certification/CertificationScope';
 
@@ -109,15 +110,6 @@ const REASONS = [
 
 const RE_KEYS: ReadonlySet<string> = new Set(RE_PANEL_KEYS);
 
-const STAGES = ['ORIGINATION', 'DILIGENCE', 'COMMITTEE', 'ALLOCATION', 'CLOSING', 'CLOSED'];
-const STAGE_LABEL: Record<string, string> = {
-  ORIGINATION: 'Origination',
-  DILIGENCE: 'Diligence',
-  COMMITTEE: 'IC approved',
-  ALLOCATION: 'Allocation',
-  CLOSING: 'Closing',
-  CLOSED: 'Funded',
-};
 const STRATEGY_LABEL: Record<string, string> = {
   DIRECT_LENDING: 'Direct Lending',
   OPPORTUNISTIC_CREDIT: 'Opportunistic Credit',
@@ -603,7 +595,6 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   };
   const facility = preview?.facilitySize || 0;
   const blended = facility ? tranches.reduce((total, tranche) => total + tranche.size * (holds[tranche.id] ?? tranche.holdPct), 0) / facility : 0;
-  const stageIndex = STAGES.indexOf(preview?.stage || '');
   const selectedRow = preview?.rows.find((row) => row.fundId === selected) || null;
 
   // Changing a hold is a request to recompute, so the saved amounts stop pinning the grid.
@@ -647,6 +638,24 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     collateral: 'Collateral',
     borrowingBase: 'Borrowing base',
   } as Record<string, string>)[tab] || (RE_KEYS.has(tab) ? RE_TAB_INFO[tab as ReTabKey].label : tab);
+  // The stage is read on its own, at As Of and as known at Known, and again when the board's stage changes.
+  const dealStage = useDealStage(dealId, asOfDate, knowledgeDate, preview?.stage);
+  const stageControl = useDealStageControl({
+    dealId,
+    dealName: title,
+    asOfDate,
+    knowledgeDate,
+    pinned: scope.pinned,
+    reading: dealStage.reading,
+    loadError: dealStage.error,
+    onMoved: (message, bookingError) => {
+      setNotice(message);
+      setError(bookingError || null);
+      setScoreVersion((version) => version + 1);
+      void load(null);
+      void dealStage.reload();
+    },
+  });
   usePublishViewContext({
     activity: 'viewing',
     kind: 'deal',
@@ -658,6 +667,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     snapshot: {
       tab: tabLabel,
       stage: preview?.stage || null,
+      stageDetail: dealStageSnapshot(dealStage.reading),
       strategy: strategyName || preview?.strategy || null,
       description: preview?.description || null,
       borrower: preview?.borrower || null,
@@ -777,12 +787,15 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     <div className="da">
       <header className="da-ribbon">
         <div className="da-title">
-          <span className="da-chip"><InspectValue bind={dealBind('DEAL_STAGE', 'Stage')} value={preview?.stage}>{STAGE_LABEL[preview?.stage || ''] || preview?.stage || 'Deal'}</InspectValue></span>
+          <div className="dstage">
+            {stageControl.chip}
+            {stageControl.panel}
+          </div>
           <h1><Link href={recordViewHref('DEAL', dealId)}>{title}</Link></h1>
           <p>
             <EditableValue label="Description" kind="text" bind={dealBind('DEAL_DESCRIPTION', 'Description')} value={preview?.description || ''} onSave={(value) => saveAttribute('DEAL_DESCRIPTION', value)} />
           </p>
-          <span className="da-track">{STAGES.map((stage, index) => <i key={stage} className={index <= stageIndex ? 'on' : ''} />)}</span>
+          {stageControl.track}
         </div>
         <div className="da-facts">
           <div className="da-fact big"><span>Total facility</span><strong><InspectValue bind={dealBind('DEAL_FACILITY_SIZE', 'Facility Size')} value={facility}>{millions(facility)}</InspectValue></strong></div>

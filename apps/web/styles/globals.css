@@ -12766,6 +12766,50 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-track { display: flex; gap: 3px; margin-top: 10px; }
 .da-track i { width: 22px; height: 5px; border-radius: 2px; background: var(--line); }
 .da-track i.on { background: #0b5d73; }
+.dstage { position: relative; display: inline-block; }
+.dstage-open { font: inherit; cursor: pointer; }
+button.da-chip { border: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+button.da-chip:hover, button.da-chip[aria-expanded="true"] { background: #cce5ec; }
+.dstage-caret { font-size: 12px; line-height: 1; }
+button.da-track { border: 0; background: none; padding: 4px 0; }
+button.da-track:hover i:not(.on) { background: var(--line-strong); }
+.dstage-pop { position: fixed; z-index: 60; width: 380px; max-height: 640px; overflow: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); font-size: 13px; color: var(--ink); }
+.dstage-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 16px; }
+.dstage-head b { display: block; font-size: 14px; }
+.dstage-head small { display: block; color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+.dstage-pop > section { padding: 12px 16px; border-top: 1px solid var(--line-strong); }
+.dstage-pop > section > h4:first-child { margin: -12px -16px 10px; padding: 8px 16px 8px 13px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.dstage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.dstage-opt { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.dstage-opt span { flex: 1; font-weight: 600; }
+.dstage-opt em { font-style: normal; font-size: 12px; color: var(--ink-2); }
+.dstage-opt em.warn { color: #9a5b00; }
+.dstage-opt:hover:not(:disabled) { border-color: #0b5d73; }
+.dstage-opt.on { border-color: #0b5d73; background: #e0eff3; }
+.dstage-opt.current { background: var(--bg-alt); cursor: default; }
+.dstage-opt.current em { color: #0b5d73; font-weight: 600; }
+.dstage-opt.off-path { margin-top: 6px; }
+.dstage-opt:disabled:not(.current) { opacity: 0.6; cursor: not-allowed; }
+.dstage-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-alt); }
+.dstage-confirm p { margin: 0 0 6px; }
+.dstage-warn { padding: 6px 8px; border-left: 3px solid #d08a00; background: #fff6e0; color: #6b4300; }
+.dstage-reason { display: grid; gap: 4px; margin-top: 6px; }
+.dstage-reason span { font-size: 12px; color: var(--ink-2); }
+.dstage-reason input { width: 100%; font: inherit; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 4px; }
+.dstage-actions { display: flex; gap: 6px; margin-top: 8px; }
+.dstage-note { margin: 0 16px 10px; font-size: 12px; color: var(--ink-2); }
+.dstage-pop > section .dstage-note { margin: 0 0 8px; }
+.dstage-note.bad { color: #b42318; }
+.dstage-ic { margin: 0; }
+.dstage-ic .ok { color: #0b6b3a; font-weight: 600; }
+.dstage-ic .warn { color: #9a5b00; font-weight: 600; }
+.dstage-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dstage-hist li { padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.dstage-hist li:first-child { border-left-color: #0b5d73; }
+.dstage-hrow { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dstage-dates { color: var(--ink-2); font-size: 12px; }
+.dstage-hist small { display: block; color: var(--ink-2); font-size: 12px; }
+.dstage-hist small.dstage-why { color: var(--ink); font-style: italic; }
 .da-facts { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); flex: 1; }
 .da-facts.five { grid-template-columns: repeat(5, minmax(110px, 1fr)); }
 .da-facts.six { grid-template-columns: repeat(6, minmax(96px, 1fr)); }
