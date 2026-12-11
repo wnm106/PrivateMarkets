@@ -254,6 +254,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The fund's full NAV statement on the Statements tab: the Reconciliation page's, administrator against ours.
+    name: 'accounting nav statement',
+    question: 'In Accounting, on the full NAV statement of Halyard Senior Credit Fund II, what are net assets per the administrator and per our own figures, and which lines show a variance?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position's stories in the facility's arc: what changes its numbers, its accrual terms and its ledger.
     name: 'accounting position stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine position, what is it accruing on, and does its trial balance tie?',

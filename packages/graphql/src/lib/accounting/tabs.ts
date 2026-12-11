@@ -6,6 +6,7 @@
  */
 
 import { bookStatements } from './statements';
+import { navStatementStory, type NavStatementRead } from './nav-statement';
 import { priorPeriodStory, type PriorPeriodRead } from './prior-period';
 import { manualJournalsStory, type ManualJournalsRead } from './manual-journals';
 import { fundBookStory, type AdminBookRead } from './fund-book';
@@ -162,9 +163,9 @@ export const ACCOUNTING_TAB_INFO = {
   statements: {
     label: 'Statements',
     purpose:
-      "The book's statement suite for the period, each ready to download: the statement of assets and liabilities (each asset and liability account at the end day and the day before the period, with net assets), the statement of operations (what each income and expense account moved in the period, and the net increase from operations), the statement of changes in net assets (opening, operations, capital and other movements, closing) and the schedule of investments (each position held with par, amortized cost, fair value and its share of net assets). standing says whether the period is closed, locked or still open.",
+      "The book's statement suite for the period, each ready to download: the statement of assets and liabilities (each asset and liability account at the end day and the day before the period, with net assets), the statement of operations (what each income and expense account moved in the period, and the net increase from operations), the statement of changes in net assets (opening, operations, capital and other movements, closing) and the schedule of investments (each position held with par, amortized cost, fair value and its share of net assets). standing says whether the period is closed, locked or still open. navStatement is the fund's full NAV statement, the one on the Reconciliation page: for the fund's close period that the As Of falls in, each line of its statements of assets and liabilities, operations, changes in net assets and cash flows with the fund administrator's figure, our own, the variance and the change from the prior period; it carries management fees, fund expenses and investor capital, which the investment book's statements do not.",
     howToRead:
-      "Each statement is rows of amounts under its columns; a total row adds the lines above it. Liabilities and income are shown as positive amounts, expenses as positive amounts taken off. Net assets is total assets less total liabilities and ties to the trial balance on Ledger. Capital and other movements is what moved net assets that no income or expense account explains. These are the investment book's statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund's NAV. Closed means the end day is in a certified month; Locked means its days are posted but the month is not certified; Open means days after the lock can still move on the next run. Set Known in the top bar to a close's time to read the statements as they were closed.",
+      "Each statement is rows of amounts under its columns; a total row adds the lines above it. Liabilities and income are shown as positive amounts, expenses as positive amounts taken off. Net assets is total assets less total liabilities and ties to the trial balance on Ledger. Capital and other movements is what moved net assets that no income or expense account explains. These are the investment book's statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund's NAV. Closed means the end day is in a certified month; Locked means its days are posted but the month is not certified; Open means days after the lock can still move on the next run. Set Known in the top bar to a close's time to read the statements as they were closed. In navStatement, administrator is the fund administrator's figure and internal is ours for the same line, both at periodEnd; variance is administrator less internal where both are on file, and varianceFlagged marks one past the fund's tolerance. prior is the administrator's figure at comparedWith (the prior period end) and change is administrator less prior; drift marks a change past the drift threshold that nothing explains. Amounts are dollars, except a line whose unit is SHARES (a share count) or PER_SHARE (dollars a share). A HEADER or NOTE line carries no amounts. The period follows the fund's close calendar, not the From day. available false gives the reason there is no NAV statement (no close calendar on the fund, say).",
   },
   fund: {
     label: 'Fund',
@@ -281,6 +282,11 @@ export interface AccountingBookView {
   consolidation?: ConsolidationRead | null;
   /** The general ledger feed: external ledgers, what waits for each and the batches built (accounting_gl_feed). Null on a database without it. */
   glFeed?: GlFeedRead | null;
+  /**
+   * The fund's full NAV statement for the close period the As Of falls in, as the Reconciliation page
+   * reads it (nav-statement.ts). Read apart from the book, so undefined until it arrives.
+   */
+  navStatement?: NavStatementRead | null;
 }
 
 /** accounting_restated: the days the latest run moved the P&L of, and the backdated events since the run before. */
@@ -1018,13 +1024,17 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
     statements: {
       ...ACCOUNTING_TAB_INFO.statements,
       data: view && parts.trialBalance.data && parts.overview.data && s
-        ? bookStatements({
-            book: view.bookName, basis: view.basis, from: view.from, to: view.to,
-            accounts: parts.trialBalance.data.accounts,
-            portfolio: s.overview.portfolio,
-            lockedThrough: view.lockedThrough,
-            closedThrough: periodCloseStory(view.periods)?.closedThrough ?? null,
-          })
+        ? {
+            ...bookStatements({
+              book: view.bookName, basis: view.basis, from: view.from, to: view.to,
+              accounts: parts.trialBalance.data.accounts,
+              portfolio: s.overview.portfolio,
+              lockedThrough: view.lockedThrough,
+              closedThrough: periodCloseStory(view.periods)?.closedThrough ?? null,
+            }),
+            // Null until the fund's NAV statement is read (it is read apart from the book).
+            navStatement: navStatementStory(view.navStatement),
+          }
         : null,
     },
     fund: { ...ACCOUNTING_TAB_INFO.fund, data: s ? fundTabData(view, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing })), s.overview.balanceSheet) : null },

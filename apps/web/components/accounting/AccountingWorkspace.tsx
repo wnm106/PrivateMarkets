@@ -12,6 +12,7 @@ import {
   loadAccountingFacility,
   loadAccountingPosition,
   loadAccountingSetup,
+  loadBookNavStatement,
   loadAccountingWorkflows,
   loadFunds,
   previewAccountingWorkflow,
@@ -29,6 +30,7 @@ import {
   type SetupTabs,
   type WorkflowsView,
 } from '@/lib/accounting';
+import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
 import { RollBackTransaction, WorkflowsPanel, type PlannedWorkflow } from './WorkflowViews';
 import {
   stepOf,
@@ -82,7 +84,8 @@ import {
 
 /**
  * The Accounting page: a tree of the books the client has set up, each book's
- * positions under it and each position's tax lots under that, the facilities
+ * positions under it (the tree stops at positions: a tax lot opens from the
+ * position's Tax lots table), the facilities
  * they hang off, and the client's setup, beside the chosen thing's views.
  * A book: Today, Positions, Roll-forward, Transactions, Daily P&L, Trial
  * balance (with an account's ledger), Journal, Tax lots, Coverage. A position
@@ -226,6 +229,15 @@ export function AccountingWorkspace() {
     setBookError('');
     void loadOne();
   }, [loadOne]);
+  // The fund's full NAV statement (the Reconciliation page's) is read apart from the book, so the book shows first.
+  const [navStatement, setNavStatement] = useState<NavStatementRead | null>(null);
+  useEffect(() => {
+    setNavStatement(null);
+    if (!bookId) return;
+    let live = true;
+    void loadBookNavStatement(bookId, dates).then((read) => { if (live) setNavStatement(read); });
+    return () => { live = false; };
+  }, [bookId, dates, askAgain]);
 
   const loadPosition = useCallback(async () => {
     if (!bookId || !chosenBasis || !positionId || facilityId) return;
@@ -522,7 +534,9 @@ export function AccountingWorkspace() {
   const chosenLot = lotId ? positionLots.find((lot) => lot.id === lotId) || null : null;
   const lotView = useMemo(() => (lotId && positionView ? lotTabs(positionView.view, lotId) : lotTabs(null, null)), [lotId, positionView]);
   // The Trial balance tab with an account's ledger open is built here, from the same view, by the same builder.
-  const bookTabs = useMemo(() => (view && account ? accountingTabs(view, { account }) : tabs), [view, tabs, account]);
+  // So is the book with its NAV statement once that is read: the same builder read_surface uses.
+  const bookView = useMemo(() => (view && navStatement ? { ...view, navStatement } : view), [view, navStatement]);
+  const bookTabs = useMemo(() => (bookView && (account || navStatement) ? accountingTabs(bookView, account ? { account } : {}) : tabs), [bookView, tabs, account, navStatement]);
   const positionShown = useMemo(() => (positionView && account ? positionTabs(positionView.view, { account }) : positionView?.tabs || null), [positionView, account]);
   const facilityOverview = (facilityView?.tabs.overview.data || null) as NonNullable<FacilityTabs['overview']['data']> | null;
   // Opened on: the first lot's trade date, kept once read so Since opening stays chosen while the period loads.
@@ -700,8 +714,8 @@ export function AccountingWorkspace() {
                         {open && bookPositions.length > 0 && (
                           <ul role="group" aria-label={`Positions in ${row.bookName}`}>
                             {bookPositions.map((position) => {
-                              const open = position.id === positionId;
-                              const on = open && !lotId;
+                              // A tax lot is not in the tree: its position stays chosen while the lot is open.
+                              const on = position.id === positionId;
                               return (
                                 <li key={position.id} role="treeitem" aria-selected={on}>
                                   <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 40 + indent }}>
@@ -710,23 +724,6 @@ export function AccountingWorkspace() {
                                       {position.detail && <span className="acct-held">{position.detail}</span>}
                                     </button>
                                   </div>
-                                  {open && positionLots.length > 0 && (
-                                    <ul role="group" aria-label={`Tax lots of ${position.name}`}>
-                                      {positionLots.map((lot) => {
-                                        const picked = lot.id === lotId;
-                                        return (
-                                          <li key={lot.id} role="treeitem" aria-selected={picked}>
-                                            <div className={`resp-node${picked ? ' is-selected' : ''}`} style={{ paddingLeft: 56 + indent }}>
-                                              <button type="button" className="resp-pick" aria-current={picked ? 'true' : undefined} onClick={() => chooseLot(row.bookId, position.id, lot.id)}>
-                                                <span className="resp-node-name">{lotLabel(lot)}</span>
-                                                <span className="resp-scope">{Number(lot.face) > 0 ? <Fig name={`${lotLabel(lot)}, face held`} rows={[{ label: 'Original face', value: formatMoney(Number(lot.originalFace)) }, { label: 'PIK capitalized less relieved', value: formatMoney(Number(lot.face) - Number(lot.originalFace)) }, { label: '= Face held', value: formatMoney(Number(lot.face)) }]} value={Number(lot.face)} formula="Face the lot holds now: its original face plus PIK capitalized, less every relief (accounting.lots)." /> : 'Closed'}</span>
-                                              </button>
-                                            </div>
-                                          </li>
-                                        );
-                                      })}
-                                    </ul>
-                                  )}
                                 </li>
                               );
                             })}
@@ -882,7 +879,7 @@ export function AccountingWorkspace() {
               ) : !view || !bookTabs ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the ledger…'}</div>
               ) : (
-                <BookPanel view={view} tabs={bookTabs} tab={tab} onTab={setTab} onCoverage={view.canManage ? (initial) => setSettingUp({ bookId: view.bookId, bookName: view.bookName, initial }) : undefined} part={part} onPart={setPart} account={account} onAccount={chooseAccount} dates={dates} onChanged={refresh}
+                <BookPanel view={bookView || view} tabs={bookTabs} tab={tab} onTab={setTab} onCoverage={view.canManage ? (initial) => setSettingUp({ bookId: view.bookId, bookName: view.bookName, initial }) : undefined} part={part} onPart={setPart} account={account} onAccount={chooseAccount} dates={dates} onChanged={refresh}
                   onOpen={(id) => choosePosition(view.bookId, id)} onLot={(position, lot) => chooseLot(view.bookId, position, lot)} onRollBack={view.canManage && !view.asKnown ? setRollingBack : undefined} />
               )}
             </>

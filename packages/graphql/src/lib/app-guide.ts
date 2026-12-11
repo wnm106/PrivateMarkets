@@ -1551,6 +1551,15 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Read the fund\'s full NAV statement',
+        steps: [
+          'Choose the book in the tree, then the Statements tab and NAV statement.',
+          'It is the NAV statement from the Reconciliation page: the statement of assets and liabilities, operations, changes in net assets and cash flows, each line with Fund admin, Internal, Variance, Prior, Change and %. It carries management fees, fund expenses and investor capital.',
+          'The period is the fund\'s close period that the As Of date falls in, from its close calendar; From does not change it. Lines marked Source variance or Unexplained drift are counted in Lines to look at.',
+          'Right-click a figure for its sources, or a variance, change or % for how it is worked out. Choose Download CSV for the whole statement, or Open in Reconciliation to work its breaks.',
+        ],
+      },
+      {
         title: 'See what changed a closed month',
         steps: [
           'Choose the book in the tree, then the Ledger tab and Prior-period adjustments.',
@@ -1794,7 +1803,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose Ledger, then Tax lots, on a book or on a position. Relief and amortization in force names the methods each sale and paydown use.',
           'Each lot shows how long it has been held and its term, its face, cost, amortization, amortized cost, yield and maturity.',
-          'Choose a lot, in the table or under its position in the tree, to open it. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
+          'Choose a lot in the Tax lots table to open it; the tree stops at positions and does not list lots. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
         ],
       },
       {
