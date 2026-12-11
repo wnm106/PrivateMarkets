@@ -740,7 +740,7 @@ export function AccountingWorkspace() {
             {!loading && books.length === 0 && <li className="resp-tree-note">No book is set up yet. Choose Set up a book.</li>}
             {!loading && listedFacilities.length > 0 && (
               <li role="treeitem" aria-expanded aria-selected={false}>
-                <div className="resp-node resp-node-type">
+                <div className="resp-node resp-node-type acct-tree-head">
                   <span className="resp-node-name acct-branch">Facilities</span>
                   <span className="resp-scope"><Text name="Facilities" rows={[...listedFacilities.map((row) => ({ label: row.name, value: '1' })), { label: '= Facilities', value: String(listedFacilities.length) }]} value={listedFacilities.length} formula="The number of facilities held by any book, in the view scope." /></span>
                 </div>
@@ -934,6 +934,18 @@ export function BooksPanel({ books, holdings = [], loading, outsideScope, onChoo
   const day = today();
   const tab = accountingBooksTab(loading ? null : books, outsideScope, day, holdings);
   const close = tab.data?.close;
+  // The table follows the tree: funds by strategy, each master with its feeders, blockers and vehicles indented under it.
+  const basesOf = new Map<string, AccountingBookSummary[]>();
+  for (const book of books) basesOf.set(book.bookId, [...(basesOf.get(book.bookId) || []), book]);
+  const tree = bookTree([...basesOf.values()].map((rows) => rows[0]), holdings);
+  type Ordered = { kind: 'strategy'; label: string; funds: number } | { kind: 'book'; book: AccountingBookSummary; first: boolean; depth: number; relation: string | null; short: string | null };
+  const ordered: Ordered[] = tree.strategies.flatMap((strategy) => [
+    ...(tree.byStrategy ? [{ kind: 'strategy' as const, label: strategy.label, funds: strategy.funds }] : []),
+    ...strategy.families.flatMap((family) => family.members.flatMap((member) => {
+      const rows = basesOf.get(member.bookId) || [];
+      return rows.map((book, index) => ({ kind: 'book' as const, book, first: index === 0, depth: member.depth, relation: member.relation, short: member.short }));
+    })),
+  ]);
   const tone: Record<string, string> = { CURRENT: ' is-ok', IN_REVIEW: ' is-warn', REOPENED: ' is-warn', BEHIND: ' is-marks' };
   return (
     <>
@@ -960,11 +972,22 @@ export function BooksPanel({ books, holdings = [], loading, outsideScope, onChoo
                 <tr><th>Fund</th><th>Basis</th><th>Coverage</th><th>Close</th><th>Closed through</th><th>Where it stands</th><th>Locked through</th><th>Last run</th><th className="num">Flags</th><th className="num">Events since run</th></tr>
               </thead>
               <tbody>
-                {books.map((book) => {
+                {ordered.map((item) => {
+                  if (item.kind === 'strategy') {
+                    return <tr key={`strategy:${item.label}`} className="acct-group-row"><th colSpan={10}>{item.label} <span className="acct-muted"><Text name={`Funds in ${item.label}`} value={item.funds} formula="The funds listed under this strategy: each fund whose own strategy this is, and the feeders, blockers and vehicles joined to it by holdings." /> {item.funds === 1 ? 'fund' : 'funds'}</span></th></tr>;
+                  }
+                  const { book, first, depth, relation, short } = item;
                   const standing = bookClose(book, day);
                   return (
-                    <tr key={`${book.bookId}:${book.basis}`}>
-                      <td><button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button></td>
+                    <tr key={`${book.bookId}:${book.basis}`} className={first ? 'acct-book-first' : undefined}>
+                      {first ? (
+                        <td className="acct-fund-cell" style={{ paddingLeft: 12 + depth * 18 }}>
+                          <span className="acct-fund-line">
+                            <button type="button" className="acct-linkbtn" onClick={() => onChoose(book.bookId)}>{book.bookName}</button>
+                            {short && <span className="acct-held-tag"><Text name={`${book.bookName} holding`} value={short} formula="How this fund is joined to the one it sits under: the share it holds of that fund, or the share of it that fund holds, from the holdings recorded on Fund > Structure." rows={relation ? [{ label: 'Holding', value: relation }] : undefined} /></span>}
+                          </span>
+                        </td>
+                      ) : <td className="acct-fund-cell" aria-label={`${book.bookName}, ${book.basis} basis`} />}
                       <td><Text name={`${book.bookName} basis`} value={book.basis} formula="The basis this ledger is kept on." /></td>
                       <td><Text name={`${book.bookName} coverage`} value={COVERAGE_LABELS[book.mode]} formula="Whether the engine keeps this ledger, beside your own books or as the book of record, or only reports on it." rows={[{ label: 'Accounting starts', value: book.startsOn }]} /></td>
                       <td><span className={`acct-badge${tone[standing.standing] || ''}`}><Text name={`${book.bookName} close`} value={standing.label} formula="Closed: certified through the last ended month. In review: the next month is submitted. Reopened: a closed month is open again. To close: an ended month is open." rows={[{ label: 'Closed through', value: standing.closedThroughMonth || 'No month yet' }, { label: 'Month to work on', value: standing.nextMonth || 'None' }, { label: 'Ended months not closed', value: String(standing.monthsToClose) }]} /></span></td>

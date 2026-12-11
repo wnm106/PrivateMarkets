@@ -1589,6 +1589,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Under Funds, the tree lists each strategy with its funds. A fund with no strategy on its record is under No strategy set; with no strategy set on any fund, the funds are one list.',
           'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy. Point at a fund\'s name to see how it is joined and how far it is locked.',
           'Each fund is one line: its name, and a lock when its books are locked through the As Of date in the top bar. Right-click the lock to see the day it is locked through.',
+          'All funds lists the funds in the same order: each strategy as a band, and the feeders, blockers and vehicles indented under their fund with the share held beside the name.',
           'Choose a fund to open its books. Holdings are recorded on the Fund tab under Structure.',
         ],
       },
