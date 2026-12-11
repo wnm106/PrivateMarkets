@@ -8,7 +8,7 @@ import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type 
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -110,6 +110,9 @@ export const accountingResolvers = {
       if (known.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: known.knowledgeAt }), known };
       if (known.status === 'NONE' || known.status === 'FAILED') return { view: null, tabs: accountingTabs(null, { unavailable: { at: known.knowledgeAt, reason: known.reason } }), known };
       const view = await loadAccountingBook(context.supabase, args.bookId, args.basis, period.from, period.to, known.status === 'READY' ? known.runId : null);
+      // The entities its structure and consolidation reach are read as known then too, each from its own run.
+      const family = await knownFamilyFor(context.supabase, view, args.basis, knownOf(args));
+      if (family?.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: family.knowledgeAt }), known: family };
       return { view, tabs: accountingTabs(view), known };
     },
     accountingNavStatement: async (_: unknown, args: { bookId: string } & Dates, context: Context) =>

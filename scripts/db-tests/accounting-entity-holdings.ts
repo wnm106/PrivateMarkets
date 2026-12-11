@@ -22,7 +22,7 @@ async function main() {
   client.on('notice', (notice) => console.log(`${notice.severity}: ${notice.message}`));
   await client.connect();
   try {
-    const { rows } = await client.query(`SELECT to_regprocedure('public.accounting_structure(uuid,text,date,date)') IS NOT NULL AS applied`);
+    const { rows } = await client.query(`SELECT to_regproc('public.accounting_structure') IS NOT NULL AS applied`);
     const applied = Boolean(rows[0]?.applied);
     const setup = [
       applied ? '' : readFileSync(join(root, 'supabase/migrations/20270110150000_accounting_entity_holdings.sql'), 'utf8'),

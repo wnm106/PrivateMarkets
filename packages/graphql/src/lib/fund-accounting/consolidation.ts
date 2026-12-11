@@ -14,6 +14,8 @@ export interface ConsolidationRead {
   bookId: string;
   entities: Array<{
     id: string; name?: string; canSee: boolean; keptHere: boolean; lockedThrough: string | null;
+    /** Read at a past Known and this entity's books as known then are not worked out yet: no balances. */
+    knownRunMissing?: boolean;
     /** Debits positive. closing: every line to the end day; movement: the lines of the period. */
     balances: Array<{ account: string; name: string; type: string | null; closing: number; movement: number }> | null;
   }>;
