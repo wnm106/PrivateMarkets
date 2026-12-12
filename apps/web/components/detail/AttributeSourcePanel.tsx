@@ -1,5 +1,6 @@
 'use client';
 
+import { loadDataSourceOptions } from '@/lib/data-source-options';
 import { useEffect, useRef, useState } from 'react';
 import { sources, type FieldDrilldown, type SourceKey } from '@/lib/data';
 import { formatReceipt, isCalculationSource, isStaleReceipt, receiptAgeDays } from '@/lib/receipt-freshness';
@@ -129,38 +130,10 @@ export function AttributeSourcePanel({
   useEffect(() => {
     if (availableSourcesProp) return;
     let cancelled = false;
-    graphqlQuery<{ dataSources: Array<{ sourceCode: string; sourceName: string; color: string | null; metadata: any }> }>(
-      `query { dataSources { sourceCode sourceName color metadata } }`,
-      {},
-      'network-only',
-    ).then((result) => {
+    void loadDataSourceOptions().then((next) => {
       if (cancelled) return;
-      const rows = result.data?.dataSources;
-      const next = rows?.length
-        ? rows.map((ds) => {
-            const key = ds.sourceCode.toLowerCase() as SourceKey;
-            const metadata = ds.metadata || {};
-            return {
-              key,
-              name: ds.sourceName,
-              hex: ds.color || metadata.color || sources[key]?.hex || '#475569',
-            };
-          })
-        : Object.entries(sources).map(([key, src]) => ({
-            key: key as SourceKey,
-            name: src.name,
-            hex: src.hex,
-          }));
       setFetchedSources(next);
       if (next.length > 0 && !next.find((source) => source.key === 'manual')) setNewSource(next[0].key);
-    }).catch(() => {
-      if (cancelled) return;
-      const next = Object.entries(sources).map(([key, src]) => ({
-        key: key as SourceKey,
-        name: src.name,
-        hex: src.hex,
-      }));
-      setFetchedSources(next);
     });
     return () => { cancelled = true; };
   }, [availableSourcesProp]);

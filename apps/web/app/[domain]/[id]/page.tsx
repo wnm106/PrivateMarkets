@@ -150,6 +150,20 @@ export default function DynamicEntityDetailPage() {
       const isUUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
       const variables = isUUID ? { id, asOfDate, knowledgeDate } : { entityCode: id, asOfDate, knowledgeDate };
 
+      // With the record's id in the address, lineage and activity need nothing from the
+      // record read, so they go out with it rather than after it: one round fewer on open
+      // (the fund record waited on five rounds in a row, page audit 2026-12-08).
+      const early = isUUID
+        ? {
+          lineage: graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(
+            FIELD_LINEAGE_QUERY,
+            { entityId: id, asOfDate, knowledgeDate },
+            'network-only',
+          ),
+          activity: loadActivity(id),
+        }
+        : null;
+
       try {
         const { data, error: queryError } = await graphqlQuery<{ entity: EntityData }, { id?: string; entityCode?: string; asOfDate: string; knowledgeDate: string }>(
           ENTITY_QUERY,
@@ -166,15 +180,18 @@ export default function DynamicEntityDetailPage() {
           // Lineage, activity, the type's attributes and the record's template each need only
           // the record's id and type, so they are read side by side, not one after another.
           const entityDomainCode = data.entity.domainCode;
+          const sameRecord = early && data.entity.id === id;
           const [lineageResult, , attrResult, templateResult] = await Promise.all([
-            data.entity.id
-              ? graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(
-                FIELD_LINEAGE_QUERY,
-                { entityId: data.entity.id, asOfDate, knowledgeDate },
-                'network-only',
-              )
-              : null,
-            data.entity.id ? loadActivity(data.entity.id) : null,
+            sameRecord
+              ? early.lineage
+              : data.entity.id
+                ? graphqlQuery<{ fieldLineage: LineageData[] }, { entityId: string; asOfDate: string; knowledgeDate: string }>(
+                  FIELD_LINEAGE_QUERY,
+                  { entityId: data.entity.id, asOfDate, knowledgeDate },
+                  'network-only',
+                )
+                : null,
+            sameRecord ? early.activity : data.entity.id ? loadActivity(data.entity.id) : null,
             graphqlQuery<
               { attributeRegister: Array<{ attributeCode: string; attributeName: string; dataType: string; isRequired: boolean; displaySection: string; displayGroup: number; displaySpanColumns?: number | null; displaySpanRows?: number | null; isVisible: boolean; isDerived?: boolean; derivationFormula?: string | null; isEditable?: boolean }> },
               { domainCode: string }

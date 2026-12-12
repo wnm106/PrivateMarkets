@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { clearGraphqlCache, graphqlClient } from '@/lib/graphql';
+import { clearGraphqlCache, frameQuery, graphqlClient } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { useViewScopePick } from '@/lib/view-scope-pick';
 import { useFollowStore } from '@/lib/follow-store';
@@ -55,7 +55,8 @@ export function ViewScopePicker() {
 
   const read = async () => {
     const request = ++latest.current;
-    const result = await graphqlClient.query(MY_VIEW_SCOPE_QUERY, {}, { requestPolicy: 'network-only' }).toPromise();
+    // The picker's own label: read after the page's data, never ahead of it.
+    const result = await frameQuery<{ myViewScope: MyViewScope }>('view-scope:mine', 0, MY_VIEW_SCOPE_QUERY, {}, { fresh: true });
     if (request === latest.current && result.data?.myViewScope) setMy(result.data.myViewScope);
   };
 

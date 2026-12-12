@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { TaskBadge } from './TaskCenter';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { graphqlQuery } from '@/lib/graphql';
+import { frameQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { nestDomainLinks } from '@/lib/domain-nav';
 import { domainHref } from '@/lib/domain-routes';
@@ -226,6 +226,8 @@ type SidebarDomainType = {
   group?: { groupName: string; color: string; displayOrder: number } | null;
 };
 const SIDEBAR_TYPES_TTL_MS = 5 * 60_000;
+/** Record counts and open exceptions are kept this long between pages. */
+const SIDEBAR_COUNTS_TTL_MS = 30_000;
 let sidebarTypes: { at: number; data: { domainTypes: SidebarDomainType[] } } | null = null;
 
 export function AppSidebar({
@@ -261,12 +263,17 @@ export function AppSidebar({
   const load = useCallback(async () => {
     // Entity types and their groups change only when an administrator edits them, so they
     // are kept for a few minutes and read fresh on the admin pages. Record counts and open
-    // exceptions move as people work, so they are read on every navigation.
-    const typesFresh = sidebarTypes && Date.now() - sidebarTypes.at < SIDEBAR_TYPES_TTL_MS && !pathname.startsWith('/admin');
+    // exceptions move as people work: they are kept for half a minute, so moving between
+    // pages does not read them again each time. All three are read after the page's own
+    // data (lib/frame-reads.ts), so the sidebar never holds a page up.
+    const onAdmin = pathname.startsWith('/admin');
+    const typesFresh = !!sidebarTypes && Date.now() - sidebarTypes.at < SIDEBAR_TYPES_TTL_MS && !onAdmin;
     const [typesResult, countsResult, exceptionsResult] = await Promise.all([
       typesFresh
         ? Promise.resolve({ data: sidebarTypes!.data, error: undefined })
-        : graphqlQuery<{ domainTypes: SidebarDomainType[] }, Record<string, never>>(
+        : frameQuery<{ domainTypes: SidebarDomainType[] }>(
+            'sidebar:types',
+            SIDEBAR_TYPES_TTL_MS,
             `query SidebarDomainTypes {
               domainTypes {
                 domainCode
@@ -278,23 +285,23 @@ export function AppSidebar({
               }
             }`,
             {},
-            'network-only'
+            { fresh: onAdmin }
           ),
-      graphqlQuery<{ domainRecordCounts: Array<{ domainCode: string; totalCount: number; scopedCount: number | null }> }, Record<string, never>>(
+      frameQuery<{ domainRecordCounts: Array<{ domainCode: string; totalCount: number; scopedCount: number | null }> }>(
+        `sidebar:counts:${viewScopeVersion}`,
+        SIDEBAR_COUNTS_TTL_MS,
         `query SidebarDomainCounts {
           domainRecordCounts { domainCode totalCount scopedCount }
-        }`,
-        {},
-        'network-only'
+        }`
       ),
-      graphqlQuery<{ openExceptions: { totalCount: number } }, Record<string, never>>(
+      frameQuery<{ openExceptions: { totalCount: number } }>(
+        `sidebar:exceptions:${viewScopeVersion}`,
+        SIDEBAR_COUNTS_TTL_MS,
         `query SidebarExceptions {
           openExceptions: dqExceptions(filter: { status: OPEN }, pagination: { first: 1 }) {
             totalCount
           }
-        }`,
-        {},
-        'network-only'
+        }`
       ),
     ]);
     if (!typesFresh && !typesResult.error && typesResult.data) sidebarTypes = { at: Date.now(), data: typesResult.data };
