@@ -15,16 +15,27 @@
  * oldest first (arrears caught up); only what is left is owed back. A payment period with no rate on
  * file accrues nothing, so what was received for it is not set against it: it says No rate on file.
  * A payment that began before the books neither gives nor takes.
+ *
+ * Interest written off, and interest reversed when the position went on non-accrual, settle what is
+ * still owed without cash: each settles the oldest payments accrued before its day that are still short,
+ * and what is left of it goes to the latest of them. A payment settled that way is Written off or
+ * Reversed rather than Short or Unpaid.
  */
 
 import { money } from './money';
 import type { AccrualSegment } from './types';
 
-export type TrueUpStatus = 'SETTLED' | 'OWED_BACK' | 'SHORT' | 'UNPAID' | 'NOT_DUE' | 'PART_PERIOD' | 'NO_RATE';
+const text = (amount: number) => amount.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+export type TrueUpStatus = 'SETTLED' | 'OWED_BACK' | 'SHORT' | 'UNPAID' | 'NOT_DUE' | 'PART_PERIOD' | 'NO_RATE' | 'WRITTEN_OFF' | 'REVERSED';
 
 export const TRUE_UP_LABELS: Record<TrueUpStatus, string> = {
   SETTLED: 'Settled', OWED_BACK: 'Owed back', SHORT: 'Short', UNPAID: 'Unpaid', NOT_DUE: 'Not yet due', PART_PERIOD: 'Began before the books', NO_RATE: 'No rate on file',
+  WRITTEN_OFF: 'Written off', REVERSED: 'Reversed on non-accrual',
 };
+
+/** What settles interest owed without cash: a write-off, or the reversal made when the position went on non-accrual. */
+export type SettlementKind = 'WRITE_OFF' | 'REVERSED';
 
 export interface InterestTrueUp {
   positionId: string;
@@ -35,7 +46,10 @@ export interface InterestTrueUp {
   /** Cash interest accrued for the payment, on the principal as the books now have it. */
   accrued: number;
   received: number;
-  /** Received less accrued: above zero is owed back (or netted against the next payment), below is still owed. */
+  /** Interest owed that was written off, and reversed on non-accrual, against this payment. */
+  writtenOff?: number;
+  reversed?: number;
+  /** Received, written off and reversed less accrued: above zero is owed back (or netted against the next payment), below is still owed. */
   difference: number;
   status: TrueUpStatus;
   /** The days the receipts came in. */
@@ -47,6 +61,8 @@ export interface InterestTrueUp {
 export interface TrueUpInput {
   segments: readonly AccrualSegment[];
   receipts: ReadonlyArray<{ positionId: string; date: string; amount: number; within?: boolean }>;
+  /** Interest owed settled without cash: written off, or reversed on going on non-accrual, on a day. */
+  settlements?: ReadonlyArray<{ positionId: string; date: string; amount: number; kind: SettlementKind }>;
   /** The books' first and last day. */
   from: string;
   through: string;
@@ -99,16 +115,49 @@ export function interestTrueUps(input: TrueUpInput): InterestTrueUp[] {
         const moved = Math.min(excess, short);
         group.received = money(group.received - moved);
         earlier.group.received = money(earlier.group.received + moved);
-        const text = (amount: number) => amount.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
         group.note = [group.note, `${text(moved)} paid the payment due ${earlier.group.payDate}.`].filter(Boolean).join(' ');
         earlier.group.note = [earlier.group.note, `${text(moved)} came from the receipt for the payment due ${group.payDate}.`].filter(Boolean).join(' ');
         for (const day of group.receivedOn) if (!earlier.group.receivedOn.includes(day)) earlier.group.receivedOn.push(day);
       }
     });
+    // Written off and reversed: the oldest payments accrued before the day and still short first.
+    const settledBy = new Map<InterestTrueUp, { writtenOff: number; reversed: number }>();
+    const owing = (group: InterestTrueUp) => {
+      const settled = settledBy.get(group);
+      return money(group.accrued - group.received - (settled ? settled.writtenOff + settled.reversed : 0));
+    };
+    const settlements = (input.settlements || []).filter((item) => item.positionId === positionId && item.amount > 0).sort((a, b) => a.date.localeCompare(b.date));
+    for (const item of settlements) {
+      const before = set.filter(({ group }) => group.from < item.date && !noRate.has(`${positionId}|${group.paymentEnd}`));
+      if (!before.length) continue;
+      let left = item.amount;
+      const take = (group: InterestTrueUp, amount: number) => {
+        const held = settledBy.get(group) || { writtenOff: 0, reversed: 0 };
+        if (item.kind === 'WRITE_OFF') held.writtenOff = money(held.writtenOff + amount);
+        else held.reversed = money(held.reversed + amount);
+        settledBy.set(group, held);
+        group.note = [group.note, `${text(amount)} ${item.kind === 'WRITE_OFF' ? 'written off' : 'reversed on non-accrual'} on ${item.date}.`].filter(Boolean).join(' ');
+        left = money(left - amount);
+      };
+      for (const { group } of before) {
+        if (left < 0.01) break;
+        const short = owing(group);
+        if (short >= 0.01) take(group, Math.min(left, short));
+      }
+      if (left >= 0.01) take(before[before.length - 1].group, left);
+    }
     for (const { group, fixed } of set) {
-      group.difference = money(group.received - group.accrued);
-      group.status = fixed
-        || (Math.abs(group.difference) < 0.01 ? 'SETTLED' : group.difference > 0 ? 'OWED_BACK' : group.received === 0 ? 'UNPAID' : 'SHORT');
+      const settled = settledBy.get(group);
+      if (settled?.writtenOff) group.writtenOff = settled.writtenOff;
+      if (settled?.reversed) group.reversed = settled.reversed;
+      const without = money(settled ? settled.writtenOff + settled.reversed : 0);
+      group.difference = money(group.received + without - group.accrued);
+      const settledStatus: TrueUpStatus | null = without >= 0.01 && group.difference > -0.01
+        ? ((settled!.writtenOff >= settled!.reversed) ? 'WRITTEN_OFF' : 'REVERSED')
+        : null;
+      group.status = settledStatus
+        || fixed
+        || (Math.abs(group.difference) < 0.01 ? 'SETTLED' : group.difference > 0 ? 'OWED_BACK' : group.received === 0 && !without ? 'UNPAID' : 'SHORT');
     }
   }
   return [...groups.values()].sort((a, b) => a.positionId.localeCompare(b.positionId) || a.paymentEnd.localeCompare(b.paymentEnd));

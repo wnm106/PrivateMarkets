@@ -92,6 +92,8 @@ export interface StructureRead {
   holds: Array<{
     investeeId: string; investee: string; method: HoldingMethod; share: number; startsOn: string; note: string | null; canSee: boolean; keptHere: boolean;
     figures: InvesteeFigures | null; carrying: number; carryingBefore: number;
+    /** Read at a past Known and the investee's books as known then are not worked out yet: no figures. */
+    knownRunMissing?: boolean;
     pickups: Array<{ periodEnd: string; from: string | null; method: string | null; amount: number; version: number; bookedAt: string }>;
   }>;
   heldBy: Array<{ holderId: string; holder: string; canSee?: boolean; method: HoldingMethod; share: number; startsOn: string }>;

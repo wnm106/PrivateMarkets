@@ -12,3 +12,4 @@ export * from './periods';
 export * from './distribute';
 export * from './adjustments';
 export * from './coupons';
+export * from './actuals';

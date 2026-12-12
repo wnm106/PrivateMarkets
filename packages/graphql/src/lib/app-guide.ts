@@ -125,9 +125,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Choose a client under Client. Only clients you have your own account in are listed. Switching signs you in to that client afresh and opens its home page; your home page and saved views are kept per client.',
         'To work in a client that is not listed, ask its administrator to add you as a user (Members & Roles, Invite a user). There is no other way in, for platform staff too.',
         'If a client requires a second factor and you signed in with a password only, the switch is refused. Sign out, then sign in again with your authenticator code.',
-        'When you sign in you go back to the client you last worked in. If you have accounts in more than one client and none was chosen yet, No client chosen shows under the top bar. Choose Work in and the client, or Keep both to see both clients together for the rest of this sign-in.',
-        'While both are shown, screens made for one client, the switch between a record and its surface, follows and your brief are off.',
-        'In Excel, the client is chosen when you sign in to the Tapestry pane. It lists only clients you have your own account in, and holds for that Excel sign-in.',
+        'Every sign-in works in one client. Right after you sign in, Choose a client lists your clients if you have more than one (Last used marks where you were); choose one to open its home. With one client you go straight in.',
       ],
     },
     {
@@ -331,6 +329,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Move a deal to another pipeline stage',
+        steps: [
+          'Click the stage chip beside the deal\'s name (for example Diligence), or the stage dots under the description. The Deal stage panel opens.',
+          'Under Move to, choose the stage. The move takes effect from your As Of date; earlier dates keep their stage. Add a Reason if you like, then choose Move to and the stage name.',
+          'IC approved and later stages are checked against the IC memo. When the memo is not Approved and the votes do not show approval, the stage reads IC not approved and the move needs a reason. You can still go ahead.',
+          'Moving to Closing or Funded books the saved allocation into the funds\' positions, as Confirm allocation does. Moving back to Allocation or earlier, or to Cancelled, takes it back out.',
+          'History lists each stage the deal was at, from and to which dates, who set it, when and why, as known at your Known date. Committee shows whether the committee has approved; right-click it for the memo status and each vote.',
+          'With Known set to a past date, or on a certified allocation, the panel shows the stage and its history but does not move it.',
+        ],
+      },
+      {
         title: 'Certify the allocation',
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
@@ -416,6 +425,17 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Each scheduled report is written for you, from the data you can see, and shows as written by a schedule. Pause, Resume and Remove change a schedule; reports it has written stay.',
         ],
       },
+    ],
+  },
+  {
+    id: 'security-surface',
+    title: 'Security surface',
+    paths: ['/securities/:id/surface'],
+    summary: 'One security on the surface for its asset class: a loan, a bond, an equity or an interest in another fund. It shows every attribute, which funds hold it and what it is worth, its risk and its returns; an interest in a fund adds the fund\'s NAV statements, look-through holdings and commitment.',
+    tasks: [
+      { title: 'Open a security on its surface', steps: ['Open the security from Securities or a fund\'s positions. A loan, bond, equity or fund interest opens here; any other security opens its record page.', 'Record in the top bar, or Open record in the header, opens the record page with every source and conflict.'] },
+      { title: 'Read a figure', steps: ['Right-click a value to see its sources, or a worked-out figure to see how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
+      { title: 'Change which securities open here', steps: ['An administrator changes it under Record surfaces for the Security type, or turns it off for the client.', 'Which surface a security opens on follows its asset class, instrument type and template, as the security surface rules set them.'] },
     ],
   },
   {
@@ -1508,7 +1528,9 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a facility\'s story',
         steps: [
-          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Accruals, Positions, Activity, P&L and Ledger follow.',
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Global, Accruals, Positions, Activity, P&L and Ledger follow.',
+          'The line under Things to resolve tells the whole facility against what we hold: the global outstanding and commitment, our par and share, what is held outside by other lenders, and our role. Holders and books adds a Held outside row so Share of global adds up to the whole.',
+          'Global shows the facility for every lender: Global to held (the commitment, undrawn, funded outstanding, ours by book and the rest held outside), Who holds it with its checks, and Our share over time. Set Current Outstanding Amount, Global Commitment Amount and Facility Role on the facility record from the agent\'s register; each is dated, so the page reads them at the As Of day as known on the Knowledge date.',
           'Choose MTD, QTD, YTD or Since opening beside From to set the period; it ends at the top bar\'s As Of. Since opening starts on the first lot\'s trade date and works out the return since opening (IRR).',
           'Things to resolve, at the top of Overview, lists what keeps the facility\'s story from tying: entries not posted, par that differs from the par on file and its likely cause, a missing payment frequency or currency, an open-ended contract, a coupon on file that differs from the contract in force. Each links to the tab that shows it.',
           'Lifecycle draws the par we hold and every contract from the first lot to maturity, with today marked. Value and income takes cost to GAV step by step beside the income and cash. Returns, terms and what lies ahead, and Holders and key activity follow. Choose a holder to open its position.',
@@ -1558,6 +1580,15 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose Download Excel pack for one workbook with a sheet per statement and amounts as numbers. Choose Print or save as PDF for the four statements a page each; pick Save as PDF in the print dialog.',
           'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
           'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
+        ],
+      },
+      {
+        title: 'Read the fund\'s full NAV statement',
+        steps: [
+          'Choose the book in the tree, then the Statements tab and NAV statement.',
+          'It is the NAV statement from the Reconciliation page: the statement of assets and liabilities, operations, changes in net assets and cash flows, each line with Fund admin, Internal, Variance, Prior, Change and %. It carries management fees, fund expenses and investor capital.',
+          'The period is the fund\'s close period that the As Of date falls in, from its close calendar; From does not change it. Lines marked Source variance or Unexplained drift are counted in Lines to look at.',
+          'Right-click a figure for its sources, or a variance, change or % for how it is worked out. Choose Download CSV for the whole statement, or Open in Reconciliation to work its breaks.',
         ],
       },
       {
@@ -1711,9 +1742,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See what needs doing before a workflow',
         steps: [
           'Choose Workflows in the tree. It opens on the Inbox tab.',
-          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Review accruals, Fix terms or Close.',
+          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Interest short, Interest unpaid, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Write off or reserve, Consider non-accrual, Review accruals, Fix terms or Close.',
+          'Interest short or unpaid counts the positions with a payment due that came in short or not at all, and what is still owed.',
           'Drafts counts your own drafts; Awaiting approval counts bookings waiting for a second person, and says how many are yours to approve.',
-          'Start a workflow has a card for Global paydown, Contract roll, Cross transfer and Restructuring. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
+          'Start a workflow has a card for New loan, Global paydown, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
         ],
       },
       {
@@ -1725,6 +1757,24 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Under Fees and since funding choose Add a fee for an origination, closing or arrangement fee, and Add a paydown for principal repaid off schedule since funding. Leave Book past interest and PIK ticked to book each period already paid at what the books accrue: cash interest received on its pay date, PIK added to principal at its end.',
           'Choose Check. What it books lists the purchase, fees, interest, PIK and paydowns in date order, Interest contracts the contracts it writes, and the rail What this will book: Funded, OID, Fees received, Interest received, PIK capitalized, Paid down and Face today.',
           'Choose Book (or Request approval with maker-checker on). The fund\'s books run from the funding day. The loan appears under the fund, and under Facilities in the tree.',
+        ],
+      },
+      {
+        title: 'Write off or reserve interest that came in short or late',
+        steps: [
+          'Choose Workflows in the tree. On the Inbox, an Interest short or Interest unpaid row shows the payment and what is still owed; choose Write off or reserve. Or choose the Write off interest tab.',
+          'Under Interest to write off or reserve choose the Fund, the Position and the day it is Booked on. What the position carries shows its interest receivable and reserve on each basis. Under Payments short or unpaid choose Use on a row to fill in the position and amount.',
+          'Choose the Action: Write off (it will not be collected), Reserve (it may not be) or Release reserve (it was collected after all). Give the Amount and a Reason.',
+          'Choose Check, then Book (or Request approval with maker-checker on). A cash basis books nothing. On the position\'s Activity, the payment reads Written off.',
+        ],
+      },
+      {
+        title: 'Put a position on non-accrual, or take it off',
+        steps: [
+          'Choose Workflows in the tree, then the Non-accrual tab, or choose Consider non-accrual on an Inbox row for a payment unpaid 90 days or more.',
+          'Choose the Fund, the Position and the day it applies From. Choose the Action: Put on non-accrual or Take off non-accrual, and give a Reason.',
+          'Choose Check. Put on shows the unpaid accrued interest it reverses on each basis. Choose Book. From that day the books stop accruing and amortizing, and interest received is taken straight to income.',
+          'Take off non-accrual starts accrual again from the day you give. What was reversed is not put back; it is income when it is paid.',
         ],
       },
       {
@@ -1804,7 +1854,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose Ledger, then Tax lots, on a book or on a position. Relief and amortization in force names the methods each sale and paydown use.',
           'Each lot shows how long it has been held and its term, its face, cost, amortization, amortized cost, yield and maturity.',
-          'Choose a lot, in the table or under its position in the tree, to open it. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
+          'Choose a lot in the Tax lots table to open it; the tree stops at positions and does not list lots. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
         ],
       },
       {

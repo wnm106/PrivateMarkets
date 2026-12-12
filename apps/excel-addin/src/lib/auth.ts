@@ -84,7 +84,8 @@ export class ExcelAuth {
     if (!raw) return null;
     try {
       const session = JSON.parse(raw) as ExcelSession;
-      return session?.refreshToken && session?.supabaseUrl ? session : null;
+      // A session kept from before a client was required has none: sign in again to choose one.
+      return session?.refreshToken && session?.supabaseUrl && session?.clientName ? session : null;
     } catch {
       return null;
     }
@@ -94,7 +95,7 @@ export class ExcelAuth {
     return this.session()?.email || null;
   }
 
-  /** The client this sign-in works in, when the person chose one at sign-in. */
+  /** The client this sign-in works in, chosen at sign-in. */
   clientName(): string | null {
     return this.session()?.clientName || null;
   }

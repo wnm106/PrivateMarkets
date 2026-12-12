@@ -5,15 +5,15 @@
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 import {
   addMonths, EMPTY_RECORDS, positionSchedule, projectDealTranches, shownRate,
-  type DealCashflowRecords, type RateBuild, type TrancheProjection,
+  TRUE_UP_LABELS, type DealCashflowRecords, type RateBuild, type RecordedFlow, type TrancheProjection,
 } from '@tapestrai/graphql/src/lib/cashflow-engine';
-import { loadCashflowRecords } from './cashflow';
+import { loadCashflowRecords, loadRecordedFlows } from './cashflow';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
 
 /** What the Servicing tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const SERVICING_TAB = {
   label: 'Servicing',
-  purpose: 'How the facility runs after close: terms and coupon, the projected cash flows of our position, draws on the unfunded commitments, covenants and reporting due.',
+  purpose: 'How the facility runs after close: terms and coupon, our position\'s cash flows month by month (actual months from the cash flows on file, set against what was due, then the forecast), draws on the unfunded commitments, covenants and reporting due.',
 };
 
 export const COVENANT_TESTS = `
@@ -209,6 +209,8 @@ export interface ServicingLoad {
   terms: Terms;
   /** What the cashflow engine projects the tranches from. */
   records: DealCashflowRecords;
+  /** Our positions' cash flows on file, as of As Of and Known: the actual months. */
+  recorded: RecordedFlow[];
   covenants: Covenant[];
   reports: Report[];
 }
@@ -216,15 +218,17 @@ export interface ServicingLoad {
 /** The deal's servicing status, the tranches' cashflow records, covenants and reporting dates. */
 export async function loadServicing(run: Run, input: { dealId: string; tranches: Array<{ id: string; securityId?: string | null }> } & DealDates): Promise<Loaded<ServicingLoad>> {
   const { dealId } = input;
-  const [result, records] = await Promise.all([
+  const [result, records, recorded] = await Promise.all([
     run<{
       covenants: { edges: Array<{ node: Node }> };
       reports: { edges: Array<{ node: Node }> };
       deal: { attributes: Record<string, unknown> } | null;
     }>(BOOK, { dealId, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
     loadCashflowRecords(run, { dealId, tranches: input.tranches, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
+    loadRecordedFlows(run, { tranches: input.tranches, asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate }),
   ]);
   if (!('value' in records)) return records;
+  if (!('value' in recorded)) return recorded;
   return outcome(result, () => {
     const attributes = result.data?.deal?.attributes || {};
     const terms: Terms = {
@@ -254,7 +258,7 @@ export async function loadServicing(run: Run, input: { dealId: string; tranches:
         due: text(node.attributes.REPORT_DUE_DATE).slice(0, 10),
       }))
       .sort((a, b) => a.due.localeCompare(b.due));
-    return { terms, records: records.value, covenants, reports };
+    return { terms, records: records.value, recorded: recorded.value, covenants, reports };
   });
 }
 
@@ -272,9 +276,29 @@ export function rateOn(projection: TrancheProjection, date: string): RateBuild |
   return (periods.find((period) => period.start <= date && date < period.end) || periods[0])?.rate ?? null;
 }
 
+/** Months after As Of the roll-forward shows, and actual months before it. */
+export const FORECAST_MONTHS = 24;
+export const ACTUAL_MONTHS = 12;
+
+/**
+ * The months the roll-forward shows. Before close (or with no close), 25 months from close. Once
+ * closed, the last year of actual months and two years of forecast from As Of; balances still roll
+ * from close.
+ */
+export function scheduleWindow(input: { closeDate?: string | null; asOfDate: string; live: boolean }): { months?: number; showFrom?: string } {
+  if (!input.live || !input.closeDate) return {};
+  const close = input.closeDate.slice(0, 7);
+  const asOf = input.asOfDate.slice(0, 7);
+  if (asOf <= close) return {};
+  const index = (key: string) => Number(key.slice(0, 4)) * 12 + Number(key.slice(5, 7)) - 1;
+  const elapsed = index(asOf) - index(close);
+  const first = addMonths(`${asOf}-01`, -ACTUAL_MONTHS).slice(0, 7);
+  return { months: elapsed + FORECAST_MONTHS + 1, showFrom: first > close ? first : close };
+}
+
 /** What the tab draws: our draws, the projected schedule and each fund's funded and unfunded hold, for the tranches picked. */
 export function servicingView(input: {
-  records: DealCashflowRecords | null; terms: Terms | null; tranches: Tranche[]; rows: BookRow[];
+  records: DealCashflowRecords | null; recorded?: RecordedFlow[] | null; terms: Terms | null; tranches: Tranche[]; rows: BookRow[];
   closeDate?: string | null; asOfDate: string; stage?: string | null; trancheId: string;
 }) {
   const { terms, tranches, rows, closeDate, asOfDate, stage, trancheId } = input;
@@ -317,7 +341,7 @@ export function servicingView(input: {
   const sizedDraws = draws.map((draw) => ({ ...draw, our: draw.share }));
 
   const live = stage === 'CLOSED';
-  const schedule = positionSchedule(picked, { closeDate, asOfDate, funded: live });
+  const schedule = positionSchedule(picked, { closeDate, asOfDate, funded: live, ...scheduleWindow({ closeDate, asOfDate, live }), recorded: live ? input.recorded || [] : undefined });
 
   // Today's rate on the funded debt, weighted by our hold: index (after floor or cap) plus spread.
   const rateDate = closeDate && closeDate > asOfDate ? closeDate : asOfDate;
@@ -381,7 +405,7 @@ export function servicingTab(input: {
   const { coupon, indexRate, spread, fundedRates, drawnToDate, nextPayment, usage, sizedDraws, schedule, assumptions, failedChecks, picked } = input.view;
   return {
   ...SERVICING_TAB,
-  howToRead: "Pro forma until the deal funds. Cash flows are projected by the cashflow engine from each tranche's own terms: interest contracts first, then the security, then the tranche pricing, then the deal's servicing fields. coupon is the funded debt's cash rate today, weighted by our hold: the index (forward curve, a contract fixing, or the deal's flat index rate) after any floor or cap, plus the spread; a fixed coupon shows as spread over a zero index. assumptions lists every term the projection had to assume. payments are our share by payment date, through 25 months from close. funds shows funded and unfunded commitments per fund. draws are scheduled or actual, by status. covenants: calculated is the value under the deal's own definition, certificate is the borrower's reported figure, house is the same borrower under the house standard; status is Pass, Watch (inside a 10% cushion) or Breach.",
+  howToRead: "Pro forma until the deal funds. Cash flows are projected by the cashflow engine from each tranche's own terms: interest contracts first, then the security, then the tranche pricing, then the deal's servicing fields. Once the deal is closed, a month before the As Of month is actual: its drawdowns, repayments, paid cash, capitalised PIK and cash flow are the cash flows on file for our positions in the tranches (POSITION_CASHFLOW), read as of As Of and Known, not the ledger; its index rate, coupon, cash interest and undrawn fee are still what the terms accrued, so accrued cash carries any interest not received. expected is the interest and fees due on payments dated in the month at our share, received is what was received for them (a receipt pays the payment period that ended before it came in, and an excess first pays an earlier payment still short), difference is received less expected (below zero is still owed), and status is Settled, Short, Unpaid or Owed back. Forecast months run the projection at the balance our positions actually hold at the cut. Once closed, rollForward shows the last 12 actual months and 24 forecast months; before, 25 months from close. fromRecords is false when the past months are projection only; recordedCount is how many cash flows on file were read. coupon is the funded debt's cash rate today, weighted by our hold: the index (forward curve, a contract fixing, or the deal's flat index rate) after any floor or cap, plus the spread; a fixed coupon shows as spread over a zero index. assumptions lists every term the projection had to assume. payments are our share by payment date; a past one carries received, difference and status. funds shows funded and unfunded commitments per fund. draws are scheduled or actual, by status. covenants: calculated is the value under the deal's own definition, certificate is the borrower's reported figure, house is the same borrower under the house standard; status is Pass, Watch (inside a 10% cushion) or Breach.",
   data: {
     terms,
     coupon,
@@ -400,8 +424,30 @@ export function servicingTab(input: {
     failedChecks,
     drawnToDate,
     nextPayment: nextPayment ? { date: nextPayment.date, total: nextPayment.total, interest: nextPayment.interest } : null,
-    payments: (schedule?.payments || []).slice(0, 12).map((payment) => ({
+    fromRecords: schedule?.fromRecords ?? false,
+    recordedCount: schedule?.recordedCount ?? 0,
+    rollForward: (schedule?.months || []).map((month) => ({
+      month: month.label,
+      actual: month.actual,
+      opening: month.opening,
+      drawdown: month.drawdown,
+      repayment: month.repayment,
+      coupon: month.coupon,
+      cashInterest: month.cashInterest,
+      undrawnFee: month.undrawnFee,
+      accruedCash: month.accruedCash,
+      paidCash: month.paidCash,
+      expected: month.expected,
+      received: month.received,
+      difference: month.difference,
+      status: month.status ? TRUE_UP_LABELS[month.status] : null,
+      capitalisedPik: month.capitalisedPik,
+      closing: month.closing,
+      cashFlow: month.cashFlow,
+    })),
+    payments: (schedule?.payments || []).slice(0, 24).map((payment) => ({
       date: payment.date, interest: payment.interest, fees: payment.fees, amortization: payment.amortization, pik: payment.pik, projected: payment.projected,
+      ...(payment.status ? { received: payment.received, difference: payment.difference, status: TRUE_UP_LABELS[payment.status] } : {}),
     })),
     funds: usage,
     draws: sizedDraws.slice(0, 24).map((draw) => ({

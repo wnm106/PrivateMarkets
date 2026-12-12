@@ -12,6 +12,11 @@
     { "binding": "WORKER_SELF_REFERENCE", "service": "tapestrai-web" }
   ],
   "observability": { "enabled": true },
+  // The public address. Naming a route turns the workers.dev and preview URLs
+  // off unless they are asked for, and clients still use them.
+  "routes": [{ "pattern": "tapestr.ai", "custom_domain": true }],
+  "workers_dev": true,
+  "preview_urls": true,
   // Cloudflare refuses more than 60 MiB of source maps, and the report writers
   // (exceljs, pptxgenjs, packed fonts) took the Worker's past that. Logs show
   // minified stack traces instead.

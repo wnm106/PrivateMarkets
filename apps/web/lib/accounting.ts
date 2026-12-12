@@ -9,6 +9,7 @@ import { CREATE_ENTITY_MUTATION, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import type { AccountingFacilityView, AccountingPositionView, facilityTabs, positionParts, positionTabs } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import type { AccountingFacilitySummary } from '@tapestrai/graphql/src/lib/accounting/read';
 import type { GlBatchFile } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
+import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
 import type { BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
@@ -28,6 +29,7 @@ export type { AccountingFacilitySummary };
 
 const BOOKS = `query AccountingBooks($asOfDate: Date, $knowledgeDate: DateTime) { accountingBooks(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
 const BOOK = `query AccountingBook($bookId: ID!, $basis: String!, $from: Date, $asOfDate: Date, $knowledgeDate: DateTime) { accountingBook(bookId: $bookId, basis: $basis, from: $from, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+const NAV_STATEMENT = `query AccountingNavStatement($bookId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) { accountingNavStatement(bookId: $bookId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
 const POSITION = `query AccountingPosition($bookId: ID!, $positionId: ID!, $basis: String!, $from: Date, $asOfDate: Date, $knowledgeDate: DateTime) { accountingPosition(bookId: $bookId, positionId: $positionId, basis: $basis, from: $from, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
 const FACILITIES = `query AccountingFacilities($asOfDate: Date, $knowledgeDate: DateTime) { accountingFacilities(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
 const FACILITY = `query AccountingFacility($securityId: ID!, $basis: String, $from: Date, $asOfDate: Date, $knowledgeDate: DateTime) { accountingFacility(securityId: $securityId, basis: $basis, from: $from, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
@@ -120,6 +122,12 @@ export async function loadAccountingBook(bookId: string, basis: string, from: st
   return { view: book?.view || null, tabs: book?.view ? book.tabs : null, known: book?.known || { status: 'LIVE' }, error: problem(result.error) };
 }
 
+/** The fund's full NAV statement for a book (the Reconciliation page's), read apart from the book so the book shows first. */
+export async function loadBookNavStatement(bookId: string, dates: AccountingDates): Promise<NavStatementRead> {
+  const result = await graphqlQuery<{ accountingNavStatement: NavStatementRead | null }>(NAV_STATEMENT, { bookId, ...dates }, 'network-only');
+  return result.data?.accountingNavStatement || { status: 'UNAVAILABLE', reason: problem(result.error) || 'The NAV statement could not be read.' };
+}
+
 export async function loadAccountingPosition(bookId: string, positionId: string, basis: string, from: string, dates: AccountingDates): Promise<{ view: AccountingPositionView | null; tabs: PositionTabs | null; known: KnownBooks; error: string }> {
   const result = await graphqlQuery<{ accountingPosition: { view: AccountingPositionView | null; tabs: PositionTabs; known?: KnownBooks } | null }>(POSITION, { bookId, positionId, basis, from, ...dates }, 'network-only');
   const position = result.data?.accountingPosition;
@@ -131,9 +139,10 @@ export async function loadAccountingFacilities(dates: AccountingDates): Promise<
   return { facilities: result.data?.accountingFacilities || [], error: problem(result.error) };
 }
 
-export async function loadAccountingFacility(securityId: string, basis: string | null, from: string, dates: AccountingDates): Promise<{ view: AccountingFacilityView | null; tabs: FacilityTabs | null; error: string }> {
-  const result = await graphqlQuery<{ accountingFacility: { view: AccountingFacilityView; tabs: FacilityTabs } | null }>(FACILITY, { securityId, basis, from, ...dates }, 'network-only');
-  return { view: result.data?.accountingFacility?.view || null, tabs: result.data?.accountingFacility?.tabs || null, error: problem(result.error) || (result.data && !result.data.accountingFacility ? 'No position the engine keeps is linked to this facility, or you cannot see it.' : '') };
+export async function loadAccountingFacility(securityId: string, basis: string | null, from: string, dates: AccountingDates): Promise<{ view: AccountingFacilityView | null; tabs: FacilityTabs | null; known: KnownBooks; error: string }> {
+  const result = await graphqlQuery<{ accountingFacility: { view: AccountingFacilityView | null; tabs: FacilityTabs; known?: KnownBooks } | null }>(FACILITY, { securityId, basis, from, ...dates }, 'network-only');
+  const facility = result.data?.accountingFacility;
+  return { view: facility?.view || null, tabs: facility?.view ? facility.tabs : null, known: facility?.known || { status: 'LIVE' }, error: problem(result.error) || (result.data && !facility ? 'No position the engine keeps is linked to this facility, or you cannot see it.' : '') };
 }
 
 export async function loadAccountingSetup(): Promise<{ view: AccountingSetupView | null; tabs: SetupTabs | null; error: string }> {

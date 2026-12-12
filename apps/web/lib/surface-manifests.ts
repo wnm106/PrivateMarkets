@@ -15,5 +15,6 @@ import { manifest as ocio } from '@surfaces/ocio/src/manifest';
 import { pipelineManifest as ocioPipeline } from '@surfaces/ocio/src/pipeline-manifest';
 import { manifest as operations } from '@surfaces/operations/src/manifest';
 import { manifest as performance } from '@surfaces/performance/src/manifest';
+import { bondManifest as securityBond, equityManifest as securityEquity, fundManifest as securityFund, loanManifest as securityLoan } from '@surfaces/security/src/manifest';
 
-export const SURFACE_MANIFESTS = { bdc, clo, dealPipeline, fundHome, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance } as const satisfies Record<string, SurfaceManifest>;
+export const SURFACE_MANIFESTS = { bdc, clo, dealPipeline, fundHome, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance, securityBond, securityEquity, securityFund, securityLoan } as const satisfies Record<string, SurfaceManifest>;

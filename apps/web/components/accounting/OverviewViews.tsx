@@ -61,7 +61,7 @@ export function More<K extends string>({ to, label, onTab }: { to: K; label: str
   return <button type="button" className="acct-linkbtn" onClick={() => onTab(to)}>{label}</button>;
 }
 
-export interface BarRow { key: string; label: string; from: number; to: number; tone: 'total' | 'up' | 'down'; value: number; onClick?: () => void }
+export interface BarRow { key: string; label: string; from: number; to: number; tone: 'total' | 'up' | 'down' | 'muted'; value: number; onClick?: () => void }
 
 /** Horizontal bars, one row each, drawn at the size shown: a waterfall when rows start where the last ended. */
 export function Bars({ label, rows, floor = 0 }: { label: string; rows: BarRow[]; floor?: number }) {

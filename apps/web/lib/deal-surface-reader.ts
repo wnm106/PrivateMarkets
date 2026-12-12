@@ -135,10 +135,10 @@ const READERS: Record<string, DealTabReader> = {
         loadCovenantReadings(run, { dealId, asOfDate: dates.asOfDate }),
       ]);
       if (!('value' in loaded)) return failed(SERVICING_TAB, 'error' in loaded ? loaded.error : 'cancelled');
-      const { terms, records, covenants, reports } = loaded.value;
+      const { terms, records, recorded, covenants, reports } = loaded.value;
       // Every tranche, as the tab opens.
       const view = servicingView({
-        records, terms, tranches: preview.tranches, rows: preview.rows,
+        records, recorded, terms, tranches: preview.tranches, rows: preview.rows,
         closeDate: preview.closeDate, asOfDate: asOfOf(dates), stage: preview.stage, trancheId: 'ALL',
       });
       return servicingTab({ view, terms, covenants, readings, reports });

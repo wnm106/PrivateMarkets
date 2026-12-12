@@ -173,5 +173,9 @@ export function clientForRef(choices: readonly ClientChoice[], ref: string): Cli
  * Said for both a client the person does not belong to and one this sign-in is
  * already set up for another of, so the answer does not tell them apart.
  */
+/** The shared address, for a person with several clients and none chosen: it works in one client only. */
+export const CLIENT_NEEDED =
+  'This connection works in one client at a time, and you have more than one. Add the connector with your client in its address, /api/mcp/<client>.';
+
 export const CLIENT_REFUSED =
   'This connection cannot work in that client. You may not belong to it, or this connection was set up for a different client. Add a separate connector for each client.';

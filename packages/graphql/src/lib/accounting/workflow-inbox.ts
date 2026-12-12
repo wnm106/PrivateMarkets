@@ -9,6 +9,9 @@
  *   its accrual. Review accruals on the position.
  * - Overlapping terms: two live contracts in one currency on a facility cover the same days. Fix terms.
  * - Flags: the books' last run flagged items. Close the book once they are cleared.
+ * - Interest short or unpaid: a payment date has passed and the cash that came in is less than the interest
+ *   accrued for it (the run's true-ups). Write it off or reserve it; once unpaid NON_ACCRUAL_DAYS past its
+ *   date, consider putting the position on non-accrual.
  */
 import { money } from './money';
 import { COVERAGE_LABELS, type AccountingBookSummary } from './tabs';
@@ -31,6 +34,27 @@ export interface Receivable {
   interestReceivable: number;
 }
 
+/** Days past its pay date an unpaid payment is before the Inbox suggests non-accrual. */
+export const NON_ACCRUAL_DAYS = 90;
+
+/** A payment whose day has passed with less cash than was accrued for it, from the books' last run. */
+export interface PaymentDue {
+  bookId: string;
+  bookName: string;
+  positionId: string;
+  positionName: string;
+  securityName: string;
+  basis: string;
+  payDate: string;
+  accrued: number;
+  received: number;
+  /** Accrued less received, written off and reversed: what is still owed. Positive. */
+  owed: number;
+  status: 'SHORT' | 'UNPAID';
+  /** The position is on non-accrual on the date. */
+  onNonAccrual?: boolean;
+}
+
 export interface InboxInput {
   date: string;
   books: readonly AccountingBookSummary[];
@@ -40,6 +64,8 @@ export interface InboxInput {
   /** Roll candidates ending from 45 days back to DUE_DAYS ahead of the date. */
   rolls: readonly RollCandidate[];
   receivables: readonly Receivable[];
+  /** Payments short or unpaid on the date. */
+  paymentsDue?: readonly PaymentDue[];
   batches: readonly WorkflowBatch[];
   /** Maker-checker is on in the client: a workflow books only once a second person approves it. */
   approvalRequired?: boolean;
@@ -47,16 +73,18 @@ export interface InboxInput {
 
 /** Where a next step goes. The page turns it into a link; read_surface names it. */
 export type InboxTarget =
-  | { kind: 'workflow'; workflow: WorkflowKind; contractId?: string; batchId?: string }
+  | { kind: 'workflow'; workflow: WorkflowKind; contractId?: string; batchId?: string; bookId?: string; positionId?: string; amount?: number }
   | { kind: 'position'; bookId: string; positionId: string; tab: 'accruals' }
   | { kind: 'facility'; securityId: string; tab: 'terms' }
   | { kind: 'book'; bookId: string; tab: 'close' };
 
-export type SignalKind = 'ROLL_DUE' | 'ROLL_OVERDUE' | 'NEGATIVE_ACCRUAL' | 'OVERLAPPING_TERMS' | 'FLAGS' | 'AWAITING_APPROVAL' | 'SENT_BACK';
+export type SignalKind = 'ROLL_DUE' | 'ROLL_OVERDUE' | 'NEGATIVE_ACCRUAL' | 'INTEREST_SHORT' | 'INTEREST_UNPAID' | 'OVERLAPPING_TERMS' | 'FLAGS' | 'AWAITING_APPROVAL' | 'SENT_BACK';
 export const SIGNAL_LABELS: Record<SignalKind, string> = {
   ROLL_DUE: 'Roll due',
   ROLL_OVERDUE: 'Roll overdue',
   NEGATIVE_ACCRUAL: 'Negative accrual',
+  INTEREST_SHORT: 'Interest short',
+  INTEREST_UNPAID: 'Interest unpaid',
   OVERLAPPING_TERMS: 'Overlapping terms',
   FLAGS: 'Flags',
   AWAITING_APPROVAL: 'Awaiting your approval',
@@ -129,6 +157,8 @@ export const WORKFLOW_CARDS: Record<WorkflowKind, { label: string; purpose: stri
   CONTRACT_ROLL: { label: 'Contract roll', purpose: 'Reset floating contracts at period end with a new fixing.', useWhen: 'A SOFR or base-rate period is ending.' },
   CROSS_TRANSFER: { label: 'Cross transfer', purpose: 'Move face between funds at carrying value, with accrued interest.', useWhen: 'Rebalancing a holding between two of the funds.' },
   RESTRUCTURING: { label: 'Restructuring', purpose: 'Split or replace a note with new tranches, carrying cost and accrued.', useWhen: 'An amendment exchanges the note for new paper.' },
+  INTEREST_SHORTFALL: { label: 'Write off interest', purpose: 'Write off, reserve or release interest accrued and not paid, against interest income.', useWhen: 'A payment came in short or late and the rest will not be collected, or may not be.' },
+  NON_ACCRUAL: { label: 'Non-accrual', purpose: 'Put a position on non-accrual from a day, or take it off: accrual stops and unpaid accrued interest is reversed.', useWhen: 'Collection of interest is doubtful, such as a payment unpaid for 90 days or a default.' },
 };
 const KINDS = Object.keys(WORKFLOW_CARDS) as WorkflowKind[];
 
@@ -185,6 +215,42 @@ export function workflowInbox(input: InboxInput) {
       amount: money(row.interestReceivable),
     });
   }
+
+  // Interest short or unpaid: one row per position, its oldest payment still owed, on the first basis that shows it.
+  const owedBy = new Map<string, PaymentDue[]>();
+  for (const row of input.paymentsDue || []) {
+    if (row.payDate > date || money(row.owed) <= 0) continue;
+    const key = `${row.bookId}|${row.positionId}`;
+    const list = owedBy.get(key) || [];
+    if (!list.length || list[0].basis === row.basis) list.push(row);
+    owedBy.set(key, list);
+  }
+  const paymentSignals: InboxSignal[] = [...owedBy.entries()].map(([key, list]) => {
+    const sorted = [...list].sort((a, b) => a.payDate.localeCompare(b.payDate));
+    const first = sorted[0];
+    const owed = money(sorted.reduce((sum, row) => sum + row.owed, 0));
+    const late = daysBetween(first.payDate, date);
+    const unpaid = sorted.some((row) => row.status === 'UNPAID');
+    const signal: SignalKind = unpaid ? 'INTEREST_UNPAID' : 'INTEREST_SHORT';
+    const suggestNonAccrual = unpaid && late >= NON_ACCRUAL_DAYS && !first.onNonAccrual;
+    const more = sorted.length > 1 ? ` and ${sorted.length - 1} later ${sorted.length === 2 ? 'payment' : 'payments'}` : '';
+    return {
+      key: `payment:${key}`,
+      signal,
+      label: SIGNAL_LABELS[signal],
+      subject: `${first.securityName} · ${first.bookName}`,
+      why: first.status === 'UNPAID'
+        ? `Nothing came in for the ${first.payDate} payment of ${shortMoney(first.accrued)}${more} on ${first.basis}; ${shortMoney(owed)} accrued is still owed.`
+        : `${shortMoney(first.received)} came in for the ${first.payDate} payment of ${shortMoney(first.accrued)}${more} on ${first.basis}; ${shortMoney(owed)} is still owed.`,
+      due: `${first.payDate} · ${late} ${late === 1 ? 'day' : 'days'} late`,
+      dueDate: first.payDate,
+      daysLeft: -late,
+      next: (suggestNonAccrual
+        ? { label: 'Consider non-accrual', target: { kind: 'workflow', workflow: 'NON_ACCRUAL', bookId: first.bookId, positionId: first.positionId } }
+        : { label: 'Write off or reserve', target: { kind: 'workflow', workflow: 'INTEREST_SHORTFALL', bookId: first.bookId, positionId: first.positionId, amount: owed } }) as InboxSignal['next'],
+      amount: owed,
+    };
+  }).sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
 
   // Overlapping terms: one row per facility, naming the first pair.
   const overlaps = overlappingTerms(input.contracts);
@@ -257,7 +323,7 @@ export function workflowInbox(input: InboxInput) {
     amount: null,
   }));
 
-  const attention = [...approvalSignals, ...sentBackSignals, ...rollSignals, ...accrualSignals, ...overlapSignals, ...flagSignals];
+  const attention = [...approvalSignals, ...sentBackSignals, ...rollSignals, ...paymentSignals, ...accrualSignals, ...overlapSignals, ...flagSignals];
   const standing = booked.filter((batch) => (batch.status === 'BOOKED' || batch.status === 'FAILED') && batch.kind !== 'TRANSACTION_ROLLBACK');
   const rolledBack = booked.filter((batch) => batch.status === 'ROLLED_BACK' || batch.kind === 'TRANSACTION_ROLLBACK');
   const rolledBackDays = [...new Set(rolledBack.map((batch) => (batch.rolledBackAt || batch.createdAt).slice(0, 10)))].sort();
@@ -287,6 +353,7 @@ export function workflowInbox(input: InboxInput) {
     tiles: {
       dueIn30Days: { count: rolls.length, first: firstDue ? { facility: firstDue.securityName, contract: firstDue.label || firstDue.contractName, endDate: firstDue.endDate } : null },
       needsReview: { count: accrualSignals.length + overlapSignals.length + flagSignals.length },
+      paymentsOwed: { count: paymentSignals.length, amount: money(paymentSignals.reduce((sum, row) => sum + (row.amount || 0), 0)), unpaid: paymentSignals.filter((row) => row.signal === 'INTEREST_UNPAID').length },
       drafts: { count: open.filter((batch) => batch.status === 'DRAFT' && batch.isMine).length, note: 'Your drafts: workflows saved with what was filled in, not booked. Only you see your drafts.' },
       awaitingApproval: {
         count: open.filter((batch) => batch.status === 'AWAITING_APPROVAL').length,

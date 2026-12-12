@@ -7,17 +7,18 @@ import { attrBind } from '@/components/detail/InspectValue';
 import { formatMoney, runAccounting, setAccountingPolicy, type FacilityTabs } from '@/lib/accounting';
 import type { AccountingFacilityView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { FACILITY_TAB_INFO, type FacilityTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
-import { FACILITY_LEDGER_PART_KEYS, FACILITY_LEDGER_PARTS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
-import { Bars, bridgeFloor, bridgeRows, More, signed, Tile } from './OverviewViews';
+import { contractsForList, contractWindow, FACILITY_LEDGER_PART_KEYS, FACILITY_LEDGER_PARTS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
+import { Bars, bridgeFloor, bridgeRows, More, signed, Tile, type BarRow } from './OverviewViews';
 import { Col, ContractForm, CouponSchedule, Fig, IssueList, Line, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
 import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
 import { bRow, diffRows, entryRows, mRow, pRow, ratioRows, rollWork, sumRows, TIE_WORK, toDerivation, tRow, useFacilitySource, useWorkings, WorkingProvider, wRow } from './working';
 import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 
 /**
- * One facility across the books that hold it, told as six stories (docs/INVESTMENT_ACCOUNTING.md, "A
- * facility's six tabs"): Overview, Accruals, Positions, Activity, P&L and Ledger. What each tab says is
- * built in packages/graphql/src/lib/accounting/facility-stories.ts; this file only draws it.
+ * One facility across the books that hold it, told as seven stories (docs/INVESTMENT_ACCOUNTING.md, "A
+ * facility's tabs"): Overview, Global, Accruals, Positions, Activity, P&L and Ledger. What each tab says
+ * is built in packages/graphql/src/lib/accounting/facility-stories.ts and, for Global, facility-global.ts;
+ * this file only draws it.
  */
 
 type Data<K extends FacilityTabKey> = NonNullable<FacilityTabs[K]['data']>;
@@ -51,6 +52,7 @@ export function FacilityPanel(props: FacilityPanelProps) {
     <WorkingProvider source={source}>
       <Tabs keys={Object.keys(FACILITY_TAB_INFO) as FacilityTabKey[]} labels={FACILITY_TAB_INFO} tab={tab} onTab={onTab} />
       <div className="acct-facility-tab" hidden={tab !== 'overview'}>{tabs.overview.data ? <OverviewTab {...props} data={tabs.overview.data} /> : <Loading />}</div>
+      <div className="acct-facility-tab" hidden={tab !== 'global'}>{tabs.global.data ? <GlobalTab {...props} data={tabs.global.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'accruals'}>{tabs.accruals.data ? <AccrualsTab {...props} data={tabs.accruals.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'positions'}>{tabs.positions.data ? <PositionsTab {...props} data={tabs.positions.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'activity'}>{tabs.activity.data ? <ActivityTab {...props} data={tabs.activity.data} /> : <Loading what="The transactions are not read yet." />}</div>
@@ -77,6 +79,8 @@ function OverviewTab({ view, data, onTab, onOpen }: FacilityPanelProps & { data:
   const dailyRows = c.daily ? [mRow('Face accruing', c.daily.face, `Stretch ${c.daily.from} to ${c.daily.to}`), mRow('Accrued over the stretch', c.daily.cash), tRow('Days in the stretch', c.daily.days), mRow('= One day of accrual', c.dailyAccrual)] : [];
   const markDays = (value: string | number | null) => [wRow(workings, { kind: 'balance', balance: 'unrealized', at: 'closing' }, 'Unrealized', m.unrealized), ...dailyRows, tRow('= Unrealized loss ÷ one day of accrual', value)];
   const parRow = wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Our par', m.par);
+  const g = data.globalHeld;
+  const globalRow = globalValueRow(view, g);
   const inForce = data.terms.inForce;
   const onContract = (code: string, attr: string, value: string | null | undefined) => inForce ? [bRow(attr, value || 'Not set', inForce.id, 'INTEREST_CONTRACT', code, attr, inForce.name, `On ${inForce.name}`)] : [tRow('Contract in force', 'None')];
   const period = `${data.period.from} to ${data.period.to}`;
@@ -85,6 +89,7 @@ function OverviewTab({ view, data, onTab, onOpen }: FacilityPanelProps & { data:
   return (
     <div className="acct-tab">
       <IssueList issues={data.issues} labels={FACILITY_TAB_INFO} title={`${data.issues.length} ${data.issues.length === 1 ? 'thing' : 'things'} to resolve`} onTab={onTab} />
+      <GlobalBand view={view} data={data} onTab={onTab} />
       <Section title="Lifecycle · par, terms and key dates" aside={life.daysHeld != null ? <Text name={`Life, ${name}`} value={[`${life.daysHeld} days held`, life.daysToMaturity != null ? `${life.daysToMaturity} to maturity` : null, life.elapsedPct != null ? `${life.elapsedPct.toFixed(1)}% of term elapsed` : null].filter(Boolean).join(' · ')} formula="Days from the first lot's trade date to the end day, days from the end day to maturity, and the share of the life from the first lot to maturity that has passed." rows={[tRow('First lot traded', life.openedOn), tRow('End day', data.period.to), tRow('Maturity', life.maturity), tRow('Days held', life.daysHeld), tRow('Days to maturity', life.daysToMaturity), pRow('= Days held ÷ days from first lot to maturity', life.elapsedPct)]} /> : undefined}>
         <Lifecycle data={data} />
         <div className="acct-tiles">
@@ -164,15 +169,24 @@ function OverviewTab({ view, data, onTab, onOpen }: FacilityPanelProps & { data:
                     <td><button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); onOpen(row.bookId, row.positionId); }}>{row.book}</button></td>
                     <td className="num"><Fig name={`Par, ${row.book}`} work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.par} formula="Face the holder holds at the end day." /></td>
                     <td className="num"><Pct name={`Share of ours, ${row.book}`} value={row.sharePct} formula="The holder's par over our par." rows={ratioRows(`Par, ${row.book}`, row.par, 'Our par', m.par, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }, `Par, ${row.book}`, row.par), parRow)} /></td>
-                    <td className="num">{data.global.globalAmount ? <Pct name={`Share of global, ${row.book}`} value={Math.round((row.par / data.global.globalAmount) * 1e4) / 1e2} formula="The holder's par over the Amount on the contract in force." rows={ratioRows(`Par, ${row.book}`, row.par, 'Global facility', data.global.globalAmount, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }, `Par, ${row.book}`, row.par))} /> : <Text name={`Share of global, ${row.book}`} value="Not on contract" formula="No Amount on the contract in force, so the global facility is not known." rows={[tRow('Contract in force', data.terms.inForce?.name || 'None'), tRow('Amount', 'Not set')]} />}</td>
+                    <td className="num">{g.outstanding ? <Pct name={`Share of global, ${row.book}`} value={Math.round((row.par / g.outstanding) * 1e4) / 1e2} formula={g.source === 'CONTRACT' ? "The holder's par over the Amount on the contract in force, which stands in while no global outstanding is on file." : "The holder's par over the facility's global outstanding on file."} rows={ratioRows(`Par, ${row.book}`, row.par, 'Global outstanding', g.outstanding, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }, `Par, ${row.book}`, row.par), globalRow)} /> : <Text name={`Share of global, ${row.book}`} value="Not on file" formula="No global outstanding is on file for the facility, and the contract in force states no Amount." rows={[tRow('Current Outstanding Amount', 'Not set'), tRow('Contract in force', data.terms.inForce?.name || 'None')]} />}</td>
                     <td className="num"><Fig name={`Fair value, ${row.book}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.fairValue} formula="The holder's amortized cost plus unrealized at the end day." /></td>
                     <td className="num"><Fig name={`GAV, ${row.book}`} work={{ kind: 'balance', balance: 'gav', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.gav} formula="The holder's fair value plus receivables at the end day." /></td>
                   </tr>
                 ))}
+                {g.outside != null && (
+                  <tr className="acct-row-muted">
+                    <td><button type="button" className="acct-linkbtn" onClick={() => onTab('global')}>{g.weAreAgent ? 'Held outside · we are agent' : 'Held outside'}</button></td>
+                    <td className="num"><Fig name={`Held outside, ${name}`} value={g.outside} formula="The global outstanding less our par: held by lenders outside the platform." rows={diffRows('Global outstanding', g.outstanding, 'our par', m.par, globalRow, parRow)} /></td>
+                    <td className="num"><Text name={`Share of ours, held outside, ${name}`} value="Not ours" formula="Held by other lenders, so not part of our par." rows={[tRow('Holder', 'Other lenders')]} /></td>
+                    <td className="num"><Pct name={`Share of global, held outside, ${name}`} value={g.outsideSharePct} formula="Held outside over the global outstanding." rows={ratioRows('Held outside', g.outside, 'Global outstanding', g.outstanding, undefined, globalRow)} /></td>
+                    <td className="num" colSpan={2}><Text name={`Fair value held outside, ${name}`} value="Not kept here" formula="The other lenders' holdings are not our investments, so no fair value or GAV is kept for them." rows={[tRow('Holder', 'Other lenders')]} /></td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>
-          <p className="acct-muted">Global facility <Fig name={`Global facility, ${name}`} value={data.global.globalAmount} formula="The Amount on the contract in force: the facility across every lender." rows={[tRow('Contract in force', data.terms.inForce?.name || 'None'), mRow('Amount on the contract', data.global.globalAmount), parRow, ratioRows('Our par', m.par, 'Global facility', data.global.globalAmount)[2]]} />{data.nextRoll ? <> · next roll <Text name={`Next roll, ${name}`} value={`${data.nextRoll.date}, ${data.nextRoll.what}`} formula="The end of the contract in force, or the next contract on file to start." rows={c.contracts.map((item) => tRow(item.name, `${item.from || '—'} to ${item.to || 'open'}`, item.status))} /></> : null}</p>
+          <p className="acct-muted">{g.source === 'CONTRACT' ? 'Contract Amount ' : 'Global outstanding '}<GlobalValue view={view} g={g} name={name} />{data.nextRoll ? <> · next roll <Text name={`Next roll, ${name}`} value={`${data.nextRoll.date}, ${data.nextRoll.what}`} formula="The end of the contract in force, or the next contract on file to start." rows={c.contracts.map((item) => tRow(item.name, `${item.from || '—'} to ${item.to || 'open'}`, item.status))} /></> : null}</p>
         </Col>
         <Col title={`Key activity · ${period}`} aside={<More to="activity" label="All activity" onTab={onTab} />}>
           {data.keyActivity.length === 0 ? <p className="resp-note">Nothing but accrual in this period.</p> : (
@@ -191,6 +205,231 @@ function OverviewTab({ view, data, onTab, onOpen }: FacilityPanelProps & { data:
         </Col>
       </Section>
     </div>
+  );
+}
+
+// -------------------------------------------------------------------------------------------------
+// Global: the facility as a whole, for every lender, and what we hold of it
+
+type GlobalHeld = Data<'overview'>['globalHeld'];
+type GlobalData = Data<'global'>;
+
+const OUTSTANDING_NAME = 'Current Outstanding Amount';
+const COMMITMENT_NAME = 'Global Commitment Amount';
+
+/** The global figure our share is taken over, as a row that opens its sources. */
+function globalValueRow(view: AccountingFacilityView, g: Pick<GlobalHeld, 'source' | 'outstanding' | 'contract'>): DerivationRow {
+  const inForce = view.contracts.find((contract) => (contract.attributes.CONTRACT_LABEL || contract.name) === g.contract);
+  if (g.source === 'CONTRACT' && inForce) return bRow('Amount on the contract in force', formatMoney(g.outstanding), inForce.id, 'INTEREST_CONTRACT', 'CONTRACT_AMOUNT', 'Amount', g.contract || inForce.name, 'Stands in: no global outstanding on file');
+  return bRow('Global outstanding', formatMoney(g.outstanding), view.security.id, 'SECURITY', 'CURRENT_OUTSTANDING_AMOUNT', OUTSTANDING_NAME, view.security.name, 'On file for the facility');
+}
+
+/** The global outstanding (or the contract Amount standing in), bound to where it is on file. */
+function GlobalValue({ view, g, name }: { view: AccountingFacilityView; g: Pick<GlobalHeld, 'source' | 'outstanding' | 'contract'>; name: string }) {
+  if (g.outstanding == null) return <Text name={`Global outstanding, ${name}`} value="Not on file" formula="No Current Outstanding Amount on the facility, and the contract in force states no Amount." rows={[tRow(OUTSTANDING_NAME, 'Not set')]} />;
+  const inForce = view.contracts.find((contract) => (contract.attributes.CONTRACT_LABEL || contract.name) === g.contract);
+  const bind = g.source === 'CONTRACT' && inForce
+    ? attrBind(inForce.id, 'INTEREST_CONTRACT', 'CONTRACT_AMOUNT', 'Amount', g.contract)
+    : attrBind(view.security.id, 'SECURITY', 'CURRENT_OUTSTANDING_AMOUNT', OUTSTANDING_NAME, view.security.name);
+  return <Bound bind={bind} value={String(g.outstanding)}>{formatMoney(g.outstanding)}</Bound>;
+}
+
+/** The Overview's first line: the whole facility, what we hold of it and what is held outside. */
+function GlobalBand({ view, data, onTab }: { view: AccountingFacilityView; data: Data<'overview'>; onTab: (key: FacilityTabKey) => void }) {
+  const g = data.globalHeld;
+  const name = data.facility;
+  const parRow = mRow('Our par', g.ourPar);
+  const globalRow = globalValueRow(view, g);
+  return (
+    <p className="acct-global-band">
+      <strong>Global facility</strong>{' '}
+      {g.outstanding == null ? <>not on file · we hold <Fig name={`Our par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={g.ourPar} formula="Face our holders hold at the end day." /></> : (
+        <>
+          <GlobalValue view={view} g={g} name={name} /> {g.source === 'CONTRACT' ? 'on the contract' : 'funded'}
+          {g.commitment != null ? <> of <Bound bind={attrBind(view.security.id, 'SECURITY', 'GLOBAL_COMMITMENT_AMOUNT', COMMITMENT_NAME, view.security.name)} value={String(g.commitment)}>{formatMoney(g.commitment)}</Bound> committed</> : null}
+          {' · '}we hold <Fig name={`Our par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={g.ourPar} formula="Face our holders hold at the end day." />{' '}
+          (<Pct name={`Our share of global, ${name}`} value={g.ourSharePct} formula="Our par over the global outstanding." rows={ratioRows('Our par', g.ourPar, 'Global outstanding', g.outstanding, parRow, globalRow)} />) in{' '}
+          <Text name={`Books holding, ${name}`} value={`${g.books} ${g.books === 1 ? 'book' : 'books'}`} formula="Our books with a position in the facility." rows={data.holders.map((row) => tRow(row.book, formatMoney(row.par)))} />
+          {' · '}<Fig name={`Held outside, ${name}`} value={g.outside} formula="The global outstanding less our par: held by other lenders, outside the platform." rows={diffRows('Global outstanding', g.outstanding, 'our par', g.ourPar, globalRow, parRow)} />{' '}
+          (<Pct name={`Share held outside, ${name}`} value={g.outsideSharePct} formula="Held outside over the global outstanding." rows={ratioRows('Held outside', g.outside, 'Global outstanding', g.outstanding, undefined, globalRow)} />) held outside
+        </>
+      )}
+      {g.role ? <> · we are <Bound bind={attrBind(view.security.id, 'SECURITY', 'FACILITY_ROLE', 'Facility Role', view.security.name)} value={g.role}>{g.role.charAt(0).toLowerCase() + g.role.slice(1)}</Bound></> : null}
+      {' '}<More to="global" label="Global" onTab={onTab} />
+    </p>
+  );
+}
+
+function GlobalTab({ view, data, onTab, onOpen }: FacilityPanelProps & { data: GlobalData }) {
+  const name = data.facility;
+  const m = data.measures;
+  const workings = useWorkings();
+  const held = { source: data.source, outstanding: m.outstanding, contract: data.contract?.name ?? null };
+  const globalRow = globalValueRow(view, held);
+  const commitmentRow = bRow('Global commitment', formatMoney(m.commitment), view.security.id, 'SECURITY', 'GLOBAL_COMMITMENT_AMOUNT', COMMITMENT_NAME, view.security.name, 'On file for the facility');
+  const parRow = wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Our par', m.ourPar);
+  const commitBind = attrBind(view.security.id, 'SECURITY', 'GLOBAL_COMMITMENT_AMOUNT', COMMITMENT_NAME, view.security.name);
+  const ourCommitmentRows = sumRows([parRow, ...data.holders.filter((row) => row.unfunded).map((row) => bRow(`Unfunded, ${row.book}`, formatMoney(row.unfunded), row.positionId, 'POSITION', 'UNFUNDED_COMMITMENT_AMOUNT', 'Unfunded Commitment Amount', row.position))], m.ourCommitment, '= Our commitment');
+  const bars: BarRow[] = [];
+  if (m.commitment != null) bars.push({ key: 'commitment', label: 'Global commitment', from: 0, to: m.commitment, tone: 'total', value: m.commitment });
+  if (m.undrawn != null && m.commitment != null && m.outstanding != null) bars.push({ key: 'undrawn', label: 'Undrawn', from: m.commitment, to: m.outstanding, tone: 'muted', value: -m.undrawn });
+  if (m.outstanding != null) {
+    bars.push({ key: 'outstanding', label: 'Funded outstanding', from: 0, to: m.outstanding, tone: 'total', value: m.outstanding });
+    let at = 0;
+    for (const row of data.holders) {
+      bars.push({ key: `ours:${row.positionId}`, label: row.book, from: at, to: at + row.par, tone: 'up', value: row.par, onClick: () => onOpen(row.bookId, row.positionId) });
+      at += row.par;
+    }
+    if (data.outside) bars.push({ key: 'outside', label: data.outside.label, from: at, to: at + data.outside.par, tone: 'muted', value: data.outside.par });
+  }
+  const shareRows = (row: GlobalData['series'][number]) => [mRow(`Global outstanding on ${row.date}`, row.global), mRow(`Our par on ${row.date}`, row.ours, 'Par at the end day less our face moves after this day'), pRow('= Our par ÷ global outstanding', row.sharePct)];
+  return (
+    <div className="acct-tab">
+      <IssueList issues={data.issues} labels={FACILITY_TAB_INFO} title={`${data.issues.length} ${data.issues.length === 1 ? 'thing' : 'things'} to resolve`} />
+      <Section title={`Global to held · at ${data.asOf}`} aside={data.role ? <>We are <Bound bind={attrBind(view.security.id, 'SECURITY', 'FACILITY_ROLE', 'Facility Role', view.security.name)} value={data.role.label}>{data.role.label.toLowerCase()}</Bound>{data.role.from ? ` since ${data.role.from}` : ''}</> : <Text name={`Our role, ${name}`} value="Role not on file" formula="Facility Role is not set: lender, administrative agent, or both." rows={[tRow('Facility Role', 'Not set')]} />}>
+        <div className="acct-tiles">
+          <Tile label="Global commitment" sub={data.valuesFrom.commitment ? `On file from ${data.valuesFrom.commitment}` : 'Funded plus undrawn'}>
+            {m.commitment != null ? <Bound bind={commitBind} value={String(m.commitment)}>{formatMoney(m.commitment)}</Bound> : <Text name={`Global commitment, ${name}`} value="Not on file" formula="No Global Commitment Amount on the facility." rows={[tRow(COMMITMENT_NAME, 'Not set')]} />}
+          </Tile>
+          <Tile label={data.source === 'CONTRACT' ? 'Global · contract Amount' : 'Funded outstanding'} sub={data.source === 'CONTRACT' ? 'No outstanding on file' : data.valuesFrom.outstanding ? `On file from ${data.valuesFrom.outstanding}` : 'Across every lender'}>
+            <GlobalValue view={view} g={held} name={name} />
+          </Tile>
+          <Tile label="Undrawn" sub="Commitment less funded">
+            <Fig name={`Undrawn, ${name}`} value={m.undrawn} formula="The global commitment less the funded outstanding." rows={diffRows('Global commitment', m.commitment, 'funded outstanding', m.outstanding, commitmentRow, globalRow)} />
+          </Tile>
+          <Tile label="Ours" sub={<><Pct name={`Our share of global, ${name}`} value={m.ourSharePct} formula="Our par over the global outstanding." rows={ratioRows('Our par', m.ourPar, 'Global outstanding', m.outstanding, parRow, globalRow)} /> of the outstanding · committed <Fig name={`Our commitment, ${name}`} value={m.ourCommitment} formula="Our par plus each holder's unfunded commitment on file." rows={ourCommitmentRows} /></>}>
+            <Fig name={`Our par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.ourPar} formula="Face our holders hold at the end day, as on the Positions tab." />
+          </Tile>
+          <Tile label="Held outside" sub={<><Pct name={`Share held outside, ${name}`} value={m.outsideSharePct} formula="Held outside over the global outstanding." rows={ratioRows('Held outside', m.outside, 'Global outstanding', m.outstanding, undefined, globalRow)} /> by other lenders</>}>
+            <Fig name={`Held outside, ${name}`} value={m.outside} formula="The global outstanding less our par: held by other lenders, outside the platform." rows={diffRows('Global outstanding', m.outstanding, 'our par', m.ourPar, globalRow, parRow)} />
+          </Tile>
+        </div>
+        {bars.length ? (
+          <>
+            <Bars label={`Global to held for ${name}`} rows={bars} />
+            <p className="acct-muted acct-chart-note">Our books and the other lenders add up to the funded outstanding. Select one of our books to open its position.</p>
+          </>
+        ) : <p className="resp-note">Set Current Outstanding Amount and Global Commitment Amount on the facility to draw the whole facility against what we hold.</p>}
+      </Section>
+      <Section title="Who holds it">
+        <div className="acct-split-2">
+          <Col title="Holders of the funded outstanding">
+            <div className="acct-tablewrap">
+              <table className="acct-table">
+                <thead><tr><th>Holder</th><th className="num">Funded par</th><th className="num">Unfunded</th><th className="num">Commitment</th><th className="num">Share of global</th><th className="num">Share of ours</th></tr></thead>
+                <tbody>
+                  {data.holders.map((row) => (
+                    <tr key={`${row.bookId}|${row.positionId}`} className="acct-link" onClick={() => onOpen(row.bookId, row.positionId)}>
+                      <td><button type="button" className="acct-linkbtn" onClick={(event) => { event.stopPropagation(); onOpen(row.bookId, row.positionId); }}>{row.book}</button></td>
+                      <td className="num"><Fig name={`Par, ${row.book}`} work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.par} formula="Face the holder holds at the end day." /></td>
+                      <td className="num"><OnFile positionId={row.positionId} positionName={row.position} code="UNFUNDED_COMMITMENT_AMOUNT" name="Unfunded Commitment Amount" value={row.unfunded} /></td>
+                      <td className="num"><Fig name={`Commitment, ${row.book}`} value={row.par + (row.unfunded || 0)} formula="Funded par plus the unfunded commitment on file." rows={sumRows([wRow(workings, { kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }, `Par, ${row.book}`, row.par), bRow(`Unfunded, ${row.book}`, formatMoney(row.unfunded), row.positionId, 'POSITION', 'UNFUNDED_COMMITMENT_AMOUNT', 'Unfunded Commitment Amount', row.position)], row.par + (row.unfunded || 0), '= Commitment')} /></td>
+                      <td className="num"><Pct name={`Share of global, ${row.book}`} value={row.sharePct} formula="The holder's par over the global outstanding." rows={ratioRows(`Par, ${row.book}`, row.par, 'Global outstanding', m.outstanding, undefined, globalRow)} /></td>
+                      <td className="num"><Pct name={`Share of ours, ${row.book}`} value={row.shareOfOursPct} formula="The holder's par over our par." rows={ratioRows(`Par, ${row.book}`, row.par, 'Our par', m.ourPar, undefined, parRow)} /></td>
+                    </tr>
+                  ))}
+                  {data.outside ? (
+                    <tr className="acct-row-muted">
+                      <td><Text name={`${data.outside.label}, ${name}`} value={data.outside.label} formula={data.weAreAgent ? 'Lenders outside the platform whose holdings we administer as agent but do not own.' : 'Lenders outside the platform: the rest of the facility.'} rows={[tRow('Named lenders', 'With the lender register, a later step')]} /></td>
+                      <td className="num"><Fig name={`Held outside, ${name}`} value={data.outside.par} formula="The global outstanding less our par." rows={diffRows('Global outstanding', m.outstanding, 'our par', m.ourPar, globalRow, parRow)} /></td>
+                      <td className="num"><Fig name={`Undrawn held outside, ${name}`} value={data.outside.commitment != null ? data.outside.commitment - data.outside.par : null} formula="The other lenders' commitment less what they have funded." rows={diffRows('Commitment held outside', data.outside.commitment, 'held outside', data.outside.par)} /></td>
+                      <td className="num"><Fig name={`Commitment held outside, ${name}`} value={data.outside.commitment} formula="The global commitment less our commitment." rows={diffRows('Global commitment', m.commitment, 'our commitment', m.ourCommitment, commitmentRow)} /></td>
+                      <td className="num"><Pct name={`Share held outside, ${name}`} value={data.outside.sharePct} formula="Held outside over the global outstanding." rows={ratioRows('Held outside', data.outside.par, 'Global outstanding', m.outstanding, undefined, globalRow)} /></td>
+                      <td className="num"><Text name={`Share of ours, held outside, ${name}`} value="Not ours" formula="Held by other lenders, so not part of our par." rows={[tRow('Holder', data.outside.label)]} /></td>
+                    </tr>
+                  ) : null}
+                </tbody>
+                <tfoot>
+                  <tr>
+                    <th>Global</th>
+                    <th className="num"><GlobalValue view={view} g={held} name={name} /></th>
+                    <th className="num"><Fig name={`Undrawn, ${name}`} value={m.undrawn} formula="The global commitment less the funded outstanding." rows={diffRows('Global commitment', m.commitment, 'funded outstanding', m.outstanding, commitmentRow, globalRow)} /></th>
+                    <th className="num">{m.commitment != null ? <Bound bind={commitBind} value={String(m.commitment)}>{formatMoney(m.commitment)}</Bound> : <Text name={`Global commitment, ${name}`} value="Not on file" formula="No Global Commitment Amount on the facility." rows={[tRow(COMMITMENT_NAME, 'Not set')]} />}</th>
+                    <th className="num"><Pct name={`Global, ${name}`} value={m.outstanding ? 100 : null} formula="Our books and the other lenders add up to the whole." rows={sumRows([['Our par', m.ourPar], ['Held outside', m.outside]], m.outstanding, '= Global outstanding')} /></th>
+                    <th className="num"><Pct name={`Ours, ${name}`} value={m.ourPar ? 100 : null} formula="Our books add up to our par." rows={sumRows([...data.holders.map((row): [string, number] => [`Par, ${row.book}`, row.par])], m.ourPar, '= Our par')} /></th>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </Col>
+          <Col title="Checks">
+            {data.checks.map((check) => (
+              <Line key={check.key} label={check.label} tone={check.ok === false ? 'warn' : undefined}>
+                <Text name={check.label} value={check.ok == null ? 'Not on file' : check.ok ? 'Holds' : 'Does not hold'} formula={check.detail} rows={[tRow('Check', check.label), tRow('Figures', check.detail)]} />
+              </Line>
+            ))}
+            <p className="acct-muted">Named outside lenders and each global event allocated to our books come next, from the agent&apos;s register and notices.</p>
+          </Col>
+        </div>
+      </Section>
+      <Section title={`Our share over time · ${data.period.from} to ${data.period.to}`} aside={data.shareRange ? <Text name={`Share range, ${name}`} value={data.shareRange.low === data.shareRange.high ? `Steady at ${data.shareRange.low.toFixed(2)}%` : `${data.shareRange.low.toFixed(2)}% to ${data.shareRange.high.toFixed(2)}%`} formula="The lowest and highest of our share over the days read." rows={data.series.map((row) => pRow(row.date, row.sharePct))} /> : undefined}>
+        {data.series.some((row) => row.global != null) ? (
+          <div className="acct-split-2">
+            <Col title="Global outstanding against ours">
+              <ShareChart data={data} />
+            </Col>
+            <Col title="By day">
+              <div className="acct-tablewrap acct-scroll">
+                <table className="acct-table">
+                  <thead><tr><th>Day</th><th className="num">Global</th><th className="num">Ours</th><th className="num">Share</th><th>What moved</th></tr></thead>
+                  <tbody>
+                    {[...data.series].reverse().map((row) => (
+                      <tr key={row.date}>
+                        <td className="acct-nowrap">{row.date}</td>
+                        <td className="num"><Fig name={`Global outstanding, ${row.date}`} value={row.global} formula="The global outstanding on file on the day, as known on the Knowledge date." rows={[bRow(`Global outstanding on ${row.date}`, formatMoney(row.global), view.security.id, 'SECURITY', 'CURRENT_OUTSTANDING_AMOUNT', OUTSTANDING_NAME, view.security.name)]} /></td>
+                        <td className="num"><Fig name={`Our par, ${row.date}`} value={row.ours} formula="Our par at the end day less our face moves after this day." rows={[parRow, mRow('Less face moves after the day', row.ours - m.ourPar), mRow(`= Our par on ${row.date}`, row.ours)]} /></td>
+                        <td className="num"><Pct name={`Our share, ${row.date}`} value={row.sharePct} formula="Our par over the global outstanding on the day." rows={shareRows(row)} /></td>
+                        <td><Text name={`What moved, ${row.date}`} value={row.what || '—'} formula="The global outstanding against the day read before, and our face moves on the day." rows={shareRows(row)} /></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Col>
+          </div>
+        ) : <p className="resp-note">No global outstanding on file in the period, so our share cannot be drawn over time.</p>}
+      </Section>
+    </div>
+  );
+}
+
+/** The global outstanding and our par as steps over the period, drawn at the size shown. */
+function ShareChart({ data }: { data: GlobalData }) {
+  const points = data.series.filter((row) => row.global != null);
+  const day = (date: string) => Date.parse(`${date}T00:00:00Z`);
+  return (
+    <ChartFrame label={`Global outstanding against our par for ${data.facility}`} min={200} max={280}>
+      {({ width, height }) => {
+        const left = 12;
+        const right = 12;
+        const top = 22;
+        const bottom = 24;
+        const start = day(data.period.from);
+        const end = Math.max(start + 86400000, day(data.period.to));
+        const peak = Math.max(1, ...points.map((row) => row.global || 0));
+        const x = (date: string) => left + ((day(date) - start) / (end - start)) * (width - left - right);
+        const y = (value: number) => top + (height - top - bottom) * (1 - value / peak);
+        const steps = (pick: (row: (typeof points)[number]) => number) => points.map((row, index) => (index ? `H${x(row.date)} V${y(pick(row))}` : `M${x(row.date)} ${y(pick(row))}`)).join(' ') + ` H${x(data.period.to)}`;
+        const last = points[points.length - 1];
+        return (
+          <>
+            <line className="acct-chart-grid" x1={left} x2={width - right} y1={y(0)} y2={y(0)} />
+            <path className="acct-share-global" d={steps((row) => row.global || 0)} />
+            <path className="acct-share-ours" d={steps((row) => row.ours)} />
+            {points.map((row) => (
+              <g key={row.date}>
+                <title>{`${row.date}: global ${formatMoney(row.global)}, ours ${formatMoney(row.ours)} (${row.sharePct?.toFixed(2) ?? '—'}%)`}</title>
+                <circle className="acct-share-dot" cx={x(row.date)} cy={y(row.ours)} r={3} />
+              </g>
+            ))}
+            {last && <text className="acct-chart-value acct-life-text" x={width - right} y={Math.max(14, y(last.global || 0) - 6)} textAnchor="end">{`Global ${formatMoney(last.global)}`}</text>}
+            {last && <text className="acct-chart-value acct-life-text" x={width - right} y={Math.min(height - bottom - 4, y(last.ours) + 16)} textAnchor="end">{`Ours ${formatMoney(last.ours)} · ${last.sharePct?.toFixed(2) ?? '—'}%`}</text>}
+            <text className="acct-chart-label" x={left} y={height - 6}>{data.period.from}</text>
+            <text className="acct-chart-label" x={width - right} y={height - 6} textAnchor="end">{data.period.to}</text>
+          </>
+        );
+      }}
+    </ChartFrame>
   );
 }
 
@@ -217,11 +456,15 @@ function Lifecycle({ data }: { data: Data<'overview'> }) {
   const life = data.lifecycle;
   const start = life.openedOn || data.period.from;
   const end = life.maturity && life.maturity > data.period.to ? life.maturity : data.period.to;
-  const contracts = life.contracts.filter((item) => item.from);
+  // Years of rolls would make a tall chart: draw a window around the one in force (all are on Accruals).
+  const drawn = contractWindow(life.contracts.filter((item) => item.from));
+  const contracts = drawn.shown;
   const rowHeight = 22;
   const height = 64 + contracts.length * rowHeight + 28;
   const day = (date: string) => Date.parse(`${date}T00:00:00Z`);
   return (
+    <>
+    {drawn.earlier + drawn.later > 0 && <p className="acct-muted">Drawn: the {contracts.length} contracts around the one in force, of {contracts.length + drawn.earlier + drawn.later}; Accruals lists them all.</p>}
     <ChartFrame label={`Lifecycle of ${data.facility}`} height={height}>
       {({ width }) => {
         const left = 12;
@@ -261,6 +504,7 @@ function Lifecycle({ data }: { data: Data<'overview'> }) {
         );
       }}
     </ChartFrame>
+    </>
   );
 }
 
@@ -381,8 +625,11 @@ const COMPONENT_WORK: Record<string, ScopedKey | undefined> = {
 
 /** Each contract as a bar from its start to the day the engine runs it to, with the end day marked. */
 function TermsTimeline({ data }: { data: Data<'accruals'> }) {
-  const spans = data.contracts.filter((span) => span.from);
-  if (!spans.length) return <p className="resp-note">No interest contracts on this facility: each holder accrues on the security's terms or its own coupon.</p>;
+  const dated = data.contracts.filter((span) => span.from);
+  if (!dated.length) return <p className="resp-note">No interest contracts on this facility: each holder accrues on the security's terms or its own coupon.</p>;
+  // Years of quarterly rolls would make a tall chart: draw a window around the one in force; the list below has every one.
+  const drawn = contractWindow(dated);
+  const spans = drawn.shown;
   const start = spans.map((span) => span.from!).sort()[0];
   const lastEnd = spans.map((span) => span.runsTo || data.period.to).sort().pop()!;
   const end = lastEnd > data.period.to ? (Date.parse(lastEnd) - Date.parse(data.period.to) > 400 * 86400000 ? addDaysText(data.period.to, 120) : lastEnd) : addDaysText(data.period.to, 30);
@@ -390,6 +637,8 @@ function TermsTimeline({ data }: { data: Data<'accruals'> }) {
   const height = spans.length * rowHeight + 34;
   const day = (date: string) => Date.parse(`${date}T00:00:00Z`);
   return (
+    <>
+    {drawn.earlier + drawn.later > 0 && <p className="acct-muted">Drawn: the {spans.length} contracts around the one in force. {drawn.earlier ? `${drawn.earlier} earlier` : ''}{drawn.earlier && drawn.later ? ' and ' : ''}{drawn.later ? `${drawn.later} later` : ''} are in the list below.</p>}
     <ChartFrame label="Interest contracts over time" height={height}>
       {({ width }) => {
         const left = Math.min(220, Math.max(140, Math.round(width * 0.2)));
@@ -425,6 +674,7 @@ function TermsTimeline({ data }: { data: Data<'accruals'> }) {
         );
       }}
     </ChartFrame>
+    </>
   );
 }
 
@@ -444,7 +694,8 @@ const NEEDED = new Set(['CONTRACT_PAYMENT_FREQUENCY', 'CONTRACT_CURRENCY', 'CONT
 
 /** The contracts as cards; the chosen one's terms in groups, each value opening its sources; add or change one. */
 function Contracts({ view, data, onChanged }: { view: AccountingFacilityView; data: Data<'accruals'>; onChanged: () => Promise<void> }) {
-  const spans = data.contracts;
+  // The one in force first, then those to come, then the latest ended; the list scrolls past what fits.
+  const spans = contractsForList(data.contracts);
   const rows = data.terms.contracts;
   const [chosen, setChosen] = useState<string | null>(spans.find((span) => span.status === 'In force')?.id || spans[spans.length - 1]?.id || null);
   const [editing, setEditing] = useState<ContractRow | 'new' | null>(null);
@@ -455,13 +706,16 @@ function Contracts({ view, data, onChanged }: { view: AccountingFacilityView; da
   return (
     <>
       <div className="acct-contracts">
-        <div className="acct-contract-cards" role="listbox" aria-label="Interest contracts">
+        <div className="acct-contract-cards">
+          <div className="acct-contract-list" role="listbox" aria-label={`Interest contracts, ${spans.length}`} tabIndex={0}>
           {spans.map((item) => (
             <button key={item.id} type="button" role="option" aria-selected={item.id === chosen} className={`acct-contract-card${item.id === chosen ? ' is-chosen' : ''}`} onClick={() => setChosen(item.id)}>
-              <span className="acct-contract-name">{item.name}<span className={`acct-badge is-${item.openEnded ? 'warn' : item.status === 'In force' ? 'ok' : 'muted'}`}>{item.openEnded && item.status !== 'In force' ? 'No end date' : item.status}</span></span>
+              <span className="acct-contract-name">{item.name}<span className="acct-contract-badges"><span className={`acct-badge is-${item.openEnded ? 'warn' : item.status === 'In force' ? 'ok' : 'muted'}`}>{item.openEnded && item.status !== 'In force' ? 'No end date' : item.status}</span>{item.nameSays != null && <span className="acct-badge is-warn" title={`The name says ${item.nameSays}%; the terms are ${item.rate}. Rename it under Change terms.`}>Name says {item.nameSays}%</span>}</span></span>
               <small>{item.from || '—'} to {item.endOnFile || (item.openEnded ? `${item.runsTo} (next contract)` : 'maturity')} · {item.rate}{item.election ? ` · ${item.election}` : ''}</small>
             </button>
           ))}
+          </div>
+          {spans.length > 4 && <small className="acct-muted">{spans.length} contracts · scroll for the rest</small>}
           {view.canManage && !editing && <button type="button" className="btn btn-sm" onClick={() => { setMessage(''); setEditing('new'); }}>Add a contract</button>}
         </div>
         {contract && span && !editing && (

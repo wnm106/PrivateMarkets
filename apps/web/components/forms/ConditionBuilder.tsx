@@ -41,6 +41,24 @@ export interface ConditionOperator {
 
 export const COMPLIANCE_OPERATORS: ConditionOperator[] = OPERATORS.map((value) => ({ value, label: OPERATOR_LABELS[value] }));
 
+/**
+ * A measure line's filters may also pick one record from the set: the one whose date field is the
+ * latest on or before the As Of date (a fund's latest filed quarter). It takes no value.
+ * compliance.clo_term_ids applies it; anchor and record filters do not offer it.
+ */
+export const LATEST_OPERATOR = 'latest';
+export const LINE_OPERATORS: ConditionOperator[] = [
+  ...COMPLIANCE_OPERATORS,
+  { value: LATEST_OPERATOR, label: 'is the latest on or before the As Of date' },
+];
+
+/** Operators that take no right side. */
+export const NULLARY_OPERATORS = new Set(['is_null', 'is_not_null', LATEST_OPERATOR]);
+
+/** The words for any stored operator, the line-only one included. */
+export const operatorWords = (operator: string) =>
+  operator === LATEST_OPERATOR ? 'is the latest on or before the As Of date' : OPERATOR_LABELS[operator as keyof typeof OPERATOR_LABELS] || operator;
+
 type RowPatch = Partial<ComplianceCondition>;
 
 export const defaultLeftPatch = (text: string, ctx: OperandContext): RowPatch => {
@@ -167,7 +185,7 @@ export function ConditionBuilder({
   loading,
   disabled,
   preview,
-  operators = COMPLIANCE_OPERATORS,
+  operators: operatorsProp,
   patchLeft = defaultLeftPatch,
   patchRight = defaultRightPatch,
   allowMixed = true,
@@ -176,6 +194,7 @@ export function ConditionBuilder({
   leadText = 'Record must match',
   onCommit,
 }: ConditionBuilderProps) {
+  const operators = operatorsProp ?? (appliesTo === 'LINE' ? LINE_OPERATORS : COMPLIANCE_OPERATORS);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [overKey, setOverKey] = useState<string | null>(null);
   const groups = useMemo(() => clusterConditions(conditions), [conditions]);
@@ -314,7 +333,7 @@ export function ConditionBuilder({
                         >
                           {operators.map((op) => <option key={op.value} value={op.value}>{op.label}</option>)}
                         </select>
-                        {cond.operator !== 'is_null' && cond.operator !== 'is_not_null' && (
+                        {!NULLARY_OPERATORS.has(cond.operator) && (
                           <RightOperand
                             text={cond.rightText ?? rightTextOf(cond, ctx)}
                             operator={cond.operator}

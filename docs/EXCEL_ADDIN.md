@@ -106,7 +106,7 @@ The add-in calls `/api/graphql` with `Authorization: Bearer <token>` and never s
 
 The client is chosen at sign-in and applies to everything Excel does. A formula, a table definition and a request never name a client.
 
-- **Choosing.** The sign-in page lists the person's clients (`tenancy.session_client_choices`: active memberships in active clients whose sign-in rule the session meets). With one client there is nothing to choose. With several, the person picks one before "Connect Excel".
+- **Choosing.** The sign-in page lists the person's clients (`tenancy.session_client_choices`: active memberships in active clients whose sign-in rule the session meets). With one client it is chosen for them; with several, the person picks one before "Connect Excel"; with none, Excel is not connected. The choice is always recorded, and the add-in refuses a session that names no client.
 - **Where the choice is kept.** In the database, in `tenancy.session_clients`, against the session id that every token of that sign-in carries. A token refresh keeps the session id, so the choice lasts as long as the sign-in. The add-in holds only the client's name, to show it in the pane.
 - **What applies it.** `tenancy.client_session_ok`, the one check of whether a session may act in a client. `current_client_ids` and `has_permission` both read it, so row security narrows every read and write: `=TAP`, the builder's searches, synced tables and manual entries.
 - **Once per sign-in.** `tenancy.choose_session_client` refuses a second, different choice. To work in another client, sign out in the pane and sign in again.

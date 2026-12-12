@@ -70,6 +70,31 @@ async function removeVersion(context: Context, current: any, now: string) {
   return plan;
 }
 
+/**
+ * The stored versions of one attribute on one record that were recorded by a knowledge instant,
+ * oldest recorded first: the raw history the lineage readers work from. With current, only the
+ * versions still believed then. The deal page's stage history (lib/deal-stage.ts) reads here.
+ */
+export async function attributeVersionRows(
+  supabase: Context['supabase'],
+  entityId: string,
+  attributeId: string,
+  knowledge: string,
+  options: { current?: boolean; sourceIds?: string[] } = {},
+): Promise<Array<{ source_id: string; valid_from: string; valid_to: string | null; golden_value: string | null; system_from: string; created_by: string | null; override_reason: string | null }>> {
+  let query = supabase
+    .from('entity_attribute_values')
+    .select('source_id, valid_from, valid_to, golden_value, system_from, created_by, override_reason')
+    .eq('entity_id', entityId)
+    .eq('attribute_id', attributeId)
+    .lte('system_from', knowledge);
+  if (options.current) query = query.gt('system_to', knowledge);
+  if (options.sourceIds) query = query.in('source_id', options.sourceIds);
+  const { data, error } = await query.order('system_from', { ascending: true }).limit(1000);
+  if (error) throw error;
+  return (data || []) as any;
+}
+
 export const lineageResolvers = {
   Query: {
     fieldLineage: async (_: any, args: { entityId: string; asOfDate?: string; knowledgeDate?: string }, context: Context) => {

@@ -6,6 +6,10 @@ import { monthLabel, PERIOD_ACTION_LABELS, type PeriodAction } from '@tapestrai/
 import { capitalNoticeCsv, capitalNoticeHtml } from '@tapestrai/graphql/src/lib/fund-accounting/notices';
 import { capitalAccountCsv } from '@tapestrai/graphql/src/lib/fund-accounting/capital-accounts';
 import { STATEMENT_KEYS, STATEMENT_TITLES, statementCsv, statementFileName, statementPackFileName, statementPackHtml, statementPackSheets, type Statement, type StatementKey } from '@tapestrai/graphql/src/lib/accounting/statements';
+import { navStatementCsv, navStatementFileName, type NavStatementLine, type NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
+import type { RecBind } from '@tapestrai/graphql/src/lib/fund-rec';
+import { Bound, Derived, type DerivationRow } from '@/components/detail/DerivedValue';
+import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
@@ -14,7 +18,7 @@ import { consolidationCsv } from '@tapestrai/graphql/src/lib/fund-accounting/con
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { buildGlBatch, loadExternalAccounts, loadGlBatch, markGlBatch, setExternalLedger, setGlEntity, setGlMapping, closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
@@ -408,7 +412,24 @@ function printHtml(html: string) {
 }
 
 /** The statement suite: one statement at a time, chosen in the sub-tabs, each with its download. */
-function StatementsTab({ view, data, part, onPart }: BookPanelProps & { data: Data<'statements'> }) {
+/** The Statements tab's sub-tabs: the investment book's four statements, then the fund's full NAV statement. */
+type StatementPart = StatementKey | 'navStatement';
+const STATEMENT_PARTS: StatementPart[] = [...STATEMENT_KEYS, 'navStatement'];
+const STATEMENT_PART_LABELS: Record<StatementPart, { label: string }> = { ...asLabels(STATEMENT_TITLES), navStatement: { label: 'NAV statement' } };
+
+function StatementsTab(props: BookPanelProps & { data: Data<'statements'> }) {
+  const { view, part, onPart } = props;
+  if (part === 'navStatement') {
+    return (
+      <div className="acct-tab">
+        <NavStatementPart read={view.navStatement} bookId={view.bookId} tabs={<Tabs keys={STATEMENT_PARTS} labels={STATEMENT_PART_LABELS} tab="navStatement" onTab={onPart} />} />
+      </div>
+    );
+  }
+  return <BookStatementsPart {...props} />;
+}
+
+function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { data: Data<'statements'> }) {
   const name = view.bookName;
   const chosen: StatementKey = (STATEMENT_KEYS as string[]).includes(part || '') ? (part as StatementKey) : 'assetsAndLiabilities';
   const statement: Statement = data.statements[chosen];
@@ -425,7 +446,7 @@ function StatementsTab({ view, data, part, onPart }: BookPanelProps & { data: Da
         <Tile label="Investments held" sub={`Fair value ${formatMoney(m.fairValue)}`}><Text name={`Investments held, ${name}`} value={m.investments} formula="Positions with par, cost or fair value at the end day." /></Tile>
         <Tile label="Period"><span className={`acct-badge${tone}`}><Text name={`Statement standing, ${name}`} value={data.standingKey === 'CLOSED' ? 'Closed' : data.standingKey === 'LOCKED' ? 'Locked, not closed' : 'Open'} formula={data.standing} rows={[tRow('Locked through', view.lockedThrough || 'Not locked'), tRow('End day', data.period.to)]} /></span></Tile>
       </div>
-      <Tabs keys={STATEMENT_KEYS} labels={asLabels(STATEMENT_TITLES)} tab={chosen} onTab={onPart} />
+      <Tabs keys={STATEMENT_PARTS} labels={STATEMENT_PART_LABELS} tab={chosen} onTab={onPart} />
       <Section title={`${statement.title} · ${statement.period}`}>
         <div className="acct-actions acct-statement-actions">
           <button type="button" className="btn" onClick={() => download(statementFileName(data.book, statement, data.period.to), statementCsv(statement, heading))}>Download CSV</button>
@@ -461,6 +482,135 @@ function StatementsTab({ view, data, part, onPart }: BookPanelProps & { data: Da
         <p className="acct-muted acct-chart-note">{statement.note}</p>
       </Section>
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// The fund's full NAV statement: the Reconciliation page's, the administrator's figure against ours.
+
+/** A reconciliation source as the right-click sources panel opens it, on the day it was read. */
+function recBind(source: RecBind): AttrBind | null {
+  const bind = attrBind(source.entityId, source.domainCode, source.code, source.name, source.entityName);
+  return bind && source.asOfDate ? { ...bind, asOfDate: source.asOfDate } : bind;
+}
+
+/** A NAV line's amount: dollars, a share count, or dollars a share. */
+function navAmount(value: number | null | undefined, unit: NavStatementLine['unit']): string {
+  if (value == null || !Number.isFinite(value)) return '';
+  if (unit === 'SHARES') return Math.round(value).toLocaleString('en-US');
+  if (unit === 'PER_SHARE') return `$${value.toFixed(2)}`;
+  return formatMoney(value);
+}
+
+const signedNav = (value: number, unit: NavStatementLine['unit']) => `${Math.abs(value) < 0.005 ? '' : value < 0 ? '−' : '+'}${navAmount(Math.abs(value), unit)}`;
+
+/** Rows for a figure's sources, each opening that value's sources. */
+function sourceRows(label: string, sources: RecBind[], text: string): DerivationRow[] {
+  return sources.length
+    ? sources.map((source) => ({ label, sub: [source.entityName, source.sourceCode, source.asOfDate].filter(Boolean).join(' · ') || undefined, value: text, bind: recBind(source) }))
+    : [{ label, sub: 'Not on file', value: text || '—' }];
+}
+
+/** A figure read from one attribute opens its sources; one with several opens them as rows. */
+function Sourced({ name, sources, text, formula }: { name: string; sources: RecBind[]; text: string; formula: string }) {
+  if (!text) return null;
+  if (sources.length === 1) return <Bound bind={recBind(sources[0])} value={text}>{text}</Bound>;
+  return <Derived name={name} how={() => ({ title: name, value: text, formula, rows: sourceRows(name, sources, text) })}>{text}</Derived>;
+}
+
+function NavStatementPart({ read, bookId, tabs }: { read: NavStatementRead | null | undefined; bookId: string; tabs: ReactNode }) {
+  if (!read) return <>{tabs}<p className="resp-note" role="status">Reading the fund&apos;s NAV statement…</p></>;
+  if (read.status === 'UNAVAILABLE') {
+    return (
+      <>
+        {tabs}
+        <p className="resp-note" role="status">No NAV statement for this fund: {read.reason}</p>
+      </>
+    );
+  }
+  const fund = read.fundName;
+  const net = read.statements.find((sheet) => sheet.kind === 'BS')?.lines.filter((line) => line.role === 'TOTAL').find((line) => /net assets/i.test(line.label)) || null;
+  const shown = read.statements.flatMap((sheet) => sheet.lines.filter((line) => line.role !== 'HEADER' && line.role !== 'NOTE'));
+  const withVariance = shown.filter((line) => line.varianceFlagged);
+  const withDrift = shown.filter((line) => line.flagged);
+  const recLink = `/s/fund-rec?fund=${encodeURIComponent(bookId)}&tab=stmt`;
+  return (
+    <>
+      <div className="acct-tiles">
+        <Tile label="Net assets · administrator" sub={`At ${read.periodEnd}`}>
+          <Sourced name={`Net assets, administrator, ${fund}`} sources={net?.currentSources || read.navReportedSources} text={formatMoney(net?.current ?? read.navReported)} formula="The fund administrator's net assets at the period end." />
+        </Tile>
+        <Tile label="Net assets · internal">
+          {net?.internal != null
+            ? <Sourced name={`Net assets, internal, ${fund}`} sources={net.internalSources} text={formatMoney(net.internal)} formula="Our own net assets at the period end." />
+            : <Text name={`Net assets, internal, ${fund}`} value="Not on file" formula="No internal figure is on file for net assets at the period end." />}
+        </Tile>
+        <Tile label="Variance">
+          {net?.variance != null
+            ? <Derived name={`Net assets variance, ${fund}`} how={() => ({ title: `Net assets variance, ${fund}`, value: signedNav(net.variance!, 'AMOUNT'), formula: 'The administrator\'s net assets less ours.', rows: [...sourceRows('Fund admin', net.currentSources, formatMoney(net.current)), ...sourceRows('− Internal', net.internalSources, formatMoney(net.internal)), { label: '= Variance', value: signedNav(net.variance!, 'AMOUNT') }] })}><span className={net.varianceFlagged ? 'acct-neg' : undefined}>{signedNav(net.variance, 'AMOUNT')}</span></Derived>
+            : <Text name={`Net assets variance, ${fund}`} value="—" formula="Needs both the administrator's and our net assets." />}
+        </Tile>
+        <Tile label="Prior NAV" sub={`At ${read.priorPeriodEnd}`}>
+          <Sourced name={`Prior NAV, ${fund}`} sources={net?.priorSources || read.navPriorSources} text={formatMoney(net?.prior ?? read.navPrior)} formula="The administrator's net assets at the prior period end." />
+        </Tile>
+        <Tile label="Lines to look at" sub={`${withVariance.length} variance · ${withDrift.length} drift`}>
+          <Derived name={`Lines to look at, ${fund}`} how={() => ({ title: `Lines to look at, ${fund}`, value: String(withVariance.length + withDrift.length), formula: 'Lines whose administrator and internal figures differ past the fund\'s tolerance (variance), and lines that moved from the prior period past the drift threshold with nothing to explain it (drift).', rows: [...withVariance.map((line) => ({ label: line.label, sub: 'Source variance', value: signedNav(line.variance ?? 0, line.unit) })), ...withDrift.map((line) => ({ label: line.label, sub: 'Unexplained drift', value: signedNav(line.change ?? 0, line.unit) }))] })}>{withVariance.length + withDrift.length}</Derived>
+        </Tile>
+        <Tile label="Period"><Text name={`NAV statement period, ${fund}`} value={read.periodLabel} formula="The fund's close period that the As Of falls in, from its close calendar. The From day does not change it." rows={[tRow('Period end', read.periodEnd), tRow('Compared with', read.priorPeriodEnd)]} /></Tile>
+      </div>
+      {tabs}
+      <div className="acct-actions acct-statement-actions">
+        <button type="button" className="btn" onClick={() => download(navStatementFileName(fund, read.periodEnd), navStatementCsv(read))}>Download CSV</button>
+        <a className="btn" href={recLink}>Open in Reconciliation</a>
+        <span className="acct-muted">The administrator&apos;s NAV statement against ours, as on the Reconciliation page. It carries fees, expenses and investor capital.</span>
+      </div>
+      {read.statements.length === 0 && <p className="resp-note">No administrator statement is on file for {read.periodLabel}.</p>}
+      {read.statements.map((sheet) => (
+        <Section key={sheet.kind} title={`${sheet.title} · ${read.periodLabel}`}>
+          <div className="acct-tablewrap">
+            <table className="acct-table acct-statement acct-nav-statement">
+              <thead><tr><th>{fund}</th><th className="num">Fund admin</th><th className="num">Internal</th><th className="num">Variance</th><th className="num">Prior</th><th className="num">Change</th><th className="num">%</th></tr></thead>
+              <tbody>
+                {sheet.lines.map((line) => <NavStatementRow key={line.id} line={line} fund={fund} kind={sheet.kind} />)}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      ))}
+    </>
+  );
+}
+
+function NavStatementRow({ line, fund, kind }: { line: NavStatementLine; fund: string; kind: string }) {
+  const headerLike = line.role === 'HEADER' || line.role === 'NOTE';
+  const rowKind = line.role === 'HEADER' ? 'is-heading' : line.role === 'TOTAL' || line.role === 'SUBTOTAL' ? 'is-total' : 'is-line';
+  const unit = line.unit;
+  const what = (column: string) => `${line.label}, ${column}, ${fund}`;
+  const admin = headerLike ? '' : navAmount(line.current, unit);
+  const internal = headerLike ? '' : navAmount(line.internal, unit);
+  const prior = headerLike ? '' : navAmount(line.prior, unit);
+  const variance = headerLike || line.variance == null ? '' : signedNav(line.variance, unit);
+  const change = line.change == null ? '' : signedNav(line.change, unit);
+  const pct = line.changePct == null ? '' : `${line.changePct >= 0 ? '+' : '−'}${Math.abs(line.changePct).toFixed(1)}%`;
+  const tone = (value: number | null) => (value == null || Math.abs(value) < 0.005 ? undefined : value < 0 ? 'acct-neg' : undefined);
+  return (
+    <tr className={rowKind}>
+      <td style={{ paddingLeft: 12 + (line.indent || 0) * 18 }}>
+        <Derived name={`${line.label}, ${fund}`} how={() => ({
+          title: line.label, value: line.label,
+          formula: `A line of the ${kind === 'BS' ? 'statement of assets and liabilities' : kind === 'OPS' ? 'statement of operations' : kind === 'CHANGES' ? 'statement of changes in net assets' : 'statement of cash flows'}: one attribute of the fund's NAV statement, read from the fund administrator and from our own figures.`,
+          rows: headerLike ? [] : [...sourceRows('Fund admin', line.currentSources, admin), ...sourceRows('Internal', line.internalSources, internal), ...sourceRows('Prior', line.priorSources, prior)],
+        })}>{line.label}</Derived>
+        {line.varianceFlagged && <span className="acct-badge is-warn acct-nav-flag">Source variance</span>}
+        {line.flagged && <span className="acct-badge is-warn acct-nav-flag">Unexplained drift</span>}
+      </td>
+      <td className="num"><Sourced name={what('fund admin')} sources={line.currentSources} text={admin} formula="The fund administrator's figure at the period end." /></td>
+      <td className="num"><Sourced name={what('internal')} sources={line.internalSources} text={internal} formula="Our own figure at the period end." /></td>
+      <td className="num">{variance && <Derived name={what('variance')} how={() => ({ title: what('variance'), value: variance, formula: 'The administrator\'s figure less ours.', rows: [...sourceRows('Fund admin', line.currentSources, admin), ...sourceRows('− Internal', line.internalSources, internal), { label: '= Variance', value: variance }] })}><span className={tone(line.variance)}>{variance}</span></Derived>}</td>
+      <td className="num"><Sourced name={what('prior')} sources={line.priorSources} text={prior} formula="The administrator's figure at the prior period end." /></td>
+      <td className="num">{change && <Derived name={what('change')} how={() => ({ title: what('change'), value: change, formula: 'The administrator\'s figure less its figure at the prior period end.', rows: [...sourceRows('Fund admin', line.currentSources, admin), ...sourceRows('− Prior', line.priorSources, prior), { label: '= Change', value: change }] })}><span className={tone(line.change)}>{change}</span></Derived>}</td>
+      <td className="num">{pct && <Derived name={what('change %')} how={() => ({ title: what('change %'), value: pct, formula: 'The change over the prior figure.', rows: [{ label: 'Change', value: change }, { label: '÷ Prior', value: prior }, { label: '= Change %', value: pct }] })}><span className={tone(line.changePct)}>{pct}</span></Derived>}</td>
+    </tr>
   );
 }
 

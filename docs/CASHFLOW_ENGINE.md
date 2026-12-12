@@ -209,10 +209,11 @@ Golden test cases: real agent payment notices, and bonds checked against a known
 | `cashflow-engine/rates.ts` | Curve provider (`FORWARD_CURVE` / `FORWARD_RATE`), in-advance and in-arrears index (simple average or compounded), floor and cap on the index or all-in rate, rounding, a contract's own fixing |
 | `cashflow-engine/terms.ts` | The terms resolver and `TERM_RANKING`: contract, then security, then tranche pricing label, then the deal's servicing fields. Contract periods in sequence; the last one rolls to maturity |
 | `cashflow-engine/project.ts` | One kernel for fixed bonds, floating notes and term loans with delayed draws: cash interest, undrawn fee and PIK accrued over slices split at month starts and principal dates; scheduled rows, a quarterly percent, or bullet; balloon at maturity; the two checks; the input hash |
-| `cashflow-engine/monthly.ts` | Position flows by month and by payment date, at a share of the facility |
+| `cashflow-engine/monthly.ts` | Position flows by month and by payment date, at a share of the facility. Given our positions' cash flows on file, a month before As Of takes its principal, cash and PIK from them (accruals stay the terms'), and forecast months run at the balance held at the cut |
+| `cashflow-engine/actuals.ts` | Actual months: cash flow types read by the accounting engine's event types, and each payment due set against what was received by the accounting true-up (Settled, Short, Unpaid, Owed back). Reads POSITION_CASHFLOW as of As Of and Known, never the ledger |
 | `cashflow-engine/deal.ts` | `projectDealTranches`: every tranche of a deal, used by the Servicing tab, the Performance tab and the stored performance model |
 | `cashflow-engine-store.ts` | Loads the records on the server through the shared readers |
-| `apps/web/lib/deal-tabs/cashflow.ts` | Loads the same records through GraphQL for the tabs and `read_surface` |
+| `apps/web/lib/deal-tabs/cashflow.ts` | Loads the same records through GraphQL for the tabs and `read_surface`, and our positions' cash flows on file (`loadRecordedFlows`, hypothetical positions left out) |
 
 Moved earlier than planned, because the tabs needed them to replace `projectSchedule`: delayed draws, undrawn fees and PIK (Phase 2 in the plan).
 

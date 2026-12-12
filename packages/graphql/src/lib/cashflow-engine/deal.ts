@@ -5,7 +5,7 @@
  */
 
 import { aalPieceOf, aalRulesOf, distribute, PIECE_LABELS } from './distribute';
-import { monthlySchedule, type PositionPart, type Schedule } from './monthly';
+import { monthlySchedule, type PositionPart, type Schedule, type ScheduleInput } from './monthly';
 import { projectInstrument, type Projection } from './project';
 import { numberOf, resolveTerms, text, type TermRecord } from './terms';
 import type { Curve, CurvePoint, InstrumentTerms, MarketData } from './types';
@@ -138,12 +138,12 @@ export function projectDealTranches(input: {
 /** The monthly roll-forward of the picked tranches at our share. */
 export function positionSchedule(
   projections: TrancheProjection[],
-  input: { closeDate: string | null | undefined; asOfDate: string; funded: boolean; months?: number },
+  input: { closeDate: string | null | undefined; asOfDate: string; funded: boolean; months?: number } & Pick<ScheduleInput, 'recorded' | 'showFrom'>,
 ): Schedule | null {
   if (!input.closeDate) return null;
   const parts: PositionPart[] = projections
     .filter((row) => row.projection && row.share > 0)
-    .map((row) => ({ projection: row.projection as Projection, share: row.share, label: row.tranche.name }));
+    .map((row) => ({ projection: row.projection as Projection, share: row.share, label: row.tranche.name, key: row.tranche.id }));
   if (!parts.length) return null;
-  return monthlySchedule(parts, { start: input.closeDate, asOfDate: input.asOfDate, funded: input.funded, months: input.months });
+  return monthlySchedule(parts, { start: input.closeDate, asOfDate: input.asOfDate, funded: input.funded, months: input.months, recorded: input.recorded, showFrom: input.showFrom });
 }

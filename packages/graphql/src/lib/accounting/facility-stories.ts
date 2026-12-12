@@ -4,7 +4,7 @@
  * lines, transactions and the values on file. Nothing here reads the database or changes a figure; it
  * puts the figures the way a reviewer reads a loan: what to resolve, where par and value came from,
  * what is accruing and why, what moved, what it earned, and the ledger behind it. Pure: no React.
- * See docs/INVESTMENT_ACCOUNTING.md, "A facility's six tabs".
+ * See docs/INVESTMENT_ACCOUNTING.md, "A facility's tabs".
  */
 
 import { addMonths, FREQUENCY_MONTHS, yearFraction, type DayCount, type Frequency } from '../cashflow-engine/dates';
@@ -47,7 +47,7 @@ export const FACILITY_LEDGER_PART_KEYS = Object.keys(FACILITY_LEDGER_PARTS) as F
 /** Something on the facility that keeps a story from being whole, and the tab that shows it. */
 export interface FacilityIssue {
   key: string;
-  tab: 'accruals' | 'positions' | 'activity' | 'pnl' | 'ledger';
+  tab: 'global' | 'accruals' | 'positions' | 'activity' | 'pnl' | 'ledger';
   title: string;
   detail: string;
 }
@@ -71,6 +71,20 @@ export interface ContractSpan {
   status: 'In force' | 'Ended' | 'Starts later' | 'Not priced';
   /** No end date of its own while a later contract starts: the engine ends it the day before. */
   openEnded: boolean;
+  /** A rate the name states (as "16%") that none of the contract's rates is: the name was not changed with the terms. */
+  nameSays: number | null;
+}
+
+/**
+ * A percentage a contract's name states that is none of its own rates, such as "PIK pay 16%" on a contract
+ * at 14%: the name is only a label and the engine accrues on the terms. Null when the name states no rate,
+ * or the contract has no fixed or PIK rate to compare with (a floating rate is quoted in bps over an index).
+ */
+export function nameRateMismatch(name: string, fixedPct: number | null, pikPct: number | null): number | null {
+  const said = [...name.matchAll(/(\d+(?:\.\d+)?)\s*%/g)].map((match) => Number(match[1]));
+  const rates = [fixedPct, pikPct].filter((value): value is number => value != null);
+  if (!said.length || !rates.length) return null;
+  return said.find((value) => !rates.some((rate) => Math.abs(rate - value) < 0.005)) ?? null;
 }
 
 export interface StoryInput {
@@ -101,6 +115,40 @@ export interface StoryInput {
   receivablePosted: number | null;
 }
 
+/** A contract's name with the old rate ("16%") put as the new one, when the name states the old rate; else as it was. */
+export function renameForRate(name: string, before: string | null | undefined, after: string | null | undefined): string {
+  const from = String(before ?? '').trim();
+  const to = String(after ?? '').trim();
+  if (!from || !to || !Number.isFinite(Number(from)) || !Number.isFinite(Number(to)) || Math.abs(Number(from) - Number(to)) < 0.005) return name;
+  return name.replace(/(\d+(?:\.\d+)?)(\s*%)/g, (whole, said: string, sign: string) => (Math.abs(Number(said) - Number(from)) < 0.005 ? `${to}${sign}` : whole));
+}
+
+type Dated = { status: string; from: string | null; runsTo?: string | null };
+
+/**
+ * The contracts as the list shows them: the one in force first, then those that start later (soonest
+ * first), then those that ended (latest first), so years of quarterly rolls start where the reader is.
+ */
+export function contractsForList<T extends Dated>(spans: readonly T[]): T[] {
+  const rank = (span: T) => (span.status === 'In force' ? 0 : span.status === 'Starts later' ? 1 : span.status === 'Ended' ? 2 : 3);
+  return [...spans].sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? (a.from || '').localeCompare(b.from || '') : (b.from || '').localeCompare(a.from || '')));
+}
+
+/**
+ * At most `max` contracts in date order for a timeline: the one in force, up to two that start later, and
+ * the latest before it. `earlier` and `later` count those left out on each side.
+ */
+export function contractWindow<T extends Dated>(spans: readonly T[], max = 8): { shown: T[]; earlier: number; later: number } {
+  if (spans.length <= max) return { shown: [...spans], earlier: 0, later: 0 };
+  const inForce = spans.findIndex((span) => span.status === 'In force');
+  const firstLater = spans.findIndex((span) => span.status === 'Starts later');
+  // None in force: the last one before the first that starts later, else the last of all.
+  const anchor = inForce >= 0 ? inForce : firstLater >= 0 ? Math.max(0, firstLater - 1) : spans.length - 1;
+  const ahead = Math.min(spans.length - 1 - anchor, 2);
+  const first = Math.min(Math.max(0, anchor - (max - 1 - ahead)), spans.length - max);
+  return { shown: spans.slice(first, first + max), earlier: first, later: spans.length - first - max };
+}
+
 /** The contracts that price the facility, in date order, each with the days the engine runs it for. */
 export function contractSpans(view: AccountingFacilityView, rateText: StoryInput['contractRateText'], maturity: string | null): ContractSpan[] {
   const live = view.contracts.filter((contract) => attr(contract, 'CONTRACT_STATUS').toUpperCase() !== 'CANCELLED');
@@ -115,20 +163,24 @@ export function contractSpans(view: AccountingFacilityView, rateText: StoryInput
     const runsTo = endOnFile && cut ? (endOnFile < cut ? endOnFile : cut) : endOnFile || cut || maturity;
     const election = attr(contract, 'CONTRACT_PIK_ELECTION').toUpperCase();
     const status: ContractSpan['status'] = from && from > view.to ? 'Starts later' : runsTo && runsTo < view.to ? 'Ended' : 'In force';
+    const name = attr(contract, 'CONTRACT_LABEL') || contract.name;
+    const fixedPct = numberOr(attr(contract, 'CONTRACT_FIXED_RATE'));
+    const pikPct = numberOr(attr(contract, 'CONTRACT_PIK_RATE'));
     return {
       id: contract.id,
-      name: attr(contract, 'CONTRACT_LABEL') || contract.name,
+      name,
       kind: attr(contract, 'CONTRACT_KIND').toUpperCase() || 'FUNDED',
       from, endOnFile, runsTo,
       rate: rateText(contract.attributes),
-      fixedPct: numberOr(attr(contract, 'CONTRACT_FIXED_RATE')),
-      pikPct: numberOr(attr(contract, 'CONTRACT_PIK_RATE')),
+      fixedPct,
+      pikPct,
       election: election ? ELECTION_LABELS[election] || election : null,
       dayCount: attr(contract, 'CONTRACT_DAY_COUNT') ? DAY_COUNT_LABELS[attr(contract, 'CONTRACT_DAY_COUNT').toUpperCase()] || attr(contract, 'CONTRACT_DAY_COUNT') : null,
       frequency: attr(contract, 'CONTRACT_PAYMENT_FREQUENCY') ? FREQUENCY_LABELS[attr(contract, 'CONTRACT_PAYMENT_FREQUENCY').toUpperCase()] || attr(contract, 'CONTRACT_PAYMENT_FREQUENCY') : null,
       currency: attr(contract, 'CONTRACT_CURRENCY') || null,
       status,
       openEnded: !endOnFile && Boolean(laterFrom),
+      nameSays: nameRateMismatch(name, fixedPct, pikPct),
     };
   });
 }
@@ -211,10 +263,11 @@ export function facilityStories(input: StoryInput) {
   const interestReceivable = closing(total, 'interestReceivable');
   const pikReceivable = closing(total, 'pikReceivable');
   const feeReceivable = closing(total, 'feeReceivable');
-  const receivables = money(interestReceivable + pikReceivable + feeReceivable);
+  const interestReserve = closing(total, 'interestReserve');
+  const receivables = money(interestReceivable + interestReserve + pikReceivable + feeReceivable);
   const gav = money(fairValue + receivables);
-  const gavMove = (column: MoveColumn) => money(move(total, 'cost', column) + move(total, 'amortization', column) + move(total, 'unrealized', column) + move(total, 'interestReceivable', column) + move(total, 'pikReceivable', column) + move(total, 'feeReceivable', column));
-  const openingGav = money(opening(total, 'cost') + opening(total, 'amortization') + opening(total, 'unrealized') + opening(total, 'interestReceivable') + opening(total, 'pikReceivable') + opening(total, 'feeReceivable'));
+  const gavMove = (column: MoveColumn) => money(move(total, 'cost', column) + move(total, 'amortization', column) + move(total, 'unrealized', column) + move(total, 'interestReceivable', column) + move(total, 'interestReserve', column) + move(total, 'pikReceivable', column) + move(total, 'feeReceivable', column));
+  const openingGav = money(opening(total, 'cost') + opening(total, 'amortization') + opening(total, 'unrealized') + opening(total, 'interestReceivable') + opening(total, 'interestReserve') + opening(total, 'pikReceivable') + opening(total, 'feeReceivable'));
   const price = par ? Math.round((fairValue / par) * 1e6) / 1e4 : null;
   const pnl = (key: string) => money(total.pnl[key] || 0);
   const interestAccrued = move(total, 'interestReceivable', 'accrued');
@@ -275,6 +328,9 @@ export function facilityStories(input: StoryInput) {
   }
   for (const span of spans.filter((item) => item.openEnded)) {
     issues.push({ key: `open:${span.id}`, tab: 'accruals', title: `"${span.name}" has no end date.`, detail: `A later contract starts while it runs, so the engine ends it on ${span.runsTo}. Set its end date so the terms read as they run.` });
+  }
+  for (const span of spans.filter((item) => item.nameSays != null)) {
+    issues.push({ key: `name:${span.id}`, tab: 'accruals', title: `"${span.name}" says ${span.nameSays}%; its terms are ${span.rate}.`, detail: 'The name is only a label: the engine accrues on the rates under it. Rename it under Change terms so the name reads as the terms do.' });
   }
   for (const { holder } of input.holders) {
     const coupon = String(view.onFile[holder.positionId]?.POSITION_COUPON?.value ?? '').trim();
@@ -378,7 +434,7 @@ export function facilityStories(input: StoryInput) {
     return {
       book: holder.bookName, bookId: holder.bookId, position: holder.positionName, positionId: holder.positionId,
       par: holderPar, sharePct: par ? pct(holderPar / par) : null, fairValue: fv,
-      gav: money(fv + closing(roll, 'interestReceivable') + closing(roll, 'pikReceivable') + closing(roll, 'feeReceivable')),
+      gav: money(fv + closing(roll, 'interestReceivable') + closing(roll, 'interestReserve') + closing(roll, 'pikReceivable') + closing(roll, 'feeReceivable')),
       rate: input.rateOf(holder),
       couponOnFile: (view.onFile[holder.positionId]?.POSITION_COUPON?.value as string | null) ?? null,
       accrued: move(roll, 'interestReceivable', 'accrued'),

@@ -37,6 +37,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'BDC',
   },
   {
+    // The BDC surface's Tax & RIC tab: the RIC and BDC tests, read from their compliance rules' results.
+    name: 'bdc ric tests',
+    question: 'Is Meridian Credit Fund I passing its RIC diversification and qualifying asset tests, and by how much?',
+    recordName: 'Meridian Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
     // The BDC surface's Returns and Liquidity tabs: total return for shareholders and sources against uses.
     name: 'bdc returns liquidity',
     question: 'What total return did Meridian Credit Fund I give shareholders over the last four quarters, and can it cover its unfunded commitments?',
@@ -73,6 +81,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'deal servicing',
     question: 'When is the next projected payment on Project Halyard, how much is it, and what rate is the term loan accruing at?',
     recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The Servicing tab's actual months: the cash flows on file for our positions against what was due.
+    name: 'deal servicing actuals',
+    question: 'On Project Linden, did we receive the interest that was due over the last year, and was any payment short or unpaid?',
+    recordName: 'Project Linden',
     expectSurface: true,
     surfaceName: 'Deal record',
   },
@@ -262,6 +278,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The Global tab: the whole facility for every lender, our share of it and the share held outside the platform.
+    name: 'accounting facility global',
+    question: 'In Accounting, how big is the whole Bluewater Marine loan facility across every lender, what share do our funds hold, and how much is held outside by other lenders?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
     // The facility's stories: what to resolve, the par break against the agent and its likely cause, and how the receivable rolls.
     name: 'accounting facility stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine loan facility, why does our par differ from the agent, and how did its interest receivable roll this month?',
@@ -281,6 +305,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
     name: 'accounting fund statements',
     question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The fund's full NAV statement on the Statements tab: the Reconciliation page's, administrator against ours.
+    name: 'accounting nav statement',
+    question: 'In Accounting, on the full NAV statement of Halyard Senior Credit Fund II, what are net assets per the administrator and per our own figures, and which lines show a variance?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting',
@@ -520,6 +552,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: workflows',
   },
   {
+    // The Inbox's Interest short and Interest unpaid rows, and the Write off interest and Non-accrual tabs: what is
+    // still owed on each payment, and how a write-off, reserve or non-accrual posts (their howToRead).
+    name: 'accounting interest short or unpaid',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, which interest payments came in short or unpaid, how much is still owed, and what happens if I write one off or put the position on non-accrual?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: workflows',
+  },
+  {
     // The New records page (/onboarding): how a new deal is set up for a company on file, and what it must give.
     name: 'onboarding new deal',
     question: 'How do I set up a new deal for Osprey Cold Chain Holdings with a first lien tranche, and which fields are required?',
@@ -552,6 +593,38 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Cascade Credit Opportunities II',
     expectSurface: true,
     surfaceName: 'Performance',
+  },
+  {
+    // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
+    name: 'security loan',
+    question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',
+    recordName: 'Atlas Industrial Controls first lien term loan',
+    expectSurface: true,
+    surfaceName: 'Loan',
+  },
+  {
+    // The bond surface (sample records, supabase/seed/security_surface_sample.sql): yield and duration on its Risk tab.
+    name: 'security bond',
+    question: 'What is the yield to maturity and modified duration of the Northbridge Energy 8.125% Notes 2029, and how much would our holding lose on a one basis point move?',
+    recordName: 'Northbridge Energy 8.125% Notes 2029',
+    expectSurface: true,
+    surfaceName: 'Bond',
+  },
+  {
+    // The equity surface (sample records): volatility, drawdown and ownership on its Risk tab.
+    name: 'security equity',
+    question: 'How volatile has Lumenfield Software common stock been, and what share of the company do our funds own?',
+    recordName: 'Lumenfield Software common stock',
+    expectSurface: true,
+    surfaceName: 'Equity',
+  },
+  {
+    // The fund interest surface (sample records): NAV statements, look-through and NAV carried to today.
+    name: 'security fund interest',
+    question: 'Does the latest Granite Peak Partners Fund VII statement add up, what is our interest worth today, and what does the fund own underneath?',
+    recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
+    expectSurface: true,
+    surfaceName: 'Fund interest',
   },
   {
     name: 'many records',

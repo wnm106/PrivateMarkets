@@ -4,7 +4,8 @@
  * The Servicing and Performance tabs, and the assistant's surface reader, load them here.
  * Server-safe.
  */
-import type { ChildRecord, DealCashflowRecords, TermRecord } from '@tapestrai/graphql/src/lib/cashflow-engine';
+import type { ChildRecord, DealCashflowRecords, RecordedFlow, TermRecord } from '@tapestrai/graphql/src/lib/cashflow-engine';
+import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 import { outcome, type DealDates, type Loaded, type Run } from './common';
 
 export const CASHFLOW_RECORDS = `
@@ -97,4 +98,83 @@ export async function loadCashflowRecords(
 /** A stable key for the tranches a load depends on, for effect dependencies. */
 export function trancheKey(tranches: Array<{ id: string; securityId?: string | null }>): string {
   return tranches.map((tranche) => `${tranche.id}:${tranche.securityId || ''}`).sort().join('|');
+}
+
+export const RECORDED_POSITIONS = `
+  query RecordedPositions($trancheIds: [ID!], $asOfDate: Date, $knowledgeDate: DateTime) {
+    positions: entities(filter: { domainCode: "POSITION", isActive: true, hasChild: { entityIds: $trancheIds, relationshipCode: "POSITION_TRANCHE" } }, pagination: { first: 500 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+      edges { node { id attributes childRelationships { childEntityId relationshipCode } } }
+    }
+  }
+`;
+
+export const RECORDED_FLOWS = `
+  query RecordedFlows($positionIds: [ID!], $after: String, $asOfDate: Date, $knowledgeDate: DateTime) {
+    flows: entities(filter: { domainCode: "CASH_FLOW", isActive: true, hasParent: { entityIds: $positionIds, relationshipCode: "POSITION_CASHFLOW" } }, pagination: { first: 1000, after: $after }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+      edges { node { id entityName attributes parentRelationships { parentEntityId relationshipCode } } }
+      pageInfo { hasNextPage endCursor }
+    }
+  }
+`;
+
+type FlowPage = { flows: { edges: Array<{ node: Node }>; pageInfo: { hasNextPage: boolean; endCursor?: string | null } } };
+
+function numberOf(raw: unknown): number | null {
+  const textValue = attributeText(raw).trim().replace(/[$,]/g, '');
+  if (!textValue) return null;
+  const value = Number(textValue);
+  return Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The cash flows on file for our positions in these tranches (POSITION_CASHFLOW), as of As Of and
+ * Known: a flow recorded after Known has no values then, and is left out. Dated after As Of, too.
+ */
+export async function loadRecordedFlows(
+  run: Run,
+  input: { tranches: Array<{ id: string }> } & DealDates,
+): Promise<Loaded<RecordedFlow[]>> {
+  const trancheIds = [...new Set(input.tranches.map((tranche) => tranche.id))].sort();
+  if (!trancheIds.length) return { value: [] };
+  const dates = { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate };
+  const positions = await run<{ positions: { edges: Array<{ node: { id: string; attributes?: Record<string, unknown>; childRelationships?: Array<{ childEntityId?: string | null; relationshipCode: string }> } }> } }>(
+    RECORDED_POSITIONS, { trancheIds, ...dates },
+  );
+  if (positions.aborted || positions.error) return outcome(positions, () => []);
+  const trancheOf = new Map<string, string>();
+  for (const { node } of positions.data?.positions.edges || []) {
+    // A hypothetical position (a what-if) holds nothing.
+    if (attributeText(node.attributes?.POSITION_IS_HYPOTHETICAL).trim().toLowerCase() === 'true') continue;
+    const tranche = (node.childRelationships || []).find((rel) => rel.relationshipCode === 'POSITION_TRANCHE' && rel.childEntityId && trancheIds.includes(rel.childEntityId));
+    if (tranche?.childEntityId) trancheOf.set(node.id, tranche.childEntityId);
+  }
+  const positionIds = [...trancheOf.keys()].sort();
+  if (!positionIds.length) return { value: [] };
+  const flows: RecordedFlow[] = [];
+  let after: string | null = null;
+  for (let page = 0; page < 20; page += 1) {
+    const result: Awaited<ReturnType<Run>> & { data?: FlowPage } = await run<FlowPage>(RECORDED_FLOWS, { positionIds, after, ...dates });
+    if (result.aborted || result.error) return outcome(result, () => []);
+    for (const { node } of result.data?.flows.edges || []) {
+      const positionId = (node.parentRelationships || []).find((rel) => rel.relationshipCode === 'POSITION_CASHFLOW' && rel.parentEntityId && trancheOf.has(rel.parentEntityId))?.parentEntityId;
+      const date = attributeText(node.attributes.CASHFLOW_DATE).slice(0, 10);
+      const amount = numberOf(node.attributes.AMOUNT);
+      if (!positionId || !date || amount == null) continue;
+      if (input.asOfDate && date > input.asOfDate.slice(0, 10)) continue;
+      flows.push({
+        id: node.id,
+        name: node.entityName || node.id,
+        partKey: trancheOf.get(positionId) as string,
+        positionId,
+        date,
+        type: attributeText(node.attributes.CASHFLOW_TYPE).trim(),
+        amount,
+        face: numberOf(node.attributes.CASHFLOW_FACE_AMOUNT),
+      });
+    }
+    const info: FlowPage['flows']['pageInfo'] | undefined = result.data?.flows.pageInfo;
+    if (!info?.hasNextPage || !info.endCursor) break;
+    after = info.endCursor;
+  }
+  return { value: flows.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)) };
 }

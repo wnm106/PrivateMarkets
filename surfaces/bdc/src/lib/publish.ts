@@ -43,7 +43,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   tax: {
     label: 'Tax & RIC',
     purpose: 'Whether the BDC keeps its regulated investment company tax status and avoids excise tax: the quarter-end tests, each tax year\'s distributions against the 90% requirement and the 4% excise test, spillover, and the tax character of distributions.',
-    howToRead: 'Tests: PASS, NEAR (within a few points of the limit) or FAIL, at the latest quarter end. A tax year with fewer than four quarters on file is the year to date. meets90 is PASS when dividends declared, plus spillback from the next year where needed, reach 90% of taxable income; NEAR while the year or its spillback window is still open. exciseTaxEstimate is 4% of what fell short of 98% of ordinary income and 98.2% of capital gains, for a complete year only. Taxable income is the BDC\'s own estimate.',
+    howToRead: 'Tests are compliance rules (complianceRule), each scored for this fund against its own target: the row is the rule\'s latest result on or before the As Of date, known by the Knowledge date, reading the latest quarter filed by scoredAsOf. status: PASS, NEAR (past the warning level, inside the limit), FAIL (past the limit), NO_DATA (a figure is missing) or NOT_SCORED (no target for this fund, or not run yet). notYetLatestQuarter means a later quarter is on file and not yet scored. Asset coverage is (net assets + debt - SBA debentures + preferred) / (debt - SBA debentures) from the quarter; the other four are the percentages the BDC reported. A tax year with fewer than four quarters on file is the year to date. meets90 is PASS when dividends declared, plus spillback from the next year where needed, reach 90% of taxable income; NEAR while the year or its spillback window is still open. exciseTaxEstimate is 4% of what fell short of 98% of ordinary income and 98.2% of capital gains, for a complete year only. Taxable income is the BDC\'s own estimate.',
   },
   capital: {
     label: 'Capital structure',
@@ -160,7 +160,7 @@ export function buildTabs(input: { book: Book | null; portfolio?: Portfolio | nu
       ...head,
       flags: flagsFor('tax'),
       ricElection: book!.fund!.ricElection, bdcElection: book!.fund!.bdcElection, taxYearEndMonth: book!.fund!.terms.taxYearEndMonth,
-      tests: book!.tests.map((t) => ({ test: t.label, value: r(t.value, 1), limit: t.limit, direction: t.direction, cushion: r(t.cushion, 1), status: t.status })),
+      tests: book!.tests.map((t) => ({ test: t.label, complianceRule: t.ruleCode, statute: t.statute, quarter: t.quarterLabel, scoredAsOf: t.scoredAsOf, notYetLatestQuarter: t.behind, value: r(t.value, 1), limit: t.limit, warning: t.warning, direction: t.direction, cushion: r(t.cushion, 1), status: t.resultId ? t.status : 'NOT_SCORED', amounts: t.terms.map((x) => ({ side: x.side, label: x.label, value: x.value, sign: x.sign })), note: t.note })),
       taxYears: [...book!.taxYears].reverse().map((y) => ({
         year: y.year, quartersOnFile: y.quarters, complete: y.complete, taxableIncome: usd(y.taxableIncome), declared: usd(y.distributions), paidOutPct: r(y.distributedPct, 0),
         requirement90: usd(y.requirement90), spillback: usd(y.spillback), meets90: y.meets90, exciseRequired: usd(y.exciseRequired), exciseShortfall: usd(y.exciseShortfall),

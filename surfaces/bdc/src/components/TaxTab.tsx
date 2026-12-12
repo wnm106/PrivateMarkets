@@ -2,9 +2,9 @@
 
 import type { Book, Quarter, TaxYear } from '../lib/data';
 import { onFund, onQuarter } from '../lib/binds';
-import { taxYearHow, testHow } from '../lib/how';
+import { taxYearHow, testHow, testLimitHow } from '../lib/how';
 import { fmtDay, fmtPct, fmtSigned, fmtUsd } from '../lib/format';
-import { BoundOr, DerivedOr, Section, StatusPill } from './common';
+import { BoundOr, DerivedOr, RecordLink, Section, StatusPill } from './common';
 import { Flags } from './parts';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -28,28 +28,34 @@ export function TaxTab({ book }: { book: Book }) {
 
       <Section
         title={`RIC and BDC tests at ${q.label}`}
-        note={<>Elected BDC status <BoundOr bind={onFund(fund, 'bdcElection', 'BDC election date')} value={fund.bdcElection} shown={fmtDay(fund.bdcElection)} /> and RIC tax treatment <BoundOr bind={onFund(fund, 'ricElection', 'RIC election date')} value={fund.ricElection} shown={fmtDay(fund.ricElection)} />. Tax year ends in <BoundOr bind={onFund(fund, 'taxYearEndMonth', 'Tax year end month')} value={fund.terms.taxYearEndMonth} shown={fund.terms.taxYearEndMonth ? MONTHS[fund.terms.taxYearEndMonth - 1] : '—'} />. A RIC that fails a test loses pass-through treatment and pays corporate tax on all its income.</>}
+        note={<>Elected BDC status <BoundOr bind={onFund(fund, 'bdcElection', 'BDC election date')} value={fund.bdcElection} shown={fmtDay(fund.bdcElection)} /> and RIC tax treatment <BoundOr bind={onFund(fund, 'ricElection', 'RIC election date')} value={fund.ricElection} shown={fmtDay(fund.ricElection)} />. Tax year ends in <BoundOr bind={onFund(fund, 'taxYearEndMonth', 'Tax year end month')} value={fund.terms.taxYearEndMonth} shown={fund.terms.taxYearEndMonth ? MONTHS[fund.terms.taxYearEndMonth - 1] : '—'} />. Each test is a compliance rule scored against this fund&apos;s own target; the row shows its latest result on or before the As Of date. A RIC that fails a test loses pass-through treatment and pays corporate tax on all its income.</>}
       >
         <div className="x-body">
-          <table className="x-table">
-            <thead><tr><th>Test</th><th className="x-left">Rule</th><th>Value</th><th>Limit</th><th>Cushion</th><th>Result</th></tr></thead>
-            <tbody>
-              {book.tests.map((t) => (
-                <tr key={t.key}>
-                  <td>{t.label}</td>
-                  <td className="x-left x-mut">{t.rule}</td>
-                  <td><DerivedOr name={t.label} value={t.value} shown={fmtPct(t.value, 1)} how={() => testHow(t, q, book.capital)} /></td>
-                  <td>
-                    {t.key === 'assetCoverage'
-                      ? <BoundOr bind={onFund(fund, 'minAssetCoveragePct', 'Minimum asset coverage')} value={t.limit} shown={`${t.direction === 'MIN' ? 'at least' : 'at most'} ${fmtPct(t.limit, 0)}`} />
-                      : <DerivedOr name={`${t.label} limit`} value={t.limit} shown={`${t.direction === 'MIN' ? 'at least' : 'at most'} ${fmtPct(t.limit, 0)}`} how={() => ({ title: `${t.label} limit`, value: fmtPct(t.limit, 0), formula: `Set by statute: ${t.rule}.` })} />}
-                  </td>
-                  <td><DerivedOr name={`${t.label} cushion`} value={t.cushion} shown={fmtSigned(t.cushion, 1, ' pts')} how={() => testHow(t, q, book.capital)} /></td>
-                  <td><StatusPill status={t.status} /></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          {book.tests.length === 0
+            ? <p className="x-mut">The RIC and BDC tests are not set up as compliance rules here. They come from the BDC rule library (supabase/seed/bdc_compliance_rules.sql).</p>
+            : (
+              <table className="x-table">
+                <thead><tr><th>Test</th><th className="x-left">Rule</th><th>Quarter</th><th>Value</th><th>Limit</th><th>Cushion</th><th>Result</th></tr></thead>
+                <tbody>
+                  {book.tests.map((t) => (
+                    <tr key={t.key}>
+                      <td><RecordLink path={`/compliance/${encodeURIComponent(t.ruleCode)}`}>{t.label}</RecordLink></td>
+                      <td className="x-left x-mut">{t.note ?? t.rule}</td>
+                      <td>
+                        {t.quarterLabel
+                          ? <DerivedOr name={`${t.label} scored`} value={0} shown={t.quarterLabel} how={() => testHow(t)} />
+                          : <span className="x-nil" title="No result">—</span>}
+                        {t.behind && <span className="x-tag" title={`Scored as of ${t.scoredAsOf}; ${q.label} is not scored yet`}>not yet {q.label}</span>}
+                      </td>
+                      <td><DerivedOr name={t.label} value={t.value} shown={fmtPct(t.value, 1)} how={() => testHow(t)} /></td>
+                      <td><DerivedOr name={`${t.label} limit`} value={t.limit} shown={`${t.direction === 'MIN' ? 'at least' : 'at most'} ${fmtPct(t.limit, 0)}`} how={() => testLimitHow(t)} /></td>
+                      <td><DerivedOr name={`${t.label} cushion`} value={t.cushion} shown={fmtSigned(t.cushion, 1, ' pts')} how={() => testHow(t)} /></td>
+                      <td><StatusPill status={t.resultId ? t.status : null} text={t.resultId ? undefined : 'Not scored'} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
         </div>
       </Section>
 

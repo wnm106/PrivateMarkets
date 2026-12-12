@@ -155,6 +155,12 @@ const CAUSE_LABELS: Record<string, string> = {
   UNUSED_FEE_EXPENSE: 'Unused fee expense',
   INTEREST_PAID: 'Interest paid',
   FEE_PAID: 'Fee paid',
+  INTEREST_WRITTEN_OFF: 'Interest written off',
+  INTEREST_RESERVED: 'Interest reserved',
+  RESERVE_RELEASED: 'Interest reserve released',
+  NON_ACCRUAL_REVERSED: 'Accrued interest reversed on non-accrual',
+  PIK_NON_ACCRUAL_REVERSED: 'Accrued PIK reversed on non-accrual',
+  INTEREST_ON_NON_ACCRUAL: 'Interest received on non-accrual',
 };
 export const causeLabel = (cause: string) => CAUSE_LABELS[cause] || cause.toLowerCase().replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
@@ -286,9 +292,9 @@ export class Workings {
       }).filter((row, index) => index === 0 || cents(row.value) !== 0);
       return { title: '', value: sum(rows.map((row) => row.value)), formula, rows };
     };
-    if (balance === 'gav') return parts(['cost', 'amortization', 'unrealized', 'interestReceivable', 'pikReceivable', 'feeReceivable'], `GAV ${when}: fair value (cost, plus discount accreted, plus unrealized) plus the interest, PIK and fee receivable. Cash and borrowings are not in it.`);
+    if (balance === 'gav') return parts(['cost', 'amortization', 'unrealized', 'interestReceivable', 'interestReserve', 'pikReceivable', 'feeReceivable'], `GAV ${when}: fair value (cost, plus discount accreted, plus unrealized) plus the interest, PIK and fee receivable, less any reserve for uncollectible interest. Cash and borrowings are not in it.`);
     if (balance === 'interestAndPik') return parts(['interestReceivable', 'pikReceivable'], `Interest and PIK receivable ${when}.`);
-    if (balance === 'receivables') return parts(['interestReceivable', 'pikReceivable', 'feeReceivable'], `Interest, PIK and fee receivable ${when}: accrued and not yet received or capitalized.`);
+    if (balance === 'receivables') return parts(['interestReceivable', 'interestReserve', 'pikReceivable', 'feeReceivable'], `Interest, PIK and fee receivable ${when}, less any reserve for uncollectible interest: accrued and not yet received or capitalized.`);
     if (balance === 'amortizedCost') return parts(['cost', 'amortization'], `Amortized cost ${when}: cost, plus discount accreted less premium amortized.`);
     if (balance === 'fairValue') return parts(['cost', 'amortization', 'unrealized'], `Fair value ${when}: amortized cost plus unrealized, which is what the mark sets.`);
     if (at === 'closing') return this.closing(balance, scope);

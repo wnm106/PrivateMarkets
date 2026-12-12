@@ -330,12 +330,38 @@ export function taxYearHow(y: TaxYear, quarters: Quarter[], field: keyof TaxYear
   }
 }
 
-export function testHow(t: RegulatoryTest, latest: Quarter | null, c: CapitalStructure | null): Derivation {
-  if (t.key === 'assetCoverage' && c) return capitalHow(c, 'assetCoverage', latest);
-  const field: Record<string, QuarterField> = { qualifyingAssets: 'qualifyingAssetsPct', goodIncome: 'ricGoodIncomePct', diversified: 'ricDiversifiedPct', largestIssuer: 'ricLargestIssuerPct' };
+/** A test's amounts, each opening the quarter figure it read. */
+const testRows = (t: RegulatoryTest): NonNullable<Derivation['rows']> => t.terms.map((term) => {
+  const shown = term.value == null ? '—' : term.attributeCode?.endsWith('_PCT') ? fmtPct(term.value) : fmtUsd(term.value);
   return {
-    title: t.label, value: fmtPct(t.value), formula: `${t.rule}. The cushion is ${t.direction === 'MIN' ? 'the value less the minimum' : 'the maximum less the value'}; under 0 fails. Near means within ${t.key === 'goodIncome' ? 2 : 5} points.`,
-    rows: latest && field[t.key] ? rows(latest, [field[t.key]]) : [],
+    label: `${term.side === 'denominator' ? 'Over: ' : ''}${term.sign < 0 ? 'less ' : ''}${term.label}`,
+    sub: t.quarterLabel ?? undefined,
+    value: shown,
+    bind: t.quarterId && term.attributeCode
+      ? { entityId: t.quarterId, entityName: t.quarterLabel ?? 'Quarter', domainCode: 'BDC_QUARTER', code: term.attributeCode, name: `${term.label}, ${t.quarterLabel ?? ''}` }
+      : null,
+  };
+});
+
+const scoredWords = (t: RegulatoryTest) => t.scoredAsOf
+  ? `Scored by the compliance rule ${t.ruleCode} as of ${t.scoredAsOf}, reading ${t.quarterLabel ?? 'the latest quarter filed by then'}${t.behind ? ' (a later quarter is on file and not scored yet)' : ''}.`
+  : `The compliance rule ${t.ruleCode} has no result for this fund by the As Of date.`;
+
+/** A test's value and cushion: the compliance result, and the quarter figures it read. */
+export function testHow(t: RegulatoryTest): Derivation {
+  const lim = t.limit == null ? 'no target' : `${t.direction === 'MIN' ? 'a minimum' : 'a maximum'} of ${fmtPct(t.limit, 0)}`;
+  return {
+    title: `${t.label}${t.quarterLabel ? `, ${t.quarterLabel}` : ''}`, value: fmtPct(t.value),
+    formula: `${t.rule} ${scoredWords(t)} Against ${lim}${t.warning != null ? `, with a warning at ${fmtPct(t.warning, 0)}` : ''}. The cushion is ${t.direction === 'MIN' ? 'the value less the minimum' : 'the maximum less the value'}; under 0 fails.`,
+    rows: testRows(t),
+  };
+}
+
+/** A test's limit: the fund's own target for the rule. */
+export function testLimitHow(t: RegulatoryTest): Derivation {
+  return {
+    title: `${t.label} limit`, value: t.limit == null ? '—' : fmtPct(t.limit, 0),
+    formula: `The fund's own target for the compliance rule ${t.ruleCode}${t.statute ? ` (${t.statute})` : ''}: ${t.direction === 'MIN' ? 'at least' : 'at most'} ${t.limit == null ? '—' : fmtPct(t.limit, 0)}${t.warning != null ? `, with a warning at ${fmtPct(t.warning, 0)}` : ''}, as the result stored it. Change it on the Compliance page under the rule's targets.`,
   };
 }
 

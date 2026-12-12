@@ -62,6 +62,7 @@ function reads(books: Array<{ bookId: string; result: ReturnType<typeof book> }>
       }
     }
     activity.segments.push(...result.segments.filter((segment) => segment.startsOn <= TO && segment.endsOn > FROM).map((segment) => ({ ...segment, bookId }) as SegmentRow));
+    activity.faceMoves.push(...result.faceMoves.map((move) => ({ bookId, lotId: move.lotId, positionId: move.positionId, eventId: move.eventId, date: move.date, face: move.face, cost: move.cost, cause: move.cause })));
     activity.lots.push(...result.lots.map((lot) => ({ bookId, id: lot.id, positionId: lot.positionId, openedBy: lot.openedBy, tradeDate: lot.tradeDate, originalFace: lot.originalFace, originalCost: lot.originalCost, face: lot.face, cost: lot.cost })));
   }
   const faceOf = (before: boolean) => books.flatMap(({ bookId, result }) => result.faceMoves.filter((move) => (before ? move.date < FROM : move.date >= FROM && move.date <= TO)).map((move) => ({ bookId, positionId: move.positionId, cause: move.cause, face: move.face })));
@@ -196,9 +197,36 @@ describe('the facility view', () => {
   const withLedger = facilityTabs({ ...view, ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [] } });
 
   it('the book tabs on a facility: every tab, and no ledger data before the ledger is read', () => {
-    expect(Object.keys(tabs)).toEqual(['overview', 'accruals', 'positions', 'activity', 'pnl', 'ledger']);
+    expect(Object.keys(tabs)).toEqual(['overview', 'global', 'accruals', 'positions', 'activity', 'pnl', 'ledger']);
     expect([tabs.pnl.data, tabs.ledger.data]).toEqual([null, null]);
     expect(Object.values(facilityTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
+  });
+
+  it('the Global tab sets our holders against the whole facility, read by day', () => {
+    // Ours is 2.0m after the Feb 10 paydown (0.5m + 1.5m): 62.5% of a 3.2m facility, as it was of 6.4m before.
+    const global = facilityTabs({
+      ...view,
+      ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [], faceMoves: activity.faceMoves },
+      global: {
+        outstanding: { value: 3_200_000, from: '2026-02-10' },
+        commitment: { value: 8_000_000, from: '2025-12-31' },
+        role: { value: 'LENDER', from: '2025-12-31' },
+        history: [
+          { date: FROM, outstanding: 6_400_000, commitment: 8_000_000 },
+          { date: '2026-02-10', outstanding: 3_200_000, commitment: 8_000_000 },
+          { date: TO, outstanding: 3_200_000, commitment: 8_000_000 },
+        ],
+      },
+    });
+    const data = global.global.data!;
+    expect(data.measures).toMatchObject({ outstanding: 3_200_000, ourPar: 2_000_000, outside: 1_200_000, ourSharePct: 62.5, outsideSharePct: 37.5, undrawn: 4_800_000 });
+    expect(data.holders.map((row) => [row.book, row.sharePct])).toEqual([['Fund B2', 46.88], ['Fund B1', 15.63]]);
+    expect(data.series.map((row) => [row.date, row.ours, row.sharePct])).toEqual([[FROM, 4_000_000, 62.5], ['2026-02-10', 2_000_000, 62.5], [TO, 2_000_000, 62.5]]);
+    expect(global.overview.data!.globalHeld).toMatchObject({ source: 'ON_FILE', ourSharePct: 62.5, outside: 1_200_000, role: 'Lender', books: 2 });
+    expect(global.overview.data!.global.globalAmount).toBe(3_200_000);
+    // Not on file: the tab still says what it would show, and the Overview says the global facility is missing.
+    expect(tabs.global.data!.source).toBe('NONE');
+    expect(facilityTabs({ ...view, global: { outstanding: null, commitment: null, role: null, history: [] } }).overview.data!.issues.map((issue) => issue.key)).toContain('global:none');
   });
 
   it('the facility ledger adds up its holders across their books', () => {

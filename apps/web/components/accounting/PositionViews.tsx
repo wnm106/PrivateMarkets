@@ -7,6 +7,7 @@ import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 import { bRow, deriveWith, diffRows, mRow, pRow, ratioRows, sumRows, toDerivation, tRow, usePositionSource, useWorkings, WorkingProvider, wRow } from './working';
 import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, today, type AccountingParts, type FacilityTabs, type LotTabs, type PositionParts, type PositionTabs } from '@/lib/accounting';
 import { LOT_TAB_INFO, LOT_TAB_KEYS, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
+import { renameForRate } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, NOT_ON_ADJUSTMENT_FIELDS, POSITION_LEDGER_PARTS, POSITION_TAB_INFO, POSITION_TAB_KEYS, positionParts, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { PositionOverviewTab } from './OverviewViews';
@@ -547,8 +548,8 @@ function ActivityTab({ view, tabs }: { view: AccountingPositionView; tabs: Posit
                     <td className="num"><Fig name={`Accrued for ${payment.from} to ${payment.through}`} work={{ kind: 'lines', label: `Interest income, ${payment.from} to ${payment.through}`, causes: ['INTEREST_INCOME'], pnl: true, from: payment.from, to: payment.through }} value={payment.accrued} formula="The cash interest the payment's interest periods accrued on the principal as the books now have it, with any rate adjustment paid with the period; interest owed only on demand and default interest on overdue amounts left out." /></td>
                     <td className="num"><Fig name={`Received for ${payment.from} to ${payment.through}`} work={{ kind: 'lines', label: `Interest received for ${payment.from} to ${payment.through}`, causes: ['INTEREST_RECEIVED'], balance: 'interestReceivable', from: payment.through, to: payment.receivedOn[payment.receivedOn.length - 1] || payment.payDate, byEntry: true, negate: true }} value={payment.received} formula="Interest received on or after the payment period ended and before the next one ended." /></td>
                     <td><Text name="Received on" value={payment.receivedOn.join(', ') || null} formula="The days the interest receipts matched to this payment came in." rows={payment.receivedOn.map((day) => tRow(day, 'Receipt matched'))} /></td>
-                    <td className="num"><Fig name={`Difference, ${payment.from} to ${payment.through}`} value={payment.difference} rows={diffRows('Received', payment.received, 'accrued', payment.accrued)} formula="Received less accrued: above zero is owed back or netted against the next payment; below zero is still owed. With no rate on file nothing accrued, so the difference is what came in." /></td>
-                    <td><Text name={`Status, ${payment.from} to ${payment.through}`} value={payment.status} rows={[mRow('Accrued', payment.accrued), mRow('Received', payment.received), mRow('Difference', payment.difference), tRow('= Status', payment.status)]} formula="Settled when received equals accrued to the cent; Owed back when more was received, after any excess paid earlier payments still short; Short or Unpaid when less; Not yet due before the pay date; Began before the books when part of the period was accrued before them; No rate on file when the position has no rate for the period." />{payment.note && <small className="acct-sub"><Text name={`Matched, ${payment.from} to ${payment.through}`} value={payment.note} formula="Part of a receipt moved between payments: an excess pays earlier payments that are due and still short, oldest first." rows={[tRow('Note', payment.note)]} /></small>}</td>
+                    <td className="num"><Fig name={`Difference, ${payment.from} to ${payment.through}`} value={payment.difference} rows={diffRows('Received', payment.received, 'accrued', payment.accrued)} formula="Received, written off and reversed on non-accrual, less accrued: above zero is owed back or netted against the next payment; below zero is still owed. With no rate on file nothing accrued, so the difference is what came in." /></td>
+                    <td><Text name={`Status, ${payment.from} to ${payment.through}`} value={payment.status} rows={[mRow('Accrued', payment.accrued), mRow('Received', payment.received), ...(payment.writtenOff ? [mRow('Written off', payment.writtenOff)] : []), ...(payment.reversed ? [mRow('Reversed on non-accrual', payment.reversed)] : []), mRow('Difference', payment.difference), tRow('= Status', payment.status)]} formula="Difference is received, written off and reversed less accrued. Written off when a write-off settles what was still owed; Reversed on non-accrual when the position went on non-accrual and the unpaid accrued was reversed. Settled when received equals accrued to the cent; Owed back when more was received, after any excess paid earlier payments still short; Short or Unpaid when less; Not yet due before the pay date; Began before the books when part of the period was accrued before them; No rate on file when the position has no rate for the period." />{payment.note && <small className="acct-sub"><Text name={`Matched, ${payment.from} to ${payment.through}`} value={payment.note} formula="Part of a receipt moved between payments: an excess pays earlier payments that are due and still short, oldest first." rows={[tRow('Note', payment.note)]} /></small>}</td>
                   </tr>
                 ))}
               </tbody>
@@ -973,10 +974,13 @@ export function PrincipalAndDiscount({ view, terms, onChanged }: { view: Account
   );
 }
 
+const RATE_IN_NAME = ['CONTRACT_FIXED_RATE', 'CONTRACT_PIK_RATE'];
+
 export function ContractForm({ view, contract, onCancel, onSaved }: { view: AccountingFacilityView; contract: ContractRow | null; onCancel: () => void; onSaved: (message: string) => Promise<void> }) {
   const initial = Object.fromEntries(CONTRACT_FIELDS.map((field) => [field.code, contract ? String((contract as Record<string, unknown>)[field.code] ?? '') : field.code === 'CONTRACT_DAY_COUNT' ? 'ACT_360' : field.code === 'CONTRACT_RATE_TYPE' ? 'FLOATING' : field.code === 'CONTRACT_EFFECTIVE_DATE' ? view.from : '']));
   const [values, setValues] = useState<Record<string, string>>(initial);
-  const [name, setName] = useState(contract?.name || '');
+  // The name the cards show: the contract's label, else its record name.
+  const [name, setName] = useState(String((contract as Record<string, unknown> | null)?.CONTRACT_LABEL ?? '').trim() || contract?.name || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const fixed = values.CONTRACT_RATE_TYPE === 'FIXED';
@@ -987,8 +991,11 @@ export function ContractForm({ view, contract, onCancel, onSaved }: { view: Acco
     event.preventDefault();
     setBusy(true);
     setError('');
-    const label = name.trim() || values.CONTRACT_LABEL.trim() || `Interest from ${values.CONTRACT_EFFECTIVE_DATE || today()}`;
-    const result = await saveInterestContract({ securityId: view.security.id, contractId: contract?.id || null, name: label, attributes: { ...values, CONTRACT_LABEL: values.CONTRACT_LABEL || label }, asOf: values.CONTRACT_EFFECTIVE_DATE || today() });
+    const given = name.trim() || `Interest from ${values.CONTRACT_EFFECTIVE_DATE || today()}`;
+    // A name that states the rate ("PIK pay 16%") follows a changed rate, so the card reads as the terms do.
+    const label = RATE_IN_NAME.reduce((text, code) => renameForRate(text, initial[code], values[code]), given);
+    const renamed = contract && label !== given;
+    const result = await saveInterestContract({ securityId: view.security.id, contractId: contract?.id || null, name: label, attributes: { ...values, CONTRACT_LABEL: label }, asOf: values.CONTRACT_EFFECTIVE_DATE || today() });
     if (result.error) {
       setBusy(false);
       return setError(result.error);
@@ -998,7 +1005,7 @@ export function ContractForm({ view, contract, onCancel, onSaved }: { view: Acco
     const runs = await Promise.all(books.map((bookId) => runAccounting(bookId, view.basis)));
     const failed = runs.filter((run) => run.error).length;
     setBusy(false);
-    await onSaved(`Saved. ${books.length - failed} of ${books.length} holder ${books.length === 1 ? 'book was' : 'books were'} queued to run; the accruals update when the runs finish.`);
+    await onSaved(`Saved${renamed ? `, renamed "${label}" to match the rate` : ''}. ${books.length - failed} of ${books.length} holder ${books.length === 1 ? 'book was' : 'books were'} queued to run; the accruals update when the runs finish.`);
   }
 
   return (

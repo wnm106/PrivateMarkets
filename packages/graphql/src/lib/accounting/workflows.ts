@@ -13,8 +13,9 @@ import { indexLabel } from '../cashflow-engine/indexes';
 import { addMonths, FREQUENCY_MONTHS, TERM_ATTRIBUTES, type Frequency } from '../cashflow-engine';
 import { allocate, money } from './money';
 import type { NewLoanInput } from './new-loan';
+import type { InterestShortfallInput, NonAccrualInput } from './interest-shortfalls';
 
-export const WORKFLOW_KINDS = ['NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING'] as const;
+export const WORKFLOW_KINDS = ['NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'INTEREST_SHORTFALL', 'NON_ACCRUAL'] as const;
 export type WorkflowKind = (typeof WORKFLOW_KINDS)[number];
 export type BatchKind = WorkflowKind | 'TRANSACTION_ROLLBACK';
 
@@ -24,6 +25,8 @@ export const WORKFLOW_LABELS: Record<BatchKind, string> = {
   CONTRACT_ROLL: 'Contract roll',
   CROSS_TRANSFER: 'Cross transfer',
   RESTRUCTURING: 'Restructuring',
+  INTEREST_SHORTFALL: 'Write off interest',
+  NON_ACCRUAL: 'Non-accrual',
   TRANSACTION_ROLLBACK: 'Transaction rolled back',
 };
 
@@ -40,6 +43,9 @@ export const WORKFLOW_FLOW_TYPES = {
   interest: 'INTEREST',
   pik: 'PIK',
   prepayment: 'PREPAYMENT',
+  interestWriteOff: 'INTEREST_WRITE_OFF',
+  interestReserve: 'INTEREST_RESERVE',
+  interestReserveRelease: 'INTEREST_RESERVE_RELEASE',
 } as const;
 
 /** Contract statuses a roll reads and writes. */
@@ -55,6 +61,8 @@ export interface BasisCarrying {
   amortization: number;
   unrealized: number;
   interestReceivable: number;
+  /** Interest held in the reserve for uncollectible interest, a credit shown as a positive amount. */
+  interestReserve?: number;
 }
 
 /** One position in one book, with what it carries on each basis the book keeps. */
@@ -135,6 +143,8 @@ export interface BasisEffect {
   accruedInterest: number;
   proceeds: number;
   gain: number;
+  /** Income the leg books or takes out on the basis: a write-off or reserve takes interest income out (negative). */
+  income?: number;
 }
 
 export interface WorkflowPlan {
@@ -156,7 +166,7 @@ export interface WorkflowPlan {
   blocking: string[];
 }
 
-const emptyPlan = (kind: WorkflowKind, title: string, effectiveDate: string, params: Record<string, unknown>): WorkflowPlan => ({
+export const emptyPlan = (kind: WorkflowKind, title: string, effectiveDate: string, params: Record<string, unknown>): WorkflowPlan => ({
   kind, title, effectiveDate, bookIds: [], params, legs: [], securities: [], positions: [], contracts: [], flows: [], changes: [], effects: [], warnings: [], blocking: [],
 });
 
@@ -659,4 +669,6 @@ export type WorkflowInput =
   | { kind: 'CONTRACT_ROLL'; input: RollInput }
   | { kind: 'CROSS_TRANSFER'; input: TransferInput }
   | { kind: 'RESTRUCTURING'; input: RestructureInput }
-  | { kind: 'NEW_LOAN'; input: NewLoanInput };
+  | { kind: 'NEW_LOAN'; input: NewLoanInput }
+  | { kind: 'INTEREST_SHORTFALL'; input: InterestShortfallInput }
+  | { kind: 'NON_ACCRUAL'; input: NonAccrualInput };

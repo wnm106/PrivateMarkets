@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server';
 import { handleMcpHttpRequest } from '@tapestrai/mcp-server/src/http';
 import { authenticate, bearerToken } from '@/lib/chat-server';
 import {
+  CLIENT_NEEDED,
   CLIENT_REFUSED,
   bearerChallenge,
   clientForRef,
@@ -67,16 +68,18 @@ export async function handleMcpEndpoint(request: NextRequest, clientRef?: string
   const refusal = signInRefusal(decision.error ? null : readSignInDecision(decision.data));
   if (refusal) return Response.json({ error: refusal }, { status: 403 });
 
-  if (clientRef) {
-    const { data: rows, error: choicesError } = await auth.supabase.schema('tenancy').rpc('session_client_choices');
-    // A list that could not be read is never treated as a match.
-    if (choicesError) return Response.json({ error: CLIENT_REFUSED }, { status: 403 });
-    const choice = clientForRef((rows ?? []) as ClientChoice[], clientRef);
-    if (!choice) return Response.json({ error: CLIENT_REFUSED }, { status: 403 });
-    if (!choice.is_chosen) {
-      const { error: chooseError } = await auth.supabase.schema('tenancy').rpc('choose_session_client', { p_client_id: choice.client_id });
-      if (chooseError) return Response.json({ error: CLIENT_REFUSED }, { status: 403 });
-    }
+  // Every sign-in works in one client: the database answers one that chose none with nothing.
+  const { data: rows, error: choicesError } = await auth.supabase.schema('tenancy').rpc('session_client_choices');
+  // A list that could not be read is never treated as a match.
+  if (choicesError) return Response.json({ error: CLIENT_REFUSED }, { status: 403 });
+  const choices = (rows ?? []) as ClientChoice[];
+  // At the shared address, a sign-in that already chose keeps its client, and a person
+  // with one client works in it. With several, the address must name one.
+  const choice = clientRef ? clientForRef(choices, clientRef) : choices.find((row) => row.is_chosen) ?? (choices.length === 1 ? choices[0] : null);
+  if (!choice) return Response.json({ error: clientRef ? CLIENT_REFUSED : CLIENT_NEEDED }, { status: 403 });
+  if (!choice.is_chosen) {
+    const { error: chooseError } = await auth.supabase.schema('tenancy').rpc('choose_session_client', { p_client_id: choice.client_id });
+    if (chooseError) return Response.json({ error: CLIENT_REFUSED }, { status: 403 });
   }
 
   // A support agent account reads only. Not knowing counts as one.

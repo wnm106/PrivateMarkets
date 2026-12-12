@@ -12,7 +12,7 @@ import { FACILITY_TERM_ATTRIBUTES, type FacilityRecords } from './borrowings';
 import { inForce, linkHistory, links, loadEntityStates, numeric, read, text, valuesFor, type Def, type Rel, type ValueRow } from '../fund-surface';
 import { loadFxQuotes } from '../fx-quotes';
 import type { FxQuote } from './fx';
-import type { PositionTermRecords } from './accruals';
+import type { NonAccrualPeriod, PositionTermRecords } from './accruals';
 import type { CashFlowFact, MarkFact, OpeningFact } from './cash-events';
 import type { CommitmentRecords } from './commitments';
 import { dayBefore } from './days';
@@ -106,6 +106,59 @@ export function heldBetween(row: Rel, from: string, to: string, knowledge: strin
   return start <= end && inForce(row, start, knowledge);
 }
 
+/** A flag's stretches as read (each from its first day, on or off) as the periods it is on: to the day it went off (excluded), null while on. Pure. */
+export function flagPeriods(stretches: ReadonlyArray<{ from: string; on: boolean }>): NonAccrualPeriod[] {
+  const byDay = new Map<string, boolean>();
+  for (const stretch of [...stretches].sort((a, b) => a.from.localeCompare(b.from))) byDay.set(stretch.from, stretch.on);
+  const out: NonAccrualPeriod[] = [];
+  let open: NonAccrualPeriod | null = null;
+  for (const [day, on] of byDay) {
+    if (on && !open) {
+      open = { from: day, to: null };
+      out.push(open);
+    } else if (!on && open) {
+      open.to = day;
+      open = null;
+    }
+  }
+  return out;
+}
+
+/**
+ * A flag's history on each record from `from` through `to`, as known at `knowledge`: the winning value
+ * on `to`, then the one in force the day before each found value began, back to `from`. One read per
+ * change, for every record still going back, so a flag that never changed is one read.
+ */
+async function flagHistory(supabase: SupabaseClient, ids: readonly string[], def: Def | undefined, from: string, to: string, knowledge: string): Promise<Map<string, NonAccrualPeriod[]>> {
+  const out = new Map<string, NonAccrualPeriod[]>();
+  if (!def || !ids.length) return out;
+  const stretches = new Map<string, Array<{ from: string; on: boolean }>>();
+  let pending = new Map<string, string[]>([[to, [...ids]]]);
+  for (let step = 0; step < 24 && pending.size; step += 1) {
+    const next = new Map<string, string[]>();
+    await Promise.all([...pending.entries()].map(async ([day, list]) => {
+      const values = await valuesFor(supabase, list, new Map([[def.code, def]]), day, knowledge);
+      for (const id of list) {
+        const row = read(values, id, def);
+        if (!row) continue;
+        const began = String(row.valid_from || '').slice(0, 10) || from;
+        const on = text(row).toLowerCase() === 'true';
+        stretches.set(id, [...(stretches.get(id) || []), { from: began > from ? began : from, on }]);
+        if (began > from) {
+          const before = dayBefore(began);
+          next.set(before, [...(next.get(before) || []), id]);
+        }
+      }
+    }));
+    pending = next;
+  }
+  for (const [id, list] of stretches) {
+    const periods = flagPeriods(list);
+    if (periods.length) out.set(id, periods);
+  }
+  return out;
+}
+
 async function defsFor(supabase: SupabaseClient): Promise<Map<string, Def>> {
   const { data, error } = await supabase.from('attribute_register').select('id, attribute_code').in('attribute_code', [...CODES]);
   if (error) throw new Error(error.message);
@@ -161,7 +214,7 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
   for (const row of securityDown) securityOf.set(row.parent_entity_id, row.child_entity_id);
   for (const row of securityUp) if (!securityOf.has(row.child_entity_id)) securityOf.set(row.child_entity_id, row.parent_entity_id);
   const termRecords = securityOf.size
-    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: today })
+    ? await loadSecurityTermRecords(supabase, { securityIds: [...securityOf.values()], asOf: today, knowledge: knownAt })
     : { securities: new Map(), contracts: new Map(), curves: [] as Curve[] };
 
   // Currencies: the book's, and each position's own, else its security's, else the book's.
@@ -239,9 +292,15 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
     }
   }
 
+  // Non-accrual, dated: the flag's history over the books, as known at the run's Known. A position on it
+  // over all of the books keeps the undated flag.
+  const nonAccrualHistory = await flagHistory(supabase, positionIds, defs.get('IS_NON_ACCRUAL'), startsOn, today, knowledge);
+
   // Terms: what each position accrues on.
   const terms: PositionTermRecords[] = positions.map((position) => {
     const securityId = securityOf.get(position.id) ?? null;
+    const periods = nonAccrualHistory.get(position.id) || [];
+    const wholeBooks = periods.length === 1 && periods[0].from <= startsOn && periods[0].to === null;
     return {
       positionId: position.id,
       name: position.name,
@@ -249,7 +308,8 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
       coupon: text(value(now, position.id, 'POSITION_COUPON')) || null,
       security: securityId ? termRecords.securities.get(securityId) ?? null : null,
       contracts: securityId ? termRecords.contracts.get(securityId) ?? [] : [],
-      nonAccrual: text(value(now, position.id, 'IS_NON_ACCRUAL')).toLowerCase() === 'true',
+      nonAccrual: wholeBooks,
+      ...(periods.length && !wholeBooks ? { nonAccrualPeriods: periods } : {}),
       maturity: text(value(now, position.id, 'MATURITY_DATE')).slice(0, 10) || null,
       piece: text(value(now, position.id, 'POSITION_AAL_PIECE')) || null,
     };
@@ -263,7 +323,8 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
     security: term.security,
     contracts: term.contracts,
     maturity: String(term.security?.attributes.MATURITY_DATE || term.maturity || '').slice(0, 10) || null,
-    nonAccrual: term.nonAccrual,
+    // The unfunded fee reads non-accrual as it stands at the end of the books.
+    nonAccrual: term.nonAccrual || Boolean(term.nonAccrualPeriods?.some((period) => period.to === null)),
   }));
 
   // Credit facilities the book borrows on, their movements and the loans pledged to them.
@@ -286,7 +347,7 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
       links(supabase, MOVEMENT_LINK, 'child_entity_id', facilityIds, today, knowledge),
       links(supabase, PLEDGE_LINK, 'parent_entity_id', facilityIds, today, knowledge),
       links(supabase, PLEDGE_LINK, 'child_entity_id', facilityIds, today, knowledge),
-      loadFacilityContracts(supabase, { facilityIds, asOf: today }),
+      loadFacilityContracts(supabase, { facilityIds, asOf: today, knowledge: knownAt }),
     ]);
     const facilityOf = new Map<string, string>();
     for (const row of moveDown) facilityOf.set(row.child_entity_id, row.parent_entity_id);

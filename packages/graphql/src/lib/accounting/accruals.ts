@@ -48,7 +48,10 @@ export interface PositionAccrualTerms {
   rateTerms: RateTerm[];
   dayCount: DayCount;
   termsFrom: AccrualSegment['termsFrom'];
+  /** On non-accrual over the whole of the books (the flag with no dates). nonAccrualPeriods dates it. */
   nonAccrual: boolean;
+  /** The stretches the position is on non-accrual, as the flag's history reads at the books' Known: from (included) to (excluded, null open). */
+  nonAccrualPeriods?: NonAccrualPeriod[];
   /** Why there are no terms, when there are none. */
   note: string | null;
   /** The day the position matures: the security's maturity, else the position's own. Discount and premium amortize to it. */
@@ -78,6 +81,21 @@ export interface PositionAccrualTerms {
   coupons?: CouponSchedule | null;
   /** Business days a trade in it settles after, from the security's settlement cycle. */
   settlementDays?: number | null;
+}
+
+/** A stretch on non-accrual: from its first day to the day it came off (excluded), null while it is still on. */
+export interface NonAccrualPeriod { from: string; to: string | null }
+
+/** Whether the position is on non-accrual on a day: the undated flag, or a dated stretch covering the day. */
+export function onNonAccrual(terms: Pick<PositionAccrualTerms, 'nonAccrual' | 'nonAccrualPeriods'> | null | undefined, date: string): boolean {
+  if (!terms) return false;
+  if (terms.nonAccrual) return true;
+  return (terms.nonAccrualPeriods || []).some((period) => period.from <= date && (period.to == null || date < period.to));
+}
+
+/** The days a position goes on non-accrual inside the books: each dated stretch's first day from `from` through `through`. */
+export function nonAccrualStarts(terms: Pick<PositionAccrualTerms, 'nonAccrualPeriods'> | null | undefined, from: string, through: string): string[] {
+  return (terms?.nonAccrualPeriods || []).map((period) => period.from).filter((day) => day >= from && day <= through).sort();
 }
 
 /** The terms a lot in `currency` accrues on: the contracts in its currency, else the facility's. */
@@ -114,6 +132,8 @@ export interface PositionTermRecords {
   security: TermRecord | null;
   contracts: TermRecord[];
   nonAccrual: boolean;
+  /** The non-accrual flag's history, when it is dated: see PositionAccrualTerms.nonAccrualPeriods. */
+  nonAccrualPeriods?: NonAccrualPeriod[];
   /** The position's own maturity date, used when the security gives none. */
   maturity?: string | null;
   /** The piece of a split loan the position holds (POSITION_AAL_PIECE): first-out or last-out. */
@@ -145,7 +165,7 @@ export function positionAccrualTerms(records: PositionTermRecords): PositionAccr
   const exit = exitFeeOf(records.contracts);
   const exitFee = { exitFeeRate: exit?.rate ?? null, exitFeeContractId: exit?.contractId ?? null };
   const securityId = records.security?.id ?? null;
-  const none = (note: string): PositionAccrualTerms => ({ positionId: records.positionId, rateTerms: [], dayCount: 'ACT_360', termsFrom: null, nonAccrual: records.nonAccrual, note, maturity, securityId, ...exitFee });
+  const none = (note: string): PositionAccrualTerms => ({ positionId: records.positionId, rateTerms: [], dayCount: 'ACT_360', termsFrom: null, nonAccrual: records.nonAccrual, ...(records.nonAccrualPeriods?.length ? { nonAccrualPeriods: records.nonAccrualPeriods } : {}), note, maturity, securityId, ...exitFee });
   if (!termsFrom) return none('No coupon or terms on file; nothing accrues.');
   // The resolver ends the terms at the security's maturity, else at the last contract's end: give it the
   // position's maturity when the security has none, so a dated contract rolls on instead of stopping.
@@ -180,6 +200,7 @@ export function positionAccrualTerms(records: PositionTermRecords): PositionAccr
   const laid = interestPeriods({ ...terms, rateTerms }, { calendarEnds: true });
   return {
     positionId: records.positionId, rateTerms, dayCount: terms.dayCount, termsFrom, nonAccrual: records.nonAccrual, note: null, maturity, securityId,
+    ...(records.nonAccrualPeriods?.length ? { nonAccrualPeriods: records.nonAccrualPeriods } : {}),
     periods: laid.periods, periodBasis: laid.basis, currency: normalCurrency(terms.currency) || undefined,
     ...(otherTerms ? { otherTerms } : {}), ...exitFee,
     piece: piece && rules ? { piece, notes: [...new Set(notes)] } : null,
@@ -363,6 +384,10 @@ export function accrue(input: AccrualInput): AccrualResult {
         }
         // A rate adjustment cuts the segments at its days, not the interest period.
         for (const day of adjustmentCuts(terms?.adjustments, span.start, span.end)) cuts.add(day);
+        // Going on or coming off non-accrual cuts the segments, not the interest period.
+        for (const period of terms?.nonAccrualPeriods || []) {
+          for (const day of [period.from, period.to]) if (day && day > span.start && day < span.end) cuts.add(day);
+        }
         const days = [...cuts].sort();
 
         for (let index = 0; index < days.length - 1; index += 1) {
@@ -425,7 +450,7 @@ export function accrue(input: AccrualInput): AccrualResult {
             segments.push({ ...shape, allInRate: null, pikRate: built.pik, cash: 0, pik: 0, note });
             continue;
           }
-          if (terms.nonAccrual) {
+          if (onNonAccrual(terms, startsOn)) {
             segments.push({ ...shape, allInRate: built.allIn, pikRate: built.pik, cash: 0, pik: 0, note: 'On non-accrual: earns nothing.' });
             continue;
           }
@@ -497,7 +522,7 @@ export function accrue(input: AccrualInput): AccrualResult {
 
     // Default interest on overdue amounts: on cash interest past its pay date and not yet received.
     const overdueTerms = (terms?.adjustments || []).filter((item) => item.appliesTo === 'OVERDUE');
-    if (overdueTerms.length && !terms?.nonAccrual && lots.length) {
+    if (overdueTerms.length && terms && !terms.nonAccrual && lots.length) {
       overdue({ positionId, lotId: lots[0].lotId, currency: lots[0].currency, terms: terms!, adjustments: overdueTerms });
     }
   }
@@ -525,10 +550,15 @@ export function accrue(input: AccrualInput): AccrualResult {
     for (const pay of dues.keys()) { const after = nextDay(pay); if (after > input.from && after < end) cuts.add(after); }
     for (const item of received) if (item.date > input.from && item.date < end) cuts.add(item.date);
     for (const day of adjustmentCuts(adjustments, input.from, end)) cuts.add(day);
+    for (const period of terms.nonAccrualPeriods || []) {
+      for (const day of [period.from, period.to]) if (day && day > input.from && day < end) cuts.add(day);
+    }
     const days = [...cuts].sort();
     for (let index = 0; index < days.length - 1; index += 1) {
       const startsOn = days[index];
       const endsOn = days[index + 1];
+      // Nothing accrues on non-accrual, default interest included.
+      if (onNonAccrual(terms, startsOn)) continue;
       const owed = owedOn(startsOn);
       const adjusted = adjustmentsOn(adjustments, startsOn, 'OVERDUE');
       if (owed <= 0 || !adjusted.applying.length) continue;

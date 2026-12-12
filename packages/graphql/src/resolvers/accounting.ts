@@ -8,7 +8,7 @@ import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type 
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -110,8 +110,13 @@ export const accountingResolvers = {
       if (known.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: known.knowledgeAt }), known };
       if (known.status === 'NONE' || known.status === 'FAILED') return { view: null, tabs: accountingTabs(null, { unavailable: { at: known.knowledgeAt, reason: known.reason } }), known };
       const view = await loadAccountingBook(context.supabase, args.bookId, args.basis, period.from, period.to, known.status === 'READY' ? known.runId : null);
+      // The entities its structure and consolidation reach are read as known then too, each from its own run.
+      const family = await knownFamilyFor(context.supabase, view, args.basis, knownOf(args));
+      if (family?.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: family.knowledgeAt }), known: family };
       return { view, tabs: accountingTabs(view), known };
     },
+    accountingNavStatement: async (_: unknown, args: { bookId: string } & Dates, context: Context) =>
+      loadBookNavStatement(context.supabase, args.bookId, todayOf(args), knownOf(args)),
     accountingPosition: async (_: unknown, args: { bookId: string; positionId: string; basis: string; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
       if (!period.from || !period.to) return null;
@@ -132,8 +137,10 @@ export const accountingResolvers = {
     accountingFacility: async (_: unknown, args: { securityId: string; basis?: string | null; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
       if (!period.from || !period.to) return null;
-      const view = await loadAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
-      return view ? { view, tabs: facilityTabs(view) } : null;
+      // A past Known reads the holders' books as known then (worked out by a job, like a book's) and the contracts as on record then.
+      const { view, known } = await readAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
+      if (!view && known.status !== 'LIVE') return { view: null, tabs: facilityTabs(null), known };
+      return view ? { view, tabs: facilityTabs(view), known } : null;
     },
     accountingWorkflows: async (_: unknown, args: Dates & { rollFrom?: string | null; rollTo?: string | null }, context: Context) =>
       loadWorkflowsView(context.supabase, todayOf(args), { from: args.rollFrom, to: args.rollTo }),

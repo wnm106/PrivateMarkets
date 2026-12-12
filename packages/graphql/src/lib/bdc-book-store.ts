@@ -7,13 +7,18 @@
  *
  * A fund is a BDC when its FUND_STRUCTURE is PUBLIC_BDC, the same test the fund page's handoff to
  * the BDC surface uses (supabase/seed/bdc_handoff.sql).
+ *
+ * The RIC and BDC tests are compliance rules (supabase/seed/bdc_compliance_rules.sql), found by
+ * metadata.bdc_test. The book reads each rule's latest stored result for the fund on or before the
+ * As Of date and known by the Knowledge date (compliance.latest_results_as_of), the same read the
+ * Compliance page makes, and works nothing out itself.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { asOfDate, knowledgeInstant, loadEntities, numeric, read, text, type ValueRow } from './fund-surface';
 import { defsFor, neighbours, values } from './performance-store';
 import {
   bdcFlags, capitalStructure, deriveQuarters, liquidityOf, regulatoryTests, returnPeriods, taxYears,
-  type BdcTerms, type CapitalStructure, type Flag, type InstrumentInput, type Liquidity, type Quarter, type QuarterInput, type RegulatoryTest, type ReturnPeriod, type TaxYear,
+  type BdcTerms, type CapitalStructure, type Flag, type InstrumentInput, type Liquidity, type Quarter, type QuarterInput, type RegulatoryTest, type ReturnPeriod, type TaxYear, type TestResultInput, type TestRuleInput,
 } from './bdc-book';
 
 /** How many quarters the book shows. The one before them is read for their opening balances. */
@@ -203,9 +208,72 @@ export async function loadBdcBook(
   ];
   const capital = capitalStructure(instruments, latest, terms, asOf);
   const years = taxYears(quarters, terms);
-  const tests = regulatoryTests(latest, capital);
+  const tests = regulatoryTests(...(await loadTestResults(supabase, row.id, asOf, knowledge, errors)), quarters);
   const flags = bdcFlags(quarters, capital, years, tests);
   if (!quarters.length) errors.push('No quarter is on file for this BDC at the As Of date.');
   const liquidity = liquidityOf(capital, latest, numeric(f(A.unfundedCommitments)));
   return { asOfDate: asOf, knowledgeDate: knowledge, fund, quarters, latest, capital, taxYears: years, returns: returnPeriods(quarters), liquidity, tests, flags, errors };
 }
+
+/**
+ * The BDC test rules the caller can read and each one's latest result for the fund on or before
+ * the As Of date, known by the Knowledge date. A failed read leaves the tests unscored and says so.
+ */
+async function loadTestResults(
+  supabase: SupabaseClient, fundId: string, asOf: string, knowledge: string, errors: string[],
+): Promise<[TestRuleInput[], TestResultInput[]]> {
+  const compliance = supabase.schema('compliance');
+  const { data: ruleRows, error: ruleError } = await compliance
+    .from('rules')
+    .select('id, rule_code, rule_name, description, client_id, metadata')
+    .eq('is_active', true)
+    .not('metadata->>bdc_test', 'is', null);
+  if (ruleError) { errors.push(`The RIC and BDC test rules could not be read: ${ruleError.message}`); return [[], []]; }
+  if (!ruleRows?.length) return [[], []];
+  const ids = ruleRows.map((r) => r.id as string);
+  const [{ data: versions }, { data: latest, error: resultError }] = await Promise.all([
+    compliance.from('rule_versions').select('rule_id, version_number, limit_direction').in('rule_id', ids).eq('is_active', true),
+    compliance.rpc('latest_results_as_of', { p_rule_ids: ids, p_as_of_date: asOf, p_knowledge_date: knowledge }),
+  ]);
+  if (resultError) errors.push(`The RIC and BDC test results could not be read: ${resultError.message}`);
+  const direction = new Map<string, 'MIN' | 'MAX'>();
+  for (const v of [...(versions ?? [])].sort((a, b) => a.version_number - b.version_number)) direction.set(v.rule_id, v.limit_direction === 'MAX' ? 'MAX' : 'MIN');
+  const rules: TestRuleInput[] = ruleRows.map((r) => ({
+    id: r.id, code: r.rule_code, name: r.rule_name, description: r.description ?? null, clientId: r.client_id ?? null,
+    metadata: (r.metadata ?? null) as Record<string, unknown> | null, direction: direction.get(r.id) ?? 'MIN',
+  }));
+  const rows = ((Array.isArray(latest) ? latest : []) as Array<Record<string, any>>)
+    .filter((r) => r.anchor_entity_id === fundId && r.group_by_value == null);
+  // The amounts each result was worked out from are kept in its detail.
+  // The amounts each result was worked out from are kept in its detail, in the order of the rule
+  // version's lines on each side; each line names the quarter figure it read.
+  const detail = new Map<string, any>();
+  const lines = new Map<string, Array<{ side: string; attribute_code: string | null }>>();
+  if (rows.length) {
+    const [{ data: details }, { data: lineRows }] = await Promise.all([
+      compliance.from('rule_evaluation_results').select('id, detail').in('id', rows.map((r) => r.id)),
+      compliance.from('rule_measure_lines').select('rule_version_id, side, line_order, attribute_code')
+        .in('rule_version_id', [...new Set(rows.map((r) => r.rule_version_id))]).order('line_order'),
+    ]);
+    for (const d of details ?? []) detail.set(d.id, d.detail);
+    for (const l of lineRows ?? []) lines.set(l.rule_version_id, [...(lines.get(l.rule_version_id) ?? []), l]);
+  }
+  const withAttributes = (versionId: string, terms: Array<Record<string, any>>) => {
+    const seen = { numerator: 0, denominator: 0 } as Record<string, number>;
+    return terms.map((t) => {
+      const side = t.side === 'denominator' ? 'denominator' : 'numerator';
+      const line = (lines.get(versionId) ?? []).filter((l) => l.side === side.toUpperCase())[seen[side]++];
+      return { ...t, attributeCode: line?.attribute_code ?? null };
+    });
+  };
+  const results: TestResultInput[] = rows
+    .map((r) => ({
+      id: r.id, ruleId: r.rule_id, asOfDate: String(r.as_of_date).slice(0, 10), evaluatedAt: r.evaluated_at ?? null,
+      computed: num(r.computed_value), soft: num(r.soft_limit_value), hard: num(r.hard_limit_value),
+      direction: r.limit_direction ?? null, status: r.status ?? null,
+      terms: Array.isArray(detail.get(r.id)?.terms) ? withAttributes(r.rule_version_id, detail.get(r.id).terms) : null,
+    }));
+  return [rules, results];
+}
+
+const num = (v: unknown): number | null => (v == null || v === '' || Number.isNaN(Number(v)) ? null : Number(v));

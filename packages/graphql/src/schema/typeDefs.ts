@@ -3082,14 +3082,6 @@ type WorkingClient {
   clientName: String!
 }
 
-type ResumeClientResult {
-  success: Boolean!
-  # True when this sign-in entered the client last entered (or the person's only client).
-  resumed: Boolean!
-  clientId: ID
-  errors: [MutationError!]!
-}
-
 type EnterClientResult {
   success: Boolean!
   clientId: ID
@@ -4063,6 +4055,71 @@ type IcTrancheYield {
   seniority: String
 }
 
+# One stage a deal can be at, in pipeline order.
+type DealStageOption {
+  code: String!
+  label: String!
+  order: Int!
+  # At this stage the deal's allocation is booked into its funds' positions.
+  books: Boolean!
+  # IC approved or a later stage on the forward path: moving here is checked against the IC memo.
+  needsIc: Boolean!
+}
+
+# A span the deal held one stage, as known at the knowledge date.
+type DealStageStep {
+  stage: String!
+  label: String!
+  from: Date!
+  # Last day at this stage. Null while it still is.
+  to: Date
+  source: String
+  setBy: String
+  # When the value was first recorded.
+  recordedAt: DateTime
+  reason: String
+}
+
+type IcVote {
+  id: ID!
+  member: String!
+  decision: String!
+  decidedOn: String
+}
+
+# The committee's standing on a deal: the memo status and each vote.
+type IcStanding {
+  memoStatus: String!
+  votes: [IcVote!]!
+  approved: Int!
+  declined: Int!
+  pending: Int!
+  abstained: Int!
+  # The memo is Approved, or every vote is in with at least one approval and none declined.
+  clear: Boolean!
+  summary: String!
+}
+
+# A deal's stage at As Of, its stage list, and the stages it went through (newest first) as known at Known.
+type DealStage {
+  dealId: ID!
+  asOfDate: Date!
+  stage: String
+  stageLabel: String
+  stages: [DealStageOption!]!
+  history: [DealStageStep!]!
+  ic: IcStanding!
+}
+
+type DealStageResult {
+  dealId: ID!
+  stage: String
+  asOfDate: Date
+  # What the move booked into or took out of the funds' positions, when it moved into or out of a booked stage.
+  summary: String
+  errors: [MutationError!]!
+}
+
 type IcMemo {
   dealId: ID!
   clientId: ID
@@ -4958,6 +5015,8 @@ type Query {
   # Returns pooled across funds, families, deals, sectors, positions and investors, for each window.
   performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
+  """A deal's pipeline stage at As Of, the stages it went through as known at Known, and the committee's standing."""
+  dealStage(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): DealStage!
   fundSurface(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): FundSurface!
   """Every fund the caller may see with the same headline figures, grouped by fund type, with group and firm totals."""
   fundSummaries(asOfDate: Date, knowledgeDate: DateTime): FundSummaryBook!
@@ -4979,6 +5038,8 @@ type Query {
   bdcBook(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund's book as a tree, fund > strategy > deal > position, for the fund home: each level's market value, cost, unrealized, income and gross IRR, each strategy's and deal's own figures (leverage and interest cover for corporate lending, advance rate for asset-based, loan to value and debt service cover for real estate), the fund's shape facts, and which levels the fund has (no strategy level when every deal is one strategy)."""
   fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on."""
+  securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
@@ -5036,6 +5097,8 @@ type Query {
   accountingGlBatch(batchId: ID!): JSON!
   """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
   accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The fund's full NAV statement for a book on Accounting: the Reconciliation page's NAV statement for the close period the As Of falls in, the administrator's figure against ours line by line. A book is its fund."""
+  accountingNavStatement(bookId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
   accountingPosition(bookId: ID!, positionId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The facilities (securities) the Accounting engine's positions hang off, each with its holders by book and basis, narrowed by the caller's view scope."""
@@ -5409,6 +5472,8 @@ type Mutation {
   commitAllocation(dealId: ID!, asOfDate: Date, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!
   """Confirm a deal's saved allocation (its stage becomes Closing) or step it back (Allocation). Either way its funds' positions are brought in line: confirmed amounts are booked into them, a step back takes them back out."""
   confirmDealAllocation(dealId: ID!, confirm: Boolean!, asOfDate: Date): DealBookingResult!
+  """Move a deal to a stage from asOfDate. Moving to IC approved or later while the IC memo does not show approval needs a reason. Moving to or from Closing or Funded books or takes back the allocation."""
+  setDealStage(dealId: ID!, stage: String!, asOfDate: Date, reason: String): DealStageResult!
   """Certify a process on a record. The database stamps the knowledge instant; from then on the record's page reads at that instant and the given As Of date."""
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
@@ -5510,8 +5575,6 @@ type Mutation {
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
   # Enter one of your own clients, as a fresh sign-in into it (tenancy.enter_client).
   enterClient(clientId: ID!): EnterClientResult!
-  # Called once per sign-in: enters the client last entered, or the only one (tenancy.enter_last_client).
-  resumeLastClient: ResumeClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!
   upsertClientIdentityProvider(input: UpsertClientIdentityProviderInput!): MutationResult!

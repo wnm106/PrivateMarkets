@@ -541,29 +541,6 @@ export const tenancyResolvers = {
       }
     },
 
-    /**
-     * Called once per sign-in. Enters the client the person last entered, if
-     * they still have an account there, or their only client. Never any other.
-     */
-    resumeLastClient: async (_: any, __: any, context: Context) => {
-      const nothing = { success: true, resumed: false, clientId: null, errors: [] };
-      try {
-        if (!context.user) {
-          return { ...nothing, success: false, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
-        }
-        const { data, error } = await context.supabase.rpc('enter_last_client');
-        if (error) throw error;
-        if (!data) return nothing;
-        // With one account, the sign-in already saw only that client: nothing on screen changes,
-        // so the page need not load again. With several, it narrowed to one.
-        const { data: mine, error: mineError } = await context.supabase.rpc('my_clients');
-        if (mineError) throw mineError;
-        return { success: true, resumed: (mine || []).length > 1, clientId: data, errors: [] };
-      } catch (error: any) {
-        return { ...nothing, success: false, errors: [{ field: 'general', message: error.message, code: 'RESUME_FAILED' }] };
-      }
-    },
-
     updateProfile: async (_: any, args: { input: { displayName?: string; chatVoice?: string; chatInstructions?: string | null } }, context: Context) => {
       try {
         if (!context.user) {
