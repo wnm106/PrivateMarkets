@@ -14,7 +14,8 @@ import { BASIS_FIELD, PLAN_STATEMENT_LINK, periodEndValue, readStatementAmounts,
  * functions, which check the caller may see each one.
  */
 
-const STATEMENT_DOMAIN = 'STATEMENT_PERIOD';
+/** The record type a borrower's statement lines are fields of. */
+export const STATEMENT_DOMAIN = 'STATEMENT_PERIOD';
 const STATEMENT_OF_BORROWER = 'STATEMENT_ISSUER';
 const DEAL_OF_BORROWER = 'DEAL_ISSUER';
 const COVENANT_VALUE = 'COVENANT_CURRENT';

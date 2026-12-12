@@ -56,6 +56,8 @@ import { importFileBytes, importRows, STORED_FILE_COLUMNS, type StoredFileRow } 
 import { selectImportTable } from './import-instances';
 import { parseWorkbook } from './parse-table';
 import { chooseExtractionMap, createExtractionMap, stampExtractionRead } from './extraction-maps';
+import { noteStatementSightings } from './new-fields';
+import { STATEMENT_DOMAIN } from '@tapestrai/graphql/src/lib/borrower-financials-store';
 import type { ColumnHint } from './suggest';
 
 /** Tables this reader adds to a stored file. They are replaced, never read back as the file's own. */
@@ -320,6 +322,25 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
     const saved = await db.schema('entity_instances').from('import_instances').update({ tables }).eq('id', id).eq('client_id', clientId);
     if (saved.error) throw new Error(saved.error.message);
     await selectImportTable(id, clientId, LOAD_TABLE_ID, db);
+  }
+
+  // Lines no field holds, and lines matched only by another name, go to the New fields review. Never stops a read.
+  if (input.issuer) {
+    try {
+      await noteStatementSightings(db, clientId, {
+        domainCode: STATEMENT_DOMAIN,
+        instanceId: id,
+        fileName: file.fileName,
+        mapCode: extraction?.mapCode ?? null,
+        issuerId: input.issuer.id,
+        periodEnd: reading.periodEnd,
+        reading,
+        fieldIds: new Map(input.register.filter((row) => (row as { id?: string }).id).map((row) => [row.attributeCode, (row as { id?: string }).id as string])),
+        fieldNames: new Map(input.catalog.map((line) => [line.code, line.name])),
+      });
+    } catch (error) {
+      console.warn('New fields: the lines of this file were not noted.', error instanceof Error ? error.message : error);
+    }
   }
 
   const findings = reading.findings;

@@ -2,6 +2,9 @@ import { fetchEntitySearchHits } from '@tapestrai/graphql/src/lib/entity-search'
 import { fetchAttributeSearch } from '@tapestrai/graphql/src/lib/attribute-search';
 import { aliasLabelsByAttribute as labelsByAttribute, loadAliasWords } from '@tapestrai/graphql/src/lib/semantic-aliases';
 import { assertRequiredParents, domainsOfRecords } from '@tapestrai/graphql/src/lib/required-parents';
+import { guardNewField } from '@tapestrai/graphql/src/lib/new-fields/guard';
+import { soleClientId } from '../feeds/session-client';
+import { geminiJudge } from '../feeds/new-fields';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -919,7 +922,7 @@ const createDomainType: ToolDefinition = {
 
 const createAttribute: ToolDefinition = {
   name: 'create_attribute',
-  description: 'Create a field only after search_attributes finds no match. dataType is STRING, NUMBER, INTEGER, BOOLEAN, DATE, TIMESTAMP, JSON, CURRENCY, or PERCENTAGE. Then assign_attribute_to_template to put it on an entity type.',
+  description: 'Create a field only after search_attributes finds no match. dataType is STRING, NUMBER, INTEGER, BOOLEAN, DATE, TIMESTAMP, JSON, CURRENCY, or PERCENTAGE. Pass domainCode, the entity type the field is on: the duplicate check then compares it with that type\'s fields and aliases by words, meaning and a model, and refuses a field that is most likely one already there unless notSameReason says why it differs (the reason is kept on the field). Prefer add_attribute_alias, or the New fields review on Import maps, for a file\'s wording of an existing field. Then assign_attribute_to_template to put it on an entity type.',
   category: 'domain-admin',
   inputSchema: {
     type: 'object',
@@ -928,6 +931,8 @@ const createAttribute: ToolDefinition = {
       attributeName: { type: 'string' },
       dataType: { type: 'string', description: 'STRING, NUMBER, INTEGER, BOOLEAN, DATE, TIMESTAMP, JSON, CURRENCY, PERCENTAGE' },
       description: { type: 'string' },
+      domainCode: { type: 'string', description: 'The entity type the field is on, from list_domain_types.' },
+      notSameReason: { type: 'string', description: 'Only when the duplicate check refused the field: why it is a different field from the one the check named, in the person\'s words.' },
       isRequired: { type: 'boolean' },
       isMultiValued: { type: 'boolean' },
       referenceDomainCode: { type: 'string' },
@@ -935,6 +940,18 @@ const createAttribute: ToolDefinition = {
     required: ['attributeCode', 'attributeName', 'dataType'],
   },
   execute: async (args, supabase) => {
+    const clientId = await soleClientId(supabase).catch(() => null);
+    const guard = await guardNewField(supabase, {
+      clientId,
+      domainCode: args.domainCode ? String(args.domainCode).toUpperCase() : null,
+      name: String(args.attributeName || ''),
+      dataType: args.dataType ? String(args.dataType) : null,
+      description: args.description ? String(args.description) : null,
+      notSameReason: args.notSameReason ? String(args.notSameReason) : null,
+    }, { judge: geminiJudge(clientId) });
+    if (guard.refused) {
+      return { created: false, refused: guard.refused, sameAs: guard.recommendation ? { attributeCode: guard.recommendation.attributeCode, attributeName: guard.recommendation.attributeName, confidence: guard.recommendation.confidence, tests: guard.recommendation.tests } : null };
+    }
     // The catalog table: the public view's attribute_name is what the session's client calls the field.
     const { data, error } = await supabase
       .schema('metadata_register')
@@ -944,10 +961,15 @@ const createAttribute: ToolDefinition = {
         data_type: args.dataType, description: args.description,
         is_required: args.isRequired || false, is_multi_valued: args.isMultiValued || false,
         reference_domain_code: args.referenceDomainCode,
+        ...(args.domainCode ? { domain_code: String(args.domainCode).toUpperCase() } : {}),
+        ...(args.notSameReason ? { not_same_reason: String(args.notSameReason) } : {}),
+        ...(guard.relatedAttributeId ? { related_attribute_id: guard.relatedAttributeId } : {}),
       })
       .select().single();
     if (error) throw error;
-    return data;
+    return guard.relatedAttributeId && guard.recommendation
+      ? { ...data, note: `Linked to ${guard.recommendation.attributeName}, which this field qualifies.` }
+      : data;
   },
 };
 
