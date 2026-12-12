@@ -1,11 +1,12 @@
 # A sample borrower package
 
-Two files to test the Borrower financials workflow ([WORKFLOWS.md](../../WORKFLOWS.md#borrower-financials)) on the Halyard Systems sample borrower. They are made up.
+Three files to test the Borrower financials workflow ([WORKFLOWS.md](../../WORKFLOWS.md#borrower-financials)) on the Halyard Systems sample borrower. They are made up.
 
 | File | What it is |
 |---|---|
 | `halyard-systems-q3-2026-statements.csv` | The statement lines for the quarter to 30 September 2026, one row. It is the statement already on file with three lines restated, as a final package would restate a preliminary one |
 | `halyard-systems-q3-2026-compliance-certificate.csv` | The three covenants as the borrower certifies them |
+| `halyard-systems-q3-2026-package.pdf` | A short PDF package (statement of operations, balance sheet, Adjusted EBITDA reconciliation) in $ thousands, with labels the model does not use word for word ("Net revenues", "Cost of goods sold") and a sponsor fee line. Use it to try an extraction map: the first read creates the borrower's map, and on /maps you can leave out the sponsor fee line or move a label to another field |
 
 ## What the statements file changes
 

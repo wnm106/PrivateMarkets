@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AttributeExpandPanel, type ExpandableAttribute } from '@/components/admin/AttributeExpandPanel';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { FieldMergeDialog } from '@/components/admin/FieldMergeDialog';
 import {
   ATTRIBUTE_GRID_COLUMNS,
   ATTRIBUTE_GRID_MAX_ROWS,
@@ -47,6 +48,7 @@ interface Actions {
   referenceLists: Array<{ listCode: string; listName: string }>;
   toggle: (id: string) => void;
   remove: (attribute: AttributeRow) => void;
+  merge: (attribute: AttributeRow) => void;
   assignSection: (attribute: AttributeRow, sectionName: string) => void;
   canDrag: (attribute: AttributeRow) => boolean;
   beginDrag: (id: string) => void;
@@ -95,6 +97,8 @@ export function EntityAttributeGrid({
   const [sections, setSections] = useState<SectionRow[] | null>(null);
   const [message, setMessage] = useState('');
   const [search, setSearch] = useState('');
+  const [merging, setMerging] = useState<AttributeRow | null>(null);
+  const [merged, setMerged] = useState('');
   const actions = useRef<Actions>(null as unknown as Actions);
   const sectionReq = useRef(0);
 
@@ -206,6 +210,7 @@ export function EntityAttributeGrid({
     referenceLists,
     toggle: (id) => onExpandedId(expandedId === id ? null : id),
     remove: onDelete,
+    merge: (attribute) => setMerging(attribute),
     domainCode,
     assignSection: (attribute, sectionName) => { void assignSection(attribute, sectionName); },
     canDrag: (attribute) => ownedHere(attribute, domainCode),
@@ -268,6 +273,14 @@ export function EntityAttributeGrid({
 
   return (
     <div style={{ display: 'grid', gap: '12px' }}>
+      {merging && (
+        <FieldMergeDialog
+          field={merging}
+          onClose={() => setMerging(null)}
+          onMerged={(summary) => { setMerging(null); setMerged(summary); onRefresh(); }}
+        />
+      )}
+      {merged && <div role="status" className="fmerge-done">{merged}</div>}
       {message && (
         <div style={{ padding: '10px 12px', background: '#fdecec', border: '1px solid var(--red)', color: 'var(--red)', fontSize: '13px' }}>
           {message}
@@ -529,9 +542,14 @@ function DeleteCell(props: { data?: GridRow; context?: { get: () => Actions } })
   const row = asAttribute(props.data);
   if (!row) return null;
   return (
-    <button type="button" className="btn" style={{ color: 'var(--red)', padding: '2px 8px' }} onClick={() => props.context?.get().remove(row)}>
-      Delete
-    </button>
+    <span className="attribute-row-actions">
+      <button type="button" className="btn" style={{ padding: '2px 8px' }} title="Merge this field into another, as duplicate records are merged" onClick={(event) => { event.stopPropagation(); props.context?.get().merge(row); }}>
+        Merge
+      </button>
+      <button type="button" className="btn" style={{ color: 'var(--red)', padding: '2px 8px' }} onClick={(event) => { event.stopPropagation(); props.context?.get().remove(row); }}>
+        Delete
+      </button>
+    </span>
   );
 }
 
@@ -559,5 +577,5 @@ const columns: ColDef<GridRow>[] = [
       return sequence.length ? `Manual → ${sequence.join(' → ')}` : 'Manual';
     },
   },
-  { colId: 'delete', headerName: '', width: 90, minWidth: 90, maxWidth: 90, sortable: false, filter: false, enableRowGroup: false, cellRenderer: DeleteCell },
+  { colId: 'delete', headerName: '', width: 170, minWidth: 170, maxWidth: 170, sortable: false, filter: false, enableRowGroup: false, cellRenderer: DeleteCell },
 ];

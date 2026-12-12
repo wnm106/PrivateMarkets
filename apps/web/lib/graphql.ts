@@ -2921,6 +2921,20 @@ export const ROLES_QUERY = `
       description
       isSystemRole
       permissionCodes
+      profileKind
+      sortOrder
+    }
+  }
+`;
+
+export const RIGHTS_QUERY = `
+  query Rights {
+    rights {
+      code
+      label
+      area
+      description
+      sortOrder
     }
   }
 `;
