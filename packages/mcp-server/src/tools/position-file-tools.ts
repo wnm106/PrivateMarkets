@@ -34,6 +34,8 @@ import {
   listBatches,
   listStagedValues,
   promoteBatch,
+  setAbsenceKept,
+  applyHeldAbsences,
   revertBatch,
   stageImportInstance,
 } from '../feeds/load-batches';
@@ -337,7 +339,7 @@ const listLoadBatchesTool: ToolDefinition = {
 
 const getLoadBatchTool: ToolDefinition = {
   name: 'get_load_batch',
-  description: 'One load batch: what it would write or wrote, and for a staged batch its data quality checks. Each failing check says whether the batch brings it (NEW) or the record already fails it today (EXISTING), and names the staged value behind it (valueId) when that value can be corrected. blockedBy says why the batch cannot be promoted as it stands.',
+  description: 'One load batch: what it would write or wrote, and for a staged batch its data quality checks. Each failing check says whether the batch brings it (NEW) or the record already fails it today (EXISTING), and names the staged value behind it (valueId) when that value can be corrected. blockedBy says why the batch cannot be promoted as it stands. absence lists the records the map is complete for that the file leaves out, what closing each changes (amounts to zero, figures or links ended, as of the file\'s As Of), and its state: PLANNED (closes on promote), APPLIED, HELD (a guardrail kept it for a person; held says why), KEPT (a person kept it open) or REVERTED.',
   category: 'import',
   inputSchema: { type: 'object', properties: { batchId: { type: 'string' } }, required: ['batchId'] },
   execute: async (args, supabase) => getBatch(String(args.batchId), await sessionClientId(supabase)),
@@ -397,6 +399,7 @@ const promoteLoadBatchTool: ToolDefinition = {
     properties: {
       batchId: { type: 'string' },
       overrideReason: { type: 'string', description: 'Only to promote despite a critical failing check.' },
+      closeAbsentAnyway: { type: 'string', description: 'Only to close the records the file leaves out even though a guardrail held them (absence.held in get_load_batch): why it is safe. Without it the rows in the file load and the closures wait.' },
     },
     required: ['batchId'],
   },
@@ -406,7 +409,48 @@ const promoteLoadBatchTool: ToolDefinition = {
     return promoteBatch(String(args.batchId), clientId, {
       userId: await userIdOf(supabase),
       overrideReason: args.overrideReason ? String(args.overrideReason) : null,
+      closeAbsentAnyway: args.closeAbsentAnyway ? String(args.closeAbsentAnyway) : null,
     });
+  },
+};
+
+const keepAbsentRecordTool: ToolDefinition = {
+  name: 'keep_absent_record',
+  effect: 'stage',
+  description: 'On a staged batch, keep a record the file leaves out open when the batch is promoted (keep true, with the reason it is still held), or let it close again (keep false). The absenceId is from absence.records in get_load_batch. Live records are not changed.',
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      batchId: { type: 'string' },
+      absenceId: { type: 'string' },
+      keep: { type: 'boolean' },
+      reason: { type: 'string', description: 'Why the record is still held although the file leaves it out. Required to keep it open.' },
+    },
+    required: ['batchId', 'absenceId', 'keep'],
+  },
+  execute: async (args, supabase) => setAbsenceKept(String(args.batchId), String(args.absenceId), await requireLoadWrite(supabase), {
+    keep: args.keep !== false,
+    reason: args.reason ? String(args.reason) : null,
+    userId: await userIdOf(supabase),
+  }),
+};
+
+const applyHeldAbsencesTool: ToolDefinition = {
+  name: 'apply_held_absences',
+  description: 'Close the records a guardrail held on a promoted batch (state HELD in get_load_batch), as of the batch\'s As Of and known from now. What each closes is worked out again from the data as it stands, so a record a later file named is left alone. Reverting the batch takes the closures back. Needs a reason.',
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      batchId: { type: 'string' },
+      reason: { type: 'string', description: 'Why closing them is safe although a check held them.' },
+    },
+    required: ['batchId', 'reason'],
+  },
+  execute: async (args, supabase) => {
+    const clientId = await requireLoadPromote(supabase);
+    return applyHeldAbsences(String(args.batchId), clientId, { reason: String(args.reason || ''), userId: await userIdOf(supabase) });
   },
 };
 
@@ -525,7 +569,7 @@ const getImportMapTool: ToolDefinition = {
     type: 'object',
     properties: {
       mapCode: { type: 'string', description: 'The map, from the list this tool returns with no mapCode, or the mapCode of a file in get_position_file_import.' },
-      tabs: { type: 'array', items: { type: 'string', enum: [...IMPORT_MAP_TABS] }, description: 'Only these tabs. Leave out for all four.' },
+      tabs: { type: 'array', items: { type: 'string', enum: [...IMPORT_MAP_TABS] }, description: 'Only these tabs. Leave out for all of them.' },
     },
   },
   execute: async (args, supabase) => {
@@ -547,6 +591,8 @@ const getImportMapTool: ToolDefinition = {
 
 export function registerPositionFileTools(registry: ToolRegistry): void {
   registry.registerTool(getImportMapTool);
+  registry.registerTool(keepAbsentRecordTool);
+  registry.registerTool(applyHeldAbsencesTool);
   registry.registerTool(confirmWhenSureTool);
   registry.registerTool(attachFileTool);
   registry.registerTool(identifyRecordTool);

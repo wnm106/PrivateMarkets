@@ -354,4 +354,7 @@ BEGIN
 END;
 $$;
 
+SELECT kept.watch('entity_instances.load_absence_policies');
+SELECT kept.watch('entity_instances.load_batch_absences');
+
 NOTIFY pgrst, 'reload schema';

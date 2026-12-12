@@ -656,8 +656,19 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       { title: 'Undo a load', steps: ['Open the file under Files and choose Undo. The load is reverted.'] },
+      {
+        title: 'Check what a load closes because the file leaves it out',
+        steps: [
+          'Stage and check the file. Under Not in this file, open The records to see each record the map is complete for that the file leaves out, and what closing it changes.',
+          'A record that is still held: choose Keep open, say why, and choose Keep open again. Close it after all puts it back.',
+          'If a check held the closures, the rows in the file still load. To close the missing records too, type a Reason to close them anyway before you promote.',
+          'After a promote, type a Reason to close them now and choose Close held records as of the date. Revert this batch takes the closures back with everything else.',
+        ],
+      },
     ],
-    terms: [{ term: 'Staged', meaning: 'Checked and held, not yet written to live records. Write straight to live records skips staging; the load can still be reverted.' }],
+    terms: [
+      { term: 'Not in this file', meaning: 'Records the import map is complete for, under a fund or facility the file names, that the file leaves out. Closed as of the file\'s As Of when the batch is promoted.' },
+      { term: 'Staged', meaning: 'Checked and held, not yet written to live records. Write straight to live records skips staging; the load can still be reverted.' }],
     tips: ['Keep very large files to a few thousand rows per load.'],
   },
   {
@@ -689,6 +700,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See which files were read with an earlier version',
         steps: ['Open the Files tab. A file read with an earlier version is marked earlier. Choose the file name to open it on Load data.'],
+      },
+      {
+        title: 'Make a load close records its file leaves out',
+        steps: [
+          'Choose the map, then the Completeness tab. A shared map needs Make a copy for this client first.',
+          'For the record type, pick Each FUND in the file (or the parent the file is complete for) under A file is complete for. When a record is left out says what closing it changes.',
+          'Set the limits under Hold the closures for a person when, type why the map is changing, and choose Save.',
+          'Later loads list what they close under Not in this file on Load data. Latest loads on this tab counts what each load closed, kept open or held.',
+        ],
       },      {
         title: 'See how a borrower\'s financial file is read',
         steps: [

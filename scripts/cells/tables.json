@@ -66,6 +66,8 @@
     "entity_instances.feed_maps": "client",
     "entity_instances.import_instances": "client",
     "entity_instances.intersection_instances": "client",
+    "entity_instances.load_absence_policies": "client",
+    "entity_instances.load_batch_absences": "client",
     "entity_instances.load_batches": "client",
     "entity_instances.load_sessions": "client",
     "entity_instances.master_entities": "client",

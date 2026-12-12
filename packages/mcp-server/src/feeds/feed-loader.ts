@@ -1124,6 +1124,44 @@ async function cleanseDuplicateIdentifiers(
  * would write, which is how a batch is staged. A real load tells each live row it
  * changes in place, which is what lets the batch be reverted.
  */
+/**
+ * The loader's own reads of stored rows, for closing records a file leaves out (absence-store.ts).
+ * Like every read of the loader they see live rows of one source as they are stored, not the
+ * winning value, so they stay here with the loader's other direct reads.
+ */
+export const loaderReads = {
+  /** Links of these types, current on the date, whose given end is one of the ids. Page with .range. */
+  linksOn(db: SupabaseClient, query: { codes: string[]; side: 'parent_entity_id' | 'child_entity_id'; ids: string[]; asOf: string; columns: string }) {
+    return db.schema('entity_instances').from('entity_relationships')
+      .select(query.columns)
+      .in('relationship_code', query.codes)
+      .in(query.side, query.ids)
+      .eq('system_to', OPEN_SYSTEM_TO)
+      .lte('valid_from', query.asOf)
+      .gte('valid_to', query.asOf)
+      .order('id');
+  },
+  activeRecords(db: SupabaseClient, query: { ids: string[]; domainCode: string; clientId: string }) {
+    return db.schema('entity_instances').from('master_entities')
+      .select('id, entity_code, entity_name')
+      .in('id', query.ids).eq('domain_code', query.domainCode).eq('client_id', query.clientId).eq('is_active', true);
+  },
+  /** Every current value row of one source holding on the date. Page with .range. */
+  sourceValuesOn(db: SupabaseClient, query: { entityIds: string[]; sourceId: string; asOf: string }) {
+    return db.schema('golden_master').from('entity_attribute_values')
+      .select('id, entity_id, attribute_id, valid_from, valid_to, golden_value, golden_value_numeric')
+      .in('entity_id', query.entityIds)
+      .eq('source_id', query.sourceId)
+      .eq('system_to', OPEN_SYSTEM_TO)
+      .lte('valid_from', query.asOf)
+      .gte('valid_to', query.asOf)
+      .order('id');
+  },
+  currentValueRows(db: SupabaseClient, query: { ids: string[]; columns: string }) {
+    return db.schema('golden_master').from('entity_attribute_values').select(query.columns).in('id', query.ids).eq('system_to', OPEN_SYSTEM_TO);
+  },
+};
+
 export interface LoadRecorder {
   record?(event: {
     domainCode: string;
@@ -2181,6 +2219,11 @@ export async function executeParsedFeed(
     };
     summary.closed = toClose.length;
     if (dry) return summary;
+    // A closure must be revertible: a load that keeps no batch (the data specialist's own load) closes nothing.
+    if (!options.batchId) {
+      if (plan.absent.length > 0) warnings.push(`${plan.absent.length} ${plan.absent.length === 1 ? 'record' : 'records'} left out of the file ${plan.absent.length === 1 ? 'was' : 'were'} not closed: this load keeps no batch to revert. Load the file from Load data to close them.`);
+      return { ...summary, closed: 0, held: plan.absent.length };
+    }
     if (holding) warnings.push(`${plan.absent.length} ${plan.absent.length === 1 ? 'record' : 'records'} left out of the file ${plan.absent.length === 1 ? 'was' : 'were'} not closed: ${plan.held[0]}`);
     const context = { clientId: catalog.clientId, sourceId: catalog.sourceId, precedenceRank: catalog.precedenceRank, asOf: asOfDate, batchId: options.batchId || null, actorId, mapCode: map.mapCode };
     const written = await writeAbsences(db, [...toClose, ...plan.reopened], context);

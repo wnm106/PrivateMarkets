@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { coerceAttributeValue, dayBefore } from './values';
+import { loaderReads } from './feed-loader';
 import {
   type AbsenceCandidate,
   type AbsenceChange,
@@ -27,7 +28,6 @@ import {
  * date still gets the answer known then.
  */
 
-const OPEN_SYSTEM_TO = '9999-12-31 23:59:59';
 const CHUNK = 150;
 
 export type AbsenceState = 'PLANNED' | 'APPLIED' | 'HELD' | 'KEPT' | 'REVERTED';
@@ -154,15 +154,7 @@ export async function readCandidates(db: SupabaseClient, query: CandidateQuery):
   const other = query.partitionIsParent ? 'parent_entity_id' : 'child_entity_id';
   const partitionOf = new Map<string, string>();
   for (const part of chunks(partitionIds)) {
-    const links = await pageRows<any>((from, to) => db.schema('entity_instances').from('entity_relationships')
-      .select(`id, ${own}, ${other}`)
-      .eq('relationship_code', query.relationshipCode)
-      .in(other, part)
-      .eq('system_to', OPEN_SYSTEM_TO)
-      .lte('valid_from', query.asOf)
-      .gte('valid_to', query.asOf)
-      .order('id')
-      .range(from, to));
+    const links = await pageRows<any>((from, to) => loaderReads.linksOn(db, { codes: [query.relationshipCode], side: other, ids: part, asOf: query.asOf, columns: `id, ${own}, ${other}` }).range(from, to));
     for (const link of links) {
       if (!partitionOf.has(link[own])) partitionOf.set(link[own], link[other]);
     }
@@ -176,9 +168,7 @@ export async function readCandidates(db: SupabaseClient, query: CandidateQuery):
 
   const records = new Map<string, { code: string; name: string }>();
   for (const part of chunks(ids)) {
-    const found = await db.schema('entity_instances').from('master_entities')
-      .select('id, entity_code, entity_name')
-      .in('id', part).eq('domain_code', query.domainCode).eq('client_id', query.clientId).eq('is_active', true);
+    const found = await loaderReads.activeRecords(db, { ids: part, domainCode: query.domainCode, clientId: query.clientId });
     if (found.error) throw new Error(found.error.message);
     for (const row of (found.data || []) as any[]) records.set(row.id, { code: row.entity_code, name: row.entity_name });
   }
@@ -188,15 +178,7 @@ export async function readCandidates(db: SupabaseClient, query: CandidateQuery):
   const attributeIds = new Set<string>();
   const rawValues: any[] = [];
   for (const part of chunks(recordIds)) {
-    rawValues.push(...await pageRows<any>((from, to) => db.schema('golden_master').from('entity_attribute_values')
-      .select('id, entity_id, attribute_id, valid_from, valid_to, golden_value, golden_value_numeric')
-      .in('entity_id', part)
-      .eq('source_id', query.sourceId)
-      .eq('system_to', OPEN_SYSTEM_TO)
-      .lte('valid_from', query.asOf)
-      .gte('valid_to', query.asOf)
-      .order('id')
-      .range(from, to)));
+    rawValues.push(...await pageRows<any>((from, to) => loaderReads.sourceValuesOn(db, { entityIds: part, sourceId: query.sourceId, asOf: query.asOf }).range(from, to)));
   }
   for (const row of rawValues) attributeIds.add(row.attribute_id);
   const codeOf = await attributeCodes(db, [...attributeIds]);
@@ -217,15 +199,7 @@ export async function readCandidates(db: SupabaseClient, query: CandidateQuery):
   const linkCodes = [...new Set([query.relationshipCode, ...query.linkCodes])];
   for (const part of chunks(recordIds)) {
     for (const side of ['child_entity_id', 'parent_entity_id'] as const) {
-      const found = await pageRows<any>((from, to) => db.schema('entity_instances').from('entity_relationships')
-        .select('id, parent_entity_id, child_entity_id, relationship_code, valid_from, valid_to, metadata')
-        .in(side, part)
-        .in('relationship_code', linkCodes)
-        .eq('system_to', OPEN_SYSTEM_TO)
-        .lte('valid_from', query.asOf)
-        .gte('valid_to', query.asOf)
-        .order('id')
-        .range(from, to));
+      const found = await pageRows<any>((from, to) => loaderReads.linksOn(db, { codes: linkCodes, side, ids: part, asOf: query.asOf, columns: 'id, parent_entity_id, child_entity_id, relationship_code, valid_from, valid_to, metadata' }).range(from, to));
       for (const row of found) {
         const entityId = row[side];
         const list = links.get(entityId) || [];
@@ -304,7 +278,7 @@ export async function writeAbsences(db: SupabaseClient, records: AbsentRecord[],
   const valueIds = records.flatMap((record) => record.changes.flatMap((change) => ('valueId' in change && change.valueId ? [change.valueId] : [])));
   const rows = new Map<string, any>();
   for (const part of chunks(valueIds)) {
-    const found = await db.schema('golden_master').from('entity_attribute_values').select(VALUE_COLUMNS).in('id', part).eq('system_to', OPEN_SYSTEM_TO);
+    const found = await loaderReads.currentValueRows(db, { ids: part, columns: VALUE_COLUMNS });
     if (found.error) throw new Error(found.error.message);
     for (const row of (found.data || []) as any[]) rows.set(row.id, row);
   }
