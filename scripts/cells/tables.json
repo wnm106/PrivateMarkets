@@ -118,6 +118,7 @@
     "tenancy.client_feature_choices": "client",
     "tenancy.client_identity_providers": "client",
     "tenancy.client_module_grants": "client",
+    "tenancy.client_entries": "client",
     "tenancy.client_modules": "client",
     "tenancy.client_users": "client",
     "tenancy.clients": "client",

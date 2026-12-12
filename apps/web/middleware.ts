@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { CLIENT_ADMIN_PERMISSIONS, isPlatformAdminPath } from '@/lib/admin-access';
 import { loginPath, NEXT_PATH_COOKIE, nextPathFromCookie, safeNextPath } from '@/lib/safe-next-path';
 import { isPublicPath } from '@/lib/public-paths';
+import { CHOOSE_CLIENT_PATH, clientGateAction, needsClient, NO_ACCESS_PATH, rememberInClient, wasRecentlyInClient } from '@/lib/client-gate';
 import { forgetDecision, rememberDecision, sessionKey, wasRecentlyAllowed } from '@/lib/sign-in-cache';
 import { NATIVE_HOME, nativeShellMode, shellShowsPath } from '@/lib/native-shell';
 import { readSignInDecision, REFUSED_SIGN_IN, signInStanding, UNCHECKED_SIGN_IN, uncheckedSignInAction, type SignInDecision } from '@/lib/sign-in-gate';
@@ -212,6 +213,26 @@ export async function middleware(request: NextRequest) {
         redirectUrl.searchParams.set('redirectedFrom', safeNextPath(`${pathname}${request.nextUrl.search}`));
         return NextResponse.redirect(redirectUrl);
       }
+    }
+
+    // Every page runs in one client, entered through the person's own account in it
+    // (lib/client-gate.ts). Right after sign-in: one account is entered without asking,
+    // several mean choosing first, none means No access. Data calls are not redirected:
+    // the database answers a session that entered no client with nothing.
+    if (standing === 'allowed' && needsClient(pathname, { isPublic, isApiOrAsset }) && !(key && wasRecentlyInClient(key))) {
+      const { data: rows, error } = await supabase.rpc('my_clients');
+      if (error) {
+        // Fail closed: without the list, nothing of the app is served on this session.
+        return redirectTo(CHOOSE_CLIENT_PATH);
+      }
+      const action = clientGateAction((rows || []) as { client_id: string; is_current: boolean }[]);
+      if (action.kind === 'no_access') return redirectTo(NO_ACCESS_PATH);
+      if (action.kind === 'choose') return redirectTo(CHOOSE_CLIENT_PATH);
+      if (action.kind === 'enter') {
+        const { error: enterError } = await supabase.schema('tenancy').rpc('enter_client', { p_client_id: action.clientId, p_via: 'sign_in' });
+        if (enterError) return redirectTo(CHOOSE_CLIENT_PATH);
+      }
+      if (key) rememberInClient(key);
     }
   }
 

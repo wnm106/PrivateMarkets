@@ -371,7 +371,7 @@ if (existsSync(DIRECT_READS)) {
 //    app is named in a guide's paths, so the Guide panel and the assistant can explain
 //    it. packages/graphql/src/lib/app-guide.test.ts checks every page, not only new ones.
 const GUIDE_FILE = 'packages/graphql/src/lib/app-guide.ts';
-const OUTSIDE_THE_APP = /^apps\/web\/app\/(login|welcome|no-access|portal|excel|oauth|api)(\/|$)/;
+const OUTSIDE_THE_APP = /^apps\/web\/app\/(login|welcome|no-access|choose-client|portal|excel|oauth|api)(\/|$)/;
 if (existsSync(GUIDE_FILE)) {
   const shape = (pattern) => pattern.replace(/:[^/]+/g, ':');
   const guided = new Set([...readFileSync(GUIDE_FILE, 'utf8').matchAll(/'(\/[^']*)'/g)].map((found) => shape(found[1])));

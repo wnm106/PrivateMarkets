@@ -2700,12 +2700,17 @@ export const ME_QUERY = `
         isActive
         isInternal
       }
-      impersonating {
-        id
+      memberships {
         clientId
+        clientCode
         clientName
-        reason
-        startedAt
+        isCurrent
+        lastEnteredAt
+      }
+      workingClient {
+        clientId
+        clientCode
+        clientName
       }
     }
   }
@@ -3089,21 +3094,9 @@ export const SET_ENTITY_ROLE_ACCESS_MUTATION = `
   }
 `;
 
-export const START_IMPERSONATION_MUTATION = `
-  mutation StartImpersonation($clientId: ID!, $reason: String) {
-    startImpersonation(clientId: $clientId, reason: $reason) { success errors { field message code } }
-  }
-`;
-
-export const STOP_IMPERSONATION_MUTATION = `
-  mutation StopImpersonation {
-    stopImpersonation { success errors { field message code } }
-  }
-`;
-
-export const RESUME_LAST_CLIENT_MUTATION = `
-  mutation ResumeLastClient {
-    resumeLastClient { success resumed clientId errors { field message code } }
+export const ENTER_CLIENT_MUTATION = `
+  mutation EnterClient($clientId: ID!) {
+    enterClient(clientId: $clientId) { success clientId errors { field message code } }
   }
 `;
 

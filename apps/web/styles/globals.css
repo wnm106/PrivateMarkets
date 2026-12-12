@@ -7913,11 +7913,6 @@ button.sidebar-logo:hover {
   padding: 6px;
 }
 
-/* Collapsed, the client line is hidden, so a ring on the avatar marks support mode. */
-.sidebar.collapsed .user-chip-sidebar.is-support .avatar {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #9a3412;
-}
-
 .user-chip-sidebar:hover {
   background: var(--bg);
 }
@@ -7967,10 +7962,6 @@ button.sidebar-logo:hover {
   text-align: left;
 }
 
-.user-chip-client.is-support {
-  color: #9a3412;
-}
-
 .user-menu-client {
   padding: 10px 8px;
   border-bottom: 1px solid var(--line);
@@ -7985,14 +7976,6 @@ button.sidebar-logo:hover {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-3);
-}
-
-.user-menu-client-tag {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #ffedd5;
-  color: #9a3412;
-  font-size: 11px;
 }
 
 .user-menu-client-list {
@@ -8036,11 +8019,6 @@ button.sidebar-logo:hover {
   white-space: nowrap;
 }
 
-.user-menu-client-leave {
-  margin-top: 4px;
-  color: #9a3412;
-}
-
 .user-menu-client-note {
   padding: 4px 8px;
   font-size: 13px;
@@ -8053,26 +8031,69 @@ button.sidebar-logo:hover {
   color: var(--red);
 }
 
-/* No single client chosen (components/layout/ChooseClientNotice). */
-.client-choice {
+/* /choose-client: the client a sign-in works in, chosen right after signing in. */
+.choose-client {
+  min-height: 100vh;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  margin: 12px 24px 0;
-  padding: 10px 14px;
-  border: 1px solid var(--badge-warn-fg);
-  border-left-width: 4px;
-  border-radius: 8px;
-  background: var(--badge-warn-bg);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.45;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(circle at 80% 0%, rgba(0, 163, 255, 0.14), transparent 45%),
+    radial-gradient(circle at 0% 100%, rgba(30, 64, 175, 0.10), transparent 45%);
 }
-.client-choice-text { flex: 1 1 420px; min-width: 0; }
-.client-choice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.client-choice-note { color: var(--ink-2); font-size: 12px; }
-.client-choice-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
+.choose-client-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border-radius: 16px;
+  border-top: 4px solid var(--accent);
+  box-shadow: 0 12px 32px rgba(10, 22, 40, 0.14);
+  padding: 28px;
+}
+.choose-client-logo { display: flex; justify-content: center; margin-bottom: 12px; }
+.choose-client-title { margin: 0 0 6px; text-align: center; font-size: 20px; font-weight: 700; color: var(--ink); }
+.choose-client-lead { margin: 0 0 16px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.choose-client-list { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.choose-client-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.choose-client-item:hover:not(:disabled) { border-color: var(--accent); background: var(--bg); }
+.choose-client-item:disabled { cursor: default; opacity: 0.7; }
+.choose-client-name { min-width: 0; overflow-wrap: anywhere; }
+.choose-client-meta { flex: none; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.choose-client-note { margin-bottom: 16px; text-align: center; font-size: 13px; color: var(--ink-2); }
+.choose-client-error {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+}
+.choose-client-signout {
+  display: block;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  cursor: pointer;
+}
 
 /* One row when the page area is wide: crumbs, search, then the controls. Every
    part is in the flow, so nothing can sit on top of another (the search used
