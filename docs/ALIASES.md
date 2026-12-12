@@ -38,6 +38,8 @@ The record page has an Aliases tab. It lists those names, and a name added there
 
 `attribute_aliases` maps statement and file wording onto one attribute inside a domain. "Ending NAV" and "Net Assets" are `NAV`. Statement templates add a row when a line's label differs from the attribute's name. Import mapping treats an exact alias as a semantic match.
 
+A wording from a file that no field holds is queued on Import maps under New fields, checked for duplicates, and kept as an alias or made a new field by a reviewer. A person's hand mapping on a load is kept as the client's alias at once. Each alias has Known dates (`known_from`, `known_to`). See [NEW_FIELDS.md](NEW_FIELDS.md).
+
 ## How a column is read
 
 For a file aimed at one entity type, a header is checked in this order:

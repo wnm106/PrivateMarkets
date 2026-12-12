@@ -27,6 +27,7 @@ import { registerNarrativeTools } from './tools/narrative-tools';
 import { registerExternalIdTools } from './tools/external-id-tools';
 import { registerCovenantTools } from './tools/covenant-tools';
 import { registerFinancialPackageTools } from './tools/financial-package-tools';
+import { registerNewFieldTools } from './tools/new-field-tools';
 import { registerSurfaceTools } from './tools/surface-tools';
 import { registerGuideTools } from './tools/guide-tools';
 import { registerSupportTools } from './tools/support-tools';
@@ -63,6 +64,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerExternalIdTools(registry);
   registerCovenantTools(registry);
   registerFinancialPackageTools(registry);
+  registerNewFieldTools(registry);
   registerSurfaceTools(registry);
   registerGuideTools(registry);
   registerSupportTools(registry);

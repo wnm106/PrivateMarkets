@@ -664,7 +664,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'import-maps',
     title: 'Import maps',
     paths: ['/maps'],
-    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why. Financial extraction maps show how each borrower\'s financial files are read, from the page to the field.',
+    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why. Financial extraction maps show how each borrower\'s financial files are read, from the page to the field. New fields lists wordings from files that match no field, for a reviewer to keep as an alias, make a new field, or set aside.',
     tasks: [
       {
         title: 'Change where a column goes',
@@ -707,6 +707,23 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Skip a table, rescale it, or change how a column is read',
         steps: ['Open the Periods tab. Under Tables, untick a table to skip it, or pick its Statement or Scale. Under Columns, pick the Basis or what it is Used as.', 'Type why and choose Save changes.'],
+      },
+      {
+        title: 'Decide a new field from a file',
+        steps: [
+          'Under New fields in the tree, open the record type and choose the wording. A column or line that matched no field shows here, open ones first, with the field it looks like.',
+          'On the Match tab, read the Suggestion and the Closest fields. Choose Check again to run the duplicate check again.',
+          'Under Decision, choose what This wording is: Alias of a field, New field, Worked out, This file only or Ignore always. Pick the Field, or give the new field its Code, Name and Type. If the check says it is the same as a field, say How it differs.',
+          'Leave Scope on This client, or choose Shared (platform staff only), and choose Save decision.',
+        ],
+      },
+      {
+        title: 'Undo a new field decision, fill it from past files, or share it',
+        steps: [
+          'Choose the wording under New fields. On the Match tab, under Decision, choose Undo to reopen it; the alias it added stops but stays on record.',
+          'Choose Fill from past files to load the files listed on the Files tab again with only this field, each at its own As Of.',
+          'Platform staff can choose Make shared to move a client\'s field and alias into the shared catalog.',
+        ],
       },
     ],
     terms: [
@@ -976,6 +993,15 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       { title: 'Add a field to a type', steps: ['Open the type.', 'Add the attribute, give it a data type and say whether it is required.'] },
+      {
+        title: 'Merge a duplicate field into another',
+        steps: [
+          'Open the type. On the Attributes tab, choose Merge on the client\'s own field that should stop being a field. A shared field cannot be merged away; merge the client\'s field into it instead.',
+          'Under Keep, choose the field to keep: a shared field or another of this client\'s fields, on the same type and holding the same kind of value.',
+          'Read what moves and anything that stops the merge, such as a calculation or compliance rule naming the field, or a staged load.',
+          'Choose whose value stands where both fields hold one for the same dates, say why if you like, and choose Merge fields. Values keep their As Of dates and are known from now; reports as Known before the merge read both fields as they were. The field\'s words become this client\'s aliases of the kept field, and saved maps send its column to the kept field.',
+        ],
+      },
       {
         title: 'Rename a type for one client',
         steps: [

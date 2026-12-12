@@ -16553,6 +16553,43 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .imap-table.xmap-lines col.c-line { width: 32%; } .imap-table.xmap-lines col.c-page { width: 7%; } .imap-table.xmap-lines col.c-field { width: 31%; } .imap-table.xmap-lines col.c-how { width: 18%; } .imap-table.xmap-lines col.c-flip { width: 12%; }
 .imap-table.xmap-tables col.c-title { width: 36%; } .imap-table.xmap-tables col.c-page { width: 8%; } .imap-table.xmap-tables col.c-kind { width: 20%; } .imap-table.xmap-tables col.c-scale { width: 18%; } .imap-table.xmap-tables col.c-skip { width: 18%; }
 .imap-table.xmap-columns col.c-col { width: 22%; } .imap-table.xmap-columns col.c-period { width: 18%; } .imap-table.xmap-columns col.c-basis { width: 16%; } .imap-table.xmap-columns col.c-use { width: 16%; } .imap-table.xmap-columns col.c-why { width: 28%; }
+/* New fields on Import maps (NewFieldPanel). docs/NEW_FIELDS.md */
+.nf-notice { margin: 8px 16px; font-size: 13px; color: #1b6f46; }
+.nf-rec { margin: 0 16px; font-size: 13px; }
+.nf-rec p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.nf-tests { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.nf-tests li { padding: 5px 8px; border: 1px solid var(--da-line, var(--line)); border-radius: 6px; font-size: 13px; overflow-wrap: anywhere; }
+.nf-tests li.off { color: var(--da-muted, var(--ink-3)); background: #f6f8fa; }
+.nf-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 16px 0; font-size: 13px; }
+.nf-decided { margin: 0 16px; font-size: 13px; }
+.nf-decided p { margin: 0 0 6px; overflow-wrap: anywhere; }
+.nf-decided .nf-buttons { margin: 10px 0 0; }
+.nf-form { margin: 0 16px; display: grid; gap: 10px; font-size: 13px; }
+.nf-form .nf-buttons { margin: 0; }
+.nf-actions { margin: 0; padding: 0; border: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px; }
+.nf-actions legend { padding: 0 0 6px; font-weight: 600; }
+.nf-actions label { display: flex; gap: 6px; align-items: flex-start; padding: 7px 9px; border: 1px solid var(--da-line, var(--line)); border-radius: 6px; cursor: pointer; }
+.nf-actions label.on { border-color: var(--accent-2); background: var(--accent-light); }
+.nf-actions label span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nf-actions label small { font-size: 12px; color: var(--da-muted, var(--ink-3)); line-height: 1.35; }
+.nf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; }
+.nf-row { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 600; color: var(--da-muted, var(--ink-3)); min-width: 0; }
+.nf-row input, .nf-row select { font-size: 13px; font-weight: 400; color: var(--ink); padding: 5px 8px; border: 1px solid var(--da-line, var(--line)); border-radius: 6px; min-width: 0; }
+.imap-table.nf-near col.c-field { width: 40%; } .imap-table.nf-near col.c-words { width: 28%; } .imap-table.nf-near col.c-meaning { width: 12%; } .imap-table.nf-near col.c-figures { width: 20%; }
+.imap-table.nf-files col.c-file { width: 30%; } .imap-table.nf-files col.c-asof { width: 12%; } .imap-table.nf-files col.c-seen { width: 13%; } .imap-table.nf-files col.c-how { width: 20%; } .imap-table.nf-files col.c-samples { width: 25%; }
+.imap-table.nf-history col.c-what { width: 24%; } .imap-table.nf-history col.c-when { width: 16%; } .imap-table.nf-history col.c-detail { width: 60%; }
+.imap-table td small { display: block; font-size: 12px; color: var(--da-muted, var(--ink-3)); }
+/* Merging fields (FieldMergeDialog, inside the record merge dialog's .dup-dialog). docs/NEW_FIELDS.md */
+.attribute-row-actions { display: inline-flex; gap: 6px; }
+.fmerge { max-width: 620px; }
+.fmerge .fmerge-lead { margin: 0 0 12px; font-size: 13px; color: var(--ink-2); line-height: 1.45; }
+.fmerge-row { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.fmerge-row select, .fmerge-row input { font-size: 13px; font-weight: 400; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+.fmerge .fmerge-note { margin: 8px 0; font-size: 13px; color: var(--ink-3); }
+.fmerge .fmerge-error { margin: 8px 0; font-size: 13px; color: #b42318; }
+.fmerge-blockers { margin: 0 0 12px; padding-left: 18px; list-style: disc; font-size: 13px; color: #7a4a00; }
+.fmerge-blockers li { margin: 0 0 4px; }
+.fmerge-done { padding: 10px 12px; background: #eef7f1; border: 1px solid #b7dcc4; color: #1b6f46; font-size: 13px; border-radius: 6px; }
 @media (max-width: 1280px) { .xmap-extract { grid-template-columns: 1fr; } }
 @media (max-width: 1100px) { .imap-shell { grid-template-columns: 1fr; } .imap-tree { position: static; max-height: 320px; } }
 

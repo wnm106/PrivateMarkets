@@ -3,6 +3,7 @@ import { ToolRegistry } from '@tapestrai/mcp-server/src/lib/tool-registry';
 import { registerBorrowerTools } from '@tapestrai/mcp-server/src/tools/borrower-tools';
 import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
 import { registerFinancialPackageTools } from '@tapestrai/mcp-server/src/tools/financial-package-tools';
+import { registerNewFieldTools } from '@tapestrai/mcp-server/src/tools/new-field-tools';
 import { registerComplianceTools } from '@tapestrai/mcp-server/src/tools/compliance-tools';
 import { registerDocumentTools } from '@tapestrai/mcp-server/src/tools/document-tools';
 import { registerDomainTools } from '@tapestrai/mcp-server/src/tools/domain-tools';
@@ -116,6 +117,7 @@ export function buildRegistry(): ToolRegistry {
   registerBorrowerTools(registry);
   registerCovenantTools(registry);
   registerFinancialPackageTools(registry);
+  registerNewFieldTools(registry);
   registerSurfaceTools(registry);
   return registry;
 }

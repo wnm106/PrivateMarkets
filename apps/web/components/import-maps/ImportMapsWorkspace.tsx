@@ -15,6 +15,9 @@ import { IMPORT_MAP_TABS, IMPORT_MAP_TAB_INFO, importMapTabs, listOf, valueRows,
 import type { ExtractionMapSummary } from '@tapestrai/mcp-server/src/feeds/extraction-maps';
 import { EXTRACTION_MAP_TABS, type ExtractionMapTab } from '@tapestrai/mcp-server/src/feeds/extraction-map-tabs';
 import { ExtractionMapPanel, type StatementField } from './ExtractionMapPanel';
+import type { NewFieldSummary } from '@tapestrai/mcp-server/src/feeds/new-fields';
+import { NEW_FIELD_TABS, VERDICT_LABEL, type NewFieldTab } from '@tapestrai/mcp-server/src/feeds/new-field-tabs';
+import { NewFieldPanel } from './NewFieldPanel';
 
 /**
  * Import maps: the saved maps a client's files are read with. Pick a map in the
@@ -26,6 +29,7 @@ import { ExtractionMapPanel, type StatementField } from './ExtractionMapPanel';
 type ListCatalog = { listCode: string; values: { code: string; label: string; synonyms?: string[] | null }[] }[];
 interface Catalog { maps: ImportMapSummary[]; targets: MappingTarget[]; lists: ListCatalog }
 interface Extraction { maps: ExtractionMapSummary[]; fields: StatementField[] }
+interface NewFields { fields: NewFieldSummary[]; canDecide: boolean; canShare: boolean }
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -51,11 +55,15 @@ export function ImportMapsWorkspace() {
   const [xtab, setOpenXtab] = useState<ExtractionMapTab>('extraction');
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [query, setQuery] = useState('');
+  const [newFields, setNewFields] = useState<NewFields | null>(null);
+  const [fieldId, setFieldId] = useState<string | null>(null);
+  const [ftab, setOpenFtab] = useState<NewFieldTab>('match');
 
-  // The map and the tab are in the URL (?map=…&tab=…), so a link or a reload returns to them.
-  const writeUrl = useCallback((next: { map?: string | null; tab?: string }) => {
+  // The map or new field and the tab are in the URL (?map=…&tab=… or ?field=…&tab=…), so a link or a reload returns to them.
+  const writeUrl = useCallback((next: { map?: string | null; field?: string | null; tab?: string }) => {
     const params = new URLSearchParams(window.location.search);
     if (next.map !== undefined) { if (next.map) params.set('map', next.map); else params.delete('map'); }
+    if (next.field !== undefined) { if (next.field) params.set('field', next.field); else params.delete('field'); }
     if (next.tab) params.set('tab', next.tab);
     window.history.replaceState(window.history.state, '', `${pathname}?${params.toString()}`);
   }, [pathname]);
@@ -84,8 +92,25 @@ export function ImportMapsWorkspace() {
     }
   }, []);
 
+  const loadNewFields = useCallback(async () => {
+    try {
+      const body = await json<NewFields>('/api/feeds/new-fields');
+      setNewFields(body);
+      return body;
+    } catch {
+      // Without the queue the maps still show.
+      setNewFields({ fields: [], canDecide: false, canShare: false });
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (askedTabIsField(params.get('tab'))) setOpenFtab(params.get('tab') as NewFieldTab);
+    const askedField = params.get('field');
+    void loadNewFields().then((body) => {
+      if (askedField && body?.fields.some((one) => one.id === askedField)) setFieldId(askedField);
+    });
     const askedTab = params.get('tab');
     if (askedTab && (IMPORT_MAP_TABS as readonly string[]).includes(askedTab)) setOpenTab(askedTab as ImportMapTab);
     if (askedTab && (EXTRACTION_MAP_TABS as readonly string[]).includes(askedTab)) setOpenXtab(askedTab as ExtractionMapTab);
@@ -93,17 +118,20 @@ export function ImportMapsWorkspace() {
       const asked = params.get('map');
       const first = body?.maps.find((map) => map.mapCode === asked)?.mapCode ?? extracted?.maps.find((map) => map.mapCode === asked)?.mapCode ?? body?.maps[0]?.mapCode ?? extracted?.maps[0]?.mapCode ?? null;
       setMapCode(first);
-      if (first && first !== asked) writeUrl({ map: first });
+      if (first && first !== asked && !askedField) writeUrl({ map: first });
     });
-  }, [loadCatalog, loadExtraction, writeUrl]);
+  }, [loadCatalog, loadExtraction, loadNewFields, writeUrl]);
 
-  const pick = (code: string) => { setMapCode(code); writeUrl({ map: code }); };
+  const pick = (code: string) => { setMapCode(code); setFieldId(null); writeUrl({ map: code, field: null }); };
+  const pickField = (id: string) => { setFieldId(id); writeUrl({ field: id, map: null }); };
+  const setFtab = (next: NewFieldTab) => { setOpenFtab(next); writeUrl({ tab: next }); };
   const setTab = (next: ImportMapTab) => { setOpenTab(next); writeUrl({ tab: next }); };
   const setXtab = (next: ExtractionMapTab) => { setOpenXtab(next); writeUrl({ tab: next }); };
 
   const selectedExtraction = extraction?.maps.find((map) => map.mapCode === mapCode) || null;
   const selected = catalog?.maps.find((map) => map.mapCode === mapCode) || selectedExtraction || null;
-  useSurfaceNav(selected ? [{ label: 'Import maps', href: '/maps' }, { label: selected.name }] : [{ label: 'Import maps' }]);
+  const selectedField = fieldId ? newFields?.fields.find((one) => one.id === fieldId) || null : null;
+  useSurfaceNav(selectedField ? [{ label: 'Import maps', href: '/maps' }, { label: `New field: ${selectedField.wording}` }] : selected ? [{ label: 'Import maps', href: '/maps' }, { label: selected.name }] : [{ label: 'Import maps' }]);
 
   return (
     <div className="view-fade">
@@ -118,8 +146,18 @@ export function ImportMapsWorkspace() {
       </div>
       {error && <div className="filter-bar" role="alert" style={{ color: '#b42318', borderColor: '#f0c2bc' }}>{error}</div>}
       <div className="imap-shell">
-        <MapTree maps={catalog?.maps || null} extraction={extraction?.maps || null} selected={mapCode} query={query} onQuery={setQuery} onPick={pick} />
-        {selectedExtraction && extraction ? (
+        <MapTree maps={catalog?.maps || null} extraction={extraction?.maps || null} newFields={newFields?.fields || null} selected={fieldId ? null : mapCode} selectedField={fieldId} query={query} onQuery={setQuery} onPick={pick} onPickField={pickField} />
+        {fieldId && newFields ? (
+          <NewFieldPanel
+            key={fieldId}
+            id={fieldId}
+            tab={ftab}
+            onTab={setFtab}
+            canDecide={newFields.canDecide}
+            canShare={newFields.canShare}
+            onChanged={() => void loadNewFields()}
+          />
+        ) : selectedExtraction && extraction ? (
           <ExtractionMapPanel
             key={selectedExtraction.mapCode}
             mapCode={selectedExtraction.mapCode}
@@ -148,9 +186,14 @@ export function ImportMapsWorkspace() {
   );
 }
 
-function MapTree({ maps, extraction, selected, query, onQuery, onPick }: {
+const askedTabIsField = (tab: string | null) => !!tab && (NEW_FIELD_TABS as readonly string[]).includes(tab);
+
+function MapTree({ maps, extraction, newFields, selected, selectedField, query, onQuery, onPick, onPickField }: {
   maps: ImportMapSummary[] | null;
   extraction: ExtractionMapSummary[] | null;
+  newFields: NewFieldSummary[] | null;
+  selectedField: string | null;
+  onPickField: (id: string) => void;
   selected: string | null;
   query: string;
   onQuery: (value: string) => void;
@@ -177,6 +220,18 @@ function MapTree({ maps, extraction, selected, query, onQuery, onPick }: {
     }
     return [...byBorrower.entries()].sort(([left], [right]) => left.localeCompare(right));
   }, [extraction, needle]);
+  // Wordings from files that match no field, by record type, open ones first.
+  const wordings = useMemo(() => {
+    const byType = new Map<string, NewFieldSummary[]>();
+    for (const one of newFields || []) {
+      if (needle && !`${one.wording} ${one.domainCode}`.toLowerCase().includes(needle)) continue;
+      byType.set(one.domainCode, [...(byType.get(one.domainCode) || []), one]);
+    }
+    const order = (one: NewFieldSummary) => (one.status === 'open' ? 0 : 1);
+    return [...byType.entries()]
+      .map(([type, rows]) => [type, rows.sort((x, y) => order(x) - order(y) || y.sightings - x.sightings)] as const)
+      .sort(([left], [right]) => left.localeCompare(right));
+  }, [newFields, needle]);
 
   return (
     <nav className="imap-tree" aria-label="Saved import maps">
@@ -261,6 +316,50 @@ function MapTree({ maps, extraction, selected, query, onQuery, onPick }: {
                             <Figure name={`${map.name}: files`} how={() => ({ title: `${map.name}: files read`, value: String(map.fileCount), formula: 'Files of this client whose latest read used this map.', rows: [{ label: 'Last read', value: day(map.lastReadAt) }] })}>
                               {plural(map.fileCount, 'file')}
                             </Figure>
+                          </small>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="imap-tree-head xmap-tree-head">
+        <h2>New fields</h2>
+      </div>
+      {!newFields && <p className="imap-tree-note">Reading the new fields…</p>}
+      {newFields && wordings.length === 0 && <p className="imap-tree-note">{needle ? 'No wording matches.' : 'None yet. A column or line that matches no field shows here.'}</p>}
+      <ul role="tree" aria-label="New fields by record type">
+        {wordings.map(([type, rows]) => {
+          const key = `f:${type}`;
+          const open = needle ? true : !closed[key];
+          const waiting = rows.filter((one) => one.status === 'open').length;
+          return (
+            <li key={key} role="treeitem" aria-expanded={open} aria-selected={false}>
+              <button type="button" className="imap-tree-group" onClick={() => setClosed((all) => ({ ...all, [key]: open }))}>
+                <span aria-hidden>{open ? '▾' : '▸'}</span>
+                <span className="imap-tree-name">{type}</span>
+                <Figure name={`${type}: new fields`} how={() => ({ title: `${type}: wordings that match no field`, value: `${waiting} open`, formula: 'Columns and lines from this client\'s files that no field held, open first. Decided ones stay listed with their decision.', rows: rows.slice(0, 12).map((one) => ({ label: one.wording, value: one.statusLabel, sub: plural(one.sightings, 'file') })), more: Math.max(0, rows.length - 12) })}>
+                  <span className="imap-tree-count">{waiting ? `${waiting} open` : rows.length}</span>
+                </Figure>
+              </button>
+              {open && (
+                <ul role="group">
+                  {rows.map((one) => {
+                    const active = one.id === selectedField;
+                    return (
+                      <li key={one.id} role="treeitem" aria-selected={active}>
+                        <button type="button" className={`imap-tree-map${active ? ' on' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => onPickField(one.id)}>
+                          <span className="imap-tree-name">{one.wording}</span>
+                          <small>
+                            <Figure name={`${one.wording}: status`} how={() => ({ title: one.wording, value: one.statusLabel, formula: 'Open until a reviewer decides. The suggestion is the duplicate check\'s.', rows: [{ label: 'Files', value: String(one.sightings) }, { label: 'Suggested', value: one.verdict ? `${VERDICT_LABEL[one.verdict] || one.verdict}${one.suggested ? `: ${one.suggested}` : ''}` : 'Not checked' }, { label: 'Last seen', value: day(one.lastSeenAt) }] })}>
+                              {one.statusLabel}
+                            </Figure>
+                            {' · '}{plural(one.sightings, 'file')}
+                            {one.status === 'open' && one.suggested ? ` · like ${one.suggested}` : one.decidedField ? ` · ${one.decidedField}` : ''}
                           </small>
                         </button>
                       </li>
