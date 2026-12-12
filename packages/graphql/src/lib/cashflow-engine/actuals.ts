@@ -115,7 +115,7 @@ export function paymentActuals(
 
 /** The worst status of several payments in one month, for one cell. */
 export function worstStatus(statuses: readonly TrueUpStatus[]): TrueUpStatus | null {
-  const order: TrueUpStatus[] = ['UNPAID', 'SHORT', 'NO_RATE', 'OWED_BACK', 'PART_PERIOD', 'NOT_DUE', 'SETTLED'];
+  const order: TrueUpStatus[] = ['UNPAID', 'SHORT', 'NO_RATE', 'OWED_BACK', 'WRITTEN_OFF', 'REVERSED', 'PART_PERIOD', 'NOT_DUE', 'SETTLED'];
   for (const status of order) if (statuses.includes(status)) return status;
   return null;
 }

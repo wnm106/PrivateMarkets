@@ -379,7 +379,7 @@ export function DealServicing({
 }
 
 const STATUS_CLASS: Record<TrueUpStatus, string> = {
-  SETTLED: 'ok', OWED_BACK: 'near', SHORT: 'near', UNPAID: 'breach', NOT_DUE: 'na', PART_PERIOD: 'na', NO_RATE: 'na',
+  SETTLED: 'ok', OWED_BACK: 'near', SHORT: 'near', UNPAID: 'breach', NOT_DUE: 'na', PART_PERIOD: 'na', NO_RATE: 'na', WRITTEN_OFF: 'near', REVERSED: 'near',
 };
 
 /** A dollar amount in full, for the cash flow records behind an actual figure. */
