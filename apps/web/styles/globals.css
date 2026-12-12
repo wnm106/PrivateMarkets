@@ -7092,6 +7092,24 @@ button.pillar.active {
   color: var(--ink);
 }
 
+/* A record's parent chain under its name, so same-named child records can be told apart. */
+.dq-name-stack { min-width: 0; }
+.dq-within {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.dq-within.inline { display: inline; margin: 0 0 0 8px; }
+.dq-within a, .dq-name .dq-within a { color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.dq-within a:hover { text-decoration: underline; }
+.dq-within-sep { margin: 0 5px; color: var(--ink-3); }
+.dq-within-none { font-style: italic; }
+.dq-within-code { margin-left: 8px; font-family: var(--font-ibm-plex-mono), monospace; }
+.dq-within-key { color: var(--ink-2); }
+
 .dq-sub {
   display: block;
   margin-top: 3px;
