@@ -801,6 +801,8 @@ export const PAGE_GUIDES: PageGuide[] = [
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
           'Under Workbook and theme, Write figures read from records as =TAP formulas is ticked for a new workbook, so the Tapestry add-in keeps it up to date. Cards, statement lines and charts worked out from figures on any sheet are written as formulas over those cells, so they follow.',
           'A live workbook has a Live settings sheet. Change As of there and refresh in the add-in to read every figure at another date. Rows and text stay as the report ran; a new quarter or position needs a new run.',
+          "To build the same workbook for another record in Excel, open the Tapestry add-in: under Report, search in Run for another record, pick the record and click Run for it twice. The report's sheets are built again for that record and replace the old ones; your own sheets stay.",
+          'A workbook that follows its record (such as the Company tear sheet) has Record on Live settings. Type another record\'s name or code there and every figure, table and chart reads that record; tables keep room for more rows and leave the rest blank. A table with groups or its own filter keeps the run\'s records and says so under it.',
         ],
       },
       {

@@ -4,13 +4,14 @@
 
 -- COMPANY_TEAR_SHEET: Company tear sheet
 INSERT INTO public.report_templates (client_id, template_code, template_name, description, domain_code, exposed_domains, canvas, definition, version)
-SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Figures read from records are =TAP formulas the Tapestry add-in refreshes, and worked-out columns and totals are live Excel formulas over them.', 'ISSUER', ARRAY[]::TEXT[], 'workbook', $definition${
+SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Figures read from records are live formulas the Tapestry add-in refreshes: type another company in Record on Live settings and the workbook reads that company, its facilities table keeping room for up to six. Worked-out columns and totals are live Excel formulas over them.', 'ISSUER', ARRAY[]::TEXT[], 'workbook', $definition${
   "code": "COMPANY_TEAR_SHEET",
   "name": "Company tear sheet",
-  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Figures read from records are =TAP formulas the Tapestry add-in refreshes, and worked-out columns and totals are live Excel formulas over them.",
+  "description": "A portfolio company on one sheet, with the figures behind it: profile and deal, headline credit figures, a quarter-over-quarter chart of revenue and EBITDA, facilities and our hold, covenant cushion, eight quarters of results and covenant tests, and our positions by fund. Figures read from records are live formulas the Tapestry add-in refreshes: type another company in Record on Live settings and the workbook reads that company, its facilities table keeping room for up to six. Worked-out columns and totals are live Excel formulas over them.",
   "domainCode": "ISSUER",
   "canvas": "workbook",
   "tap": true,
+  "followRecord": true,
   "theme": {
     "family": "Carlito"
   },
@@ -487,6 +488,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
           "kind": "table",
           "caption": "Facilities and our hold",
           "from": "tranches",
+          "reserve": 6,
           "columns": [
             {
               "header": "Facility",
