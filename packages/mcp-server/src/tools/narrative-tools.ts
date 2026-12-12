@@ -1127,7 +1127,9 @@ const requestNarrativeRun: ToolDefinition = {
     required: ['narrativeCode'],
   },
   execute: async (args, supabase) => {
-    const template = await loadTemplate(supabase, String(args.narrativeCode));
+    // A narrative this database does not have yet is reported, not raised, so a workflow that ends with it still ends.
+    const template = await loadTemplate(supabase, String(args.narrativeCode)).catch(() => null);
+    if (!template) return { queued: false, note: `There is no narrative ${String(args.narrativeCode)} here yet, so none was written.` };
     if (!template.is_active) return { queued: false, note: 'This narrative is not active.' };
     const offered = [template.domain_code, ...(template.exposed_domains ?? [])];
     let entity: { entity_id: string; entity_code: string; entity_name: string; domain_code: string } | null = null;
