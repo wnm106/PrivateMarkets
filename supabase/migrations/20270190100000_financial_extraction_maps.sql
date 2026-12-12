@@ -158,6 +158,44 @@ COMMENT ON COLUMN entity_instances.import_instances.extraction_map_version IS
 CREATE INDEX IF NOT EXISTS idx_import_instances_extraction_map
     ON entity_instances.import_instances (extraction_map_id) WHERE extraction_map_id IS NOT NULL;
 
+-- ============================================================
+-- Financial reviews
+-- ============================================================
+-- A financial review reads every file a borrower sent for one quarter, each
+-- through its extraction map, and loads each as its own batch so every value
+-- keeps the file it came from. The review keeps which files it read, with
+-- which map and version, what each gave, where files disagreed, the batches
+-- it staged and what became of them, for the review step and the issuer
+-- narrative to say how complete the quarter's load is.
+CREATE TABLE IF NOT EXISTS entity_instances.financial_reviews (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    client_id UUID NOT NULL REFERENCES tenancy.clients(id),
+    issuer_id UUID NOT NULL,
+    period_end DATE NOT NULL,
+    -- READ (files read, nothing staged), STAGED, LOADED, DISCARDED, ABANDONED.
+    status VARCHAR(20) NOT NULL DEFAULT 'READ',
+    -- One entry per file in load order: role, map and version, counts, findings, batch and its status.
+    files JSONB NOT NULL DEFAULT '[]'::jsonb,
+    -- The files side by side: quarters each gives, lines they agree on, lines they disagree on.
+    combined JSONB NOT NULL DEFAULT '{}'::jsonb,
+    certificate_instance_id UUID,
+    created_by UUID,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    loaded_at TIMESTAMPTZ,
+    CONSTRAINT financial_reviews_status_check CHECK (status IN ('READ', 'STAGED', 'LOADED', 'DISCARDED', 'ABANDONED'))
+);
+
+COMMENT ON TABLE entity_instances.financial_reviews IS
+    'A borrower''s files for one quarter, read through their extraction maps and loaded file by file. docs/FINANCIAL_PACKAGES.md, "Financial review".';
+
+CREATE INDEX IF NOT EXISTS idx_financial_reviews_issuer
+    ON entity_instances.financial_reviews (client_id, issuer_id, period_end DESC, created_at DESC);
+
+ALTER TABLE entity_instances.financial_reviews ENABLE ROW LEVEL SECURITY;
+GRANT SELECT, INSERT, UPDATE ON entity_instances.financial_reviews TO service_role;
+
 -- Kept answers see writes to the maps and their versions.
 SELECT kept.watch('entity_instances.extraction_maps');
 SELECT kept.watch('entity_instances.extraction_map_versions');
+SELECT kept.watch('entity_instances.financial_reviews');

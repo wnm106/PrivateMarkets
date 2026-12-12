@@ -47,6 +47,7 @@ import {
   type PeriodBasis,
   type ReadingTable,
   type StatementReading,
+  type ReviewFigure,
 } from '@tapestrai/graphql/src/lib/financial-package';
 import type { RegisterAttribute } from '@tapestrai/graphql/src/lib/statement-book';
 import type { StatementOnFile } from '@tapestrai/graphql/src/lib/financial-package-store';
@@ -175,6 +176,8 @@ export interface PackageInput {
   extractionMap?: string | null;
   /** Who is reading, for a new map's first version. */
   actorId?: string | null;
+  /** Return every figure loaded, for a review that sets files side by side. */
+  withFigures?: boolean;
 }
 
 /** How many figure paths a map keeps for the page to draw. */
@@ -384,6 +387,9 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
       .filter((finding) => finding.kind === 'not_in_model' && finding.label)
       .map((finding) => ({ label: finding.label!, figures: finding.figures || [], pages: [...new Set(finding.where.map((place) => place.page).filter((page) => page != null))] })),
     entries: openItems(reading),
+    figures: input.withFigures
+      ? read.statements.flatMap((statement) => Object.values(statement.figures).map((figure): ReviewFigure => ({ periodEnd: statement.end, basis: statement.basis, code: figure.code, value: figure.value, step: figure.step, page: figure.page, box: figure.box })))
+      : undefined,
     // The extraction map that read the file, and how it read it. Null before the borrower is known when no map matched.
     extractionMap: extraction
       ? { ...extraction, overrides: view.counts.overrides, counts: view.counts, alternatives: choice.alternatives.filter((one) => one.id !== extraction!.id) }

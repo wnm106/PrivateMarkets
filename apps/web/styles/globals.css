@@ -16491,6 +16491,41 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .imap-restore { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .imap-restore input { min-width: 180px; font-size: 13px; padding: 3px 6px; }
 /* Extraction maps on Import maps (ExtractionMapPanel). */
+/* Financial review stages (fin.review.files / maps / quality). */
+.frs { font-size: 13px; }
+.frs-band { border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--surface); padding: 0 0 10px; display: grid; gap: 6px; min-width: 0; }
+.frs-band > h4 { margin: 0; padding: 8px 12px; font-size: 13px; font-weight: 700; background: var(--bg-alt, #f8fafc); border-bottom: 1px solid var(--line); border-radius: 6px 6px 0 0; }
+.frs-band > p, .frs-band > ul, .frs-band > ol, .frs-band > .frs-scroll { margin: 0 12px; }
+.frs-quiet { color: var(--ink-3); font-size: 12px; display: block; }
+.frs-warn { color: #b45309; font-size: 12px; display: block; }
+.frs-order { list-style: none; padding: 0; display: grid; gap: 4px; }
+.frs-order li { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 6px; border-radius: 6px; }
+.frs-order li.on { background: var(--bg-alt, #f8fafc); box-shadow: inset 3px 0 0 var(--accent); }
+.frs-name, .frs-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); cursor: pointer; text-align: left; }
+.frs-name { color: inherit; font-weight: 600; }
+.frs-moves { display: flex; gap: 4px; }
+.frs-moves .load-btn { padding: 2px 8px; font-size: 12px; }
+.frs-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); max-height: min(50vh, 440px); overflow-y: auto; }
+.frs-list li { border-bottom: 1px solid var(--line); padding: 0; }
+.frs-list li.frs-quiet { padding: 10px 12px; }
+.frs-list label { display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px; cursor: pointer; }
+.frs-list label.on { background: var(--bg-alt, #f8fafc); box-shadow: inset 3px 0 0 var(--accent); }
+.frs-list label b { display: block; font-size: 13px; word-break: break-word; }
+.frs-empty { border: 1px dashed var(--line-strong); border-radius: 8px; padding: 24px; color: var(--ink-3); text-align: center; }
+.frs-scroll { overflow-x: auto; }
+.frs-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.frs-table th { text-align: left; font-weight: 700; color: var(--ink-2, #334155); border-bottom: 1px solid var(--line-strong); padding: 6px 8px; white-space: nowrap; }
+.frs-table td { border-bottom: 1px solid var(--line); padding: 6px 8px; vertical-align: top; }
+.frs-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.frs-figure { display: block; }
+.frs-table .frs-date { white-space: pre; }
+.frs-table .frs-file { min-width: 170px; overflow-wrap: anywhere; }
+.frs-name, .frs-link { overflow-wrap: anywhere; }
+.frs-plain { padding-left: 18px; display: grid; gap: 4px; }
+.frs-tabs { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); }
+.frs-tabs button { display: grid; gap: 2px; text-align: left; background: none; border: 0; border-bottom: 2px solid transparent; padding: 6px 10px; font: inherit; font-weight: 600; cursor: pointer; color: inherit; }
+.frs-tabs button.on { border-bottom-color: var(--accent); }
+
 .xmap-tree-head { margin-top: 10px; border-radius: 0; border-top: 1px solid var(--da-line); }
 .xmap-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 16px 10px; font-size: 13px; }
 .xmap-extract { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; margin: 0 16px; align-items: start; }

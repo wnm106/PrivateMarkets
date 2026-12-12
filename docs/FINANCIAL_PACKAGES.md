@@ -79,6 +79,22 @@ Every package or data workbook is read through an extraction map (`extraction-ma
 
 **The page.** Import maps (`/maps`), under Financial extraction maps, by borrower. Tabs: Extraction (each figure's path: page, table, column, line, field, value, with the file beside it boxing where it is printed), Lines, Periods, Files, History. The tabs are built by `extraction-map-tabs.ts`, which `get_extraction_map` also returns.
 
+## Financial review
+
+The Financial review workflow ([WORKFLOWS.md](WORKFLOWS.md#financial-review)) reads every file a borrower sent for a quarter at once, where Borrower financials takes one. Its record is `entity_instances.financial_reviews` (same migration), kept by `packages/mcp-server/src/feeds/financial-review.ts`.
+
+| Step | Tool | What it does |
+|---|---|---|
+| Read | `read_financial_review` | Indexes each file and reads it through its extraction map (above). A file with statements is settled as the borrower's financial statement when that is sure (`confirm_file_when_sure`); one without is read as a compliance certificate, or kept for reference. The files' figures are set side by side (`review.ts`, `combineFiles`): the quarters each gives, the lines they agree on to the coarser figure's rounding, and the lines they give differently |
+| Check | `fin.review.maps` screen | Each file with what it is, its map and version (new or existing, with a link to Import maps), lines placed, left out and without a field, quarters, and the differences. Reading again after a map changes keeps the same review |
+| Stage | `stage_financial_review` | Each statement file stages as its own batch, dated at the quarter end, so every value keeps the file it came from |
+| Approve | `fin.review.quality` screen | Each file's batch with its checks and corrections; all are approved together |
+| Load | `promote_financial_review` | Promotes the batches in load order. A refused batch stops the rest |
+
+**Load order.** The person orders the files when handing them over. A later file loads later, so where two files give a line differently, its figure is the latest received; the earlier figure stays in the line's history. Every difference is listed before anything stages.
+
+`get_financial_review` returns a review by id, or a borrower's latest for a quarter.
+
 ## The table the import loads
 
 `load-table.ts` turns the statements into one table, "Statements by period", kept on the stored file beside "Lines in the file":

@@ -26,7 +26,8 @@ import { selectedIds } from '@tapestrai/graphql/src/lib/workflow-filters';
 import { findCertificate, readFinancialPackage } from '../feeds/financial-package';
 import { getExtractionMap, listExtractionMaps } from '../feeds/extraction-maps';
 import { EXTRACTION_MAP_TABS, extractionMapTabs, type ExtractionMapTab } from '../feeds/extraction-map-tabs';
-import { requireLoadWrite, sessionClientId } from '../feeds/session-client';
+import { requireLoadPromote, requireLoadWrite, sessionClientId } from '../feeds/session-client';
+import { discardFinancialReview, getFinancialReview, promoteFinancialReview, readFinancialReview, refreshReviewBatches, reviewHeadline, stageFinancialReview, type FinancialReview } from '../feeds/financial-review';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -245,7 +246,154 @@ const getExtractionMapTool: ToolDefinition = {
   },
 };
 
+
+const ids = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : value ? [String(value)] : []).map((one) => one.trim()).filter(Boolean);
+
+async function actorOf(supabase: Parameters<ToolDefinition['execute']>[1]): Promise<string | null> {
+  const who = await supabase.auth.getUser().catch(() => null);
+  return who?.data?.user?.id ?? null;
+}
+
+/** The review as a run step returns it: the record, a headline, and the ids the next steps read. */
+function reviewOutput(review: FinancialReview, extra: Record<string, unknown> = {}) {
+  const statements = review.files.filter((file) => file.role === 'STATEMENTS');
+  const blocking = statements.reduce((total, file) => total + (file.batch?.blocking ?? 0), 0);
+  return {
+    headline: reviewHeadline(review),
+    reviewId: review.id,
+    status: review.status,
+    issuerId: review.issuerId,
+    periodEnd: review.periodEnd,
+    // The first statement file, for steps that read one package (the certificate step leaves it out of its search).
+    packageInstanceId: statements[0]?.instanceId ?? null,
+    certificateInstanceId: review.certificateInstanceId,
+    statementFiles: statements.length,
+    staged: statements.filter((file) => file.batch?.status === 'STAGED').length,
+    unstaged: statements.filter((file) => !file.batch).map((file) => ({ fileName: file.fileName, problem: file.problem })),
+    blocking,
+    conflicts: review.combined.conflicts.length,
+    files: review.files.map((file) => ({
+      fileName: file.fileName,
+      role: file.roleWords,
+      map: file.map ? { mapCode: file.map.mapCode, name: file.map.name, version: file.map.version, created: file.map.created, overrides: file.map.overrides, page: file.map.mapCode ? `/maps?map=${encodeURIComponent(file.map.mapCode)}` : null } : null,
+      counts: file.counts,
+      quarters: file.quarters,
+      settled: file.settled,
+      batch: file.batch,
+      problem: file.problem,
+      aliasProposals: file.aliasProposals || [],
+      fieldProposals: file.fieldProposals || [],
+    })),
+    differences: review.combined.conflicts.slice(0, 25).map((conflict) => ({
+      line: review.combined.names[conflict.code] || conflict.code,
+      periodEnd: conflict.periodEnd,
+      basis: conflict.basis,
+      values: conflict.values.map((one) => ({ fileName: one.fileName, value: one.value, page: one.page })),
+      latest: conflict.latest.fileName,
+    })),
+    ...extra,
+  };
+}
+
+const readReviewTool: ToolDefinition = {
+  name: 'read_financial_review',
+  effect: 'stage',
+  description:
+    "Read every file a borrower sent for one quarter (a PDF package, a data workbook, a compliance certificate, a budget) for a financial review. Each file is indexed and read through its extraction map (the borrower's own map for that layout, or a new one made from this reading), and a statement file is settled as the borrower's financial statement when that can be done surely. A file with no statements is read as a compliance certificate, or kept for reference. The files' figures are then set side by side: the quarters each gives, the lines they agree on, and the lines they disagree on by more than rounding (the file listed last loads last, so its figure is the latest received). Keeps the review and returns it with reviewId. Pass reviewId to read the same review's files again after a map is fixed; its staged batches are dropped. Nothing is loaded.",
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      issuerId: { description: 'The borrower record id, or the Select records result.' },
+      periodEnd: { type: 'string', description: 'The quarter end under review, YYYY-MM-DD.' },
+      instanceIds: { description: 'The stored files, in the order they load. A later file is the later received figure.' },
+      reviewId: { type: 'string', description: 'A review to read again.' },
+    },
+    required: ['issuerId', 'periodEnd'],
+  },
+  execute: async (args, supabase) => {
+    const clientId = await requireLoadWrite(supabase);
+    const issuer = await issuerOf(supabase, firstId(args.issuerId));
+    if (!issuer) throw new Error('issuerId is required.');
+    const periodEnd = periodOf(args.periodEnd) || latestQuarterEnd();
+    const earlier = args.reviewId ? await getFinancialReview(clientId, { reviewId: String(args.reviewId) }) : null;
+    const instanceIds = ids(args.instanceIds).length ? ids(args.instanceIds) : earlier?.files.map((file) => file.instanceId) || [];
+    const [{ catalog, register }, statements, actorId] = await Promise.all([statementCatalog(supabase), issuerStatements(supabase, issuer.id), actorOf(supabase)]);
+    const review = await readFinancialReview(clientId, { issuer, periodEnd, instanceIds, catalog, register, statements, actorId, reviewId: earlier?.id ?? null });
+    return reviewOutput(review);
+  },
+};
+
+const getReviewTool: ToolDefinition = {
+  name: 'get_financial_review',
+  effect: 'read',
+  description:
+    "A borrower's financial review for a quarter: the files it read, the extraction map and version each was read with (and its page), what each gave, where files disagree, each file's staged or loaded batch with its checks, and whether the review is read, staged, loaded or discarded. Pass reviewId, or issuerId with periodEnd for that quarter's latest review (periodEnd left out: the latest review of any quarter). Reads only.",
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      reviewId: { type: 'string' },
+      issuerId: { description: 'The borrower record id, or the Select records result.' },
+      periodEnd: { type: 'string', description: 'YYYY-MM-DD.' },
+    },
+  },
+  execute: async (args, supabase) => {
+    const clientId = await sessionClientId(supabase);
+    const review = await getFinancialReview(clientId, { reviewId: args.reviewId ? String(args.reviewId) : null, issuerId: firstId(args.issuerId), periodEnd: periodOf(args.periodEnd) });
+    if (!review) return { found: false, note: 'No financial review was found for that borrower and quarter.' };
+    return { found: true, ...reviewOutput(await refreshReviewBatches(clientId, review)) };
+  },
+};
+
+const stageReviewTool: ToolDefinition = {
+  name: 'stage_financial_review',
+  effect: 'stage',
+  description:
+    "Stage each statement file of a financial review as its own batch, in load order, dated at the quarter end, so every value keeps the file it came from. Each batch is checked against the data quality rules as its records would stand once live. Returns the review with each file's batch (values added and changed, critical checks failing) and the files that did not stage, with why. Nothing is live until promote_financial_review.",
+  category: 'import',
+  inputSchema: { type: 'object', properties: { reviewId: { type: 'string' } }, required: ['reviewId'] },
+  execute: async (args, supabase) => {
+    const clientId = await requireLoadWrite(supabase);
+    return reviewOutput(await stageFinancialReview(clientId, String(args.reviewId), await actorOf(supabase)));
+  },
+};
+
+const promoteReviewTool: ToolDefinition = {
+  name: 'promote_financial_review',
+  description:
+    "Make a financial review's staged batches live, file by file in load order, with their corrections. A batch refused (a critical check failing with no overrideReason) stops the rest, and the result names it. Returns the review, loaded once every batch is live.",
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      reviewId: { type: 'string' },
+      overrideReason: { type: 'string', description: 'Only to promote despite a critical failing check.' },
+    },
+    required: ['reviewId'],
+  },
+  execute: async (args, supabase) => {
+    const clientId = await requireLoadPromote(supabase);
+    const review = await promoteFinancialReview(clientId, String(args.reviewId), { actorId: await actorOf(supabase), overrideReason: args.overrideReason ? String(args.overrideReason) : null });
+    return reviewOutput(review, { refused: review.refused, loaded: review.status === 'LOADED' });
+  },
+};
+
+const discardReviewTool: ToolDefinition = {
+  name: 'discard_financial_review',
+  effect: 'stage',
+  description: "Drop a financial review's staged batches. Nothing live was changed, so there is nothing to undo. The review is kept as discarded.",
+  category: 'import',
+  inputSchema: { type: 'object', properties: { reviewId: { type: 'string' } }, required: ['reviewId'] },
+  execute: async (args, supabase) => reviewOutput(await discardFinancialReview(await requireLoadWrite(supabase), String(args.reviewId))),
+};
+
 export function registerFinancialPackageTools(registry: ToolRegistry): void {
+  registry.registerTool(readReviewTool);
+  registry.registerTool(getReviewTool);
+  registry.registerTool(stageReviewTool);
+  registry.registerTool(promoteReviewTool);
+  registry.registerTool(discardReviewTool);
   registry.registerTool(getExtractionMapTool);
   registry.registerTool(readPackage);
   registry.registerTool(readCertificate);
