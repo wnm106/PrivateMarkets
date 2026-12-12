@@ -517,95 +517,96 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
     <div className="da fs">
       {error && <div className="xp-error">{error}</div>}
       {notice && <p className="da-note">{notice}</p>}
-      <header className="da-ribbon">
-        <div className="da-title">
-          <span className="da-chip">Investment period</span>
-          <h1><Link href={recordViewHref('FUND', fund.fundId)}>{fund.fundName}</Link></h1>
-          <p>
-            <Src bind={ofFund('FUND_STRATEGY', 'Strategy')} value={fund.strategyLabel}>
-              <select aria-label="Strategy" value={fund.strategyCode} onChange={(event) => { void save(fund.fundId, 'FUND_STRATEGY', event.target.value); }}>
-                {STRATEGIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-              </select>
-            </Src>
-            {'. '}
-            <Src bind={ofFund('FUND_STRUCTURE', 'Fund Structure')} value={STRUCTURES.find(([code]) => code === structure)?.[1] || structure}>
-              <select
-                aria-label="Fund structure"
-                title="Saved on the fund. The surface rules decide which tabs it opens."
-                value={structure}
-                disabled={!rules.resolution}
-                onChange={(event) => {
-                  void save(fund.fundId, 'FUND_STRUCTURE', event.target.value).then(rules.reload);
-                }}
-              >
-                {!structure && <option value="" disabled>{rules.resolution ? 'Structure not set' : 'Loading structure…'}</option>}
-                {structure && !STRUCTURES.some(([code]) => code === structure) && <option value={structure}>{structure}</option>}
-                {STRUCTURES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
-              </select>
-            </Src>
-            {', '}
-            <EditableValue label="Vintage" kind="text" bind={ofFund('FUND_VINTAGE', 'Vintage')} value={fund.vintage} display={fund.vintage || '—'} onSave={(value) => save(fund.fundId, 'FUND_VINTAGE', value)} />
-            {' vintage. Reporting as of '}
-            <EditableValue label="Reporting date" kind="date" bind={ofFund('FUND_REPORTING_DATE', 'Reporting Date')} value={fund.reportingDate} display={when(fund.reportingDate)} onSave={(value) => save(fund.fundId, 'FUND_REPORTING_DATE', value)} />
-          </p>
-        </div>
-        <div className="da-facts">
-          <div className="da-fact big"><span>NAV</span><strong><Src bind={ofFund('NAV', 'NAV')} value={dollars(fund.nav)}>{dollars(fund.nav)}</Src></strong></div>
-          <div className="da-fact">
-            <span>Commitments</span>
-            <strong><MoneyEdit amount={fund.commitments} format="dollars" label="Commitments" bind={ofFund('FUND_TOTAL_COMMITMENTS', 'Total Commitments')} onSave={saveMoney(fund.fundId, 'FUND_TOTAL_COMMITMENTS')} /></strong>
+      <div className="da-stick">
+        <header className="da-ribbon">
+          <div className="da-title">
+            <span className="da-chip">Investment period</span>
+            <h1><Link href={recordViewHref('FUND', fund.fundId)}>{fund.fundName}</Link></h1>
+            <p>
+              <Src bind={ofFund('FUND_STRATEGY', 'Strategy')} value={fund.strategyLabel}>
+                <select aria-label="Strategy" value={fund.strategyCode} onChange={(event) => { void save(fund.fundId, 'FUND_STRATEGY', event.target.value); }}>
+                  {STRATEGIES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </select>
+              </Src>
+              {'. '}
+              <Src bind={ofFund('FUND_STRUCTURE', 'Fund Structure')} value={STRUCTURES.find(([code]) => code === structure)?.[1] || structure}>
+                <select
+                  aria-label="Fund structure"
+                  title="Saved on the fund. The surface rules decide which tabs it opens."
+                  value={structure}
+                  disabled={!rules.resolution}
+                  onChange={(event) => {
+                    void save(fund.fundId, 'FUND_STRUCTURE', event.target.value).then(rules.reload);
+                  }}
+                >
+                  {!structure && <option value="" disabled>{rules.resolution ? 'Structure not set' : 'Loading structure…'}</option>}
+                  {structure && !STRUCTURES.some(([code]) => code === structure) && <option value={structure}>{structure}</option>}
+                  {STRUCTURES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                </select>
+              </Src>
+              {', '}
+              <EditableValue label="Vintage" kind="text" bind={ofFund('FUND_VINTAGE', 'Vintage')} value={fund.vintage} display={fund.vintage || '—'} onSave={(value) => save(fund.fundId, 'FUND_VINTAGE', value)} />
+              {' vintage. Reporting as of '}
+              <EditableValue label="Reporting date" kind="date" bind={ofFund('FUND_REPORTING_DATE', 'Reporting Date')} value={fund.reportingDate} display={when(fund.reportingDate)} onSave={(value) => save(fund.fundId, 'FUND_REPORTING_DATE', value)} />
+            </p>
           </div>
-          <div className="da-fact"><span>Called</span><strong><Calc name="Called, share of commitments" how={how.calledPct}>{pct(fund.pacing.calledPct, 0)}</Calc> (<Calc name="Called to date" how={how.called}>{dollars(fund.called)}</Calc>)</strong></div>
-          <div className="da-fact"><span>Unfunded</span><strong><Calc name="Unfunded" how={how.unfunded}>{dollars(fund.unfunded)}</Calc></strong></div>
-          <div className="da-fact"><span>Net IRR</span><strong><Calc name="Net IRR" how={how.netIrr}>{pct(fund.netIrr)}</Calc></strong></div>
-          <div className="da-fact"><span>TVPI / DPI</span><strong><Calc name="TVPI" how={how.tvpi}>{multiple(fund.tvpi)}</Calc> / <Calc name="DPI" how={how.dpi}>{multiple(fund.dpi)}</Calc></strong></div>
-          <div className="da-fact"><span>Facility availability</span><strong><Calc name="Facility availability" how={how.facilityAvailability}>{dollars(fund.facilityAvailability)}</Calc></strong></div>
-          <div className="da-fact"><span>Available liquidity</span><strong><Calc name="Available liquidity" how={how.availableLiquidity}>{dollars(fund.availableLiquidity)}</Calc></strong></div>
-        </div>
-        <div className="da-holdbox">
-          <div className="da-holdtop"><span>NAV statement review</span><b><Calc name="NAV statement review" how={how.reviewProgress}>{resolved} of {fund.reviewFlagged}</Calc></b></div>
-          <div className="da-bar"><i style={{ width: `${fund.reviewFlagged ? (resolved / fund.reviewFlagged) * 100 : 100}%` }} /></div>
-          <p className={fund.reviewOpen && !fund.certified ? 'fs-warn' : ''}>
-            {fund.certified
-              ? `NAV certified for ${when(fund.reportingDate)}.`
-              : fund.reviewOpen
-                ? `${fund.reviewOpen} flagged item${fund.reviewOpen === 1 ? '' : 's'} still open. Resolve them on the review tab.`
-                : 'All flagged items resolved. Ready to certify.'}
-          </p>
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={fund.certified || fund.reviewOpen > 0 || !fund.statementId}
-            onClick={() => { if (fund.statementId) void save(fund.statementId, 'STATEMENT_CERTIFIED', 'true'); }}
-          >
-            {fund.certified ? 'Certified' : 'Certify NAV'}
-          </button>
-        </div>
-      </header>
-
-      <div className="da-tabs" role="tablist">
-        {shownPages(livePages.length > 0 ? livePages : TABS.map(([key, label]) => ({
-          slotCode: key.toUpperCase(),
-          slotName: label,
-          status: 'RENDERED',
-          decision: '',
-          panelKey: key,
-        })), FUND_PANEL_KEYS).map((page) => {
-          const key = mountedPanel(page, FUND_PANEL_KEYS);
-          return (
+          <div className="da-facts">
+            <div className="da-fact big"><span>NAV</span><strong><Src bind={ofFund('NAV', 'NAV')} value={dollars(fund.nav)}>{dollars(fund.nav)}</Src></strong></div>
+            <div className="da-fact">
+              <span>Commitments</span>
+              <strong><MoneyEdit amount={fund.commitments} format="dollars" label="Commitments" bind={ofFund('FUND_TOTAL_COMMITMENTS', 'Total Commitments')} onSave={saveMoney(fund.fundId, 'FUND_TOTAL_COMMITMENTS')} /></strong>
+            </div>
+            <div className="da-fact"><span>Called</span><strong><Calc name="Called, share of commitments" how={how.calledPct}>{pct(fund.pacing.calledPct, 0)}</Calc> (<Calc name="Called to date" how={how.called}>{dollars(fund.called)}</Calc>)</strong></div>
+            <div className="da-fact"><span>Unfunded</span><strong><Calc name="Unfunded" how={how.unfunded}>{dollars(fund.unfunded)}</Calc></strong></div>
+            <div className="da-fact"><span>Net IRR</span><strong><Calc name="Net IRR" how={how.netIrr}>{pct(fund.netIrr)}</Calc></strong></div>
+            <div className="da-fact"><span>TVPI / DPI</span><strong><Calc name="TVPI" how={how.tvpi}>{multiple(fund.tvpi)}</Calc> / <Calc name="DPI" how={how.dpi}>{multiple(fund.dpi)}</Calc></strong></div>
+            <div className="da-fact"><span>Facility availability</span><strong><Calc name="Facility availability" how={how.facilityAvailability}>{dollars(fund.facilityAvailability)}</Calc></strong></div>
+            <div className="da-fact"><span>Available liquidity</span><strong><Calc name="Available liquidity" how={how.availableLiquidity}>{dollars(fund.availableLiquidity)}</Calc></strong></div>
+          </div>
+          <div className="da-holdbox">
+            <div className="da-holdtop"><span>NAV statement review</span><b><Calc name="NAV statement review" how={how.reviewProgress}>{resolved} of {fund.reviewFlagged}</Calc></b></div>
+            <div className="da-bar"><i style={{ width: `${fund.reviewFlagged ? (resolved / fund.reviewFlagged) * 100 : 100}%` }} /></div>
+            <p className={fund.reviewOpen && !fund.certified ? 'fs-warn' : ''}>
+              {fund.certified
+                ? `NAV certified for ${when(fund.reportingDate)}.`
+                : fund.reviewOpen
+                  ? `${fund.reviewOpen} flagged item${fund.reviewOpen === 1 ? '' : 's'} still open. Resolve them on the review tab.`
+                  : 'All flagged items resolved. Ready to certify.'}
+            </p>
             <button
-              key={page.slotCode}
               type="button"
-              role="tab"
-              className={tab === key ? 'on' : ''}
-              aria-selected={tab === key}
-              onClick={() => { if (key) choose(key as TabKey); }}
+              className="btn btn-primary"
+              disabled={fund.certified || fund.reviewOpen > 0 || !fund.statementId}
+              onClick={() => { if (fund.statementId) void save(fund.statementId, 'STATEMENT_CERTIFIED', 'true'); }}
             >
-              {page.slotName}
-              {key === 'review' && fund.reviewOpen > 0 && !fund.certified && <span className="fs-tbadge"><Calc name="Open review items" how={how.reviewOpen}>{fund.reviewOpen}</Calc></span>}
+              {fund.certified ? 'Certified' : 'Certify NAV'}
             </button>
-          );
-        })}
+          </div>
+        </header>
+        <div className="da-tabs" role="tablist">
+          {shownPages(livePages.length > 0 ? livePages : TABS.map(([key, label]) => ({
+            slotCode: key.toUpperCase(),
+            slotName: label,
+            status: 'RENDERED',
+            decision: '',
+            panelKey: key,
+          })), FUND_PANEL_KEYS).map((page) => {
+            const key = mountedPanel(page, FUND_PANEL_KEYS);
+            return (
+              <button
+                key={page.slotCode}
+                type="button"
+                role="tab"
+                className={tab === key ? 'on' : ''}
+                aria-selected={tab === key}
+                onClick={() => { if (key) choose(key as TabKey); }}
+              >
+                {page.slotName}
+                {key === 'review' && fund.reviewOpen > 0 && !fund.certified && <span className="fs-tbadge"><Calc name="Open review items" how={how.reviewOpen}>{fund.reviewOpen}</Calc></span>}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {tab === 'nav' && (

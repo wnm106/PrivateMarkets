@@ -68,38 +68,39 @@ export function DataQualityPage() {
         <strong>Data quality</strong>
       </div>
 
-      <header className="da-ribbon">
-        <div className="da-title">
-          <span className="da-chip">Checks</span>
-          <h1>Data quality</h1>
-          <p>How complete and correct the records are, and the rules that check them.</p>
+      <div className="da-stick">
+        <header className="da-ribbon">
+          <div className="da-title">
+            <span className="da-chip">Checks</span>
+            <h1>Data quality</h1>
+            <p>How complete and correct the records are, and the rules that check them.</p>
+          </div>
+          <div className="da-facts">
+            <div className="da-fact big">
+              <span>Rules in force</span>
+              <strong>{counts ? <Derived name="Rules in force" how={countHow('Rules in force', 'Active rules that check this client\u2019s records: its own active rules, and active shared rules it has not switched off.', counts.inForce)}>{counts.inForce.length}</Derived> : '—'}</strong>
+              <small>{counts ? <>of <Derived name="Rules" how={countHow('Rules', 'Every rule listed for this client: the shared rules and the client\u2019s own, for the entity types it has on.', counts.total)}>{counts.total.length}</Derived> listed</> : ''}</small>
+            </div>
+            <div className="da-fact">
+              <span>This client&rsquo;s own</span>
+              <strong>{counts ? <Derived name="This client's own" how={countHow('This client\u2019s own', 'Rules this client owns, its copies of shared rules included.', counts.own)}>{counts.own.length}</Derived> : '—'}</strong>
+              <small>{counts ? <><Derived name="Copies" how={countHow('Copies', 'This client\u2019s rules made from a shared rule with Make our own copy.', counts.copies)}>{counts.copies.length}</Derived> {counts.copies.length === 1 ? 'is a copy' : 'are copies'}</> : ''}</small>
+            </div>
+            <div className="da-fact">
+              <span>Shared, off here</span>
+              <strong>{counts ? <Derived name="Shared, off here" how={countHow('Shared, off here', 'Shared rules this client has switched off for its own records, with a reason.', counts.offHere)}>{counts.offHere.length}</Derived> : '—'}</strong>
+            </div>
+            <div className="da-fact">
+              <span>Shared rule changed</span>
+              <strong className={counts?.changedSinceCopy.length ? 'dn' : ''}>{counts ? <Derived name="Shared rule changed" how={countHow('Shared rule changed', 'This client\u2019s copies whose shared rule has been changed since the copy was made. A copy does not follow the shared rule.', counts.changedSinceCopy)}>{counts.changedSinceCopy.length}</Derived> : '—'}</strong>
+              <small>copies behind their shared rule</small>
+            </div>
+          </div>
+        </header>
+        <div className="da-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === 'dashboard'} className={tab === 'dashboard' ? 'on' : ''} onClick={() => choose('dashboard')}>Dashboard</button>
+          <button type="button" role="tab" aria-selected={tab === 'rules'} className={tab === 'rules' ? 'on' : ''} onClick={() => choose('rules')}>Rules</button>
         </div>
-        <div className="da-facts">
-          <div className="da-fact big">
-            <span>Rules in force</span>
-            <strong>{counts ? <Derived name="Rules in force" how={countHow('Rules in force', 'Active rules that check this client\u2019s records: its own active rules, and active shared rules it has not switched off.', counts.inForce)}>{counts.inForce.length}</Derived> : '—'}</strong>
-            <small>{counts ? <>of <Derived name="Rules" how={countHow('Rules', 'Every rule listed for this client: the shared rules and the client\u2019s own, for the entity types it has on.', counts.total)}>{counts.total.length}</Derived> listed</> : ''}</small>
-          </div>
-          <div className="da-fact">
-            <span>This client&rsquo;s own</span>
-            <strong>{counts ? <Derived name="This client's own" how={countHow('This client\u2019s own', 'Rules this client owns, its copies of shared rules included.', counts.own)}>{counts.own.length}</Derived> : '—'}</strong>
-            <small>{counts ? <><Derived name="Copies" how={countHow('Copies', 'This client\u2019s rules made from a shared rule with Make our own copy.', counts.copies)}>{counts.copies.length}</Derived> {counts.copies.length === 1 ? 'is a copy' : 'are copies'}</> : ''}</small>
-          </div>
-          <div className="da-fact">
-            <span>Shared, off here</span>
-            <strong>{counts ? <Derived name="Shared, off here" how={countHow('Shared, off here', 'Shared rules this client has switched off for its own records, with a reason.', counts.offHere)}>{counts.offHere.length}</Derived> : '—'}</strong>
-          </div>
-          <div className="da-fact">
-            <span>Shared rule changed</span>
-            <strong className={counts?.changedSinceCopy.length ? 'dn' : ''}>{counts ? <Derived name="Shared rule changed" how={countHow('Shared rule changed', 'This client\u2019s copies whose shared rule has been changed since the copy was made. A copy does not follow the shared rule.', counts.changedSinceCopy)}>{counts.changedSinceCopy.length}</Derived> : '—'}</strong>
-            <small>copies behind their shared rule</small>
-          </div>
-        </div>
-      </header>
-
-      <div className="da-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'dashboard'} className={tab === 'dashboard' ? 'on' : ''} onClick={() => choose('dashboard')}>Dashboard</button>
-        <button type="button" role="tab" aria-selected={tab === 'rules'} className={tab === 'rules' ? 'on' : ''} onClick={() => choose('rules')}>Rules</button>
       </div>
 
       {dashboardOpened && (
