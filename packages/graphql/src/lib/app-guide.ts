@@ -1443,11 +1443,13 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Required (*)', meaning: 'A field the record\'s template marks required, or one the flow cannot do without, such as a commitment\'s amount. A required yes/no left blank is saved as No.' },
       { term: 'More fields', meaning: 'The rest of the template\'s fields, grouped by its sections. Worked-out and read-only fields are left out.' },
       { term: 'On file / New', meaning: 'A related record is one already on file, linked to and not changed, or a new one made with the rest.' },
+      { term: 'Client steps', meaning: 'Steps one client adds to a flow, or fields it shows up front, stored for that client. Harbor Lite\'s New fund has a Targets step: each row is an allocation target for the new fund at one level of a hierarchy (Level is the codes from the top down joined by a slash, TOTAL for the total program), the same targets Client Management edits.' },
     ],
     tips: [
       'Which fields are required follows the client\'s template for the record type, set on Admin, Entity types.',
       'If any step of Create fails, the records it made are removed, so nothing is left half made.',
       'New loan in Accounting, Workflows uses the same Borrower picker and the facility\'s More fields.',
+      'A client\'s own steps appear in the flow like any other: add rows with the Add button under the step\'s heading. Who sees which steps is set per client, not by the person.',
     ],
     related: ['accounting'],
   },

@@ -228,3 +228,89 @@ export const flowDomains = (flow: FlowDefinition) => [...new Set(flowNodes(flow)
 export const pluralLabel = (label: string) => (/[^aeiou]y$/i.test(label) ? `${label.slice(0, -1)}ies` : `${label}s`);
 
 export const flowLinkCodes = (flow: FlowDefinition) => [...new Set(flowNodes(flow).flatMap(({ node }) => node.links.map((link) => link.code)))];
+
+// ---------------------------------------------------------------------------------------------------
+// A client's own steps (docs/ONBOARDING.md, "Per-client steps")
+
+/**
+ * One row of metadata_register.client_onboarding_steps: how one client's flow differs from the shared
+ * one. Stored by client, not coded per client.
+ *
+ * - ADD puts rows of new records of another type under a node (by default the root), linked by a
+ *   relationship type: Harbor Lite's allocation targets under a new fund.
+ * - FIELDS shows more fields up front on a node (`fields`), and makes some of them needed (`needs`).
+ * - HIDE leaves out a node the flow can do without (an optional related record or a row node).
+ */
+export interface ClientStep {
+  stepKey: string;
+  action: 'ADD' | 'FIELDS' | 'HIDE';
+  /** ADD: the node the rows sit under; empty means the root. */
+  underKey: string | null;
+  label: string | null;
+  help: string | null;
+  domain: string | null;
+  relationship: string | null;
+  /** ADD: which end of the relationship the new record is. */
+  recordEnd: 'PARENT' | 'CHILD' | null;
+  many: boolean;
+  optional: boolean;
+  fields: string[];
+  needs: string[];
+  defaultName: string | null;
+  order: number;
+}
+
+const cloneNode = (node: FlowNode): FlowNode => ({ ...node, essentials: [...node.essentials], needs: node.needs ? [...node.needs] : undefined, links: node.links.map((link) => ({ ...link })), children: node.children?.map(cloneNode) });
+
+function findNode(node: FlowNode, key: string): FlowNode | null {
+  if (node.key === key) return node;
+  for (const child of node.children || []) {
+    const found = findNode(child, key);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * A flow with one client's steps applied. Steps that do not fit are skipped, never half applied: a step
+ * that would hide a record the flow cannot do without, or add one under a key already in use.
+ */
+export function flowWithSteps(flow: FlowDefinition, steps: ClientStep[] | null | undefined): FlowDefinition {
+  if (!steps?.length) return flow;
+  const root = cloneNode(flow.root);
+  const ordered = [...steps].sort((a, b) => a.order - b.order || a.stepKey.localeCompare(b.stepKey));
+  for (const step of ordered.filter((row) => row.action === 'HIDE')) {
+    const visit = (node: FlowNode) => {
+      node.children = (node.children || []).filter((child) => !(child.key === step.stepKey && (child.optional || child.many)));
+      node.children.forEach(visit);
+    };
+    visit(root);
+  }
+  for (const step of ordered.filter((row) => row.action === 'FIELDS')) {
+    const node = findNode(root, step.stepKey);
+    if (!node) continue;
+    node.essentials = [...new Set([...node.essentials, ...step.fields, ...step.needs])];
+    if (step.needs.length) node.needs = [...new Set([...(node.needs || []), ...step.needs])];
+  }
+  for (const step of ordered.filter((row) => row.action === 'ADD')) {
+    const under = findNode(root, step.underKey || root.key);
+    if (!under || !step.domain || !step.relationship || !step.recordEnd || !step.label) continue;
+    if (findNode(root, step.stepKey)) continue;
+    const self: LinkEnd = 'self';
+    const up: LinkEnd = 'up';
+    under.children = [...(under.children || []), {
+      key: step.stepKey,
+      domain: step.domain,
+      label: step.label,
+      mode: 'NEW',
+      many: step.many || undefined,
+      optional: !step.many && step.optional ? true : undefined,
+      essentials: [...new Set([...step.fields, ...step.needs])],
+      needs: step.needs.length ? [...step.needs] : undefined,
+      help: step.help || '',
+      links: [{ code: step.relationship, parent: step.recordEnd === 'PARENT' ? self : up, child: step.recordEnd === 'PARENT' ? up : self }],
+      defaultName: step.defaultName || (step.many ? `{up} ${step.label.toLowerCase()} {n}` : undefined),
+    }];
+  }
+  return { ...flow, root };
+}

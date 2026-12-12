@@ -9,7 +9,7 @@
  * Pure: store.ts reads the catalog and the records on file, and writes the plan.
  */
 import { requiredParentMessage, unmetRequiredParents, type RequiredParentRule } from '../required-parents';
-import { FLOWS, type FlowDefinition, type FlowKey, type FlowLink, type FlowNode, type LinkEnd } from './flows';
+import { FLOWS, flowWithSteps, type ClientStep, type FlowDefinition, type FlowKey, type FlowLink, type FlowNode, type LinkEnd } from './flows';
 
 // ---------------------------------------------------------------------------------------------------
 // The catalog a flow is drawn from
@@ -50,7 +50,12 @@ export interface OnboardingCatalog {
   relationships: Record<string, string>;
   /** The bases a fund's books can keep (the fund flow). */
   bases: Array<{ code: string; label: string; engineReady: boolean }>;
+  /** The client's own steps for this flow (client_onboarding_steps); none means the shared flow. */
+  steps?: ClientStep[];
 }
+
+/** The flow a catalog is for, with the client's own steps applied. */
+export const catalogFlow = (flowKey: FlowKey, catalog: Pick<OnboardingCatalog, 'steps'> | null | undefined): FlowDefinition => flowWithSteps(FLOWS[flowKey], catalog?.steps);
 
 export const COVERAGE_MODES: Array<[string, string]> = [['SHADOW', 'Shadow'], ['BOOK_OF_RECORD', 'Book of record'], ['REPORTING_ONLY', 'Reported only']];
 
@@ -221,8 +226,8 @@ const isBlank = (input: RecordInput | null | undefined): boolean => {
 };
 
 export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context: PlanContext): OnboardingPlan {
-  const flow: FlowDefinition = FLOWS[flowKey];
   const { catalog } = context;
+  const flow: FlowDefinition = catalogFlow(flowKey, catalog);
   const valuesFrom = isDay(input.valuesFrom) ? input.valuesFrom : context.today;
   const plan: OnboardingPlan = { flow: flowKey, title: `New ${flow.label.toLowerCase()}`, valuesFrom, records: [], links: [], books: [], blocking: [], warnings: [] };
   if (input.valuesFrom && !isDay(input.valuesFrom)) plan.blocking.push('Give the day the values hold from as a date.');

@@ -59,6 +59,7 @@
     "metadata_register.attribute_sections": "client",
     "metadata_register.client_attribute_settings": "client",
     "metadata_register.client_domain_settings": "client",
+    "metadata_register.client_onboarding_steps": "client",
     "metadata_register.domain_aliases": "client",
     "metadata_register.domain_templates": "client",
     "metadata_register.domain_types": "client",
