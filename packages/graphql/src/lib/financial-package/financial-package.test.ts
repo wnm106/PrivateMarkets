@@ -239,6 +239,30 @@ describe('statements in any layout', () => {
     expect(reading.findings.some((finding) => finding.kind === 'scale_assumed')).toBe(true);
   });
 
+  it('reads costs printed in parentheses on an income statement as positive costs, and leaves a loss negative', () => {
+    const table = readingTableFromGrid({
+      id: 'is',
+      name: 'Consolidated statement of operations',
+      headers: ['', 'Three months ended Sep 30, 2026', 'Three months ended Jun 30, 2026'],
+      rows: [
+        { '': 'Net revenues', 'Three months ended Sep 30, 2026': '42,100', 'Three months ended Jun 30, 2026': '40,050' },
+        { '': 'Cost of goods sold', 'Three months ended Sep 30, 2026': '(11,418)', 'Three months ended Jun 30, 2026': '(10,900)' },
+        { '': 'Interest expense', 'Three months ended Sep 30, 2026': '(4,210)', 'Three months ended Jun 30, 2026': '(4,180)' },
+        { '': 'Income tax', 'Three months ended Sep 30, 2026': '(1,050)', 'Three months ended Jun 30, 2026': '(990)' },
+        { '': 'Operating income (EBIT)', 'Three months ended Sep 30, 2026': '(2,500)', 'Three months ended Jun 30, 2026': '(1,200)' },
+      ],
+    });
+    const reading = readStatements([table], CATALOG, { periodEnd: '2026-09-30', documentScaleText: 'in thousands' });
+    const quarter = reading.statements.find((statement) => statement.end === '2026-09-30')!;
+    expect(quarter.figures.S_COGS.value).toBe(11418000);
+    expect(quarter.figures.S_INTEREST.value).toBe(4210000);
+    expect(quarter.figures.S_TAX.value).toBe(1050000);
+    // A result is not a cost: a loss stays negative.
+    expect(reading.lines.find((one) => one.match?.code === 'S_EBIT')?.values[0]?.value).toBe(-2500000);
+    const finding = reading.findings.find((one) => one.kind === 'costs_printed_negative');
+    expect(finding?.title).toContain('3 cost lines');
+  });
+
   it('does not take a qualified figure for the plain one', () => {
     const match = labelMatcher(CATALOG);
     expect(match('Adjusted EBITDA')).toBeNull();

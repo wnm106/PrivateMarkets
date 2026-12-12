@@ -2478,6 +2478,8 @@ input CreateAttributeInput {
   displaySection: String
   displayGroup: Int
   clientId: ID
+  """Why this is a different field when the duplicate check finds it is most likely an existing one."""
+  notSameReason: String
 }
 
 type CreateAttributeResult {
