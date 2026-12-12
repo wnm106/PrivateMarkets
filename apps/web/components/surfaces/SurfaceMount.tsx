@@ -36,9 +36,11 @@ function useHostQueryParam(name: string): [string | null, (value: string | null)
       if (next == null || next === '') params.delete(name);
       else params.set(name, next);
       const text = params.toString();
-      // History API, not router.replace: Next keeps useSearchParams in sync, and the
-      // server page is not re-rendered for a filter change.
-      window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
+      // History API, not router.replace: the server page is not re-rendered for a filter change.
+      // The state must not be window.history.state: Next marks its own entries (__NA) and skips
+      // syncing useSearchParams for them, so the value never changed and a surface's tabs would
+      // not switch. Passed null, Next copies its own state in and updates useSearchParams.
+      window.history.replaceState(null, '', text ? `${pathname}?${text}` : pathname);
     },
     [name, pathname],
   );
