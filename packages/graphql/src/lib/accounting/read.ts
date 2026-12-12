@@ -10,6 +10,7 @@ import { links, loadEntityStates, numeric, read, text, valuesFor } from '../fund
 import { defsFor } from '../performance-store';
 import { knowledgeInstant } from '../temporal-attributes';
 import { bondCouponsOf } from './bond-trades';
+import { globalReadDays, type GlobalOnFile } from './facility-global';
 import { withElections } from './elections';
 import { HELD_ATTRIBUTES, heldName, type HeldAttributes } from './held';
 import { facilityTabs, positionTabs, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type OnFileValue } from './position-tabs';
@@ -525,6 +526,13 @@ export async function loadAccountingFacility(
   const name = (id: string) => states.find((row) => row.id === id)?.entity_name || states.find((row) => row.id === id)?.entity_code || id;
   const books = new Map(rollforward.books.map((book) => [book.bookId, book]));
   const visible = holders.filter((holder) => books.has(holder.bookId));
+  const transactions = holderTransactions(listings, new Set(positionIds));
+  // The global facility on file on each day the share is drawn for: the period's ends, month ends and each day our face moved.
+  const moveDays = [
+    ...(held.lots || []).map((lot) => String(lot.tradeDate || '').slice(0, 10)),
+    ...(held.faceMoves || []).filter((item) => Math.abs(Number(item.face)) >= 0.005).map((item) => String(item.date).slice(0, 10)),
+  ].filter(Boolean);
+  const global = await globalOnFile(supabase, input.securityId, globalReadDays(input.from, input.to, moveDays), input.to, knowledge).catch(() => null);
   // The facility's own elections, and its holders' books', in front of the client's policies.
   const policies = setup.error ? [] : await withElections(supabase,
     (setup.data as { setup?: { policies?: PolicyRow[] } } | null)?.setup?.policies,
@@ -556,9 +564,34 @@ export async function loadAccountingFacility(
       accrualDays: held.accrualDays || [],
       lots: held.lots || [],
       reliefs: held.reliefs || [],
+      faceMoves: held.faceMoves || [],
     },
-    transactions: holderTransactions(listings, new Set(positionIds)),
+    transactions,
+    global,
     eventTypes: setup.error ? [] : (((setup.data as { setup?: { eventTypes?: Setup['eventTypes'] } } | null)?.setup?.eventTypes) || []),
+  };
+}
+
+const GLOBAL_CODES = ['CURRENT_OUTSTANDING_AMOUNT', 'GLOBAL_COMMITMENT_AMOUNT', 'FACILITY_ROLE'];
+
+/**
+ * The facility's global values on file (outstanding, commitment, our role) on each day asked for, as known
+ * on the Knowledge date. The last day asked for is the end day, whose values the page shows with their dates.
+ */
+async function globalOnFile(supabase: SupabaseClient, securityId: string, days: string[], endDay: string, knowledge: string): Promise<GlobalOnFile> {
+  const defs = await defsFor(supabase, GLOBAL_CODES);
+  const reads = await Promise.all(days.map(async (day) => ({ day, values: await valuesFor(supabase, [securityId], defs, day, knowledge) })));
+  const at = (values: Awaited<ReturnType<typeof valuesFor>>, code: string) => read(values, securityId, defs.get(code));
+  const end = reads.find((item) => item.day === endDay)?.values || new Map();
+  const outstanding = numeric(at(end, 'CURRENT_OUTSTANDING_AMOUNT'));
+  const commitment = numeric(at(end, 'GLOBAL_COMMITMENT_AMOUNT'));
+  const role = text(at(end, 'FACILITY_ROLE'));
+  const fromOf = (code: string) => { const row = at(end, code); return row?.valid_from ? String(row.valid_from).slice(0, 10) : null; };
+  return {
+    outstanding: outstanding == null ? null : { value: outstanding, from: fromOf('CURRENT_OUTSTANDING_AMOUNT') },
+    commitment: commitment == null ? null : { value: commitment, from: fromOf('GLOBAL_COMMITMENT_AMOUNT') },
+    role: role ? { value: role, from: fromOf('FACILITY_ROLE') } : null,
+    history: reads.map(({ day, values }) => ({ date: day, outstanding: numeric(at(values, 'CURRENT_OUTSTANDING_AMOUNT')), commitment: numeric(at(values, 'GLOBAL_COMMITMENT_AMOUNT')) })),
   };
 }
 
