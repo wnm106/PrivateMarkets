@@ -157,3 +157,7 @@ COMMENT ON COLUMN entity_instances.import_instances.extraction_map_version IS
 
 CREATE INDEX IF NOT EXISTS idx_import_instances_extraction_map
     ON entity_instances.import_instances (extraction_map_id) WHERE extraction_map_id IS NOT NULL;
+
+-- Kept answers see writes to the maps and their versions.
+SELECT kept.watch('entity_instances.extraction_maps');
+SELECT kept.watch('entity_instances.extraction_map_versions');
