@@ -989,7 +989,20 @@ function financialReviewGraph(): WorkflowGraph {
       },
       { id: 'record', type: 'apply', label: 'Save the review notes', position: at(17, 0), config: { review: 'review' } },
       { id: 'final', type: 'tool', label: 'Where the borrower stands now', position: at(18, 0), config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
-      { id: 'end', type: 'end', label: 'End', position: at(19), config: {} },
+      {
+        // The issuer narrative closes the run: how complete the load is, from the review's own checks, then the quarter.
+        // It is written on the borrower's deal, where the Narrative tab shows it, or on the borrower when it has none.
+        id: 'narrative',
+        type: 'tool',
+        label: 'Write the borrower financial review',
+        position: at(19, 80),
+        config: {
+          tool: 'request_narrative_run',
+          args: { narrativeCode: 'BORROWER_FINANCIAL_REVIEW', entityId: '{{steps.certificate.deal.id}}', fallbackEntityId: '{{steps.select.entityIds}}', asOfDate: '{{input.periodEnd}}' },
+          allowWrite: true,
+        },
+      },
+      { id: 'end', type: 'end', label: 'End', position: at(20), config: {} },
     ],
     edges: [
       { id: 'e0', from: 'start', to: 'select' },
@@ -1015,9 +1028,10 @@ function financialReviewGraph(): WorkflowGraph {
       { id: 'e20', from: 'after', to: 'analyze' },
       { id: 'e21', from: 'analyze', to: 'review' },
       { id: 'e22', from: 'review', to: 'record', when: 'approved' },
-      { id: 'e23', from: 'review', to: 'end', when: 'rejected' },
+      { id: 'e23', from: 'review', to: 'narrative', when: 'rejected' },
       { id: 'e24', from: 'record', to: 'final' },
-      { id: 'e25', from: 'final', to: 'end' },
+      { id: 'e25', from: 'final', to: 'narrative' },
+      { id: 'e26', from: 'narrative', to: 'end' },
     ],
   };
 }
@@ -1476,7 +1490,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     code: 'FINANCIAL_REVIEW',
     name: 'Financial review',
     description:
-      "Takes a borrower's quarter from every file it sent to approved review notes. Start it on the borrower and the quarter end. A person hands the run all the borrower's files at once (a PDF package, a data workbook, a budget, the compliance certificate) in the order they load. Each file is read through the borrower's extraction map for its layout, or a new map made from the first reading, which shows how each table, column and line became a field and can be changed on Import maps. The files are set side by side: what each is, the quarters each gives, the lines with no field, and the lines two files give differently. A person checks that once, then each statement file stages as its own batch, so every value keeps the file it came from, and the person approves them together. The covenants are recalculated, the certificate is read and filed, and an agent reviews the trends and covenants and proposes the notes, certificate values and aliases for a person to approve. With no file, or the reading stopped, the run ends.",
+      "Takes a borrower's quarter from every file it sent to approved review notes. Start it on the borrower and the quarter end. A person hands the run all the borrower's files at once (a PDF package, a data workbook, a budget, the compliance certificate) in the order they load. Each file is read through the borrower's extraction map for its layout, or a new map made from the first reading, which shows how each table, column and line became a field and can be changed on Import maps. The files are set side by side: what each is, the quarters each gives, the lines with no field, and the lines two files give differently. A person checks that once, then each statement file stages as its own batch, so every value keeps the file it came from, and the person approves them together. The covenants are recalculated, the certificate is read and filed, and an agent reviews the trends and covenants and proposes the notes, certificate values and aliases for a person to approve. The run ends by writing the Borrower financial review narrative on the borrower's deal (or the borrower), which opens with how complete the quarter's load is, from the review's own checks. With no file, or the reading stopped, the run ends.",
     inputExample: { filters: FILTERS_EXAMPLE, periodEnd: '' },
     graph: financialReviewGraph(),
   },

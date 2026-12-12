@@ -145,3 +145,116 @@ export const ROLE_WORDS: Record<ReviewFileRole, string> = {
   CERTIFICATE: 'Compliance certificate',
   OTHER: 'Kept for reference',
 };
+
+/* ------------------------------------------------------------ completeness */
+
+export type CheckStatus = 'DONE' | 'WATCH' | 'OPEN';
+
+export interface CompletenessCheck {
+  key: string;
+  label: string;
+  status: CheckStatus;
+  detail: string;
+}
+
+/** What a stored review says of itself, for the completeness checks. */
+export interface ReviewForChecks {
+  periodEnd: string;
+  status: string;
+  certificateInstanceId: string | null;
+  files: Array<{
+    fileName: string;
+    role: ReviewFileRole;
+    map: { id: string | null; created: boolean } | null;
+    counts: { unplaced: number; checksFailing: number; checks: number };
+    quarters: Array<{ periodEnd: string; basis: string }>;
+    settled: boolean;
+    batch: { status: string; blocking: number } | null;
+    problem: string | null;
+  }>;
+  combined: { conflicts: unknown[] };
+}
+
+const words = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/**
+ * How complete a borrower's quarter is, from its financial review: each step
+ * the workflow takes, done, to watch, or still open. Computed, never written
+ * by a model, so the narrative reports it and does not judge it.
+ */
+export function reviewCompleteness(review: ReviewForChecks): { checks: CompletenessCheck[]; done: number; total: number; complete: boolean; headline: string } {
+  const statements = review.files.filter((file) => file.role === 'STATEMENTS');
+  const unread = review.files.filter((file) => file.problem && !file.batch);
+  const quarter = review.periodEnd.slice(0, 7);
+  const covering = statements.filter((file) => file.quarters.some((one) => one.basis === 'ACTUAL' && one.periodEnd.slice(0, 7) === quarter));
+  const newMaps = statements.filter((file) => file.map?.created).length;
+  const unplaced = statements.reduce((total, file) => total + file.counts.unplaced, 0);
+  const totalsFailing = statements.reduce((total, file) => total + file.counts.checksFailing, 0);
+  const totals = statements.reduce((total, file) => total + file.counts.checks, 0);
+  const loaded = statements.filter((file) => file.batch && file.batch.status === 'PROMOTED').length;
+  const blocking = statements.reduce((total, file) => total + (file.batch?.blocking ?? 0), 0);
+  const conflicts = review.combined.conflicts.length;
+
+  const checks: CompletenessCheck[] = [
+    {
+      key: 'files_read',
+      label: 'Every file read',
+      status: !statements.length ? 'OPEN' : unread.length ? 'WATCH' : 'DONE',
+      detail: !statements.length
+        ? `None of the ${words(review.files.length, 'file')} has statements.`
+        : unread.length ? `${unread.map((file) => file.fileName).join(', ')} could not be read.` : `${words(review.files.length, 'file')} read, ${statements.length} with statements.`,
+    },
+    {
+      key: 'quarter_covered',
+      label: 'The quarter under review is reported',
+      status: covering.length ? 'DONE' : 'OPEN',
+      detail: covering.length ? `${covering.map((file) => file.fileName).join(', ')} report${covering.length === 1 ? 's' : ''} the quarter to ${review.periodEnd}.` : `No file reports the quarter to ${review.periodEnd}.`,
+    },
+    {
+      key: 'maps',
+      label: 'Each file read through an extraction map',
+      status: statements.every((file) => file.map?.id) ? 'DONE' : 'OPEN',
+      detail: statements.every((file) => file.map?.id)
+        ? newMaps ? `${words(newMaps, 'file')} read with a new map, made from this reading; check it once.` : 'Every file read with an existing map.'
+        : `${statements.filter((file) => !file.map?.id).map((file) => file.fileName).join(', ')} has no map.`,
+    },
+    {
+      key: 'lines_placed',
+      label: 'Every line has a field',
+      status: unplaced ? 'WATCH' : 'DONE',
+      detail: unplaced ? `${words(unplaced, 'line has', 'lines have')} no field and did not load.` : 'Every line read went to a field or was left out on purpose.',
+    },
+    {
+      key: 'totals_tie',
+      label: "The files' own totals tie",
+      status: totalsFailing ? 'WATCH' : 'DONE',
+      detail: totals ? `${totals - totalsFailing} of ${totals} totals tie.` : 'The files print no totals to check.',
+    },
+    {
+      key: 'files_agree',
+      label: 'The files agree with each other',
+      status: conflicts ? 'WATCH' : 'DONE',
+      detail: conflicts ? `${words(conflicts, 'line')} differ between files; the file loaded last gives the latest figure.` : 'No line differs between files.',
+    },
+    {
+      key: 'loaded',
+      label: 'Every statement file loaded',
+      status: review.status === 'LOADED' ? 'DONE' : 'OPEN',
+      detail: review.status === 'LOADED' ? `${words(loaded, 'file')} loaded${blocking ? `, ${words(blocking, 'critical check')} approved with a reason` : ''}.` : `The review is ${review.status.toLowerCase()}; ${loaded} of ${statements.length} files are live.`,
+    },
+    {
+      key: 'certificate',
+      label: 'A compliance certificate is among the files',
+      status: review.certificateInstanceId ? 'DONE' : 'WATCH',
+      detail: review.certificateInstanceId ? 'The certificate was read with the statements.' : 'No certificate among the files; the covenants are tested without one.',
+    },
+  ];
+  const done = checks.filter((check) => check.status === 'DONE').length;
+  const open = checks.filter((check) => check.status === 'OPEN');
+  const watch = checks.filter((check) => check.status === 'WATCH');
+  const complete = open.length === 0;
+  const headline = complete
+    ? `The quarter's load is complete: ${done} of ${checks.length} checks done${watch.length ? `, ${watch.length} to watch (${watch.map((check) => check.label.toLowerCase()).join('; ')})` : ''}.`
+    : `The quarter's load is not complete: ${open.map((check) => check.label.toLowerCase()).join('; ')}.`;
+  return { checks, done, total: checks.length, complete, headline };
+}

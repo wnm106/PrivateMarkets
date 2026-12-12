@@ -19,8 +19,8 @@
  */
 
 import { loadEntities } from '@tapestrai/graphql/src/lib/fund-surface';
-import { covenantsOnFile, issuerStatements, statementCatalog, statementLineValues } from '@tapestrai/graphql/src/lib/financial-package-store';
-import { checkCovenants, definitionOf, definitionWords } from '@tapestrai/graphql/src/lib/financial-package';
+import { borrowersOfDeal, covenantsOnFile, issuerStatements, statementCatalog, statementLineValues } from '@tapestrai/graphql/src/lib/financial-package-store';
+import { checkCovenants, definitionOf, definitionWords, reviewCompleteness } from '@tapestrai/graphql/src/lib/financial-package';
 import { toAttributeCode } from '@tapestrai/graphql/src/lib/statement-template';
 import { selectedIds } from '@tapestrai/graphql/src/lib/workflow-filters';
 import { findCertificate, readFinancialPackage } from '../feeds/financial-package';
@@ -328,21 +328,28 @@ const getReviewTool: ToolDefinition = {
   name: 'get_financial_review',
   effect: 'read',
   description:
-    "A borrower's financial review for a quarter: the files it read, the extraction map and version each was read with (and its page), what each gave, where files disagree, each file's staged or loaded batch with its checks, and whether the review is read, staged, loaded or discarded. Pass reviewId, or issuerId with periodEnd for that quarter's latest review (periodEnd left out: the latest review of any quarter). Reads only.",
+    "A borrower's financial review for a quarter: the files it read, the extraction map and version each was read with (and its page), what each gave, where files disagree, each file's staged or loaded batch with its checks, whether the review is read, staged, loaded or discarded, and completeness: the platform's own checks of how complete the quarter's load is (every file read, the quarter reported, each file read through a map, every line with a field, the files' own totals tie, the files agree, every statement file loaded, a compliance certificate among the files), each DONE, WATCH or OPEN with its detail. Report those checks as they are; do not judge them again. Pass reviewId, or entityId (the borrower, or a deal: its borrower is used) with periodEnd for that quarter's latest review (periodEnd left out: the latest review of any quarter). Reads only.",
   category: 'import',
   inputSchema: {
     type: 'object',
     properties: {
       reviewId: { type: 'string' },
-      issuerId: { description: 'The borrower record id, or the Select records result.' },
+      entityId: { description: 'The borrower record id, or a deal record id, or the Select records result.' },
+      issuerId: { description: 'The borrower record id (the same as entityId).' },
       periodEnd: { type: 'string', description: 'YYYY-MM-DD.' },
     },
   },
   execute: async (args, supabase) => {
     const clientId = await sessionClientId(supabase);
-    const review = await getFinancialReview(clientId, { reviewId: args.reviewId ? String(args.reviewId) : null, issuerId: firstId(args.issuerId), periodEnd: periodOf(args.periodEnd) });
-    if (!review) return { found: false, note: 'No financial review was found for that borrower and quarter.' };
-    return { found: true, ...reviewOutput(await refreshReviewBatches(clientId, review)) };
+    let issuerId = firstId(args.entityId) || firstId(args.issuerId);
+    if (issuerId) {
+      const [row] = await loadEntities(supabase, [issuerId]);
+      if (row && (row as { domain_code?: string }).domain_code === 'DEAL') issuerId = (await borrowersOfDeal(supabase, row.id))[0] ?? null;
+    }
+    const review = await getFinancialReview(clientId, { reviewId: args.reviewId ? String(args.reviewId) : null, issuerId, periodEnd: periodOf(args.periodEnd) });
+    if (!review) return { found: false, note: 'No financial review was found for that borrower and quarter. The quarter was not loaded through the Financial review workflow.' };
+    const fresh = await refreshReviewBatches(clientId, review);
+    return { found: true, ...reviewOutput(fresh), completeness: reviewCompleteness(fresh) };
   },
 };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { combineFiles, roleOf, sameFigure } from './review';
+import { combineFiles, reviewCompleteness, roleOf, sameFigure } from './review';
 
 const fig = (code: string, value: number, step = 1, periodEnd = '2026-09-30') => ({ periodEnd, basis: 'ACTUAL' as const, code, value, step, page: 2 });
 
@@ -26,5 +26,30 @@ describe('combineFiles', () => {
     expect(roleOf({ statements: 3, isCertificate: true })).toBe('STATEMENTS');
     expect(roleOf({ statements: 0, isCertificate: true })).toBe('CERTIFICATE');
     expect(roleOf({ statements: 0, isCertificate: false })).toBe('OTHER');
+  });
+});
+
+describe('reviewCompleteness', () => {
+  const file = (over: Record<string, unknown> = {}) => ({
+    fileName: 'package.pdf', role: 'STATEMENTS' as const, map: { id: 'm', created: false }, counts: { unplaced: 0, checksFailing: 0, checks: 4 },
+    quarters: [{ periodEnd: '2026-09-30', basis: 'ACTUAL' }], settled: true, batch: { status: 'PROMOTED', blocking: 0 }, problem: null, ...over,
+  });
+
+  it('is complete once every statement file is loaded and the quarter is reported', () => {
+    const result = reviewCompleteness({ periodEnd: '2026-09-30', status: 'LOADED', certificateInstanceId: 'c', files: [file()], combined: { conflicts: [] } });
+    expect(result.complete).toBe(true);
+    expect(result.done).toBe(result.total);
+  });
+
+  it('names what is open and what to watch', () => {
+    const result = reviewCompleteness({
+      periodEnd: '2026-09-30', status: 'STAGED', certificateInstanceId: null,
+      files: [file({ counts: { unplaced: 2, checksFailing: 1, checks: 4 }, quarters: [{ periodEnd: '2026-06-30', basis: 'ACTUAL' }], batch: { status: 'STAGED', blocking: 0 } })],
+      combined: { conflicts: [{}] },
+    });
+    expect(result.complete).toBe(false);
+    const status = Object.fromEntries(result.checks.map((check) => [check.key, check.status]));
+    expect(status).toMatchObject({ quarter_covered: 'OPEN', loaded: 'OPEN', lines_placed: 'WATCH', totals_tie: 'WATCH', files_agree: 'WATCH', certificate: 'WATCH', maps: 'DONE' });
+    expect(result.headline).toContain('not complete');
   });
 });

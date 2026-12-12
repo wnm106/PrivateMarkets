@@ -93,7 +93,7 @@ The Financial review workflow ([WORKFLOWS.md](WORKFLOWS.md#financial-review)) re
 
 **Load order.** The person orders the files when handing them over. A later file loads later, so where two files give a line differently, its figure is the latest received; the earlier figure stays in the line's history. Every difference is listed before anything stages.
 
-`get_financial_review` returns a review by id, or a borrower's latest for a quarter.
+`get_financial_review` returns a review by id, or a borrower's latest for a quarter (a deal is read as its borrower), with **completeness**: eight checks computed from the review (`reviewCompleteness`), each `DONE`, `WATCH` or `OPEN` with its detail: every file read, the quarter reported, each file read through a map, every line with a field, the files' own totals tie, the files agree, every statement file loaded, a certificate among the files. The load is complete when none is open. The Borrower financial review narrative reports them as they are.
 
 ## The table the import loads
 

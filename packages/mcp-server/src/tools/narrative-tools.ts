@@ -61,6 +61,8 @@ export const NARRATIVE_AGENT_TOOLS = new Set([
   // Any record's surface, as its page tells it, and a borrower's statements and covenants: entity-agnostic
   // evidence for peers and related records the section's own queries do not reach.
   'read_surface', 'search_entities', 'get_borrower_financials',
+  // How a borrower's quarter was loaded: its financial review with the completeness checks, and the maps that read its files.
+  'get_financial_review', 'get_extraction_map',
 ]);
 
 const MAX_EVIDENCE_JSON = 900_000;
@@ -1096,12 +1098,68 @@ const getNarrativeGuide: ToolDefinition = {
   execute: async () => ({ guide: NARRATIVE_COMPOSE_GUIDE }),
 };
 
+const firstOf = (value: unknown): string | null => {
+  const list = Array.isArray(value) ? value : value && typeof value === 'object' && Array.isArray((value as { ids?: unknown[] }).ids) ? (value as { ids: unknown[] }).ids : [value];
+  const one = list.map((item) => String(item ?? '').trim()).find((item) => item && item !== 'null' && item !== 'undefined');
+  return one || null;
+};
+
+/** The last quarter end on or before today. */
+function lastQuarterEnd(today = new Date()): string {
+  const month = Math.floor(today.getUTCMonth() / 3) * 3;
+  return new Date(Date.UTC(today.getUTCFullYear(), month, 0)).toISOString().slice(0, 10);
+}
+
+const requestNarrativeRun: ToolDefinition = {
+  name: 'request_narrative_run',
+  effect: 'stage',
+  description:
+    "Queue a stored narrative to be written for one record, the way Run again on the record's Narrative tab does: the worker writes the whole report for the caller, and it appears on the record's Narrative tab when done. narrativeCode names the narrative; entityId is the record, and fallbackEntityId is used when entityId is blank or the narrative is not offered on it (a workflow passes the borrower's deal, then the borrower). asOfDate is YYYY-MM-DD; blank is the last quarter end. Returns the queued request. Writes nothing to a record.",
+  category: 'narrative',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      narrativeCode: { type: 'string' },
+      entityId: { description: 'The record, or a list of them (the first is used).' },
+      fallbackEntityId: { description: 'The record to use when entityId is blank or the narrative is not offered on it.' },
+      asOfDate: { type: 'string', description: 'YYYY-MM-DD. Blank: the last quarter end.' },
+    },
+    required: ['narrativeCode'],
+  },
+  execute: async (args, supabase) => {
+    const template = await loadTemplate(supabase, String(args.narrativeCode));
+    if (!template.is_active) return { queued: false, note: 'This narrative is not active.' };
+    const offered = [template.domain_code, ...(template.exposed_domains ?? [])];
+    let entity: { entity_id: string; entity_code: string; entity_name: string; domain_code: string } | null = null;
+    for (const candidate of [firstOf(args.entityId), firstOf(args.fallbackEntityId)]) {
+      if (!candidate) continue;
+      const { data } = await supabase.from('entity_master').select('entity_id, entity_code, entity_name, domain_code').eq('entity_id', candidate).maybeSingle();
+      if (data && offered.includes(data.domain_code)) {
+        entity = data;
+        break;
+      }
+    }
+    if (!entity) return { queued: false, note: `No record given that the narrative is offered on (${offered.join(', ')}).` };
+    const asOf = /^\d{4}-\d{2}-\d{2}/.test(String(args.asOfDate ?? '')) ? String(args.asOfDate).slice(0, 10) : lastQuarterEnd();
+    const { data, error } = await supabase.rpc('narrative_run_request', { p_narrative_id: template.id, p_entity_id: entity.entity_id, p_as_of_date: asOf });
+    if (error) throw new Error(error.message);
+    return {
+      queued: true,
+      headline: `${template.narrative_name} is being written on ${entity.entity_name} at ${asOf}. It appears on the record's Narrative tab when done.`,
+      narrative: { code: template.narrative_code, name: template.narrative_name },
+      record: { id: entity.entity_id, code: entity.entity_code, name: entity.entity_name, type: entity.domain_code },
+      asOfDate: asOf,
+      request: data,
+    };
+  },
+};
+
 export function registerNarrativeTools(registry: ToolRegistry): void {
   for (const tool of [
     listNarratives, getNarrative, getNarrativeGuide,
     listNarrativeRuns, getNarrativeRun, publishNarrativeRun, getReviewBrief, saveRunReview,
     startNarrativeRun, runNarrativeSectionData, saveNarrativeSection, finishNarrativeRun,
     analyzeRows, compareAsOf, getDataCoverage,
-    validateNarrativeTool, saveNarrative, assignNarrative,
+    validateNarrativeTool, saveNarrative, assignNarrative, requestNarrativeRun,
   ]) registry.registerTool(tool);
 }
