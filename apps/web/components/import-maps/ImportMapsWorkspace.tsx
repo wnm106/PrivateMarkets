@@ -12,6 +12,9 @@ import { TRANSFORM_OPTIONS, applyTarget, suggestListValues, targetKey, type Colu
 import type { ImportMapDetail, ImportMapSummary } from '@tapestrai/mcp-server/src/feeds/import-maps';
 import { columnState, compareColumns } from '@tapestrai/mcp-server/src/feeds/map-compare';
 import { IMPORT_MAP_TABS, IMPORT_MAP_TAB_INFO, importMapTabs, listOf, valueRows, type ImportMapTab } from '@tapestrai/mcp-server/src/feeds/import-map-tabs';
+import type { ExtractionMapSummary } from '@tapestrai/mcp-server/src/feeds/extraction-maps';
+import { EXTRACTION_MAP_TABS, type ExtractionMapTab } from '@tapestrai/mcp-server/src/feeds/extraction-map-tabs';
+import { ExtractionMapPanel, type StatementField } from './ExtractionMapPanel';
 
 /**
  * Import maps: the saved maps a client's files are read with. Pick a map in the
@@ -22,6 +25,7 @@ import { IMPORT_MAP_TABS, IMPORT_MAP_TAB_INFO, importMapTabs, listOf, valueRows,
 
 type ListCatalog = { listCode: string; values: { code: string; label: string; synonyms?: string[] | null }[] }[];
 interface Catalog { maps: ImportMapSummary[]; targets: MappingTarget[]; lists: ListCatalog }
+interface Extraction { maps: ExtractionMapSummary[]; fields: StatementField[] }
 
 async function json<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
@@ -44,10 +48,12 @@ export function ImportMapsWorkspace() {
   const [error, setError] = useState<string | null>(null);
   const [mapCode, setMapCode] = useState<string | null>(null);
   const [tab, setOpenTab] = useState<ImportMapTab>('columns');
+  const [xtab, setOpenXtab] = useState<ExtractionMapTab>('extraction');
+  const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [query, setQuery] = useState('');
 
   // The map and the tab are in the URL (?map=…&tab=…), so a link or a reload returns to them.
-  const writeUrl = useCallback((next: { map?: string | null; tab?: ImportMapTab }) => {
+  const writeUrl = useCallback((next: { map?: string | null; tab?: string }) => {
     const params = new URLSearchParams(window.location.search);
     if (next.map !== undefined) { if (next.map) params.set('map', next.map); else params.delete('map'); }
     if (next.tab) params.set('tab', next.tab);
@@ -66,22 +72,37 @@ export function ImportMapsWorkspace() {
     }
   }, []);
 
+  const loadExtraction = useCallback(async () => {
+    try {
+      const body = await json<Extraction>('/api/feeds/extraction-maps');
+      setExtraction(body);
+      return body;
+    } catch {
+      // Without the extraction maps the file maps still show.
+      setExtraction({ maps: [], fields: [] });
+      return null;
+    }
+  }, []);
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const askedTab = params.get('tab');
     if (askedTab && (IMPORT_MAP_TABS as readonly string[]).includes(askedTab)) setOpenTab(askedTab as ImportMapTab);
-    void loadCatalog().then((body) => {
+    if (askedTab && (EXTRACTION_MAP_TABS as readonly string[]).includes(askedTab)) setOpenXtab(askedTab as ExtractionMapTab);
+    void Promise.all([loadCatalog(), loadExtraction()]).then(([body, extracted]) => {
       const asked = params.get('map');
-      const first = body?.maps.find((map) => map.mapCode === asked)?.mapCode ?? body?.maps[0]?.mapCode ?? null;
+      const first = body?.maps.find((map) => map.mapCode === asked)?.mapCode ?? extracted?.maps.find((map) => map.mapCode === asked)?.mapCode ?? body?.maps[0]?.mapCode ?? extracted?.maps[0]?.mapCode ?? null;
       setMapCode(first);
       if (first && first !== asked) writeUrl({ map: first });
     });
-  }, [loadCatalog, writeUrl]);
+  }, [loadCatalog, loadExtraction, writeUrl]);
 
   const pick = (code: string) => { setMapCode(code); writeUrl({ map: code }); };
   const setTab = (next: ImportMapTab) => { setOpenTab(next); writeUrl({ tab: next }); };
+  const setXtab = (next: ExtractionMapTab) => { setOpenXtab(next); writeUrl({ tab: next }); };
 
-  const selected = catalog?.maps.find((map) => map.mapCode === mapCode) || null;
+  const selectedExtraction = extraction?.maps.find((map) => map.mapCode === mapCode) || null;
+  const selected = catalog?.maps.find((map) => map.mapCode === mapCode) || selectedExtraction || null;
   useSurfaceNav(selected ? [{ label: 'Import maps', href: '/maps' }, { label: selected.name }] : [{ label: 'Import maps' }]);
 
   return (
@@ -97,8 +118,17 @@ export function ImportMapsWorkspace() {
       </div>
       {error && <div className="filter-bar" role="alert" style={{ color: '#b42318', borderColor: '#f0c2bc' }}>{error}</div>}
       <div className="imap-shell">
-        <MapTree maps={catalog?.maps || null} selected={mapCode} query={query} onQuery={setQuery} onPick={pick} />
-        {catalog && mapCode ? (
+        <MapTree maps={catalog?.maps || null} extraction={extraction?.maps || null} selected={mapCode} query={query} onQuery={setQuery} onPick={pick} />
+        {selectedExtraction && extraction ? (
+          <ExtractionMapPanel
+            key={selectedExtraction.mapCode}
+            mapCode={selectedExtraction.mapCode}
+            fields={extraction.fields}
+            tab={xtab}
+            onTab={setXtab}
+            onChanged={() => void loadExtraction()}
+          />
+        ) : catalog && mapCode ? (
           <MapPanel
             key={mapCode}
             mapCode={mapCode}
@@ -118,8 +148,9 @@ export function ImportMapsWorkspace() {
   );
 }
 
-function MapTree({ maps, selected, query, onQuery, onPick }: {
+function MapTree({ maps, extraction, selected, query, onQuery, onPick }: {
   maps: ImportMapSummary[] | null;
+  extraction: ExtractionMapSummary[] | null;
   selected: string | null;
   query: string;
   onQuery: (value: string) => void;
@@ -136,6 +167,16 @@ function MapTree({ maps, selected, query, onQuery, onPick }: {
     }
     return [...byGroup.entries()].sort(([left], [right]) => left.localeCompare(right));
   }, [maps, needle]);
+  // Extraction maps of borrower financial files, borrower by borrower.
+  const borrowers = useMemo(() => {
+    const byBorrower = new Map<string, ExtractionMapSummary[]>();
+    for (const map of extraction || []) {
+      const group = map.issuer?.name || 'No borrower';
+      if (needle && !`${map.name} ${group}`.toLowerCase().includes(needle)) continue;
+      byBorrower.set(group, [...(byBorrower.get(group) || []), map]);
+    }
+    return [...byBorrower.entries()].sort(([left], [right]) => left.localeCompare(right));
+  }, [extraction, needle]);
 
   return (
     <nav className="imap-tree" aria-label="Saved import maps">
@@ -176,6 +217,48 @@ function MapTree({ maps, selected, query, onQuery, onPick }: {
                               name={`${map.name}: files`}
                               how={() => ({ title: `${map.name}: files loaded`, value: String(map.fileCount), formula: 'Files of this client read with this map, whatever their status.', rows: [{ label: 'Last loaded', value: day(map.lastLoadedAt) }] })}
                             >
+                              {plural(map.fileCount, 'file')}
+                            </Figure>
+                          </small>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      <div className="imap-tree-head xmap-tree-head">
+        <h2>Financial extraction maps</h2>
+      </div>
+      {!extraction && <p className="imap-tree-note">Reading the extraction maps…</p>}
+      {extraction && borrowers.length === 0 && <p className="imap-tree-note">{needle ? 'No map matches.' : 'None yet. A borrower\'s financial file gets one when it is read.'}</p>}
+      <ul role="tree" aria-label="Extraction maps by borrower">
+        {borrowers.map(([group, rows]) => {
+          const key = `x:${group}`;
+          const open = needle ? true : !closed[key];
+          return (
+            <li key={key} role="treeitem" aria-expanded={open} aria-selected={false}>
+              <button type="button" className="imap-tree-group" onClick={() => setClosed((all) => ({ ...all, [key]: open }))}>
+                <span aria-hidden>{open ? '▾' : '▸'}</span>
+                <span className="imap-tree-name">{group}</span>
+                <Figure name={`${group}: extraction maps`} how={() => ({ title: `${group}: extraction maps`, value: String(rows.length), formula: 'Extraction maps made from this borrower\'s files, one per file layout.', rows: rows.map((map) => ({ label: map.name, value: plural(map.fileCount, 'file') })) })}>
+                  <span className="imap-tree-count">{rows.length}</span>
+                </Figure>
+              </button>
+              {open && (
+                <ul role="group">
+                  {rows.map((map) => {
+                    const active = map.mapCode === selected;
+                    return (
+                      <li key={map.mapCode} role="treeitem" aria-selected={active}>
+                        <button type="button" className={`imap-tree-map${active ? ' on' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => onPick(map.mapCode)}>
+                          <span className="imap-tree-name">{map.name}</span>
+                          <small>
+                            {map.counts ? `${map.counts.placed} of ${map.counts.lines} lines placed · ` : ''}version {map.version} ·{' '}
+                            <Figure name={`${map.name}: files`} how={() => ({ title: `${map.name}: files read`, value: String(map.fileCount), formula: 'Files of this client whose latest read used this map.', rows: [{ label: 'Last read', value: day(map.lastReadAt) }] })}>
                               {plural(map.fileCount, 'file')}
                             </Figure>
                           </small>

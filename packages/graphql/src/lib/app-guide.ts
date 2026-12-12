@@ -664,7 +664,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'import-maps',
     title: 'Import maps',
     paths: ['/maps'],
-    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why.',
+    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why. Financial extraction maps show how each borrower\'s financial files are read, from the page to the field.',
     tasks: [
       {
         title: 'Change where a column goes',
@@ -689,10 +689,29 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See which files were read with an earlier version',
         steps: ['Open the Files tab. A file read with an earlier version is marked earlier. Choose the file name to open it on Load data.'],
+      },      {
+        title: 'See how a borrower\'s financial file is read',
+        steps: [
+          'Under Financial extraction maps in the tree, open the borrower and choose the map. A borrower\'s package or data workbook gets one when it is first read, and the next file of the same layout is read with it.',
+          'On the Extraction tab, choose the Statement, then a figure: its page, table, column, line and field are shown in a row, and the file beside it boxes where the figure is printed.',
+        ],
+      },
+      {
+        title: 'Send a line of a borrower\'s file to another field, or leave it out',
+        steps: [
+          'Open the Lines tab. Lines with no field are listed first.',
+          'Under Goes to, pick the field, or Left out on purpose. Tick Flip to reverse the line\'s sign.',
+          'Type why the map is changing and choose Save changes. The next file of this layout is read the new way; files already loaded keep their figures.',
+        ],
+      },
+      {
+        title: 'Skip a table, rescale it, or change how a column is read',
+        steps: ['Open the Periods tab. Under Tables, untick a table to skip it, or pick its Statement or Scale. Under Columns, pick the Basis or what it is Used as.', 'Type why and choose Save changes.'],
       },
     ],
     terms: [
       { term: 'Core column', meaning: 'A column a file must have for the map to be used.' },
+      { term: 'Extraction map', meaning: 'How a borrower\'s financial file of one layout is read: which tables are statements, each column\'s period and basis, and the field each line goes to, with a person\'s overrides.' },
       { term: 'Version', meaning: 'Each change to where a column goes, how it is cleaned up or how its values are read. A version with no person was saved by a load on its own.' },
       { term: 'This file only', meaning: 'A load whose column choices were kept off the saved map.' },
     ],
@@ -1132,6 +1151,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { title: 'See each entity\'s tests', steps: ['Open the Results tab. Each entity is a group with one row per rule it is scored for; a rule measured by group (issuer, sector, security) shows one row per group.', 'Choose Active rules for the rules each entity uses, or All rules to see every rule of the type.'] },
       { title: 'Change an entity\'s limit', steps: ['On Results, click the Limit (or Warning) cell of a rule with one limit, type the new level and press Enter. Click Test to choose Max or Min. Every limit is set on the entity; a rule has no limit of its own. A rule whose limits are set by group or by rank is edited under the row instead.', 'Tick or clear Applies to start or stop scoring the entity for the rule.', 'Select the row and choose Recalculate under it to score the entity against the new limit.'] },
       { title: 'See what makes up a test', steps: ['On Results, select the row, or right-click any value on it. The working opens under the row with the formula and the records behind each amount. On the numerator, Of result is each record\'s part of the result, so they add up to it.', 'Select the row again, or Collapse, to close it. Sorting, searching or switching Active rules and All rules closes it too.'] },
+      { title: 'Review a borrower\'s quarter from all its files', steps: ['Start the Financial review workflow on the borrower with the quarter end.', 'On Choose the borrower\'s files, tick every file the borrower sent (or upload them), put them in load order with Earlier and Later, and choose Use these files.', 'On Check how each file was read, open a file\'s extraction map to change how it is read, then choose Read the files again. Choose Confirm the reading when each file reads as it should.', 'On Check the staged files, correct any failing value in each file\'s tab, then approve all the files to make them live.', 'When the run ends, open the Narrative tab on the borrower\'s deal: Borrower financial review opens with how complete the quarter\'s load is, then the quarter, the covenants and what is left to do.'] },
       { title: 'Score a borrower\'s new quarter', steps: ['Load the borrower\'s statements or compliance certificate with the Borrower financials workflow, or choose Recalculate on a covenant\'s Test tab. Each statement period then gets its covenant limits from the covenant level in force on its quarter end, so you do not type them. A restated certificate changes them; a quarter before the first test gets none.', 'Choose the statement period type beside the Compliance title and open Results. A quarter is scored once its quarter end has passed.'] },
       { title: 'Limit one group, or the largest groups', steps: ['On Results, select the row of a rule whose limits are set by group or by rank for the entity.', 'Under Limits by in the working, a rule set by group asks for the group name with its limits (choose Add); a rule set by rank asks for the From and To ranks (choose Add band). Save or Remove changes one already set. A rule with one limit has no such editor; set it in the grid.'] },
       { title: 'Open a rule\'s definition', steps: ['On Results, choose Rule ↗ beside the rule\'s name, or Open rule in the test\'s working. On Rules, choose the rule\'s name.'] },

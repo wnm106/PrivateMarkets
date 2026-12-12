@@ -185,6 +185,64 @@ export const STAGE_SCREENS: readonly StageScreen[] = [
       },
     },
   },
+  {
+    code: 'fin.review.files',
+    label: 'Receive a borrower\'s files',
+    description: 'Asks a person for every file a borrower sent for the quarter: a PDF package, a data workbook, a compliance certificate, a budget. They tick the files already stored in Load data, or upload them there and then, put them in the order they load (a later file gives the later figure), and hand them to the run. The steps after it read the files as {{steps.this.result.instanceIds}}.',
+    outcomes: ['received', 'none'],
+    permissions: {},
+    args: [
+      { key: 'expecting', label: 'What the run expects', help: 'Told to the person in a line.' },
+      { key: 'about', label: 'Records the files are about', help: 'Usually {{steps.select.records}}. Stored files whose name mentions one are listed first.', optional: true },
+    ],
+    exit: {
+      outcomes: ['received'],
+      tool: 'list_position_file_imports',
+      args: () => ({ limit: 1 }),
+      problem: (_output, result) => (Array.isArray(result.instanceIds) && result.instanceIds.length ? null : 'Choose at least one file, or say there is none.'),
+    },
+  },
+  {
+    code: 'fin.review.maps',
+    label: 'Check how each file was read',
+    description: 'Shows every file of a financial review with the extraction map that read it: what kind of file it is, the map and its version (new or existing, with a link to change it on Import maps), the lines placed, left out and without a field, the quarters it gives, and where two files disagree on a line. The person reads the files again after changing a map, then confirms the reading or stops the run.',
+    outcomes: ['confirmed', 'abandoned'],
+    permissions: {},
+    args: [{ key: 'reviewId', label: 'Financial review', help: 'Usually {{steps.read.reviewId}}.' }],
+    exit: {
+      outcomes: ['confirmed'],
+      tool: 'get_financial_review',
+      args: (stageArgs, result) => ({ reviewId: text(result.reviewId) || text(stageArgs.reviewId) }),
+      problem: (output) => {
+        const review = record(output);
+        if (!review.found) return 'The review is gone. Stop the run and start again.';
+        if (!(Number(review.statementFiles) > 0)) return 'No file in the review has statements, so there is nothing to load. Add the package, or stop the run.';
+        return null;
+      },
+    },
+  },
+  {
+    code: 'fin.review.quality',
+    label: 'Check a review\'s staged files',
+    description: 'Shows each staged file of a financial review with its data quality checks, one file at a time. The person corrects what is wrong in each, then approves them all to be promoted together, file by file, or discards them.',
+    outcomes: ['approved', 'discarded'],
+    permissions: { approved: 'load.promote' },
+    args: [{ key: 'reviewId', label: 'Financial review', help: 'Usually {{steps.stage.reviewId}}.' }],
+    exit: {
+      outcomes: ['approved'],
+      tool: 'get_financial_review',
+      args: (stageArgs) => ({ reviewId: text(stageArgs.reviewId) }),
+      problem: (output, result) => {
+        const review = record(output);
+        const unstaged = Array.isArray(review.unstaged) ? review.unstaged.length : 0;
+        if (unstaged) return `${unstaged} statement ${unstaged === 1 ? 'file did' : 'files did'} not stage. Fix ${unstaged === 1 ? 'it' : 'them'} in Load data, or discard the review.`;
+        if (!(Number(review.staged) > 0)) return 'Nothing is staged, so there is nothing to approve.';
+        const blocking = Number(review.blocking) || 0;
+        if (blocking > 0 && !text(result.overrideReason)) return `${blocking} critical ${blocking === 1 ? 'check fails' : 'checks fail'} across the files. Correct the values, or give a reason to promote anyway.`;
+        return null;
+      },
+    },
+  },
 ];
 
 export function stageScreen(code: unknown): StageScreen | null {

@@ -10,6 +10,7 @@ import { registerLineageTools } from './lineage-tools';
 import { NARRATIVE_AGENT_TOOLS, registerNarrativeTools } from './narrative-tools';
 import { registerSurfaceTools } from './surface-tools';
 import { registerBorrowerTools } from './borrower-tools';
+import { registerFinancialPackageTools } from './financial-package-tools';
 import { registerQueryTools } from './query-data';
 import { registerReportingTools } from './reporting-tools';
 
@@ -397,6 +398,8 @@ describe('what an outside assistant is told', () => {
     registerNarrativeTools(registry);
     registerSurfaceTools(registry);
     registerBorrowerTools(registry);
+    // A borrower's financial review and the extraction maps that read its files.
+    registerFinancialPackageTools(registry);
     const names = new Set(registry.listTools().map((t) => t.name));
     for (const tool of NARRATIVE_AGENT_TOOLS) expect(names, tool).toContain(tool);
     // A section never gets a tool that changes data, templates, or other runs.
