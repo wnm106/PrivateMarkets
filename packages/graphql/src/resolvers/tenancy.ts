@@ -198,9 +198,25 @@ export const tenancyResolvers = {
       let query = tn(context).from('roles').select('*, role_permissions(permission:permissions(permission_code))');
       // The id goes into a filter string, so it must be an id and nothing else.
       query = args.clientId ? query.or(`client_id.is.null,client_id.eq.${requireUuid(args.clientId, 'clientId')}`) : query;
-      const { data, error } = await query.order('role_name');
+      const { data, error } = await query.order('sort_order').order('role_name');
       if (error) throw error;
       return (data || []).map(mapRole);
+    },
+
+    rights: async (_: any, __: any, context: Context) => {
+      const { data, error } = await tn(context)
+        .from('permissions')
+        .select('permission_code, label, area, description, sort_order')
+        .order('sort_order')
+        .order('permission_code');
+      if (error) throw error;
+      return (data || []).map((row: any) => ({
+        code: row.permission_code,
+        label: row.label || row.permission_code,
+        area: row.area || 'Other',
+        description: row.description,
+        sortOrder: row.sort_order ?? 1000,
+      }));
     },
 
     permissionsCatalog: async (_: any, __: any, context: Context) => {
@@ -828,6 +844,8 @@ function mapRole(row: any) {
     roleName: row.role_name,
     description: row.description,
     isSystemRole: row.is_system_role,
+    profileKind: row.profile_kind ?? 'PROFILE',
+    sortOrder: row.sort_order ?? 1000,
     permissionCodes: (row.role_permissions || []).map((rp: any) => rp.permission?.permission_code).filter(Boolean),
   };
 }
