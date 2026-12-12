@@ -1,0 +1,69 @@
+-- A security's page opens on the surface for its asset class: loan, bond, equity, or an interest in
+-- another fund. Each is a handoff on the SECURITY_SURFACE definition (migration
+-- 20270140100000_security_surfaces); the lowest priority that qualifies wins, so a security that
+-- reads as both (a fund's direct co-investment with a lien, say) opens on the first.
+--
+-- Each rule is a list of groups joined by OR; the rows inside a group are joined by AND. A rule tests
+-- the security's own values (ASSET_CLASS, INSTRUMENT_TYPE, the OCIO classification, LIEN_PRIORITY,
+-- ...), its template (TEMPLATE_CODE) or a link (a statement of the interest, FIS_SECURITY). A
+-- security that no handoff takes keeps its record page.
+--
+-- Needs migration 20270140100000_security_surfaces. Safe to run again.
+
+INSERT INTO public.surface_handoffs (
+    surface_id, handoff_code, handoff_name, description, target_surface_code,
+    qualification_priority, applicability_rules
+)
+SELECT s.id, h.code, h.name, h.descr, h.target, h.priority, h.rules::jsonb
+FROM public.surface_definitions s
+CROSS JOIN (VALUES
+    ('FUND_INTEREST', 'Interest in a fund', 'An interest in another fund (a primary or secondary LP interest, or a separate account) opens on the fund interest surface: commitment and calls, the general partner''s NAV statements, look-through holdings and returns.',
+     'security-fund', 10,
+     '{"conditions": [
+        {"attributeCode": "OCIO_ASSET_TYPE", "operator": "in", "value": ["FUND", "SEPARATE_ACCOUNT"], "group": 1},
+        {"attributeCode": "ASSET_CLASS", "operator": "equals", "value": "Investment_Company", "group": 2},
+        {"attributeCode": "INSTRUMENT_TYPE", "operator": "in", "value": ["FUND_INTEREST", "LP_INTEREST"], "group": 3},
+        {"attributeCode": "TEMPLATE_CODE", "operator": "equals", "value": "OCIO_SECURITY_FUND", "group": 4},
+        {"attributeCode": "FIS_SECURITY", "operator": "relationship_present", "group": 5}
+     ]}'),
+    ('EQUITY', 'Equity', 'Common and preferred equity, warrants and direct equity co-investments open on the equity surface: shares held, price history, volatility and drawdown, ownership and returns.',
+     'security-equity', 20,
+     '{"conditions": [
+        {"attributeCode": "INSTRUMENT_TYPE", "operator": "in", "value": ["WARRANT", "PREFERRED_EQUITY", "COMMON_EQUITY", "COMMON_STOCK", "EQUITY"], "group": 1},
+        {"attributeCode": "ASSET_CLASS", "operator": "equals", "value": "Equity", "group": 2},
+        {"attributeCode": "OCIO_ASSET_TYPE", "operator": "equals", "value": "DIRECT", "group": 3},
+        {"attributeCode": "OCIO_ASSET_CLASS", "operator": "equals", "value": "PRIVATE_EQUITY", "group": 3, "join": "AND"}
+     ]}'),
+    ('BOND', 'Bond', 'Bonds and notes open on the bond surface: coupon and maturity, yield, duration, convexity and DV01, ratings and returns.',
+     'security-bond', 30,
+     '{"conditions": [
+        {"attributeCode": "ASSET_CLASS", "operator": "in", "value": ["Bond", "High_Yield"], "group": 1},
+        {"attributeCode": "TEMPLATE_CODE", "operator": "equals", "value": "SECURITY_BOND", "group": 2},
+        {"attributeCode": "INSTRUMENT_TYPE", "operator": "in", "value": ["BOND", "CORPORATE_BOND", "HIGH_YIELD_BOND", "NOTE"], "group": 3}
+     ]}'),
+    ('LOAN', 'Loan', 'Term loans, delayed draw loans, revolvers, second lien and mezzanine loans open on the loan surface: terms, funded and unfunded positions, spread, credit risk and income.',
+     'security-loan', 40,
+     '{"conditions": [
+        {"attributeCode": "ASSET_CLASS", "operator": "in", "value": ["Senior_Loan", "Mezzanine"], "group": 1},
+        {"attributeCode": "INSTRUMENT_TYPE", "operator": "in", "value": ["LOAN", "TERM_LOAN", "DELAYED_DRAW_TERM_LOAN", "REVOLVING_CREDIT", "SECOND_LIEN_LOAN", "UNITRANCHE", "MEZZANINE", "Mezz Note"], "group": 2},
+        {"attributeCode": "LIEN_PRIORITY", "operator": "is_not_null", "group": 3},
+        {"attributeCode": "CLO_LOAN_TYPE", "operator": "is_not_null", "group": 4},
+        {"attributeCode": "SPREAD_BPS", "operator": "is_not_null", "group": 5},
+        {"attributeCode": "OCIO_ASSET_TYPE", "operator": "equals", "value": "DIRECT", "group": 6},
+        {"attributeCode": "OCIO_ASSET_CLASS", "operator": "equals", "value": "PRIVATE_CREDIT", "group": 6, "join": "AND"}
+     ]}')
+) AS h(code, name, descr, target, priority, rules)
+WHERE s.surface_code = 'SECURITY_SURFACE'
+ON CONFLICT (surface_id, handoff_code) DO UPDATE SET
+    handoff_name = EXCLUDED.handoff_name, description = EXCLUDED.description,
+    target_surface_code = EXCLUDED.target_surface_code,
+    qualification_priority = EXCLUDED.qualification_priority,
+    applicability_rules = EXCLUDED.applicability_rules, is_active = TRUE, updated_at = now();
+
+-- A security's own address (/securities/<id>) opens its surface, for every client (the default row,
+-- client_id NULL). /securities/<id>/surface asks these handoffs which surface to mount; a security
+-- no handoff takes goes straight on to its record page. A client's administrators can change or
+-- turn this off for their own client under Record surfaces; an existing default is left alone.
+INSERT INTO public.record_surfaces (client_id, domain_code, surface_name, surface_url)
+VALUES (NULL, 'SECURITY', 'Security', '/securities/{id}/surface')
+ON CONFLICT (client_id, domain_code) DO NOTHING;

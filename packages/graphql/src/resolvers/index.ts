@@ -29,6 +29,7 @@ import { fundRecResolvers } from './fund-rec';
 import { cloResolvers } from './clo';
 import { bdcResolvers } from './bdc';
 import { fundHomeResolvers } from './fund-home';
+import { securityBookResolvers } from './security-book';
 import { operationsResolvers } from './operations';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
@@ -100,6 +101,7 @@ export const resolvers = {
     ...cloResolvers.Query,
     ...bdcResolvers.Query,
     ...fundHomeResolvers.Query,
+    ...securityBookResolvers.Query,
     ...operationsResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
