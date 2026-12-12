@@ -7,6 +7,7 @@
 import { checkNewField, decideNewField, getNewField, listNewFields, reopenNewField, shareNewField, type DecisionAction } from '../feeds/new-fields';
 import { fillNewFieldFromFiles } from '../feeds/new-field-fill';
 import { NEW_FIELD_TABS, newFieldTabs, type NewFieldTab } from '../feeds/new-field-tabs';
+import { mergeAttributes, mergeSummary, previewAttributeMerge } from '../feeds/attribute-merge';
 import { requireLoadWrite, sessionClientId } from '../feeds/session-client';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
@@ -124,9 +125,55 @@ const fillNewFieldTool: ToolDefinition = {
   },
 };
 
+async function fieldIdOf(supabase: Parameters<ToolDefinition['execute']>[1], id: unknown, code: unknown): Promise<string> {
+  if (typeof id === 'string' && id) return id;
+  if (typeof code !== 'string' || !code) throw new Error('Name the field by id or code.');
+  const { data, error } = await supabase.schema('metadata_register').from('attribute_register').select('id').ilike('attribute_code', code).limit(1).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error(`No field ${code} was found.`);
+  return data.id as string;
+}
+
+const mergeFieldsTool: ToolDefinition = {
+  name: 'merge_fields',
+  effect: 'write',
+  description:
+    "Merge one of this client's own fields into another field, as duplicate records are merged: into a shared field, or into another of the client's own fields, on the same record type and holding the same kind of value. Without confirm: what the merge would do (current values, records, values both fields hold for the same dates, sources, aliases, saved maps, form places, pins and client rules that move) and what stops it (a calculation, compliance or source-order rule naming the field, a staged load, a different kind of value). With confirm: merges. Values keep their As Of dates and are known from now; the merged field's rows are closed, not removed, so reports as Known before the merge are unchanged. keep says whose value stands where both hold one: kept (the default) or merged. The merged field's words become the client's aliases of the kept field, and saved maps send its column to the kept field as a new version. A shared field cannot be merged away. Show the person the preview and ask before calling with confirm.",
+  category: 'domain-write',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      fieldId: { type: 'string', description: "The client's own field to merge away." },
+      fieldCode: { type: 'string', description: 'Its code, instead of fieldId.' },
+      intoId: { type: 'string', description: 'The field to keep.' },
+      intoCode: { type: 'string', description: 'Its code, instead of intoId.' },
+      keep: { type: 'string', enum: ['kept', 'merged'], description: "Whose value stands where both fields hold one for the same record and dates. Default kept." },
+      reason: { type: 'string' },
+      confirm: { type: 'boolean', description: 'true merges; otherwise only the preview is returned.' },
+    },
+  },
+  execute: async (args, supabase) => {
+    await requireLoadWrite(supabase);
+    const retiredId = await fieldIdOf(supabase, args.fieldId, args.fieldCode);
+    const survivorId = await fieldIdOf(supabase, args.intoId, args.intoCode);
+    const preview = await previewAttributeMerge(supabase, survivorId, retiredId);
+    if (!args.confirm || preview.blockers.length) {
+      return {
+        headline: preview.blockers.length
+          ? `${preview.retired.name} cannot be merged into ${preview.survivor.name} yet: ${preview.blockers.join(' ')}`
+          : `Merging ${preview.retired.name} into ${preview.survivor.name} moves ${preview.values} value(s) on ${preview.records} record(s); ${preview.conflicts} are held by both.`,
+        preview,
+      };
+    }
+    const result = await mergeAttributes(supabase, { survivorId, retiredId, keep: args.keep === 'merged' ? 'merged' : 'kept', reason: args.reason ? String(args.reason) : null });
+    return { headline: mergeSummary(result), result };
+  },
+};
+
 export function registerNewFieldTools(registry: ToolRegistry): void {
   registry.registerTool(getNewFieldTool);
   registry.registerTool(checkNewFieldTool);
   registry.registerTool(decideNewFieldTool);
   registry.registerTool(fillNewFieldTool);
+  registry.registerTool(mergeFieldsTool);
 }

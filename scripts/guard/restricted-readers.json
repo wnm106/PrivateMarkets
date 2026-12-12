@@ -11,5 +11,7 @@
   { "function": "golden_master.stamp_sibling_preference", "reason": "Trigger: stamps the golden source on a new value's siblings. Returns no value." },
   { "function": "public.confirm_attribute_receipt", "reason": "Records that a value was received again and returns that time. Needs WRITE access to the record." },
   { "function": "public.load_batch_revert", "reason": "Puts a batch's values back as they were and returns counts only." },
+  { "function": "metadata_register.attribute_merge_preview", "reason": "Counts a client field's current values, and those its merge target also holds for the same dates, and returns counts only, never a value." },
+  { "function": "metadata_register.merge_attributes", "reason": "Moves one client field's current values onto the field it is merged into, for the same client, and returns counts only. Needs the right to change that client's fields; no value is shown." },
   { "function": "public.merge_entities", "reason": "Copies the retired record's values onto the survivor and returns counts only. Values move between two records the caller may write; none is shown." }
 ]

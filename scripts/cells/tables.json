@@ -75,6 +75,7 @@
     "golden_master.source_pins": "client",
     "metadata_register.attribute_aliases": "client",
     "metadata_register.attribute_cards": "catalog",
+    "metadata_register.attribute_merges": "client",
     "metadata_register.field_candidate_events": "client",
     "metadata_register.field_candidate_sightings": "client",
     "metadata_register.field_candidates": "client",

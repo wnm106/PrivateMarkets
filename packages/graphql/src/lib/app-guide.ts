@@ -994,6 +994,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       { title: 'Add a field to a type', steps: ['Open the type.', 'Add the attribute, give it a data type and say whether it is required.'] },
       {
+        title: 'Merge a duplicate field into another',
+        steps: [
+          'Open the type. On the Attributes tab, choose Merge on the client\'s own field that should stop being a field. A shared field cannot be merged away; merge the client\'s field into it instead.',
+          'Under Keep, choose the field to keep: a shared field or another of this client\'s fields, on the same type and holding the same kind of value.',
+          'Read what moves and anything that stops the merge, such as a calculation or compliance rule naming the field, or a staged load.',
+          'Choose whose value stands where both fields hold one for the same dates, say why if you like, and choose Merge fields. Values keep their As Of dates and are known from now; reports as Known before the merge read both fields as they were. The field\'s words become this client\'s aliases of the kept field, and saved maps send its column to the kept field.',
+        ],
+      },
+      {
         title: 'Rename a type for one client',
         steps: [
           'Work in the client, open the type and choose Edit.',

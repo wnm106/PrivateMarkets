@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { usePublishTabs } from '@/lib/view-context';
 import type { NewFieldDetail, NewFieldSighting } from '@tapestrai/mcp-server/src/feeds/new-fields';
+import type { FillResult } from '@tapestrai/mcp-server/src/feeds/new-field-fill';
 import { NEW_FIELD_TABS, NEW_FIELD_TAB_INFO, VERDICT_LABEL, actionLabel, howLabel, newFieldTabs, type NewFieldTab } from '@tapestrai/mcp-server/src/feeds/new-field-tabs';
 import type { Neighbour, Recommendation } from '@tapestrai/graphql/src/lib/new-fields/check';
 
@@ -119,15 +120,17 @@ export function NewFieldPanel({ id, tab, onTab, canDecide, canShare, onChanged }
     setError(null);
     setNotice(null);
     try {
-      const result = await json<NewFieldDetail & { results?: Array<{ fileName: string | null; ok: boolean; message?: string }> }>(`/api/feeds/new-fields/${encodeURIComponent(id)}`, post({ op: name, ...body }));
       if (name === 'fill') {
-        const results = result.results || [];
-        const done = results.filter((one) => one.ok).length;
-        setNotice(results.length ? `Filled from ${plural(done, 'file')} of ${results.length}. Each loads at its own As Of, known from now.` : 'No past file holds this wording.');
-        const next = (result as unknown as { field: NewFieldDetail | null }).field;
-        if (next) setField(next);
+        const filled = await json<{ results: FillResult[]; field: NewFieldDetail | null }>(`/api/feeds/new-fields/${encodeURIComponent(id)}`, post({ op: name, ...body }));
+        const results = filled.results || [];
+        const done = results.filter((one) => one.status === 'filled').length;
+        const failed = results.filter((one) => one.status === 'failed');
+        setNotice(results.length
+          ? `Filled from ${plural(done, 'file')} of ${results.length}. Each loads at its own As Of, known from now.${failed.length ? ` Not filled: ${failed.map((one) => `${one.file} (${one.note})`).join('; ')}.` : ''}`
+          : 'No past file holds this wording.');
+        if (filled.field) setField(filled.field);
       } else {
-        setField(result);
+        setField(await json<NewFieldDetail>(`/api/feeds/new-fields/${encodeURIComponent(id)}`, post({ op: name, ...body })));
       }
       onChanged();
     } catch (caught) {
