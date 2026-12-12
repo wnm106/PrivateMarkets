@@ -4,6 +4,7 @@ import { Context } from '../context';
 import { explainSchemaRowRefusal, withClientNames } from './schema-scope';
 import { ok } from '../lib/db-result';
 import { ID_BATCH } from '../lib/read-batches';
+import { guardNewField } from '../lib/new-fields/guard';
 
 export const metadataResolvers = {
   Query: {
@@ -371,11 +372,31 @@ export const metadataResolvers = {
         }
       }
 
+      // The duplicate check: a field that is most likely one the catalog has is refused without a reason.
+      const guard = input.isDerived
+        ? null
+        : await guardNewField(supabase, {
+            clientId: input.clientId || null,
+            domainCode: input.domainCode,
+            name: input.attributeName,
+            dataType: input.dataType,
+            description: input.description,
+            notSameReason: input.notSameReason,
+          });
+      if (guard?.refused) {
+        return {
+          attribute: null,
+          errors: [{ field: 'notSameReason', message: guard.refused, code: 'LOOKS_LIKE_EXISTING' }],
+        };
+      }
+
       // The catalog table: the public view's attribute_name is what the session's client calls the field.
       const { data, error } = await supabase
         .schema('metadata_register')
         .from('attribute_register')
         .insert({
+          ...(guard?.relatedAttributeId ? { related_attribute_id: guard.relatedAttributeId } : {}),
+          ...(input.notSameReason ? { not_same_reason: input.notSameReason } : {}),
           attribute_code: input.attributeCode,
           attribute_name: input.attributeName,
           data_type: input.dataType,
@@ -1094,6 +1115,9 @@ interface CreateAttributeInput {
   // Time dimension fields
   isTimeVarying?: boolean;
   timeDimension?: 'NONE' | 'VALID_TIME' | 'TRANSACTION_TIME' | 'BITEMPORAL';
+  clientId?: string;
+  /** Why this is a different field when the duplicate check finds an existing one. */
+  notSameReason?: string;
 }
 
 interface UpdateAttributeDefinitionInput {

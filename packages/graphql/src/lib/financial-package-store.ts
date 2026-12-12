@@ -239,3 +239,9 @@ export async function statementLineValues(supabase: SupabaseClient, issuerId: st
 }
 
 export { numeric };
+
+/** The borrowers of a deal, as of today and known now. */
+export async function borrowersOfDeal(supabase: SupabaseClient, dealId: string): Promise<string[]> {
+  const rows = await links(supabase, DEAL_OF_BORROWER, 'parent_entity_id', [dealId], asOfDate(null), knowledgeInstant(null));
+  return [...new Set(rows.map((row) => row.child_entity_id))];
+}

@@ -343,6 +343,9 @@ if (existsSync(DIRECT_READS)) {
     'db public.accounting_rollforward master_entities',
     'db public.accounting_setup master_entities',
     'db public.followed_entity_ids master_entities',
+    // Sanctioned by Bill 2026-12-12 (PR 120): merging a field moves every raw value row of it, as merge_entities does.
+    'db metadata_register.attribute_merge_preview entity_attribute_values',
+    'db metadata_register.merge_attributes entity_attribute_values',
   ]);
   if (changed.has(DIRECT_READS) && tryGit('cat-file', '-e', `${base}:${DIRECT_READS}`) !== null) {
     for (const { line, text } of addedLines(DIRECT_READS, changed.get(DIRECT_READS))) {

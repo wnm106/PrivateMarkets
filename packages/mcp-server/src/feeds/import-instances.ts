@@ -7,6 +7,7 @@ import { applyCellEdits, dropBatch, finishDirectBatch, openDirectBatch, writeJou
 import { matchColumnsToStoredRecords } from './entity-values';
 import { storedRecordLookup } from './import-document';
 import { reviewColumns, type ReviewContext } from './semantic-review';
+import { noteLoadMapSightings } from './new-fields';
 import { intakeFile, readReportTables, type IntakeTable } from './intake-file';
 import { allRows } from './paged';
 import { saveReading, sha256Hex, type DocumentReading } from '@tapestrai/graphql/src/lib/document-content/reading';
@@ -703,7 +704,14 @@ export async function processImportInstance(
   client?: SupabaseClient,
   decisions?: EntityResolutionDecision[],
   batch?: { id: string; cellEdits?: CellEdit[]; userId?: string | null },
-  options: { actorId?: string | null } = {},
+  options: {
+    actorId?: string | null;
+    /**
+     * Load only the columns given, to fill a field from a file loaded before (docs/NEW_FIELDS.md): the saved
+     * map and the file's own column choices stay as they are, and nothing is noted as new wording.
+     */
+    fillOnly?: boolean;
+  } = {},
 ): Promise<ImportInstanceDetail> {
   const actorId = options.actorId ?? batch?.userId ?? null;
   const db = client || useClient();
@@ -732,7 +740,7 @@ export async function processImportInstance(
     throw new Error(`${describeOrphans(orphans)}. Choose an identity column for it, or set the column to "do not load".`);
   }
   // The person kept this file's column choices off the saved map: a map already saved stays as it is.
-  const fileOnly = existing.data.map_choice === 'FILE' && Boolean(stored);
+  const fileOnly = (existing.data.map_choice === 'FILE' && Boolean(stored)) || Boolean(options.fillOnly);
   if (!fileOnly) {
     const who = actorId ? { actorId, reason: existing.data.map_change_reason || `Confirmed with a load of ${existing.data.file_name}.` } : undefined;
     await saveLoadMap(db, { ...identity, clientId, signature, template: templateFromAssignments(mappings), feedMap: map, who });
@@ -757,7 +765,7 @@ export async function processImportInstance(
   const marked = await db.schema('entity_instances').from('import_instances').update({
     status: 'PROCESSING',
     started_at: startedAt,
-    column_mappings: mappings,
+    ...(options.fillOnly ? {} : { column_mappings: mappings }),
     map_code: identity.mapCode,
     as_of_date: asOf,
     error_message: null,
@@ -828,6 +836,8 @@ export async function processImportInstance(
         : failed ? result.errors.slice(0, 3).join(' ') : null,
     }).eq('id', id).eq('client_id', clientId);
     if (saved.error) throw new Error(saved.error.message);
+    // Wording this file used that the catalog does not hold yet goes to the New fields review. Never stops a load.
+    if (!needsResolution && !options.fillOnly) await noteNewWording(db, clientId, { id, fileName: existing.data.file_name, mapCode: identity.mapCode, asOf, mappings, stored: existing.data, actorId });
     return getImportInstance(id, clientId, db);
   } catch (error: any) {
     const completedAt = new Date().toISOString();
@@ -841,6 +851,28 @@ export async function processImportInstance(
       error_message: error?.message || 'Process failed',
     }).eq('id', id).eq('client_id', clientId);
     throw error;
+  }
+}
+
+async function noteNewWording(
+  db: SupabaseClient,
+  clientId: string,
+  load: { id: string; fileName: string; mapCode: string; asOf: string | null; mappings: ColumnAssignment[]; stored: Parameters<typeof importRows>[1]; actorId: string | null },
+): Promise<void> {
+  try {
+    const [catalog, rows] = await Promise.all([attributeCatalog(db, clientId), importRows(db, load.stored)]);
+    await noteLoadMapSightings(db, clientId, {
+      instanceId: load.id,
+      fileName: load.fileName,
+      mapCode: load.mapCode,
+      asOf: load.asOf,
+      mappings: load.mappings,
+      rows: rows.slice(0, 200),
+      attributes: catalog.attributes,
+      actorId: load.actorId,
+    });
+  } catch (error) {
+    console.warn('New fields: the sightings of this load were not noted.', error instanceof Error ? error.message : error);
   }
 }
 

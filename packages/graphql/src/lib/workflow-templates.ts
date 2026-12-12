@@ -727,6 +727,21 @@ Keep each proposal short. The summary line is at most twelve words and starts wi
 
 Finish with a summary for the reviewer of at most three sentences and three bullets: what held, what did not, and which proposals need their judgement.`;
 
+/** The review's instructions, for a run that read every file of the quarter through its extraction map. */
+const FINANCIAL_REVIEW_INSTRUCTIONS = BORROWER_REVIEW_INSTRUCTIONS
+  .replace(
+    'The borrower is the issuer the statements name. The "Issuer" step says which one: the file named it, or a person chose it.',
+    'The borrower is the issuer the run was started on (the "Select records" step).',
+  )
+  .replace(
+    /The file came in through the standard import[^\n]*\n/,
+    `The borrower's files came in through a financial review, and a person did each part of it. "Choose the borrower's files" names the files handed to the run. "Read every file through its extraction map" read each one through the borrower's extraction map for its layout (a new map when no map read it before), and its files list says, per file, what it is (statements, a compliance certificate, or kept for reference), the map and version, the lines placed, left out on the map and without a field, and the quarters it gives. Its differences are lines two files give differently for the same quarter: the file loaded last gives the latest figure, so name the other file's figure too. "Check how each file was read" is where a person confirmed the reading, "Check the staged files" where they approved each file's batch, and "Load the files" says what was written, file by file. A file that did not stage, or a batch refused, is a gap in everything that follows, so name it. get_financial_review reads the review again.\n`,
+  )
+  .replace(
+    `"Read the statements in the file" and "Match the quarters to the borrower's statements" read every table in the package, whatever its layout, into statements by quarter: reported quarters onto the borrower's statements, budget and forecast quarters onto statements of their own. Their results say what was read and what was not:`,
+    `"Read every file through its extraction map" read every table in each statement file, whatever its layout, into statements by quarter: reported quarters onto the borrower's statements, budget and forecast quarters onto statements of their own. Each file in its result says what was read and what was not:`,
+  );
+
 /** File intake: the import block on the file the run was started with. */
 function fileIntakeGraph(): WorkflowGraph {
   const block = fileImportBlock({ file: '{{input.importInstanceId}}', ids: { index: 'receive' }, at: { x: 220, y: 160 } });
@@ -875,6 +890,151 @@ function borrowerFinancialsGraph(): WorkflowGraph {
   };
 }
 
+
+/**
+ * Financial review: the run starts on the borrower and the quarter. A person hands it every file the borrower
+ * sent; each is read through its extraction map and the files are set side by side for one check. Each statement
+ * file then stages as its own batch, so every value keeps its file, and a person approves them together. The
+ * covenants, the certificate and the review notes follow as in Borrower financials.
+ */
+function financialReviewGraph(): WorkflowGraph {
+  const X = 220;
+  const at = (column: number, y = 160) => ({ x: X * column, y });
+  const figures = { entityIds: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}' };
+  const reviewId = '{{steps.read.reviewId}}';
+  const stage = (id: string, label: string, screen: string, column: number, instructions: string, args: Record<string, unknown>, y = 160): WorkflowNode => ({
+    id,
+    type: 'stage',
+    label,
+    position: at(column, y),
+    config: { screen, title: label, instructions, args, people: [], roles: [], dueInHours: null },
+  });
+  return {
+    nodes: [
+      startStep({ appliesTo: 'ISSUER', requiresRecords: true, inputs: [QUARTER_END] }),
+      selectRecords(X, 160),
+      { id: 'any', type: 'branch', label: 'Was a borrower chosen?', position: at(2), config: { path: 'steps.select.entityIds', op: 'truthy', value: null } },
+      stage('files', "Choose the borrower's files", 'fin.review.files', 3, 'Tick every file the borrower sent for the quarter, or upload them, and put them in the order they load: a later file gives the later figure.', {
+        expecting: 'Every file the borrower sent for the quarter: the financial package, any data workbook or budget, and the compliance certificate.',
+        about: '{{steps.select.records}}',
+      }),
+      { id: 'before', type: 'tool', label: 'Financials on file', position: at(4, 40), config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
+      {
+        id: 'read',
+        type: 'tool',
+        label: 'Read every file through its extraction map',
+        position: at(5),
+        config: { tool: 'read_financial_review', args: { issuerId: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}', instanceIds: '{{steps.files.result.instanceIds}}' }, allowWrite: true },
+      },
+      stage('maps', 'Check how each file was read', 'fin.review.maps', 6, 'Check each file was read as what it is, with the right extraction map, and look at the lines with no field and the lines two files give differently. Change a map on Import maps and read the files again, then confirm.', { reviewId }),
+      { id: 'stage', type: 'tool', label: 'Stage each file', position: at(7), config: { tool: 'stage_financial_review', args: { reviewId }, allowWrite: true } },
+      stage('quality', 'Check the staged files', 'fin.review.quality', 8, 'Correct any value that fails a check in each file, then approve them all to make them live, or discard them.', { reviewId }),
+      { id: 'promote', type: 'tool', label: 'Load the files', position: at(9, 80), config: { tool: 'promote_financial_review', args: { reviewId, overrideReason: '{{steps.quality.result.overrideReason}}' }, allowWrite: true } },
+      { id: 'discard', type: 'tool', label: 'Discard the staged files', position: at(9, 300), config: { tool: 'discard_financial_review', args: { reviewId }, allowWrite: true } },
+      { id: 'loaded', type: 'branch', label: 'Did every file load?', position: at(10, 80), config: { path: 'steps.promote.loaded', op: 'truthy', value: null } },
+      { id: 'recalculate', type: 'tool', label: 'Recalculate the covenants', position: at(11, 80), config: { tool: 'recalculate_borrower_covenants', args: figures, allowWrite: true } },
+      {
+        id: 'certificate',
+        type: 'tool',
+        label: 'Read the compliance certificate',
+        position: at(12, 80),
+        config: {
+          tool: 'get_borrower_compliance',
+          args: { issuerId: '{{steps.select.entityIds}}', periodEnd: '{{input.periodEnd}}', instanceId: '{{steps.read.certificateInstanceId}}', packageInstanceId: '{{steps.read.packageInstanceId}}' },
+          allowWrite: false,
+        },
+      },
+      {
+        id: 'file_certificate',
+        type: 'tool',
+        label: 'File the compliance certificate',
+        position: at(13, 80),
+        config: {
+          tool: 'attach_stored_file',
+          args: {
+            instanceId: '{{steps.certificate.certificate.instanceId}}',
+            typeCode: 'COMPLIANCE_CERTIFICATE',
+            links: [{ entityId: '{{steps.select.entityIds}}', role: 'BORROWER' }, { entityId: '{{steps.certificate.deal.id}}', role: 'DEAL' }],
+          },
+          allowWrite: true,
+        },
+      },
+      { id: 'after', type: 'tool', label: 'Financials and covenants now', position: at(14, 80), config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
+      {
+        id: 'analyze',
+        type: 'agent',
+        label: 'Review trends and covenants',
+        position: at(15, 80),
+        config: {
+          instructions: FINANCIAL_REVIEW_INSTRUCTIONS,
+          tools: [...BORROWER_READ_TOOLS, 'get_financial_review', 'get_extraction_map'],
+          proposable: ['save_borrower_review', 'record_borrower_covenant_value', 'set_up_covenants', 'add_attribute_alias', 'submit_manual_override'],
+          showable: ['fin.borrower'],
+          maxRounds: 40,
+          provider: 'claude',
+        },
+      },
+      {
+        id: 'review',
+        type: 'review',
+        label: 'Approve the quarterly review',
+        position: at(16, 80),
+        config: {
+          source: 'analyze',
+          title: 'Approve the quarterly review',
+          instructions:
+            'Check each certificate value is the figure the borrower certified, read where the borrower stands, then the notes. Approve the notes to keep them on the quarter, and edit them first if you disagree with a finding. Waivers, cures and any notice to the borrower stay with you and the deal team.',
+          skipWhenEmpty: true,
+        },
+      },
+      { id: 'record', type: 'apply', label: 'Save the review notes', position: at(17, 0), config: { review: 'review' } },
+      { id: 'final', type: 'tool', label: 'Where the borrower stands now', position: at(18, 0), config: { tool: 'get_borrower_financials', args: figures, allowWrite: false } },
+      {
+        // The issuer narrative closes the run: how complete the load is, from the review's own checks, then the quarter.
+        // It is written on the borrower's deal, where the Narrative tab shows it, or on the borrower when it has none.
+        id: 'narrative',
+        type: 'tool',
+        label: 'Write the borrower financial review',
+        position: at(19, 80),
+        config: {
+          tool: 'request_narrative_run',
+          args: { narrativeCode: 'BORROWER_FINANCIAL_REVIEW', entityId: '{{steps.certificate.deal.id}}', fallbackEntityId: '{{steps.select.entityIds}}', asOfDate: '{{input.periodEnd}}' },
+          allowWrite: true,
+        },
+      },
+      { id: 'end', type: 'end', label: 'End', position: at(20), config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'select' },
+      { id: 'e1', from: 'select', to: 'any' },
+      { id: 'e2', from: 'any', to: 'files', when: 'true' },
+      { id: 'e3', from: 'any', to: 'end', when: 'false' },
+      { id: 'e4', from: 'files', to: 'before', when: 'received' },
+      { id: 'e5', from: 'files', to: 'end', when: 'none' },
+      { id: 'e6', from: 'before', to: 'read' },
+      { id: 'e7', from: 'read', to: 'maps' },
+      { id: 'e8', from: 'maps', to: 'stage', when: 'confirmed' },
+      { id: 'e9', from: 'maps', to: 'end', when: 'abandoned' },
+      { id: 'e10', from: 'stage', to: 'quality' },
+      { id: 'e11', from: 'quality', to: 'promote', when: 'approved' },
+      { id: 'e12', from: 'quality', to: 'discard', when: 'discarded' },
+      { id: 'e13', from: 'discard', to: 'end' },
+      { id: 'e14', from: 'promote', to: 'loaded' },
+      { id: 'e15', from: 'loaded', to: 'recalculate', when: 'true' },
+      { id: 'e16', from: 'loaded', to: 'end', when: 'false' },
+      { id: 'e17', from: 'recalculate', to: 'certificate' },
+      { id: 'e18', from: 'certificate', to: 'file_certificate' },
+      { id: 'e19', from: 'file_certificate', to: 'after' },
+      { id: 'e20', from: 'after', to: 'analyze' },
+      { id: 'e21', from: 'analyze', to: 'review' },
+      { id: 'e22', from: 'review', to: 'record', when: 'approved' },
+      { id: 'e23', from: 'review', to: 'narrative', when: 'rejected' },
+      { id: 'e24', from: 'record', to: 'final' },
+      { id: 'e25', from: 'final', to: 'narrative' },
+      { id: 'e26', from: 'narrative', to: 'end' },
+    ],
+  };
+}
 
 /**
  * The data quality reviewer. Started from the data quality screen on the
@@ -1325,6 +1485,14 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
       "Takes the financial statements of a quarter from received file to review notes. A person hands the run the file, or uploads it. Every table in it is read into statements by quarter, whatever its layout (a PDF package, a spreadsheet, a CSV), with each line matched to a statement field; lines the data model has no field for, and lines the borrower names differently, are reported. The issuer is found from the file; when the file does not name one surely enough, a person chooses it. Each reported quarter is matched to the borrower's own statement, and budget and forecast quarters become statements of their own. The statements then go through the standard import: confirmed, mapped, staged, checked against the data quality rules and promoted. The covenants are stored again from the new lines. The borrower's compliance certificate is found among the stored files and each covenant it certifies is read down to the statement lines it is calculated from and set against the covenants on file. An agent then reads the trends, proposes restating any covenant the certificate defines or limits differently, the certificate values, aliases for renamed lines, and the review notes, for a person to approve. With no file the run ends, because nothing says which issuer to review; stopping the import part way ends the run. A run takes one file: upload the certificate too, so it is stored.",
     inputExample: { periodEnd: '' },
     graph: borrowerFinancialsGraph(),
+  },
+  {
+    code: 'FINANCIAL_REVIEW',
+    name: 'Financial review',
+    description:
+      "Takes a borrower's quarter from every file it sent to approved review notes. Start it on the borrower and the quarter end. A person hands the run all the borrower's files at once (a PDF package, a data workbook, a budget, the compliance certificate) in the order they load. Each file is read through the borrower's extraction map for its layout, or a new map made from the first reading, which shows how each table, column and line became a field and can be changed on Import maps. The files are set side by side: what each is, the quarters each gives, the lines with no field, and the lines two files give differently. A person checks that once, then each statement file stages as its own batch, so every value keeps the file it came from, and the person approves them together. The covenants are recalculated, the certificate is read and filed, and an agent reviews the trends and covenants and proposes the notes, certificate values and aliases for a person to approve. The run ends by writing the Borrower financial review narrative on the borrower's deal (or the borrower), which opens with how complete the quarter's load is, from the review's own checks. With no file, or the reading stopped, the run ends.",
+    inputExample: { filters: FILTERS_EXAMPLE, periodEnd: '' },
+    graph: financialReviewGraph(),
   },
   {
     code: 'DATA_QUALITY_BRIEF',

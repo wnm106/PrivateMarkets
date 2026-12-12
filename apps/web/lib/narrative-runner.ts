@@ -35,6 +35,7 @@ import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reportin
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
 import { registerBorrowerTools } from '@tapestrai/mcp-server/src/tools/borrower-tools';
+import { registerFinancialPackageTools } from '@tapestrai/mcp-server/src/tools/financial-package-tools';
 import { NARRATIVE_AGENT_TOOLS, registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrative-tools';
 import {
   compactEvidence,
@@ -113,6 +114,8 @@ function agentRegistry(): ToolRegistry {
   // which a section's surface evidence reads.
   registerSurfaceTools(r);
   registerBorrowerTools(r);
+  // A borrower's financial review and the extraction maps that read its files.
+  registerFinancialPackageTools(r);
   registry = r;
   return r;
 }

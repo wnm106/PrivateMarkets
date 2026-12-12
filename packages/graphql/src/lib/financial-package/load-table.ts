@@ -181,8 +181,8 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
       domainCode: STATEMENT_DOMAIN,
       attributeCode: code,
       parentDomainCode: null,
-      confidence: how === 'name' || how === 'alias' ? 0.98 : 0.8,
-      reason: `Read from "${labels.join('", "')}"${how === 'synonym' || how === 'similar' ? `, which the borrower calls what the platform calls ${line.name}` : ''}.${line.derived ? ' The platform calculates it: its calculation is the value in use whenever it works out, and this figure is kept as the borrower reported it.' : ''}`,
+      confidence: how === 'name' || how === 'alias' || how === 'map' ? 0.98 : 0.8,
+      reason: `Read from "${labels.join('", "')}"${how === 'synonym' || how === 'similar' ? `, which the borrower calls what the platform calls ${line.name}` : how === 'map' ? `, sent to ${line.name} by the file's extraction map` : ''}.${line.derived ? ' The platform calculates it: its calculation is the value in use whenever it works out, and this figure is kept as the borrower reported it.' : ''}`,
     });
   }
 
@@ -206,7 +206,7 @@ export function linesTable(reading: StatementReading, pages?: LoadTable['pages']
       Page: line.page == null ? '' : String(line.page),
       Table: tableName.get(line.tableId) || line.tableId,
       'Read as': line.match ? line.match.name : '',
-      How: line.match ? { name: 'its name', alias: 'a stored alias', synonym: 'another name for it', similar: 'nearly the same words' }[line.match.how] : 'no field holds it',
+      How: line.match ? { name: 'its name', alias: 'a stored alias', synonym: 'another name for it', similar: 'nearly the same words', map: 'the extraction map' }[line.match.how] : line.leftOut ? 'left out on the extraction map' : 'no field holds it',
       Loaded: loaded,
       Note: flagged.get(line.clean.toLowerCase()) || '',
     });

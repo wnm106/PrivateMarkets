@@ -3,6 +3,9 @@
 import type { ComponentType, ReactNode } from 'react';
 import type { CheckProgress } from '@/lib/workflow-checklist';
 import type { StageView } from '@/lib/workflow-stages';
+import { FinReviewFilesStage } from './FinReviewFilesStage';
+import { FinReviewMapsStage } from './FinReviewMapsStage';
+import { FinReviewQualityStage } from './FinReviewQualityStage';
 import { LoadMapStage } from './LoadMapStage';
 import { LoadQualityStage } from './LoadQualityStage';
 import { NavReportLoaded, NavReportStage } from './NavReportStage';
@@ -35,6 +38,9 @@ export const STAGE_COMPONENTS: Record<string, ComponentType<StageScreenProps>> =
   'load.map': LoadMapStage,
   'load.quality': LoadQualityStage,
   'nav.report': NavReportStage,
+  'fin.review.files': FinReviewFilesStage,
+  'fin.review.maps': FinReviewMapsStage,
+  'fin.review.quality': FinReviewQualityStage,
 };
 
 const text = (value: unknown) => (typeof value === 'string' ? value : '');

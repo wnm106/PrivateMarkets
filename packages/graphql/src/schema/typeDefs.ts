@@ -2478,6 +2478,8 @@ input CreateAttributeInput {
   displaySection: String
   displayGroup: Int
   clientId: ID
+  """Why this is a different field when the duplicate check finds it is most likely an existing one."""
+  notSameReason: String
 }
 
 type CreateAttributeResult {
@@ -3034,6 +3036,18 @@ type Role {
   description: String
   isSystemRole: Boolean!
   permissionCodes: [String!]!
+  """PROFILE (a job a person is set up as), ADD_ON (stacked on a profile) or SERVICE (a service account, never offered for a person)."""
+  profileKind: String!
+  sortOrder: Int!
+}
+
+"""A right a role can hold, with the area it belongs to (docs/ROLES.md)."""
+type Right {
+  code: String!
+  label: String!
+  area: String!
+  description: String
+  sortOrder: Int!
 }
 
 type Profile {
@@ -5267,6 +5281,8 @@ type Query {
   clientUsers(clientId: ID!): [ClientUser!]!
   roles(clientId: ID): [Role!]!
   permissionsCatalog: [String!]!
+  """Every right, with its area and label, in the order the admin page shows them."""
+  rights: [Right!]!
   entityGrants(entityId: ID!): [EntityGrant!]!
   entityAccess(entityId: ID!): EntityAccessRecord
   entityAccessRoster(clientId: ID!, search: String): [EntityAccessRecord!]!

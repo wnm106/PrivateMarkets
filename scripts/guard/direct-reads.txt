@@ -87,6 +87,8 @@ db golden_master.supersede_value entity_attribute_values
 db golden_master.winning_attribute_values entity_attribute_values
 db golden_master.write_derived_slices entity_attribute_values
 db golden_master.write_value entity_attribute_values
+db metadata_register.attribute_merge_preview entity_attribute_values
+db metadata_register.merge_attributes entity_attribute_values
 db ops.external_id_json master_entities
 db ops.in_universe master_entities
 db ops.responsibility_lineage entity_relationships

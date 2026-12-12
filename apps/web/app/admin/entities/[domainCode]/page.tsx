@@ -503,8 +503,15 @@ export default function EntityTypeDetailPage() {
 
   const handleCreateAttribute = async (data: any) => {
     try {
-      const result = await graphqlClient.mutation(CREATE_ATTRIBUTE_MUTATION, { input: { ...data, domainCode } }).toPromise();
-      const errors = result.data?.createAttribute?.errors;
+      let result = await graphqlClient.mutation(CREATE_ATTRIBUTE_MUTATION, { input: { ...data, domainCode } }).toPromise();
+      let errors = result.data?.createAttribute?.errors;
+      // The duplicate check found an existing field: go ahead only with the person's reason, which is kept on the field.
+      if (errors?.[0]?.code === 'LOOKS_LIKE_EXISTING') {
+        const reason = window.prompt(`${errors[0].message}\n\nWhy is it a different field? Leave empty to cancel.`)?.trim();
+        if (!reason) return;
+        result = await graphqlClient.mutation(CREATE_ATTRIBUTE_MUTATION, { input: { ...data, domainCode, notSameReason: reason } }).toPromise();
+        errors = result.data?.createAttribute?.errors;
+      }
       if (errors && errors.length > 0) {
         window.alert(errors[0].message);
         return;

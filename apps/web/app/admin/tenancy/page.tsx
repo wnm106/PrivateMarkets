@@ -8,7 +8,7 @@ import {
   CLIENTS_QUERY,
   CLIENT_USERS_QUERY,
   ROLES_QUERY,
-  PERMISSIONS_CATALOG_QUERY,
+  RIGHTS_QUERY,
   CREATE_CLIENT_MUTATION,
   CLIENT_MODULE_CATALOG_QUERY,
   SET_CLIENT_MODULES_MUTATION,
@@ -25,6 +25,7 @@ import { ClientAuthentication } from '@/components/admin/ClientAuthentication';
 import { ClientCatalogTree } from '@/components/admin/ClientCatalogTree';
 import { experienceLabel, ModuleChoices, type ClientModuleOption } from '@/components/admin/ClientExperience';
 import { legacyScopesHref } from '@/lib/views-page';
+import { rightsByArea, roleGroups, type RightLike } from '@/lib/role-profiles';
 
 interface Client {
   id: string;
@@ -43,6 +44,8 @@ interface Role {
   description: string | null;
   isSystemRole: boolean;
   permissionCodes: string[];
+  profileKind: string;
+  sortOrder: number;
 }
 interface ClientUser {
   id: string;
@@ -66,7 +69,7 @@ interface SessionAccess {
   canManageEntityAccess: boolean;
 }
 
-type Tab = 'clients' | 'members' | 'catalog' | 'authentication' | 'entity-access';
+type Tab = 'clients' | 'members' | 'profiles' | 'catalog' | 'authentication' | 'entity-access';
 
 export default function TenancyAdminPage() {
   const [tab, setTabState] = useState<Tab>('clients');
@@ -77,7 +80,7 @@ export default function TenancyAdminPage() {
     if (moved) { window.location.replace(moved); return; }
     const asked = new URLSearchParams(window.location.search).get('tab');
     // Tabs shown to everyone on this page; the gated ones open by clicking.
-    if (asked === 'members' || asked === 'catalog') setTabState(asked);
+    if (asked === 'members' || asked === 'profiles' || asked === 'catalog') setTabState(asked);
   }, []);
   const setTab = (next: Tab) => {
     setTabState(next);
@@ -134,6 +137,7 @@ export default function TenancyAdminPage() {
         {([
           ['clients', 'Clients'],
           ['members', 'Members & Roles'],
+          ['profiles', 'Role Profiles'],
           ['catalog', 'Features & Entities'],
           ...(me?.isTenantAdmin ? [['authentication', 'Authentication'] as [Tab, string]] : []),
           ...(me?.canManageEntityAccess ? [['entity-access', 'Entity Access'] as [Tab, string]] : []),
@@ -154,6 +158,13 @@ export default function TenancyAdminPage() {
         <ClientsTab clients={clients} onChanged={loadClients} onError={setError} canProvision={!!me?.isTenantAdmin} />
       ) : tab === 'members' ? (
         <MembersTab
+          clients={clients}
+          selectedClientId={selectedClientId}
+          onSelectClient={setSelectedClientId}
+          onError={setError}
+        />
+      ) : tab === 'profiles' ? (
+        <RoleProfilesTab
           clients={clients}
           selectedClientId={selectedClientId}
           onSelectClient={setSelectedClientId}
@@ -436,29 +447,6 @@ function MembersTab({
     load(selectedClientId);
   };
 
-  const [newRoleCode, setNewRoleCode] = useState('');
-  const [newRoleName, setNewRoleName] = useState('');
-  const [newRolePerms, setNewRolePerms] = useState<string[]>([]);
-  const [permCatalog, setPermCatalog] = useState<string[]>([]);
-  useEffect(() => {
-    graphqlClient.query(PERMISSIONS_CATALOG_QUERY, {}).toPromise().then((r) => setPermCatalog(r.data?.permissionsCatalog ?? []));
-  }, []);
-
-  const handleCreateRole = async () => {
-    if (!newRoleCode || !newRoleName) return;
-    const result = await graphqlClient
-      .mutation(CREATE_ROLE_MUTATION, {
-        input: { clientId: selectedClientId, roleCode: newRoleCode.toUpperCase(), roleName: newRoleName, permissionCodes: newRolePerms },
-      })
-      .toPromise();
-    if (result.error || !result.data?.createRole?.success) {
-      onError(result.error?.message ?? result.data?.createRole?.errors?.[0]?.message ?? 'Could not create role');
-      return;
-    }
-    setNewRoleCode(''); setNewRoleName(''); setNewRolePerms([]);
-    load(selectedClientId);
-  };
-
   const memberActions = useRef({ handleRevoke, handleAssign, handleDeactivate, roles });
   memberActions.current = { handleRevoke, handleAssign, handleDeactivate, roles };
   const memberContext = useMemo(() => ({ get: () => memberActions.current }), []);
@@ -483,13 +471,17 @@ function MembersTab({
             <div className="flex gap-2">
               <input placeholder="email@client.com" value={inviteEmail} onChange={(e) => setInviteEmail(e.target.value)} className="flex-1 px-3 py-2 border rounded" />
               <select value={inviteRoleId} onChange={(e) => setInviteRoleId(e.target.value)} className="px-3 py-2 border rounded">
-                <option value="">Role…</option>
-                {roles.map((r) => <option key={r.id} value={r.id}>{r.roleName}</option>)}
+                <option value="">Profile…</option>
+                <RoleOptions roles={roles} />
               </select>
               <button onClick={handleInvite} disabled={!inviteEmail || !inviteRoleId} className="px-4 py-2 bg-blue-600 text-white rounded disabled:bg-gray-300 text-[13px]">
                 Invite
               </button>
             </div>
+            <p className="text-[13px] text-gray-600 mt-2">
+              {roles.find((r) => r.id === inviteRoleId)?.description
+                ?? 'Pick the job profile that fits. Add an add-on or a second profile afterwards with + role…; rights add up. Role Profiles shows what each one may do.'}
+            </p>
           </div>
 
           <div className="bg-white rounded-lg shadow overflow-x-auto mb-6">
@@ -504,40 +496,247 @@ function MembersTab({
             />
           </div>
 
-          <div className="bg-white rounded-lg shadow p-4">
-            <h3 className="font-semibold mb-3">Roles</h3>
-            <ul className="mb-4 space-y-1">
-              {roles.map((r) => (
-                <li key={r.id} className="text-[13px] text-gray-700">
-                  <strong>{r.roleName}</strong>{r.isSystemRole && <span className="text-gray-400"> (system)</span>} — {r.permissionCodes.join(', ') || 'no permissions'}
-                </li>
-              ))}
-            </ul>
-            <div className="border-t pt-4">
-              <h4 className="text-[13px] font-medium mb-2">New custom role for this client</h4>
-              <div className="grid grid-cols-2 gap-2 mb-2">
-                <input placeholder="ROLE_CODE" value={newRoleCode} onChange={(e) => setNewRoleCode(e.target.value)} className="px-3 py-2 border rounded text-[13px]" />
-                <input placeholder="Role name" value={newRoleName} onChange={(e) => setNewRoleName(e.target.value)} className="px-3 py-2 border rounded text-[13px]" />
-              </div>
-              <div className="flex flex-wrap gap-2 mb-2">
-                {permCatalog.map((p) => (
-                  <label key={p} className="text-[11px] flex items-center gap-1">
-                    <input
-                      type="checkbox"
-                      checked={newRolePerms.includes(p)}
-                      onChange={(e) => setNewRolePerms((prev) => (e.target.checked ? [...prev, p] : prev.filter((x) => x !== p)))}
-                    />
-                    {p}
-                  </label>
-                ))}
-              </div>
-              <button onClick={handleCreateRole} disabled={!newRoleCode || !newRoleName} className="px-4 py-2 bg-blue-600 text-white rounded disabled:bg-gray-300 text-[13px]">
-                Create role
-              </button>
-            </div>
-          </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** Roles for a select, grouped as job profiles, add-ons and the client's own roles. Service roles are left out. */
+function RoleOptions({ roles }: { roles: Role[] }) {
+  return (
+    <>
+      {roleGroups(roles).map((group) => (
+        <optgroup key={group.key} label={group.label}>
+          {group.roles.map((r) => <option key={r.id} value={r.id}>{r.roleName}</option>)}
+        </optgroup>
+      ))}
+    </>
+  );
+}
+
+const NEW_ROLE = 'new';
+
+function RoleProfilesTab({
+  clients,
+  selectedClientId,
+  onSelectClient,
+  onError,
+}: {
+  clients: Client[];
+  selectedClientId: string;
+  onSelectClient: (id: string) => void;
+  onError: (e: string | null) => void;
+}) {
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [rights, setRights] = useState<RightLike[]>([]);
+  const [loading, setLoading] = useState(false);
+  // The chosen role is in the URL (?role=), so a link opens it.
+  const [selected, setSelectedState] = useState<string>(() =>
+    typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('role') ?? '');
+  const select = (next: string) => {
+    setSelectedState(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('role', next);
+    window.history.replaceState(null, '', url.toString());
+  };
+
+  const load = async (clientId: string) => {
+    if (!clientId) return;
+    setLoading(true);
+    try {
+      const [rolesResult, rightsResult] = await Promise.all([
+        graphqlClient.query(ROLES_QUERY, { clientId }, { requestPolicy: 'network-only' }).toPromise(),
+        graphqlClient.query(RIGHTS_QUERY, {}).toPromise(),
+      ]);
+      if (rolesResult.error) onError(rolesResult.error.message);
+      if (rightsResult.error) onError(rightsResult.error.message);
+      setRoles(rolesResult.data?.roles ?? []);
+      setRights(rightsResult.data?.rights ?? []);
+    } finally {
+      setLoading(false);
+    }
+  };
+  useEffect(() => { load(selectedClientId); }, [selectedClientId]);
+
+  const groups = useMemo(() => roleGroups(roles, { withService: true }), [roles]);
+  const role = roles.find((r) => r.id === selected) ?? (selected === NEW_ROLE ? null : groups[0]?.roles[0] ?? null);
+  const areas = useMemo(() => rightsByArea(rights), [rights]);
+
+  return (
+    <div>
+      <div className="mb-4">
+        <label className="block text-[13px] font-medium text-gray-700 mb-1">Client</label>
+        <select value={selectedClientId} onChange={(e) => onSelectClient(e.target.value)} className="px-3 py-2 border rounded">
+          {clients.map((c) => <option key={c.id} value={c.id}>{c.clientName}</option>)}
+        </select>
+      </div>
+      {loading ? (
+        <div className="text-gray-500">Loading…</div>
+      ) : (
+        <div className="flex gap-4 items-start">
+          <nav className="w-64 shrink-0 bg-white rounded-lg shadow p-2" aria-label="Roles">
+            {groups.map((group) => (
+              <div key={group.key} className="mb-2">
+                <div className="px-2 py-1 text-[12px] font-semibold uppercase tracking-wide text-gray-500">{group.label}</div>
+                {group.roles.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => select(r.id)}
+                    className={`block w-full text-left px-2 py-1 rounded text-[13px] ${role?.id === r.id ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-700 hover:bg-gray-50'}`}
+                  >
+                    {r.roleName}
+                  </button>
+                ))}
+              </div>
+            ))}
+            <button
+              type="button"
+              onClick={() => select(NEW_ROLE)}
+              className={`block w-full text-left px-2 py-1 rounded text-[13px] border-t mt-1 pt-2 ${selected === NEW_ROLE ? 'text-blue-700 font-medium' : 'text-blue-600 hover:bg-gray-50'}`}
+            >
+              + New role for this client
+            </button>
+          </nav>
+          <div className="flex-1 min-w-0">
+            {selected === NEW_ROLE ? (
+              <NewRolePanel
+                clientId={selectedClientId}
+                roles={roles}
+                areas={areas}
+                onCreated={() => { select(''); load(selectedClientId); }}
+                onError={onError}
+              />
+            ) : role ? (
+              <RolePanel role={role} areas={areas} />
+            ) : (
+              <div className="text-gray-500 text-[13px]">No roles yet.</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const KIND_LABEL: Record<string, string> = { PROFILE: 'Job profile', ADD_ON: 'Add-on', SERVICE: 'Service account' };
+
+function RolePanel({ role, areas }: { role: Role; areas: { area: string; rights: RightLike[] }[] }) {
+  const held = new Set(role.permissionCodes);
+  const rows = areas.flatMap((a) => a.rights.filter((r) => held.has(r.code)).map((r) => ({ ...r, area: a.area })));
+  return (
+    <div className="bg-white rounded-lg shadow">
+      <div className="p-4 border-b">
+        <div className="flex items-center gap-2">
+          <h3 className="text-[16px] font-semibold">{role.roleName}</h3>
+          <span className="px-2 py-0.5 text-[12px] rounded bg-gray-100 text-gray-700">
+            {role.clientId ? "This client's own role" : KIND_LABEL[role.profileKind] ?? role.profileKind}
+          </span>
+        </div>
+        {role.description && <p className="text-[13px] text-gray-600 mt-1">{role.description}</p>}
+        {role.profileKind === 'SERVICE' && (
+          <p className="text-[13px] text-amber-700 mt-1">For a service account. It is not offered when inviting a person.</p>
+        )}
+      </div>
+      <section>
+        <h4 className="px-4 py-2 text-[13px] font-semibold bg-blue-50 border-l-4 border-blue-600">
+          What it may do ({rows.length} of {areas.reduce((n, a) => n + a.rights.length, 0)} rights)
+        </h4>
+        {rows.length ? (
+          <table className="w-full text-[13px]">
+            <thead>
+              <tr className="text-left text-gray-500 border-b">
+                <th className="px-4 py-2 font-medium">Area</th>
+                <th className="px-4 py-2 font-medium">Right</th>
+                <th className="px-4 py-2 font-medium">Lets a person</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, i) => (
+                <tr key={r.code} className="border-b last:border-0 align-top">
+                  <td className="px-4 py-2 text-gray-600">{i === 0 || rows[i - 1].area !== r.area ? r.area : ''}</td>
+                  <td className="px-4 py-2"><span className="font-medium">{r.label}</span> <code className="text-[12px] text-gray-500">{r.code}</code></td>
+                  <td className="px-4 py-2 text-gray-700">{r.description}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="px-4 py-3 text-[13px] text-gray-500">This role holds no rights.</p>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function NewRolePanel({
+  clientId,
+  roles,
+  areas,
+  onCreated,
+  onError,
+}: {
+  clientId: string;
+  roles: Role[];
+  areas: { area: string; rights: RightLike[] }[];
+  onCreated: () => void;
+  onError: (e: string | null) => void;
+}) {
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const startFrom = (roleId: string) => setPicked(roles.find((r) => r.id === roleId)?.permissionCodes ?? []);
+  const create = async () => {
+    if (!code || !name) return;
+    const result = await graphqlClient
+      .mutation(CREATE_ROLE_MUTATION, { input: { clientId, roleCode: code.toUpperCase(), roleName: name, permissionCodes: picked } })
+      .toPromise();
+    if (result.error || !result.data?.createRole?.success) {
+      onError(result.error?.message ?? result.data?.createRole?.errors?.[0]?.message ?? 'Could not create role');
+      return;
+    }
+    onCreated();
+  };
+  return (
+    <div className="bg-white rounded-lg shadow">
+      <section>
+        <h4 className="px-4 py-2 text-[13px] font-semibold bg-blue-50 border-l-4 border-blue-600">New role for this client</h4>
+        <div className="p-4">
+          <p className="text-[13px] text-gray-600 mb-3">
+            Use a job profile where one fits. Make a role of your own only for a job none of them covers. Its code may not be a shared role&apos;s code.
+          </p>
+          <div className="grid grid-cols-3 gap-2 mb-4">
+            <input placeholder="ROLE_CODE" value={code} onChange={(e) => setCode(e.target.value)} className="px-3 py-2 border rounded text-[13px]" />
+            <input placeholder="Role name" value={name} onChange={(e) => setName(e.target.value)} className="px-3 py-2 border rounded text-[13px]" />
+            <select defaultValue="" onChange={(e) => startFrom(e.target.value)} className="px-3 py-2 border rounded text-[13px]">
+              <option value="">Start from…</option>
+              <RoleOptions roles={roles} />
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3 mb-4">
+            {areas.map((a) => (
+              <fieldset key={a.area}>
+                <legend className="text-[12px] font-semibold uppercase tracking-wide text-gray-500 mb-1">{a.area}</legend>
+                {a.rights.map((r) => (
+                  <label key={r.code} className="flex items-start gap-2 text-[13px] py-0.5" title={r.description ?? undefined}>
+                    <input
+                      type="checkbox"
+                      className="mt-0.5"
+                      checked={picked.includes(r.code)}
+                      onChange={(e) => setPicked((prev) => (e.target.checked ? [...prev, r.code] : prev.filter((x) => x !== r.code)))}
+                    />
+                    <span>{r.label}</span>
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+          </div>
+          <button onClick={create} disabled={!code || !name} className="px-4 py-2 bg-blue-600 text-white rounded disabled:bg-gray-300 text-[13px]">
+            Create role
+          </button>
+        </div>
+      </section>
     </div>
   );
 }
@@ -729,9 +928,9 @@ const MEMBER_COLUMNS: ColDef[] = [
         className="px-2 py-1 border rounded text-[13px]"
       >
         <option value="">+ role…</option>
-        {params.context.get().roles
-          .filter((role: { id: string }) => !params.data.roles.some((current: { id: string }) => current.id === role.id))
-          .map((role: { id: string; roleName: string }) => <option key={role.id} value={role.id}>{role.roleName}</option>)}
+        <RoleOptions
+          roles={params.context.get().roles.filter((role: Role) => !params.data.roles.some((current: { id: string }) => current.id === role.id))}
+        />
       </select>
     ),
   },
