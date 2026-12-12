@@ -72,7 +72,15 @@ export interface CapitalStructure {
   reportedDebt: number | null; reportedDifference: number | null; asOfQuarter: string | null;
 }
 
-export interface RegulatoryTest { key: string; label: string; rule: string; value: number | null; limit: number; direction: 'MIN' | 'MAX'; cushion: number | null; status: Status }
+/** One RIC or BDC test as the compliance engine scored it (bdc-book.ts RegulatoryTest). */
+export interface RegulatoryTest {
+  key: string; ruleId: string; ruleCode: string; label: string; rule: string; statute: string | null;
+  resultId: string | null; scoredAsOf: string | null; scoredAt: string | null; quarterLabel: string | null; quarterId: string | null; behind: boolean;
+  value: number | null; limit: number | null; warning: number | null; direction: 'MIN' | 'MAX'; cushion: number | null; status: Status;
+  engineStatus: string | null;
+  terms: Array<{ side: 'numerator' | 'denominator'; label: string; value: number | null; sign: number; attributeCode: string | null }>;
+  note: string | null;
+}
 
 export interface TaxYear {
   year: string; quarters: number; complete: boolean; taxableIncome: number; capitalGain: number; distributions: number; distributedPct: number | null;
