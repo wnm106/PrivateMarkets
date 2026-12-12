@@ -329,6 +329,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Move a deal to another pipeline stage',
+        steps: [
+          'Click the stage chip beside the deal\'s name (for example Diligence), or the stage dots under the description. The Deal stage panel opens.',
+          'Under Move to, choose the stage. The move takes effect from your As Of date; earlier dates keep their stage. Add a Reason if you like, then choose Move to and the stage name.',
+          'IC approved and later stages are checked against the IC memo. When the memo is not Approved and the votes do not show approval, the stage reads IC not approved and the move needs a reason. You can still go ahead.',
+          'Moving to Closing or Funded books the saved allocation into the funds\' positions, as Confirm allocation does. Moving back to Allocation or earlier, or to Cancelled, takes it back out.',
+          'History lists each stage the deal was at, from and to which dates, who set it, when and why, as known at your Known date. Committee shows whether the committee has approved; right-click it for the memo status and each vote.',
+          'With Known set to a past date, or on a certified allocation, the panel shows the stage and its history but does not move it.',
+        ],
+      },
+      {
         title: 'Certify the allocation',
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
