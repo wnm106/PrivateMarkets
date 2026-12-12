@@ -7,6 +7,7 @@ import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 import { bRow, deriveWith, diffRows, mRow, pRow, ratioRows, sumRows, toDerivation, tRow, usePositionSource, useWorkings, WorkingProvider, wRow } from './working';
 import { formatMoney, runAccounting, saveInterestContract, setAccountingPolicy, today, type AccountingParts, type FacilityTabs, type LotTabs, type PositionParts, type PositionTabs } from '@/lib/accounting';
 import { LOT_TAB_INFO, LOT_TAB_KEYS, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
+import { renameForRate } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, NOT_ON_ADJUSTMENT_FIELDS, POSITION_LEDGER_PARTS, POSITION_TAB_INFO, POSITION_TAB_KEYS, positionParts, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { PositionOverviewTab } from './OverviewViews';
@@ -973,10 +974,13 @@ export function PrincipalAndDiscount({ view, terms, onChanged }: { view: Account
   );
 }
 
+const RATE_IN_NAME = ['CONTRACT_FIXED_RATE', 'CONTRACT_PIK_RATE'];
+
 export function ContractForm({ view, contract, onCancel, onSaved }: { view: AccountingFacilityView; contract: ContractRow | null; onCancel: () => void; onSaved: (message: string) => Promise<void> }) {
   const initial = Object.fromEntries(CONTRACT_FIELDS.map((field) => [field.code, contract ? String((contract as Record<string, unknown>)[field.code] ?? '') : field.code === 'CONTRACT_DAY_COUNT' ? 'ACT_360' : field.code === 'CONTRACT_RATE_TYPE' ? 'FLOATING' : field.code === 'CONTRACT_EFFECTIVE_DATE' ? view.from : '']));
   const [values, setValues] = useState<Record<string, string>>(initial);
-  const [name, setName] = useState(contract?.name || '');
+  // The name the cards show: the contract's label, else its record name.
+  const [name, setName] = useState(String((contract as Record<string, unknown> | null)?.CONTRACT_LABEL ?? '').trim() || contract?.name || '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const fixed = values.CONTRACT_RATE_TYPE === 'FIXED';
@@ -987,8 +991,11 @@ export function ContractForm({ view, contract, onCancel, onSaved }: { view: Acco
     event.preventDefault();
     setBusy(true);
     setError('');
-    const label = name.trim() || values.CONTRACT_LABEL.trim() || `Interest from ${values.CONTRACT_EFFECTIVE_DATE || today()}`;
-    const result = await saveInterestContract({ securityId: view.security.id, contractId: contract?.id || null, name: label, attributes: { ...values, CONTRACT_LABEL: values.CONTRACT_LABEL || label }, asOf: values.CONTRACT_EFFECTIVE_DATE || today() });
+    const given = name.trim() || `Interest from ${values.CONTRACT_EFFECTIVE_DATE || today()}`;
+    // A name that states the rate ("PIK pay 16%") follows a changed rate, so the card reads as the terms do.
+    const label = RATE_IN_NAME.reduce((text, code) => renameForRate(text, initial[code], values[code]), given);
+    const renamed = contract && label !== given;
+    const result = await saveInterestContract({ securityId: view.security.id, contractId: contract?.id || null, name: label, attributes: { ...values, CONTRACT_LABEL: label }, asOf: values.CONTRACT_EFFECTIVE_DATE || today() });
     if (result.error) {
       setBusy(false);
       return setError(result.error);
@@ -998,7 +1005,7 @@ export function ContractForm({ view, contract, onCancel, onSaved }: { view: Acco
     const runs = await Promise.all(books.map((bookId) => runAccounting(bookId, view.basis)));
     const failed = runs.filter((run) => run.error).length;
     setBusy(false);
-    await onSaved(`Saved. ${books.length - failed} of ${books.length} holder ${books.length === 1 ? 'book was' : 'books were'} queued to run; the accruals update when the runs finish.`);
+    await onSaved(`Saved${renamed ? `, renamed "${label}" to match the rate` : ''}. ${books.length - failed} of ${books.length} holder ${books.length === 1 ? 'book was' : 'books were'} queued to run; the accruals update when the runs finish.`);
   }
 
   return (

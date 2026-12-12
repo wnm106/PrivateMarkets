@@ -310,35 +310,94 @@ export async function loadAccountingPosition(
   };
 }
 
-/** A facility across the books that hold it: their roll-forwards, accrual segments, the facility's contracts. */
-export async function loadAccountingFacility(
-  supabase: SupabaseClient,
-  input: { securityId: string; basis?: string | null; from: string; to: string; knowledge?: string | null },
-): Promise<AccountingFacilityView | null> {
-  const knowledge = input.knowledge || new Date().toISOString();
-  const facilities = await loadAccountingFacilities(supabase, input.to, knowledge);
-  const facility = facilities.find((row) => row.securityId === input.securityId);
+/** The facility's holders on the basis asked for (GAAP first when none is), as known at an instant. */
+async function facilityHolders(supabase: SupabaseClient, securityId: string, basisAsked: string | null | undefined, to: string, knowledge: string) {
+  const facilities = await loadAccountingFacilities(supabase, to, knowledge);
+  const facility = facilities.find((row) => row.securityId === securityId);
   if (!facility) return null;
   const bases = [...new Set(facility.holders.map((holder) => holder.basis))].sort((a, b) => Number(b === 'GAAP') - Number(a === 'GAAP') || a.localeCompare(b));
-  const basis = input.basis && bases.includes(input.basis) ? input.basis : bases[0];
-  const holders = facility.holders.filter((holder) => holder.basis === basis);
+  const basis = basisAsked && bases.includes(basisAsked) ? basisAsked : bases[0];
+  return { facility, basis, holders: facility.holders.filter((holder) => holder.basis === basis) };
+}
+
+/** Per-book reads added together: every list is rows that carry their book, so they concatenate. */
+function mergeByBook<T extends object>(parts: T[]): T {
+  if (parts.length === 1) return parts[0];
+  const out: Record<string, unknown> = {};
+  for (const part of parts) {
+    for (const [key, value] of Object.entries(part as Record<string, unknown>)) {
+      if (Array.isArray(value)) out[key] = [...((out[key] as unknown[]) || []), ...value];
+      else if (out[key] == null) out[key] = value;
+    }
+  }
+  return out as T;
+}
+
+/**
+ * A facility as the top bar's Known reads it. Known now (or none) is the live books. An earlier Known
+ * reads each holder's book as known then (its as-known run, worked out by a job like a book's), and the
+ * facility's contracts and values as they were on record then, so a rate changed later is in neither.
+ */
+export async function readAccountingFacility(
+  supabase: SupabaseClient,
+  input: { securityId: string; basis?: string | null; from: string; to: string; knowledge?: string | null },
+): Promise<{ view: AccountingFacilityView | null; known: KnownBooks }> {
+  if (!input.knowledge) return { view: await loadAccountingFacility(supabase, input), known: { status: 'LIVE' } };
+  const found = await facilityHolders(supabase, input.securityId, input.basis, input.to, input.knowledge);
+  if (!found) return { view: null, known: { status: 'LIVE' } };
+  const bookIds = [...new Set(found.holders.map((holder) => holder.bookId))];
+  const each = await Promise.all(bookIds.map((bookId) => knownBooksFor(supabase, bookId, found.basis, input.knowledge)));
+  const pending = each.find((known) => known.status === 'PENDING');
+  if (pending) return { view: null, known: pending };
+  const failed = each.find((known) => known.status === 'FAILED');
+  if (failed) return { view: null, known: failed };
+  // A holder's book the engine did not keep then is left out; with none kept, there is nothing to read.
+  const runs: Record<string, { runId: string; knowledgeAt: string; finishedAt: string }> = {};
+  each.forEach((known, index) => { if (known.status === 'READY') runs[bookIds[index]] = known; });
+  if (!Object.keys(runs).length) return { view: null, known: each.find((known) => known.status === 'NONE') || { status: 'LIVE' } };
+  const ready = Object.values(runs);
+  return {
+    view: await loadAccountingFacility(supabase, { ...input, basis: found.basis, runs }),
+    known: { status: 'READY', runId: ready[0].runId, knowledgeAt: ready[0].knowledgeAt, finishedAt: ready.map((run) => run.finishedAt).sort().slice(-1)[0] },
+  };
+}
+
+/**
+ * A facility across the books that hold it: their roll-forwards, accrual segments, the facility's contracts.
+ * With `runs` (by book), each holder's book is read from its as-known run and books without one are left
+ * out; the contracts and values are read as known at `knowledge` either way.
+ */
+export async function loadAccountingFacility(
+  supabase: SupabaseClient,
+  input: { securityId: string; basis?: string | null; from: string; to: string; knowledge?: string | null; runs?: Record<string, { runId: string; knowledgeAt: string; finishedAt: string }> | null },
+): Promise<AccountingFacilityView | null> {
+  const knowledge = input.knowledge || new Date().toISOString();
+  const found = await facilityHolders(supabase, input.securityId, input.basis, input.to, knowledge);
+  if (!found) return null;
+  const { facility, basis } = found;
+  const runs = input.runs || null;
+  const holders = runs ? found.holders.filter((holder) => runs[holder.bookId]) : found.holders;
   const positionIds = [...new Set(holders.map((holder) => holder.positionId))];
-  const args = { p_basis_code: basis, p_from: input.from, p_to: input.to, p_book_id: null, p_position_ids: positionIds };
   const bookIds = [...new Set(holders.map((holder) => holder.bookId))];
-  const [roll, activity, states, onFile, terms, setup, listings] = await Promise.all([
-    supabase.rpc('accounting_rollforward', args),
-    supabase.rpc('accounting_activity', args),
+  const period = { p_basis_code: basis, p_from: input.from, p_to: input.to };
+  // Live: one read over every holder's position. As known: one read per book, each from its own run.
+  const ledgerReads = (fn: string) => (runs
+    ? bookIds.map((bookId) => supabase.rpc(fn, { ...period, p_book_id: bookId, p_position_ids: holders.filter((holder) => holder.bookId === bookId).map((holder) => holder.positionId), p_run_id: runs[bookId].runId }))
+    : [supabase.rpc(fn, { ...period, p_book_id: null, p_position_ids: positionIds })]);
+  const [rolls, activities, states, onFile, terms, setup, listings] = await Promise.all([
+    Promise.all(ledgerReads('accounting_rollforward')),
+    Promise.all(ledgerReads('accounting_activity')),
     loadEntityStates(supabase, [...positionIds, ...bookIds]),
     onFileFor(supabase, positionIds, input.to, knowledge),
-    loadSecurityTermRecords(supabase, { securityIds: [input.securityId], asOf: input.to }),
+    loadSecurityTermRecords(supabase, { securityIds: [input.securityId], asOf: input.to, knowledge: input.knowledge || null }),
     supabase.rpc('accounting_setup', { p_client_id: null }),
     // Each holder's book's transaction listing, kept to the holders' positions below.
-    Promise.all(bookIds.map((bookId) => supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: input.from, p_to: input.to }))),
+    Promise.all(bookIds.map((bookId) => supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: input.from, p_to: input.to, ...(runs ? { p_run_id: runs[bookId].runId } : {}) }))),
   ]);
-  if (roll.error) throw fail(roll.error);
-  if (activity.error) throw fail(activity.error);
-  const rollforward = roll.data as RollforwardData;
-  const held = activity.data as ActivityData;
+  for (const read of [...rolls, ...activities]) if (read.error) throw fail(read.error);
+  const rollforward = mergeByBook(rolls.map((read) => read.data as RollforwardData));
+  const held = mergeByBook(activities.map((read) => read.data as ActivityData));
+  const asKnown = runs ? Object.values(runs) : [];
   const name = (id: string) => states.find((row) => row.id === id)?.entity_name || states.find((row) => row.id === id)?.entity_code || id;
   const books = new Map(rollforward.books.map((book) => [book.bookId, book]));
   const visible = holders.filter((holder) => books.has(holder.bookId));
@@ -348,6 +407,7 @@ export async function loadAccountingFacility(
     { securities: [input.securityId], books: bookIds }, [basis], input.to, knowledge);
   return {
     security: { id: input.securityId, code: facility.code, name: facility.name },
+    asKnown: asKnown.length ? { knowledgeAt: asKnown[0].knowledgeAt, finishedAt: asKnown.map((run) => run.finishedAt).sort().slice(-1)[0] } : null,
     basis,
     from: input.from,
     to: input.to,
@@ -433,5 +493,5 @@ export async function coversFacility(supabase: SupabaseClient, securityId: strin
 export async function readAccountingFacilityTabs(supabase: SupabaseClient, securityId: string, asOfDate?: string | null, knowledgeDate?: string | null) {
   const period = periodFor(null, null, asOfDate || new Date().toISOString().slice(0, 10));
   if (!period.from || !period.to) return facilityTabs(null);
-  return facilityTabs(await loadAccountingFacility(supabase, { securityId, from: period.from, to: period.to, knowledge: knownOf(knowledgeDate) }));
+  return facilityTabs((await readAccountingFacility(supabase, { securityId, from: period.from, to: period.to, knowledge: knownOf(knowledgeDate) })).view);
 }

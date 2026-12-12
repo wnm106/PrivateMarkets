@@ -1,6 +1,6 @@
 import type { Context } from '../context';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -95,8 +95,10 @@ export const accountingResolvers = {
     accountingFacility: async (_: unknown, args: { securityId: string; basis?: string | null; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
       if (!period.from || !period.to) return null;
-      const view = await loadAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
-      return view ? { view, tabs: facilityTabs(view) } : null;
+      // A past Known reads the holders' books as known then (worked out by a job, like a book's) and the contracts as on record then.
+      const { view, known } = await readAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
+      if (!view && known.status !== 'LIVE') return { view: null, tabs: facilityTabs(null), known };
+      return view ? { view, tabs: facilityTabs(view), known } : null;
     },
     accountingWorkflows: async (_: unknown, args: Dates & { rollFrom?: string | null; rollTo?: string | null }, context: Context) =>
       loadWorkflowsView(context.supabase, todayOf(args), { from: args.rollFrom, to: args.rollTo }),

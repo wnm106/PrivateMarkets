@@ -237,8 +237,10 @@ export function AccountingWorkspace() {
     if (!facilityId) return;
     const result = await loadAccountingFacility(facilityId, basis, from, dates);
     setFacilityView(result.view && result.tabs ? { view: result.view, tabs: result.tabs } : null);
+    setKnown(result.known);
     setDetailError(result.error);
-  }, [facilityId, basis, from, dates]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [facilityId, basis, from, dates, askAgain]);
   useEffect(() => {
     setFacilityView(null);
     setDetailError('');
@@ -779,9 +781,14 @@ export function AccountingWorkspace() {
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
               ) : !facilityView ? (
-                <div className="resp-note">Loading the facility…</div>
+                <div className="resp-note" role="status">{knownNote(known) || 'Loading the facility…'}</div>
               ) : (
+                <>
+                {facilityView.view.asKnown && (
+                  <p className="resp-note acct-known" role="status">The facility as known at <Text name="Known at" value={new Date(facilityView.view.asKnown.knowledgeAt).toLocaleString()} formula="The Known date in the top bar: the contracts, values and each holder's books were read from what was on record then. A change made later, such as a new rate, is not in them." />. Set Known to now to change its terms.</p>
+                )}
                 <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} />
+                </>
               )}
             </>
           ) : !bookId ? (

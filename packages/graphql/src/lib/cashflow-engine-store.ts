@@ -19,13 +19,13 @@ async function attributeIds(supabase: SupabaseClient, codes: string[]): Promise<
   return new Map((data || []).map((row) => [row.attribute_code as string, row.id as string]));
 }
 
-/** Each entity's winning values for these codes, as an attribute map. */
-async function attributesOf(supabase: SupabaseClient, entityIds: string[], ids: Map<string, string>, codes: readonly string[], asOf: string): Promise<Map<string, Record<string, unknown>>> {
+/** Each entity's winning values for these codes, as an attribute map, as known at an instant (now when none). */
+async function attributesOf(supabase: SupabaseClient, entityIds: string[], ids: Map<string, string>, codes: readonly string[], asOf: string, knownAt?: string | null): Promise<Map<string, Record<string, unknown>>> {
   const out = new Map<string, Record<string, unknown>>(entityIds.map((id) => [id, {}]));
   const picked = codes.filter((code) => ids.has(code)).map((code) => ids.get(code) as string);
   if (!entityIds.length || !picked.length) return out;
   const codeOf = new Map([...ids].map(([code, id]) => [id, code]));
-  const knowledge = new Date().toISOString();
+  const knowledge = knownAt || new Date().toISOString();
   for (let index = 0; index < entityIds.length; index += 150) {
     const { data, error } = await supabase.schema('golden_master').rpc('winning_attribute_values', {
       p_entity_ids: entityIds.slice(index, index + 150),
@@ -46,9 +46,9 @@ async function attributesOf(supabase: SupabaseClient, entityIds: string[], ids: 
   return out;
 }
 
-/** Links in force on the date, through the shared reader. */
-async function childLinks(supabase: SupabaseClient, relationshipCode: string, parentIds: string[], asOf: string): Promise<Array<{ parent: string; child: string }>> {
-  const rows = await links(supabase, relationshipCode, 'parent_entity_id', parentIds, asOf, knowledgeInstant(null));
+/** Links in force on the date, as known at an instant (now when none), through the shared reader. */
+async function childLinks(supabase: SupabaseClient, relationshipCode: string, parentIds: string[], asOf: string, knownAt?: string | null): Promise<Array<{ parent: string; child: string }>> {
+  const rows = await links(supabase, relationshipCode, 'parent_entity_id', parentIds, asOf, knownAt || knowledgeInstant(null));
   return rows.map((row) => ({ parent: row.parent_entity_id, child: row.child_entity_id }));
 }
 
@@ -62,27 +62,31 @@ async function recordsOf(supabase: SupabaseClient, ids: string[]): Promise<Array
  * Securities with their interest contracts, and the forward curves, for accruing positions that hang off a
  * security rather than a deal: a fund's book. The same readers and attribute lists as a deal's records, so a
  * position's income is worked from the terms a deal's projection would read.
+ *
+ * `knowledge` reads the terms as they were on record at that instant (the top bar's Known, or an as-known
+ * run's): a rate changed later is not in them. None reads them as known now.
  */
 export async function loadSecurityTermRecords(
   supabase: SupabaseClient,
-  input: { securityIds: string[]; asOf: string },
+  input: { securityIds: string[]; asOf: string; knowledge?: string | null },
 ): Promise<{ securities: Map<string, TermRecord>; contracts: Map<string, TermRecord[]>; curves: Curve[] }> {
   const securityIds = [...new Set(input.securityIds.filter(Boolean))];
+  const known = input.knowledge || null;
   const [contractLinks, curveRows] = await Promise.all([
-    securityIds.length ? childLinks(supabase, 'SECURITY_CONTRACT', securityIds, input.asOf) : Promise.resolve([]),
+    securityIds.length ? childLinks(supabase, 'SECURITY_CONTRACT', securityIds, input.asOf, known) : Promise.resolve([]),
     loadEntitiesOfDomain(supabase, 'FORWARD_CURVE').then((rows) => rows.map((row) => ({ id: row.id, name: row.entity_name || '' }))),
   ]);
-  const rateLinks = curveRows.length ? await childLinks(supabase, 'CURVE_FORWARD_RATE', curveRows.map((row) => row.id), input.asOf) : [];
+  const rateLinks = curveRows.length ? await childLinks(supabase, 'CURVE_FORWARD_RATE', curveRows.map((row) => row.id), input.asOf, known) : [];
   const [contractRows, rateRows] = await Promise.all([
     recordsOf(supabase, contractLinks.map((link) => link.child)),
     recordsOf(supabase, rateLinks.map((link) => link.child)),
   ]);
   const ids = await attributeIds(supabase, [...TERM_ATTRIBUTES.INTEREST_CONTRACT, ...TERM_ATTRIBUTES.SECURITY, ...CURVE_ATTRIBUTES, ...RATE_ATTRIBUTES]);
   const [securityAttrs, contractAttrs, curveAttrs, rateAttrs] = await Promise.all([
-    attributesOf(supabase, securityIds, ids, TERM_ATTRIBUTES.SECURITY, input.asOf),
-    attributesOf(supabase, contractRows.map((row) => row.id), ids, TERM_ATTRIBUTES.INTEREST_CONTRACT, input.asOf),
-    attributesOf(supabase, curveRows.map((row) => row.id), ids, CURVE_ATTRIBUTES, input.asOf),
-    attributesOf(supabase, rateRows.map((row) => row.id), ids, RATE_ATTRIBUTES, input.asOf),
+    attributesOf(supabase, securityIds, ids, TERM_ATTRIBUTES.SECURITY, input.asOf, known),
+    attributesOf(supabase, contractRows.map((row) => row.id), ids, TERM_ATTRIBUTES.INTEREST_CONTRACT, input.asOf, known),
+    attributesOf(supabase, curveRows.map((row) => row.id), ids, CURVE_ATTRIBUTES, input.asOf, known),
+    attributesOf(supabase, rateRows.map((row) => row.id), ids, RATE_ATTRIBUTES, input.asOf, known),
   ]);
   const securities = new Map<string, TermRecord>();
   for (const id of securityIds) {
@@ -108,15 +112,15 @@ export async function loadSecurityTermRecords(
  * the attributes a loan's contracts are read with: a facility's reset frequency and pay days are a
  * contract's.
  */
-export async function loadFacilityContracts(supabase: SupabaseClient, input: { facilityIds: string[]; asOf: string }): Promise<Map<string, TermRecord[]>> {
+export async function loadFacilityContracts(supabase: SupabaseClient, input: { facilityIds: string[]; asOf: string; knowledge?: string | null }): Promise<Map<string, TermRecord[]>> {
   const facilityIds = [...new Set(input.facilityIds.filter(Boolean))];
   const out = new Map<string, TermRecord[]>();
   if (!facilityIds.length) return out;
-  const contractLinks = await childLinks(supabase, 'FACILITY_CONTRACT', facilityIds, input.asOf);
+  const contractLinks = await childLinks(supabase, 'FACILITY_CONTRACT', facilityIds, input.asOf, input.knowledge);
   if (!contractLinks.length) return out;
   const contractRows = await recordsOf(supabase, contractLinks.map((link) => link.child));
   const ids = await attributeIds(supabase, [...TERM_ATTRIBUTES.INTEREST_CONTRACT]);
-  const attrs = await attributesOf(supabase, contractRows.map((row) => row.id), ids, TERM_ATTRIBUTES.INTEREST_CONTRACT, input.asOf);
+  const attrs = await attributesOf(supabase, contractRows.map((row) => row.id), ids, TERM_ATTRIBUTES.INTEREST_CONTRACT, input.asOf, input.knowledge);
   for (const row of contractRows) {
     const parent = contractLinks.find((link) => link.child === row.id)?.parent;
     if (parent) out.set(parent, [...(out.get(parent) || []), { id: row.id, name: row.name, attributes: attrs.get(row.id) || {} }]);
