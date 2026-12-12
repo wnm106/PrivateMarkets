@@ -7,6 +7,7 @@
 import { addMonths, monthKey, monthLabel } from './dates';
 import type { FlowLine, Projection } from './project';
 import type { RateBuild } from './rates';
+import { cashOf, monthFlows, paymentActuals, principalOf, recordedKind, worstStatus, type PaymentActual, type RecordedFlow, type TrueUpStatus } from './actuals';
 
 export interface PositionPart {
   projection: Projection;
@@ -14,6 +15,8 @@ export interface PositionPart {
   share: number;
   /** Which tranche the part is, for the screen. */
   label: string;
+  /** The tranche's id, which recorded cash flows name. */
+  key?: string;
 }
 
 export interface MonthRate {
@@ -51,6 +54,16 @@ export interface ScheduleMonth {
   cumulative: number;
   /** Each part's rate in the month, for how the coupon is worked out. */
   rates: MonthRate[];
+  /** An actual month: the cash flows on file in it, which its principal, cash and PIK lines add up. */
+  recorded: RecordedFlow[];
+  /** Interest and fees due on payments dated in an actual month, what was received for them, and the difference. */
+  expected: number | null;
+  received: number | null;
+  difference: number | null;
+  /** The worst of the month's payments: Settled, Short, Unpaid, Owed back. */
+  status: TrueUpStatus | null;
+  /** The month's payments against what was due, by tranche. */
+  dues: PaymentActual[];
 }
 
 export interface SchedulePayment {
@@ -63,19 +76,74 @@ export interface SchedulePayment {
   projected: boolean;
   /** The position's share of each projected flow paid on the date. */
   lines: Array<FlowLine & { part: string }>;
+  /** A payment due on or before As Of: interest and fees received for it, against total less amortization, by the true-up. */
+  received?: number;
+  difference?: number;
+  status?: TrueUpStatus | null;
+  dues?: PaymentActual[];
 }
 
 export interface Schedule {
   months: ScheduleMonth[];
   payments: SchedulePayment[];
+  /** True when the past months read recorded cash flows rather than the projection. */
+  fromRecords: boolean;
+  /** How many cash flows on file the past months read. */
+  recordedCount: number;
+}
+
+export interface ScheduleInput {
+  start: string;
+  asOfDate: string;
+  funded: boolean;
+  months?: number;
+  /**
+   * Our positions' cash flows on file, read as of As Of and Known. When given, a month before As Of
+   * takes its principal, cash and PIK from them, and its accruals stay the projection's (what was due);
+   * months after are the projection at the balance actually held at the cut.
+   */
+  recorded?: readonly RecordedFlow[];
+  /** The first month to show; earlier months still roll into the balances. */
+  showFrom?: string;
 }
 
 const RECEIPTS = new Set(['INTEREST_CASH', 'COMMITMENT_FEE', 'PRINCIPAL_SCHEDULED', 'PRINCIPAL_PREPAY', 'BALLOON', 'INTEREST_PIK']);
 
 /** Months from the start through the horizon, each month's flows and accruals at the position's share. */
-export function monthlySchedule(parts: PositionPart[], input: { start: string; asOfDate: string; funded: boolean; months?: number }): Schedule {
+export function monthlySchedule(parts: PositionPart[], input: ScheduleInput): Schedule {
   const count = input.months ?? 25;
   const asOfKey = monthKey(input.asOfDate);
+  const fromRecords = Boolean(input.recorded) && input.funded;
+  const keyOf = (part: PositionPart) => part.key || part.label;
+  const partKeys = new Set(parts.map(keyOf));
+  const recorded = fromRecords ? (input.recorded || []).filter((flow) => partKeys.has(flow.partKey) && flow.date <= input.asOfDate) : [];
+  const isActual = (key: string) => input.funded && key < asOfKey;
+  // Forecast months run the projection at the balance actually held at the cut: each part's share is
+  // rescaled so its projected balance there is what the records hold.
+  const forecastShare = new Map<PositionPart, number>();
+  // Drawn on file where the projection has nothing drawn at the cut, so nothing to rescale: it stays drawn.
+  const drawnBeyond = new Map<PositionPart, number>();
+  for (const part of parts) {
+    let projected = 0;
+    for (const flow of part.projection.flows) {
+      if (monthKey(flow.date) >= asOfKey) continue;
+      if (flow.type === 'FUNDING' || flow.type === 'DRAW') projected -= flow.amount;
+      else if (flow.type === 'INTEREST_PIK') projected += flow.amount;
+      else if (flow.type !== 'INTEREST_CASH' && flow.type !== 'COMMITMENT_FEE') projected -= flow.amount;
+    }
+    const own = recorded.filter((flow) => flow.partKey === keyOf(part) && monthKey(flow.date) < asOfKey);
+    const held = own.reduce((sum, flow) => {
+      const kind = recordedKind(flow.type);
+      return sum + (kind === 'DRAW' || kind === 'PIK' ? principalOf(flow) : kind === 'REPAY' ? -principalOf(flow) : 0);
+    }, 0);
+    const scales = fromRecords && own.length > 0 && projected > 0.005;
+    forecastShare.set(part, scales ? Math.max(0, held) / projected : part.share);
+    if (fromRecords && !scales && held > 0.005) drawnBeyond.set(part, held);
+  }
+  const dues = fromRecords
+    ? paymentActuals(parts.map((part) => ({ key: keyOf(part), projection: part.projection, share: part.share })), recorded, { from: input.start, through: input.asOfDate })
+    : [];
+  const drawnToDate = new Map<string, number>();
   const months: ScheduleMonth[] = [];
   let closing = 0;
   let cumulative = 0;
@@ -105,10 +173,25 @@ export function monthlySchedule(parts: PositionPart[], input: { start: string; a
     let pikSum = 0;
     let undrawn = 0;
     const rates: MonthRate[] = [];
+    const actual = isActual(key);
+    const fromFile = actual && fromRecords;
+    let cashFlowOnFile = 0;
+    const inMonth = fromFile ? monthFlows(recorded, key, partKeys) : [];
+    for (const flow of inMonth) {
+      const kind = recordedKind(flow.type);
+      const principal = principalOf(flow);
+      if (kind === 'DRAW') { drawdown += principal; drawnToDate.set(flow.partKey, (drawnToDate.get(flow.partKey) || 0) + principal); }
+      else if (kind === 'REPAY') repayment += principal;
+      else if (kind === 'INTEREST' || kind === 'FEE') paidCash += Math.abs(flow.amount);
+      else if (kind === 'PIK') capitalisedPik += principal;
+      cashFlowOnFile += cashOf(flow);
+    }
+    if (fromFile) payment = inMonth.some((flow) => recordedKind(flow.type) !== 'DRAW');
     for (const part of parts) {
-      const { projection, share } = part;
+      const { projection } = part;
+      const share = actual || !fromRecords ? part.share : (forecastShare.get(part) ?? part.share);
       for (const flow of projection.flows) {
-        if (monthKey(flow.date) !== key) continue;
+        if (fromFile || monthKey(flow.date) !== key) continue;
         const amount = flow.amount * share;
         if (flow.type === 'FUNDING' || flow.type === 'DRAW') drawdown += -amount;
         else if (flow.type === 'INTEREST_CASH' || flow.type === 'COMMITMENT_FEE') { paidCash += amount; payment = true; }
@@ -138,7 +221,10 @@ export function monthlySchedule(parts: PositionPart[], input: { start: string; a
         .filter((flow) => flow.type === 'DRAW' && monthKey(flow.date) <= key)
         .reduce((sum, flow) => sum - flow.amount, 0);
       const ended = key > monthKey(projection.terms.maturityDate);
-      undrawn += ended ? 0 : Math.max(0, projection.terms.commitment - lent) * share;
+      // An actual month: the commitment less what our positions have drawn on file.
+      undrawn += ended ? 0 : fromFile
+        ? Math.max(0, projection.terms.commitment * share - (drawnToDate.get(keyOf(part)) || 0))
+        : Math.max(0, Math.max(0, projection.terms.commitment - lent) * share - (actual ? 0 : drawnBeyond.get(part) || 0));
     }
     repaidToDate += repayment;
     const opening = index === 0 ? null : closing;
@@ -147,9 +233,11 @@ export function monthlySchedule(parts: PositionPart[], input: { start: string; a
     accruedPik += pikInterest - capitalisedPik;
     if (Math.abs(accruedCash) < 0.005) accruedCash = 0;
     if (Math.abs(accruedPik) < 0.005) accruedPik = 0;
-    const cashFlow = -drawdown + paidCash + repayment;
+    const cashFlow = fromFile ? cashFlowOnFile : -drawdown + paidCash + repayment;
     cumulative += cashFlow;
-    const actual = input.funded && key < asOfKey;
+    const due = fromFile ? dues.filter((row) => monthKey(row.payDate) === key) : [];
+    const expected = due.length ? due.reduce((sum, row) => sum + row.expected, 0) : null;
+    const receivedFor = due.length ? due.reduce((sum, row) => sum + row.received, 0) : null;
     const forecastStart = !actual && seenActual && !seenForecast;
     if (actual) seenActual = true;
     if (!actual) seenForecast = true;
@@ -176,7 +264,8 @@ export function monthlySchedule(parts: PositionPart[], input: { start: string; a
       coupon: rateOf(couponSum, (build) => build.allIn),
       cashInterest,
       undrawnFee,
-      accruedCash: payment || accruedCash === 0 ? null : accruedCash,
+      // An actual month keeps what was not received; a forecast payment month pays it all.
+      accruedCash: (payment && !fromFile) || accruedCash === 0 ? null : accruedCash,
       paidCash,
       pikRate: rateOf(pikSum, (build) => build.pik),
       pikInterest,
@@ -187,6 +276,12 @@ export function monthlySchedule(parts: PositionPart[], input: { start: string; a
       cashFlow,
       cumulative,
       rates: fallback,
+      recorded: inMonth,
+      expected,
+      received: receivedFor,
+      difference: expected != null && receivedFor != null ? receivedFor - expected : null,
+      status: worstStatus(due.map((row) => row.status)),
+      dues: due,
     });
   }
 
@@ -209,8 +304,17 @@ export function monthlySchedule(parts: PositionPart[], input: { start: string; a
       byDate.set(flow.date, row);
     }
   }
-  const payments = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
-  return { months, payments };
+  for (const row of byDate.values()) {
+    if (row.projected || !fromRecords) continue;
+    const due = dues.filter((item) => item.payDate === row.date);
+    if (!due.length) continue;
+    const received = due.reduce((sum, item) => sum + item.received, 0);
+    const expected = due.reduce((sum, item) => sum + item.expected, 0);
+    Object.assign(row, { received, difference: received - expected, status: worstStatus(due.map((item) => item.status)), dues: due });
+  }
+  const showFrom = input.showFrom || '';
+  const payments = [...byDate.values()].filter((row) => monthKey(row.date) >= showFrom).sort((a, b) => a.date.localeCompare(b.date));
+  return { months: months.filter((month) => month.key >= showFrom), payments, fromRecords, recordedCount: recorded.length };
 }
 
 /** A fixed coupon shows as spread over a zero index, so index plus spread is always the coupon. */
