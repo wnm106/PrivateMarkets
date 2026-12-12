@@ -16490,6 +16490,35 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .imap-changes { margin: 0; padding-left: 16px; }
 .imap-restore { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .imap-restore input { min-width: 180px; font-size: 13px; padding: 3px 6px; }
+/* Extraction maps on Import maps (ExtractionMapPanel). */
+.xmap-tree-head { margin-top: 10px; border-radius: 0; border-top: 1px solid var(--da-line); }
+.xmap-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 16px 10px; font-size: 13px; }
+.xmap-extract { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; margin: 0 16px; align-items: start; }
+.xmap-paths { min-width: 0; border: 1px solid var(--da-line); border-radius: 6px; }
+.xmap-paths-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; background: var(--accent-light); border-bottom: 1px solid var(--da-line); border-left: 3px solid var(--accent-2); border-radius: 6px 6px 0 0; font-size: 13px; font-weight: 600; }
+.xmap-paths-head select { font-size: 13px; }
+.xmap-path-cols, .xmap-path { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 76px; gap: 0 22px; }
+.xmap-path-cols { padding: 6px 10px; border-bottom: 1px solid var(--da-line); font-size: 12px; font-weight: 600; color: var(--da-muted); }
+.xmap-path-list { max-height: 520px; overflow: auto; }
+.xmap-path-group h5 { position: sticky; top: 0; z-index: 1; margin: 0; padding: 5px 10px; background: #f6f8fa; border-bottom: 1px solid var(--da-line); font-size: 12px; font-weight: 700; color: var(--ink); }
+.xmap-path-group ol { list-style: none; margin: 0; padding: 0; }
+.xmap-path { align-items: center; width: 100%; padding: 6px 10px; border: 0; border-bottom: 1px solid var(--da-line); background: none; text-align: left; font-size: 13px; color: var(--ink); cursor: pointer; }
+.xmap-path:hover, .xmap-path.on { background: var(--accent-light); }
+.xmap-path.on { box-shadow: inset 3px 0 0 var(--accent-2); }
+.xmap-step { position: relative; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.xmap-step + .xmap-step::before { content: '→'; position: absolute; left: -16px; color: var(--da-muted); }
+.xmap-step small { display: block; color: var(--da-muted); font-size: 12px; font-weight: 400; }
+.xmap-step-line { font-weight: 600; }
+.xmap-step-field { color: #1b3a4b; font-weight: 600; }
+.xmap-path .num, .xmap-path-cols .num { text-align: right; white-space: nowrap; }
+.xmap-source { min-width: 0; }
+.xmap-section { margin: 0 0 14px; }
+.xmap-section > h4 { margin: 0 16px 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; background: var(--accent-light); border-left: 3px solid var(--accent-2); border-radius: 4px; }
+.xmap-check { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; white-space: nowrap; }
+.imap-table.xmap-lines col.c-line { width: 32%; } .imap-table.xmap-lines col.c-page { width: 7%; } .imap-table.xmap-lines col.c-field { width: 31%; } .imap-table.xmap-lines col.c-how { width: 18%; } .imap-table.xmap-lines col.c-flip { width: 12%; }
+.imap-table.xmap-tables col.c-title { width: 36%; } .imap-table.xmap-tables col.c-page { width: 8%; } .imap-table.xmap-tables col.c-kind { width: 20%; } .imap-table.xmap-tables col.c-scale { width: 18%; } .imap-table.xmap-tables col.c-skip { width: 18%; }
+.imap-table.xmap-columns col.c-col { width: 22%; } .imap-table.xmap-columns col.c-period { width: 18%; } .imap-table.xmap-columns col.c-basis { width: 16%; } .imap-table.xmap-columns col.c-use { width: 16%; } .imap-table.xmap-columns col.c-why { width: 28%; }
+@media (max-width: 1280px) { .xmap-extract { grid-template-columns: 1fr; } }
 @media (max-width: 1100px) { .imap-shell { grid-template-columns: 1fr; } .imap-tree { position: static; max-height: 320px; } }
 
 /* The load screen's question when a file's column choices differ from its saved map (components/feeds/MapChoice.tsx). */

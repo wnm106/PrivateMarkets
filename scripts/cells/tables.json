@@ -59,6 +59,8 @@
     "docs.templates": "client",
     "entity_instances.entity_external_ids": "client",
     "entity_instances.entity_merges": "client",
+    "entity_instances.extraction_map_versions": "client",
+    "entity_instances.extraction_maps": "client",
     "entity_instances.feed_map_versions": "client",
     "entity_instances.feed_maps": "client",
     "entity_instances.import_instances": "client",

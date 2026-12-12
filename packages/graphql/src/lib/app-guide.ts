@@ -664,7 +664,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'import-maps',
     title: 'Import maps',
     paths: ['/maps'],
-    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why.',
+    summary: 'The saved maps files are read with: where each column goes, how list values are read, the files loaded with each map, and every version of it with who changed it and why. Financial extraction maps show how each borrower\'s financial files are read, from the page to the field.',
     tasks: [
       {
         title: 'Change where a column goes',
@@ -689,10 +689,29 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See which files were read with an earlier version',
         steps: ['Open the Files tab. A file read with an earlier version is marked earlier. Choose the file name to open it on Load data.'],
+      },      {
+        title: 'See how a borrower\'s financial file is read',
+        steps: [
+          'Under Financial extraction maps in the tree, open the borrower and choose the map. A borrower\'s package or data workbook gets one when it is first read, and the next file of the same layout is read with it.',
+          'On the Extraction tab, choose the Statement, then a figure: its page, table, column, line and field are shown in a row, and the file beside it boxes where the figure is printed.',
+        ],
+      },
+      {
+        title: 'Send a line of a borrower\'s file to another field, or leave it out',
+        steps: [
+          'Open the Lines tab. Lines with no field are listed first.',
+          'Under Goes to, pick the field, or Left out on purpose. Tick Flip to reverse the line\'s sign.',
+          'Type why the map is changing and choose Save changes. The next file of this layout is read the new way; files already loaded keep their figures.',
+        ],
+      },
+      {
+        title: 'Skip a table, rescale it, or change how a column is read',
+        steps: ['Open the Periods tab. Under Tables, untick a table to skip it, or pick its Statement or Scale. Under Columns, pick the Basis or what it is Used as.', 'Type why and choose Save changes.'],
       },
     ],
     terms: [
       { term: 'Core column', meaning: 'A column a file must have for the map to be used.' },
+      { term: 'Extraction map', meaning: 'How a borrower\'s financial file of one layout is read: which tables are statements, each column\'s period and basis, and the field each line goes to, with a person\'s overrides.' },
       { term: 'Version', meaning: 'Each change to where a column goes, how it is cleaned up or how its values are read. A version with no person was saved by a load on its own.' },
       { term: 'This file only', meaning: 'A load whose column choices were kept off the saved map.' },
     ],

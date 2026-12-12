@@ -34,6 +34,7 @@ import { extraQualifiers, metricOf, phraseGroup } from './vocabulary';
 import { jaccard, labelsEquivalent, normalizeLabel, tokensOf } from '../statement-template/normalize';
 import { projectStatementBook, statementAttributesFromRegister, type RegisterAttribute } from '../statement-book';
 import { findDate } from '../import-intake/interpret';
+import { compileRules, type ExtractionRules } from './extraction-map';
 
 /* ------------------------------------------------------------ inputs */
 
@@ -83,11 +84,14 @@ export interface ReadOptions extends PeriodOptions {
   register?: RegisterAttribute[];
   /** Words elsewhere in the document that say how figures are scaled. */
   documentScaleText?: string | null;
+  /** A person's overrides from the file's extraction map (extraction-map.ts). They win over the reader's own choices. */
+  rules?: ExtractionRules | null;
 }
 
 /* ------------------------------------------------------------ outputs */
 
-export type MatchHow = 'name' | 'alias' | 'synonym' | 'similar';
+/** How a line found its field. 'map' is a person's choice kept on the file's extraction map. */
+export type MatchHow = 'name' | 'alias' | 'synonym' | 'similar' | 'map';
 
 export interface LineMatch {
   code: string;
@@ -124,6 +128,8 @@ export interface ReadLine {
   unit: LineUnit;
   match: LineMatch | null;
   values: Array<ReadValue | null>;
+  /** The extraction map leaves this line out on purpose: it has no field, and is not reported as missing one. */
+  leftOut?: boolean;
 }
 
 export interface ReadColumn {
@@ -207,7 +213,7 @@ export interface ReadCheck {
 }
 
 export interface StatementReading {
-  tables: Array<{ id: string; name: string; page: number | null; title: string; scale: number; kind: TableKind; lines: number }>;
+  tables: Array<{ id: string; name: string; page: number | null; title: string; scale: number; kind: TableKind; lines: number; skipped?: boolean }>;
   columns: ReadColumn[];
   lines: ReadLine[];
   statements: ReadStatement[];
@@ -729,20 +735,39 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
   const scaleOfTable = new Map<string, number>();
   const unscaledTables: string[] = [];
   const assumedQuarters = new Set<string>();
+  const rules = compileRules(options.rules);
+  // How each column is used, with the map's overrides applied: the statements are built from these.
+  const usesOf = new Map<string, Array<ReadColumn['use']>>();
 
   for (const table of tables) {
+    const tableRule = rules.table(table);
     const periods = columnPeriods(table, options);
     periodsOf.set(table.id, periods);
-    const kind = tableKind(table, index);
+    const kind = tableRule?.kind || tableKind(table, index);
     kindOf.set(table.id, kind);
-    const scaleText = table.scaleText || options.documentScaleText || null;
+    const scaleText = (tableRule?.scaleText ?? null) || table.scaleText || options.documentScaleText || null;
     const scale = scaleOf(scaleText);
     scaleOfTable.set(table.id, scale);
+    if (tableRule?.skip) {
+      // The map leaves the whole table out: nothing on it is read, loaded or checked.
+      periodsOf.set(table.id, []);
+      usesOf.set(table.id, []);
+      tableSummaries.push({ id: table.id, name: table.name, page: table.page, title: table.title, scale, kind, lines: 0, skipped: true });
+      continue;
+    }
     if (!scaleText) unscaledTables.push(table.id);
+    const uses: Array<ReadColumn['use']> = [];
     periods.forEach((period, columnIndex) => {
-      const { use, why } = columnUse(period);
-      columns.push({ tableId: table.id, index: columnIndex, label: table.columns[columnIndex] || '', period, use, why });
+      const label = table.columns[columnIndex] || '';
+      const columnRule = rules.column(table, columnIndex, label);
+      if (columnRule?.basis) period.basis = columnRule.basis;
+      const read = columnUse(period);
+      const use = columnRule?.use || read.use;
+      const why = columnRule?.use && columnRule.use !== read.use ? `Set on the extraction map (the reader would have: ${read.why.charAt(0).toLowerCase()}${read.why.slice(1)})` : read.why;
+      uses.push(use);
+      columns.push({ tableId: table.id, index: columnIndex, label, period, use, why });
     });
+    usesOf.set(table.id, uses);
 
     let count = 0;
     let parent = '';
@@ -758,19 +783,27 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
       // "Less: restricted cash (8,938)" prints a deduction: the line itself is 8,938.
       const deducted = SUBTRACTING.test(splitLineNumber(row.label).rest);
       const unit = lineUnit(clean, figures);
-      const match = matchLine(clean, unit, kind, index);
+      // The map's choice for the line wins: a field, or left out on purpose.
+      const lineRule = rules.line(table, clean);
+      const forced = lineRule?.code ? byCode.get(lineRule.code) : undefined;
+      const match: LineMatch | null = lineRule === undefined
+        ? matchLine(clean, unit, kind, index)
+        : forced
+          ? { code: forced.code, name: forced.name, how: 'map', confidence: 1, derived: forced.derived, alternative: null }
+          : null;
       const values: Array<ReadValue | null> = row.values.map((printed, columnIndex) => {
         const figure = figures[columnIndex];
         if (!printed || !figure) return null;
         let value = figure.value;
         if (value != null) {
+          if (lineRule?.flip) value = -value;
           if (deducted && value < 0) value = -value;
           if (unit === 'percent' && figure.unit === 'percent') value = value / 100;
           else if (unit === 'amount' && figure.unit === 'amount') value = value * scale;
         }
         return { value, printed, box: row.boxes[columnIndex] ?? null, step: stepOf(printed, unit, scale) };
       });
-      lines.push({ tableId: table.id, page: table.page, row: rowIndex, label: row.label, clean, lineNo: row.lineNo, section: row.section, marks: row.marks, labelBox: row.labelBox, unit, match, values });
+      lines.push({ tableId: table.id, page: table.page, row: rowIndex, label: row.label, clean, lineNo: row.lineNo, section: row.section, marks: row.marks, labelBox: row.labelBox, unit, match, values, ...(lineRule && !lineRule.code ? { leftOut: true } : {}) });
       count += 1;
     });
     tableSummaries.push({ id: table.id, name: table.name, page: table.page, title: table.title, scale, kind, lines: count });
@@ -795,7 +828,7 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
     const tableKindHere = kindOf.get(line.tableId) || 'OTHER';
     line.values.forEach((cell, columnIndex) => {
       const period = periods[columnIndex];
-      if (!cell || cell.value == null || !period || columnUse(period).use !== 'statement' || !period.end) return;
+      if (!cell || cell.value == null || !period || (usesOf.get(line.tableId) || [])[columnIndex] !== 'statement' || !period.end) return;
       const end = period.measure === 'POINT' ? quarterEndOf(period.end) : period.end;
       // A flow in a column of balances is not that quarter's flow, unless the column is a statement's period:
       // a period end column, or a dated column of an income or cash flow statement.
@@ -1005,6 +1038,7 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
     const onPages = pages.length ? ` (page${pages.length === 1 ? '' : 's'} ${pages.join(', ')})` : '';
     // A covenant's figure or limit in a package ("Total leverage ratio", "Maximum permitted") is the
     // certificate's to compare, not a statement line the data model lacks.
+    if (group.every((line) => line.leftOut)) continue;
     if (!first.match && (metricOf(first.clean)?.code || /^(maximum|minimum)\s+(permitted|required)\b|\bheadroom\b|\bcushion\b/i.test(first.clean))) continue;
     if (!first.match) {
       findings.push({

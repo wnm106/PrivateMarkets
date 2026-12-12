@@ -63,6 +63,22 @@ Nothing is taken out of the load or changed. A file that only repeats the quarte
 
 **The borrower.** Before the borrower is known, the names the document repeats (its cover, running heads and captions) are offered for the issuer search. A cover that sets a name in spaced-out letters ("C O R M O R A N T  S U P P L Y") is read as the name. A file whose pages never name the borrower, as most spreadsheets do not, is searched by the name its file name gives ("Cormorant_Supply_3Q26_Financial_Data.xlsx" is Cormorant Supply). A workbook is read sheet by sheet from the stored file, not only the sheet the upload mapped.
 
+## Extraction maps
+
+Every package or data workbook is read through an extraction map (`extraction-map.ts`, stored in `entity_instances.extraction_maps`, migration `20270190100000_financial_extraction_maps.sql`). The reader above still makes every choice; the map keeps them, so a person can see how a file is read and change it once for every later file of the layout.
+
+| Part | What it is |
+|---|---|
+| Fingerprint | The layout: each table's title and each line's label with dates and figures taken out (`shapeText`). Next quarter's file of the same layout has the same fingerprint |
+| Rules | A person's overrides, applied before the reader's own choices: a table skipped, read as another statement or at another scale; a column (known by its place in its table) read as another basis or used otherwise; a line sent to another field, left out on purpose, or its sign flipped |
+| Last reading | The map as it was last applied to a file: tables, columns, lines (field, how matched, confidence, overridden) and each loaded figure's path from its page and box to its field and statement. The Import maps page draws it without reading the file again |
+
+**Choosing the map.** `read_financial_package` takes the map named (`extractionMap`), or the most alike layout at 60% of keys shared or more (`SAME_LAYOUT`), the borrower's own maps first when they are as alike. Once the borrower is known, a layout no map reads gets a map of its own with no overrides, named for the borrower and the file. The file is stamped with the map and version that read it (`import_instances.extraction_map_id`, `extraction_map_version`). A line a map sends to a field matches by `map`; a line it leaves out is not reported as missing a field.
+
+**Versions.** A change to the rules, the name or the fingerprint is a new version with who and why, written by trigger (`extraction_map_versions`), as feed maps are. Restoring writes an older version back as a new one.
+
+**The page.** Import maps (`/maps`), under Financial extraction maps, by borrower. Tabs: Extraction (each figure's path: page, table, column, line, field, value, with the file beside it boxing where it is printed), Lines, Periods, Files, History. The tabs are built by `extraction-map-tabs.ts`, which `get_extraction_map` also returns.
+
 ## The table the import loads
 
 `load-table.ts` turns the statements into one table, "Statements by period", kept on the stored file beside "Lines in the file":

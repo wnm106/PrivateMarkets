@@ -19,6 +19,9 @@ import { extractPdfFragments } from '@tapestrai/graphql/src/lib/import-intake';
 import {
   LINES_TABLE_ID,
   compareWithFile,
+  figurePaths,
+  fingerprintOf,
+  mapReading,
   LOAD_TABLE_ID,
   hasPeriodHeadings,
   labelMatcher,
@@ -51,6 +54,7 @@ import { assertLocalSupabase, localSupabase } from './feed-loader';
 import { importFileBytes, importRows, STORED_FILE_COLUMNS, type StoredFileRow } from './import-file-store';
 import { selectImportTable } from './import-instances';
 import { parseWorkbook } from './parse-table';
+import { chooseExtractionMap, createExtractionMap, stampExtractionRead } from './extraction-maps';
 import type { ColumnHint } from './suggest';
 
 /** Tables this reader adds to a stored file. They are replaced, never read back as the file's own. */
@@ -167,6 +171,25 @@ export interface PackageInput {
   /** The borrower's statements on file, so each quarter loads onto its own record. */
   statements: StatementOnFile[];
   periodEnd?: string | null;
+  /** The extraction map to read with: its id or code, 'new' for a map of its own, or left out for the best match. */
+  extractionMap?: string | null;
+  /** Who is reading, for a new map's first version. */
+  actorId?: string | null;
+}
+
+/** How many figure paths a map keeps for the page to draw. */
+const PATHS_KEPT = 600;
+
+const fileKindOf = (fileName: string) => (isWorkbook(fileName) || /\.csv$/i.test(fileName) ? 'DATA_WORKBOOK' : 'PACKAGE') as 'DATA_WORKBOOK' | 'PACKAGE';
+
+/** A new map's name: the borrower and what the file is. */
+function mapNameFor(issuerName: string | null, fileName: string, kind: 'DATA_WORKBOOK' | 'PACKAGE'): string {
+  const borrowerWords = new Set((issuerName || '').toLowerCase().split(/\W+/).filter(Boolean));
+  const stem = fileName.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ').replace(/\b(19|20)\d{2}\b|\b[1-4]q\d{2}\b|\bq[1-4]\s*\d{2,4}\b/gi, '').replace(/\s+/g, ' ').trim();
+  const kept = stem.split(' ').filter((word) => !borrowerWords.has(word.toLowerCase())).join(' ').trim();
+  const what = kind === 'DATA_WORKBOOK' ? 'data workbook' : 'financial package';
+  if (issuerName) return `${issuerName} · ${what}${kept && !/^(financial )?(package|statements?|financials?)$/i.test(kept) ? ` (${kept.slice(0, 60)})` : ''}`;
+  return `${what}${stem ? ` (${stem.slice(0, 60)})` : ''}`;
 }
 
 export interface OpenItem {
@@ -231,7 +254,16 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
   const file = await readStoredFile(id, clientId, db);
   const statementTables = file.tables.filter((table) => hasPeriodHeadings(table));
   const documentScaleText = file.lines.map((line) => scaleTextOf(line.text)).find(Boolean) || null;
-  const read = readStatements(statementTables, input.catalog, { register: input.register, periodEnd: input.periodEnd || null, documentScaleText });
+  // The file's extraction map: the one named, or the most alike layout (the borrower's own first). A layout
+  // no map reads gets a map of its own once the borrower is known, made from the reader's own reading.
+  const fingerprint = fingerprintOf(statementTables);
+  const fileKind = fileKindOf(file.fileName);
+  const wantNew = input.extractionMap === 'new';
+  const choice = statementTables.length
+    ? await chooseExtractionMap(db, clientId, { fingerprint, issuerId: input.issuer?.id ?? null, mapId: wantNew ? null : input.extractionMap || null, fileKind })
+    : { chosen: null, similarity: 0, alternatives: [] };
+  const map = wantNew ? null : choice.chosen;
+  const read = readStatements(statementTables, input.catalog, { register: input.register, periodEnd: input.periodEnd || null, documentScaleText, rules: map?.rules });
   // Once the borrower is known, each figure is set against what its statements hold, for the person who
   // approves the load. Every figure is loaded either way.
   const compared = input.issuer ? compareWithFile(read, input.statements, input.catalog) : null;
@@ -259,6 +291,20 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
   }
   const lines = linesTable(reading, file.pages);
   const statementsRead = reading.statements.filter((statement) => loadedCount(statement) > 0);
+
+  // The map as this read applied it, kept on the map for the Import maps page, and stamped on the file.
+  const fieldNames = new Map(input.catalog.map((line) => [line.code, line.name]));
+  const view = { ...mapReading(read, statementTables, map?.rules), fileName: file.fileName, instanceId: id, readAt: new Date().toISOString(), pages: file.pages, paths: figurePaths(read, statementTables, fieldNames).slice(0, PATHS_KEPT) };
+  let extraction: { id: string; mapCode: string; name: string; version: number; created: boolean; similarity: number } | null = map
+    ? { id: map.id, mapCode: map.mapCode, name: map.name, version: map.version, created: false, similarity: choice.similarity }
+    : null;
+  if (input.issuer && statementTables.length) {
+    if (!extraction) {
+      const made = await createExtractionMap(clientId, { name: mapNameFor(input.issuer.name, file.fileName, fileKind), issuerId: input.issuer.id, fileKind, fingerprint, reading: view }, { actorId: input.actorId ?? null }, db);
+      extraction = { id: made.id, mapCode: made.mapCode, name: mapNameFor(input.issuer.name, file.fileName, fileKind), version: made.version, created: true, similarity: 1 };
+    }
+    extraction.version = await stampExtractionRead(db, clientId, { instanceId: id, mapId: extraction.id, reading: view });
+  }
 
   // Once the borrower is known the table is always replaced, so a table read before the borrower was settled
   // can never load quarters onto new statements.
@@ -338,6 +384,10 @@ export async function readFinancialPackage(id: string, clientId: string, input: 
       .filter((finding) => finding.kind === 'not_in_model' && finding.label)
       .map((finding) => ({ label: finding.label!, figures: finding.figures || [], pages: [...new Set(finding.where.map((place) => place.page).filter((page) => page != null))] })),
     entries: openItems(reading),
+    // The extraction map that read the file, and how it read it. Null before the borrower is known when no map matched.
+    extractionMap: extraction
+      ? { ...extraction, overrides: view.counts.overrides, counts: view.counts, alternatives: choice.alternatives.filter((one) => one.id !== extraction!.id) }
+      : { id: null, created: false, counts: view.counts, alternatives: choice.alternatives, note: 'No map reads this layout yet. One is made from this reading once the borrower is known.' },
   };
 }
 

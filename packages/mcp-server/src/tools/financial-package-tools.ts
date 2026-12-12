@@ -24,6 +24,8 @@ import { checkCovenants, definitionOf, definitionWords } from '@tapestrai/graphq
 import { toAttributeCode } from '@tapestrai/graphql/src/lib/statement-template';
 import { selectedIds } from '@tapestrai/graphql/src/lib/workflow-filters';
 import { findCertificate, readFinancialPackage } from '../feeds/financial-package';
+import { getExtractionMap, listExtractionMaps } from '../feeds/extraction-maps';
+import { EXTRACTION_MAP_TABS, extractionMapTabs, type ExtractionMapTab } from '../feeds/extraction-map-tabs';
 import { requireLoadWrite, sessionClientId } from '../feeds/session-client';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
@@ -61,7 +63,7 @@ const readPackage: ToolDefinition = {
   name: 'read_financial_package',
   effect: 'stage',
   description:
-    "Read a stored borrower package (financial statements in any layout: a PDF, a spreadsheet, a CSV, a file an outside reader parsed) into statements by quarter, and keep them on the file as the table 'Statements by period' for the standard import to map and load. Lines down the side or periods across the top, quarters, balances, year to date, last twelve months, budget, forecast and variance columns are all read; budget and forecast quarters become statements of their own. Each line is matched to a statement field by name, stored alias, a finance synonym, or nearly the same words. Returns the statements read, the lines the data model has no field for (fieldProposals), the lines the borrower named differently (aliasProposals), the file's own totals checked against the platform's formulas and its quarters, and open items. Pass issuerId once the borrower is known, so each quarter loads onto the borrower's own statement; without it the borrower's name is taken from the document (or, when its pages never name one, the file name) for the issuer search. With issuerId the quarters are also set against the statements on file, for the person who approves the load: which figures match (loaded all the same, so each is received again and its received date refreshed), which are the stored figure rounded (rounded, and a 'rounded_on_file' finding: loading puts the rounded figure in the exact one's place), which restate it (restatements, and a 'restated' finding), which are new, and which quarters the file dates differently from the statement on file. Every figure is loaded as provided. Nothing is loaded by this call.",
+    "Read a stored borrower package (financial statements in any layout: a PDF, a spreadsheet, a CSV, a file an outside reader parsed) into statements by quarter, and keep them on the file as the table 'Statements by period' for the standard import to map and load. Lines down the side or periods across the top, quarters, balances, year to date, last twelve months, budget, forecast and variance columns are all read; budget and forecast quarters become statements of their own. Each line is matched to a statement field by name, stored alias, a finance synonym, or nearly the same words. Returns the statements read, the lines the data model has no field for (fieldProposals), the lines the borrower named differently (aliasProposals), the file's own totals checked against the platform's formulas and its quarters, and open items. Every file is read through an extraction map, the stored record of how a layout is read with a person's overrides (a table skipped or rescaled, a column's basis or use, a line sent to another field or left out): the map whose layout matches best, the borrower's own first, or the one named. Once the borrower is known, a layout no map reads gets a map of its own, and the file is stamped with the map and version that read it; extractionMap in the result says which, how alike the layout was, and the other maps that could read it. Pass issuerId once the borrower is known, so each quarter loads onto the borrower's own statement; without it the borrower's name is taken from the document (or, when its pages never name one, the file name) for the issuer search. With issuerId the quarters are also set against the statements on file, for the person who approves the load: which figures match (loaded all the same, so each is received again and its received date refreshed), which are the stored figure rounded (rounded, and a 'rounded_on_file' finding: loading puts the rounded figure in the exact one's place), which restate it (restatements, and a 'restated' finding), which are new, and which quarters the file dates differently from the statement on file. Every figure is loaded as provided. Nothing is loaded by this call.",
   category: 'import',
   inputSchema: {
     type: 'object',
@@ -69,14 +71,16 @@ const readPackage: ToolDefinition = {
       instanceId: { type: 'string', description: 'The stored file.' },
       issuerId: { description: 'The borrower record id, or the Select records result. Leave out before the borrower is known.' },
       periodEnd: { type: 'string', description: 'The quarter the package reports, YYYY-MM-DD. Leave out for the latest it holds.' },
+      extractionMap: { type: 'string', description: "The extraction map to read the file with: its id or code from extractionMap.alternatives, or 'new' for a map of its own. Leave out to use the map whose layout matches best, the borrower's own first." },
     },
     required: ['instanceId'],
   },
   execute: async (args, supabase) => {
     const clientId = await requireLoadWrite(supabase);
-    const [{ catalog, register }, issuer] = await Promise.all([statementCatalog(supabase), issuerOf(supabase, firstId(args.issuerId))]);
+    const [{ catalog, register }, issuer, who] = await Promise.all([statementCatalog(supabase), issuerOf(supabase, firstId(args.issuerId)), supabase.auth.getUser().catch(() => null)]);
     const statements = issuer ? await issuerStatements(supabase, issuer.id) : [];
-    return readFinancialPackage(String(args.instanceId), clientId, { catalog, register, issuer, statements, periodEnd: periodOf(args.periodEnd) });
+    const extractionMap = args.extractionMap ? String(args.extractionMap) : null;
+    return readFinancialPackage(String(args.instanceId), clientId, { catalog, register, issuer, statements, periodEnd: periodOf(args.periodEnd), extractionMap, actorId: who?.data?.user?.id ?? null });
   },
 };
 
@@ -213,7 +217,36 @@ const addAlias: ToolDefinition = {
   },
 };
 
+const getExtractionMapTool: ToolDefinition = {
+  name: 'get_extraction_map',
+  effect: 'read',
+  description:
+    "The extraction maps borrower financial files are read with, as the Import maps page (/maps, Financial extraction maps) shows them. With no mapCode: every map of this client, by borrower, with its version, overrides, files read and how its last file read (lines placed, left out, with no field). With a mapCode: the map's tabs, built the way the page builds them: extraction (each figure's path from its page and table, column, line and field to the borrower's statement), lines (each line's field and how it matched, the lines with no field, the person's overrides), periods (each table's statement and scale, each column's period, basis and use), files (each file read with it and the version) and history (each version, who, why, what changed). Use it to answer why a line went to a field, why a figure did not load, or who changed how a borrower's package is read. Name tabs to return only those.",
+  category: 'import',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      mapCode: { type: 'string', description: 'The map, from the list this tool returns with no mapCode, or extractionMap.mapCode from read_financial_package.' },
+      tabs: { type: 'array', items: { type: 'string', enum: [...EXTRACTION_MAP_TABS] }, description: 'Only these tabs. Leave out for all five.' },
+    },
+  },
+  execute: async (args, supabase) => {
+    const clientId = await sessionClientId(supabase);
+    if (!args.mapCode) return { maps: await listExtractionMaps(clientId), page: '/maps' };
+    const map = await getExtractionMap(clientId, String(args.mapCode));
+    if (!map) return { error: `Extraction map ${args.mapCode} was not found for this client.` };
+    const tabs = extractionMapTabs(map);
+    const wanted = Array.isArray(args.tabs) && args.tabs.length ? (args.tabs as string[]).filter((key): key is ExtractionMapTab => (EXTRACTION_MAP_TABS as readonly string[]).includes(key)) : [...EXTRACTION_MAP_TABS];
+    return {
+      map: { mapCode: map.mapCode, name: map.name, borrower: map.issuer, kind: map.fileKind, version: map.version, overrides: map.overrides },
+      page: `/maps?map=${encodeURIComponent(map.mapCode)}`,
+      tabs: Object.fromEntries(wanted.map((key) => [key, tabs[key]])),
+    };
+  },
+};
+
 export function registerFinancialPackageTools(registry: ToolRegistry): void {
+  registry.registerTool(getExtractionMapTool);
   registry.registerTool(readPackage);
   registry.registerTool(readCertificate);
   registry.registerTool(addAlias);
