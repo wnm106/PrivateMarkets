@@ -29,6 +29,8 @@ import type { CloseOrderRead } from '../fund-accounting/close-order';
 import type { ConsolidationRead } from '../fund-accounting/consolidation';
 import type { BookHolding } from './book-tree';
 import type { GlFeedRead } from './gl-feed';
+import { navStatementFromReview, type NavStatementRead } from './nav-statement';
+import { loadFundRec } from '../fund-rec-store';
 import { accountingTabs, facilityIdsOf, type AccountingBookSummary, type AccountingBookView, type BorrowingsRead, type RestatedRead, type TransactionsData } from './tabs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -234,10 +236,27 @@ export async function readAccountingTabs(supabase: SupabaseClient, bookId: strin
   const known = await knownBooksFor(supabase, bookId, basis, knownOf(knowledgeDate));
   if (known.status === 'PENDING') return accountingTabs(null, { pending: known.knowledgeAt });
   if (known.status === 'NONE' || known.status === 'FAILED') return accountingTabs(null, { unavailable: { at: known.knowledgeAt, reason: known.reason } });
-  const view = await loadAccountingBook(supabase, bookId, basis, period.from, period.to, known.status === 'READY' ? known.runId : null);
+  const asOf = asOfDate || new Date().toISOString().slice(0, 10);
+  const [view, navStatement] = await Promise.all([
+    loadAccountingBook(supabase, bookId, basis, period.from, period.to, known.status === 'READY' ? known.runId : null),
+    loadBookNavStatement(supabase, bookId, asOf, knowledgeDate),
+  ]);
   const family = await knownFamilyFor(supabase, view, basis, knownOf(knowledgeDate));
   if (family?.status === 'PENDING') return accountingTabs(null, { pending: family.knowledgeAt });
-  return accountingTabs(view);
+  return accountingTabs({ ...view, navStatement });
+}
+
+/**
+ * The fund's full NAV statement for a book, read the way the Reconciliation page reads it (loadFundRec):
+ * the close period the As Of falls in, at Known. A book is its fund. A fund with no close calendar,
+ * or a read that fails, gives the reason instead.
+ */
+export async function loadBookNavStatement(supabase: SupabaseClient, bookId: string, asOfDate: string, knowledgeDate?: string | null): Promise<NavStatementRead> {
+  try {
+    return navStatementFromReview(await loadFundRec(supabase, bookId, null, asOfDate, knowledgeDate || null));
+  } catch (error) {
+    return { status: 'UNAVAILABLE', reason: error instanceof Error ? error.message : 'The NAV statement could not be read.' };
+  }
 }
 
 /** The caller's client's chart, posting rules and policies (accounting_setup). */

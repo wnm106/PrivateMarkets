@@ -8,7 +8,7 @@ import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type 
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -115,6 +115,8 @@ export const accountingResolvers = {
       if (family?.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: family.knowledgeAt }), known: family };
       return { view, tabs: accountingTabs(view), known };
     },
+    accountingNavStatement: async (_: unknown, args: { bookId: string } & Dates, context: Context) =>
+      loadBookNavStatement(context.supabase, args.bookId, todayOf(args), knownOf(args)),
     accountingPosition: async (_: unknown, args: { bookId: string; positionId: string; basis: string; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
       if (!period.from || !period.to) return null;

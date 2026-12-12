@@ -5028,6 +5028,8 @@ type Query {
   accountingGlBatch(batchId: ID!): JSON!
   """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
   accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The fund's full NAV statement for a book on Accounting: the Reconciliation page's NAV statement for the close period the As Of falls in, the administrator's figure against ours line by line. A book is its fund."""
+  accountingNavStatement(bookId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
   accountingPosition(bookId: ID!, positionId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The facilities (securities) the Accounting engine's positions hang off, each with its holders by book and basis, narrowed by the caller's view scope."""
