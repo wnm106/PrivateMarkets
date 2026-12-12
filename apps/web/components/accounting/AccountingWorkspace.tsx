@@ -3,7 +3,8 @@
 import { bookTree, type BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePageScroll } from './page-scroll';
 import {
   formatMoney,
   loadAccountingBook,
@@ -112,6 +113,8 @@ function monthStart(date: string) {
 export function AccountingWorkspace() {
   const pathname = usePathname() || '/accounting';
   const searchParams = useSearchParams();
+  const detailPane = useRef<HTMLDivElement>(null);
+  usePageScroll(detailPane);
   const [books, setBooks] = useState<AccountingBookSummary[]>([]);
   // Books the view scope leaves out of the tree: a link to one still opens it.
   const [outsideBooks, setOutsideBooks] = useState<AccountingBookSummary[]>([]);
@@ -636,6 +639,8 @@ export function AccountingWorkspace() {
           <span className="crumb-current">Accounting</span>
         )}
       </div>
+      {/* The ribbon stays in view while the page scrolls; the open item's tab menu pins under it (page-scroll.ts). */}
+      <div className="da-stick">
       <div className="page-header">
         <div className="page-title-block">
           <div style={{ width: '4px', height: '48px', background: 'var(--accent)' }}></div>
@@ -645,6 +650,7 @@ export function AccountingWorkspace() {
           </div>
         </div>
         <button type="button" className="btn" onClick={() => setSettingUp(true)}>Set up a book</button>
+      </div>
       </div>
 
       {listError && <div role="alert" className="resp-note resp-error">{listError}</div>}
@@ -765,7 +771,7 @@ export function AccountingWorkspace() {
           </ul>
         </div>
 
-        <div className="resp-pane resp-detail" aria-live="polite">
+        <div ref={detailPane} className="resp-pane resp-detail" aria-live="polite">
           {workflow ? (
             <>
               {detailError ? (
