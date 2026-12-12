@@ -18,6 +18,7 @@ import { DealView, PortfolioTab, type DealLayout } from './components/PortfolioT
 import { FundsTab, VehicleView, type FundsFilter } from './components/FundsTab';
 import { InvestorsTab } from './components/InvestorsTab';
 import { ExploreTab } from './components/ExploreTab';
+import { emptyPick } from './lib/pick-tree';
 import { DEFAULT_SPEC, isDefaultSpec, queryKey, specRequest, STANDARD_PERIODS, type AdhocSpec } from './lib/adhoc';
 
 const PERIOD_SHORT: Record<string, string> = { ITD: 'Inception', LTM: 'LTM', YTD: 'YTD', QTD: 'QTD' };
@@ -105,7 +106,7 @@ function Performance() {
   // Figures follow the view: a changed selection is measured shortly after the last change.
   useEffect(() => {
     if (queryKey(spec) === queryKey(applied)) { if (spec !== applied) setApplied(spec); return; }
-    const timer = setTimeout(() => { if (spec.periods.length + spec.custom.length > 0) void measure(spec); }, 500);
+    const timer = setTimeout(() => { if (spec.periods.length + spec.custom.length > 0 && !emptyPick(spec)) void measure(spec); }, 500);
     return () => clearTimeout(timer);
   }, [spec]);
   // A new As Of or Knowledge date measures the applied selection again.

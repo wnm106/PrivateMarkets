@@ -132,9 +132,23 @@ export const PERF_CSS = `
 .performance .x-builder { display: flex; flex-direction: column; gap: 10px; }
 .performance .x-pick { display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font-size: 13px; }
 .performance .x-pick legend { padding: 0 4px; font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
-.performance .x-dd summary { cursor: pointer; color: var(--ink-2); }
-.performance .x-ddlist { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin-top: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 6px; }
-.performance .x-ddlist label, .performance .x-checks label { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+.performance .x-checks label { display: flex; align-items: flex-start; gap: 6px; overflow-wrap: anywhere; }
+/* the Funds, Deals and Sectors drop-downs: they open on the whole tree, with search and select all */
+.performance .x-tp { position: relative; }
+.performance .x-tp-btn { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font: inherit; font-size: 13px; color: inherit; text-align: left; cursor: pointer; }
+.performance .x-tp-btn[aria-expanded="true"] { border-color: var(--accent); }
+.performance .x-tp-panel { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; width: max(100%, 380px); display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 24px rgba(15, 23, 42, .16); }
+.performance .x-tp-search { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: inherit; }
+.performance .x-tp-acts { display: flex; align-items: baseline; gap: 14px; font-size: 13px; }
+.performance .x-tp-acts .acct-muted { margin-left: auto; font-size: 12px; }
+.performance .x-tree, .performance .x-tree ul { list-style: none; margin: 0; padding: 0; }
+.performance .x-tree { max-height: 360px; overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
+.performance .x-tree ul { padding-left: 20px; }
+.performance .x-tree-row { display: flex; align-items: flex-start; gap: 2px; padding: 2px 0; }
+.performance .x-tree-row label { display: flex; flex: 1; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.performance .x-tree-row.is-head label { font-weight: 600; }
+.performance .x-tree-caret { flex: 0 0 18px; width: 18px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--ink-2); cursor: pointer; }
+.performance .x-tree-count { margin-left: auto; padding-left: 8px; font-size: 12px; font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .performance .x-checks { display: flex; flex-direction: column; gap: 4px; }
 .performance .x-checks-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
 .performance .x-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }

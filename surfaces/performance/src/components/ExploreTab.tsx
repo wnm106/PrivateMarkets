@@ -3,10 +3,12 @@
 import { useMemo, useState } from 'react';
 import type { Book } from '../lib/data';
 import { fmtDay } from '../lib/format';
-import { adhocRows, GROUP_BY, isDefaultSpec, MEASURES, STANDARD_PERIODS, type AdhocSpec, type CustomPeriod, type Mode, type Pick } from '../lib/adhoc';
+import { adhocRows, GROUP_BY, isDefaultSpec, MEASURES, STANDARD_PERIODS, type AdhocSpec, type CustomPeriod } from '../lib/adhoc';
+import { dealTree, emptyPick, fundTree, sectorTree } from '../lib/pick-tree';
 import { Empty, ErrorPanel, Loading, RecordLink, Spinner } from './common';
 import { Metric } from './cells';
 import { Section } from './ui';
+import { TreePicker } from './TreePicker';
 
 const PATH: Partial<Record<AdhocSpec['groupBy'], (id: string) => string>> = {
   FAMILY: (id) => `/funds/${id}/overview`,
@@ -14,41 +16,6 @@ const PATH: Partial<Record<AdhocSpec['groupBy'], (id: string) => string>> = {
   DEAL: (id) => `/deals/${id}`,
   POSITION: (id) => `/positions/${id}`,
 };
-
-function Picker({ label, pick, options, onChange }: { label: string; pick: Pick; options: Array<{ value: string; label: string }>; onChange: (pick: Pick) => void }) {
-  const chosen = new Set(pick.values);
-  const name = (value: string) => options.find((o) => o.value === value)?.label || value;
-  return (
-    <fieldset className="x-pick">
-      <legend>{label}</legend>
-      <select aria-label={`${label}: which to measure`} value={pick.mode} onChange={(e) => onChange({ ...pick, mode: e.target.value as Mode })}>
-        <option value="all">All {label.toLowerCase()}</option>
-        <option value="only">Only these</option>
-        <option value="except">All except these</option>
-      </select>
-      {pick.mode !== 'all' && (
-        <>
-          <details className="x-dd">
-            <summary>{pick.values.length ? `${pick.values.length} chosen` : `Choose ${label.toLowerCase()}`}</summary>
-            <div className="x-ddlist">
-              {options.map((o) => (
-                <label key={o.value}>
-                  <input type="checkbox" checked={chosen.has(o.value)} onChange={(e) => onChange({ ...pick, values: e.target.checked ? [...pick.values, o.value] : pick.values.filter((v) => v !== o.value) })} />
-                  {o.label}
-                </label>
-              ))}
-            </div>
-          </details>
-          <div className="acct-chips">
-            {pick.values.map((v) => (
-              <span key={v} className="acct-chip">{name(v)} <button type="button" className="x-chipx" aria-label={`Remove ${name(v)}`} onClick={() => onChange({ ...pick, values: pick.values.filter((x) => x !== v) })}>×</button></span>
-            ))}
-          </div>
-        </>
-      )}
-    </fieldset>
-  );
-}
 
 /** A CSV of what the table shows: one row per group, one column per period and measure. */
 function csv(view: ReturnType<typeof adhocRows>, spec: AdhocSpec): string {
@@ -79,10 +46,10 @@ export function ExploreTab({ base, result, loading, error, spec, applied, heldOu
   onRetry: () => void;
 }) {
   const [draft, setDraft] = useState<CustomPeriod>({ key: '', label: '', start: '', end: base.asOfDate });
-  const fundOptions = useMemo(() => base.funds.filter((f) => base.windows[0]?.groups.some((g) => (g.dimension === 'FUND' || g.dimension === 'FAMILY') && g.key === f.id))
-    .map((f) => ({ value: f.id, label: f.name })).sort((a, b) => a.label.localeCompare(b.label)), [base]);
-  const dealOptions = useMemo(() => base.deals.map((d) => ({ value: d.id, label: d.name })).sort((a, b) => a.label.localeCompare(b.label)), [base]);
-  const sectorOptions = useMemo(() => base.sectors.map((s) => ({ value: s, label: s })), [base]);
+  const funds = useMemo(() => fundTree(base), [base]);
+  const deals = useMemo(() => dealTree(base), [base]);
+  const sectors = useMemo(() => sectorTree(base), [base]);
+  const emptied = emptyPick(spec);
   const addCustom = () => {
     if (!draft.end || (draft.start && draft.start >= draft.end)) return;
     const key = `P${spec.custom.length + 1}`;
@@ -108,9 +75,9 @@ export function ExploreTab({ base, result, loading, error, spec, applied, heldOu
     <div className="acct-tab">
       <div className="x-explore">
         <aside className="x-builder" aria-label="Build the view">
-          <Picker label="Funds" pick={spec.funds} options={fundOptions} onChange={(funds) => onChange({ ...spec, funds })} />
-          <Picker label="Deals" pick={spec.deals} options={dealOptions} onChange={(deals) => onChange({ ...spec, deals })} />
-          <Picker label="Sectors" pick={spec.sectors} options={sectorOptions} onChange={(sectors) => onChange({ ...spec, sectors })} />
+          <TreePicker label="Funds" pick={spec.funds} tree={funds} onChange={(next) => onChange({ ...spec, funds: next })} />
+          <TreePicker label="Deals" pick={spec.deals} tree={deals} onChange={(next) => onChange({ ...spec, deals: next })} />
+          <TreePicker label="Sectors" pick={spec.sectors} tree={sectors} onChange={(next) => onChange({ ...spec, sectors: next })} />
           <fieldset className="x-pick">
             <legend>Rows</legend>
             <select aria-label="Group rows by" value={spec.groupBy} onChange={(e) => onChange({ ...spec, groupBy: e.target.value as AdhocSpec['groupBy'] })}>
@@ -153,10 +120,11 @@ export function ExploreTab({ base, result, loading, error, spec, applied, heldOu
             </div>
           )}
           {error && <ErrorPanel message={error} onRetry={onRetry} />}
+          {emptied && <p className="acct-muted">Tick at least one of the {emptied}.</p>}
           {!spec.periods.length && !spec.custom.length && <p className="acct-muted">Pick at least one period.</p>}
           {!shown.length && <p className="acct-muted">Pick at least one measure.</p>}
           {loading && !result && <Loading text="Measuring the selection…" />}
-          {view && shown.length > 0 && (!view.rows.length ? <Empty>Nothing in the selection has a cash flow or a capital account statement in these periods. Widen a filter or a period.</Empty> : (
+          {view && !emptied && shown.length > 0 && (!view.rows.length ? <Empty>Nothing in the selection has a cash flow or a capital account statement in these periods. Widen a filter or a period.</Empty> : (
             <div className={`acct-tablewrap${loading ? ' x-stale' : ''}`} aria-busy={loading || undefined}>
               <table className="acct-table x-table">
                 <thead>
