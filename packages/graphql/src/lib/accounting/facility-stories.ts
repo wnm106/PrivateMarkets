@@ -263,10 +263,11 @@ export function facilityStories(input: StoryInput) {
   const interestReceivable = closing(total, 'interestReceivable');
   const pikReceivable = closing(total, 'pikReceivable');
   const feeReceivable = closing(total, 'feeReceivable');
-  const receivables = money(interestReceivable + pikReceivable + feeReceivable);
+  const interestReserve = closing(total, 'interestReserve');
+  const receivables = money(interestReceivable + interestReserve + pikReceivable + feeReceivable);
   const gav = money(fairValue + receivables);
-  const gavMove = (column: MoveColumn) => money(move(total, 'cost', column) + move(total, 'amortization', column) + move(total, 'unrealized', column) + move(total, 'interestReceivable', column) + move(total, 'pikReceivable', column) + move(total, 'feeReceivable', column));
-  const openingGav = money(opening(total, 'cost') + opening(total, 'amortization') + opening(total, 'unrealized') + opening(total, 'interestReceivable') + opening(total, 'pikReceivable') + opening(total, 'feeReceivable'));
+  const gavMove = (column: MoveColumn) => money(move(total, 'cost', column) + move(total, 'amortization', column) + move(total, 'unrealized', column) + move(total, 'interestReceivable', column) + move(total, 'interestReserve', column) + move(total, 'pikReceivable', column) + move(total, 'feeReceivable', column));
+  const openingGav = money(opening(total, 'cost') + opening(total, 'amortization') + opening(total, 'unrealized') + opening(total, 'interestReceivable') + opening(total, 'interestReserve') + opening(total, 'pikReceivable') + opening(total, 'feeReceivable'));
   const price = par ? Math.round((fairValue / par) * 1e6) / 1e4 : null;
   const pnl = (key: string) => money(total.pnl[key] || 0);
   const interestAccrued = move(total, 'interestReceivable', 'accrued');
@@ -433,7 +434,7 @@ export function facilityStories(input: StoryInput) {
     return {
       book: holder.bookName, bookId: holder.bookId, position: holder.positionName, positionId: holder.positionId,
       par: holderPar, sharePct: par ? pct(holderPar / par) : null, fairValue: fv,
-      gav: money(fv + closing(roll, 'interestReceivable') + closing(roll, 'pikReceivable') + closing(roll, 'feeReceivable')),
+      gav: money(fv + closing(roll, 'interestReceivable') + closing(roll, 'interestReserve') + closing(roll, 'pikReceivable') + closing(roll, 'feeReceivable')),
       rate: input.rateOf(holder),
       couponOnFile: (view.onFile[holder.positionId]?.POSITION_COUPON?.value as string | null) ?? null,
       accrued: move(roll, 'interestReceivable', 'accrued'),

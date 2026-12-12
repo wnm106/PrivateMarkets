@@ -536,6 +536,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: workflows',
   },
   {
+    // The Inbox's Interest short and Interest unpaid rows, and the Write off interest and Non-accrual tabs: what is
+    // still owed on each payment, and how a write-off, reserve or non-accrual posts (their howToRead).
+    name: 'accounting interest short or unpaid',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, which interest payments came in short or unpaid, how much is still owed, and what happens if I write one off or put the position on non-accrual?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: workflows',
+  },
+  {
     // The New records page (/onboarding): how a new deal is set up for a company on file, and what it must give.
     name: 'onboarding new deal',
     question: 'How do I set up a new deal for Osprey Cold Chain Holdings with a first lien tranche, and which fields are required?',

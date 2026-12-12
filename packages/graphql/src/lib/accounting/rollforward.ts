@@ -24,7 +24,7 @@ export interface RollforwardData {
   setup?: { accounts: Account[]; accountMap: AccountMapRow[]; policies?: PolicyRow[]; bases?: Array<Basis & { engineReady: boolean }> } | null;
 }
 
-export type BalanceKey = 'par' | 'cost' | 'amortization' | 'amortizedCost' | 'interestReceivable' | 'pikReceivable' | 'feeReceivable' | 'deferredFee' | 'unrealized' | 'fairValue'
+export type BalanceKey = 'par' | 'cost' | 'amortization' | 'amortizedCost' | 'interestReceivable' | 'interestReserve' | 'pikReceivable' | 'feeReceivable' | 'deferredFee' | 'unrealized' | 'fairValue'
   | 'borrowings' | 'interestPayable';
 export type MoveColumn = 'broughtIn' | 'added' | 'relieved' | 'amortized' | 'accrued' | 'received' | 'revalued' | 'other';
 
@@ -34,6 +34,7 @@ export const BALANCE_LABELS: Record<BalanceKey, string> = {
   amortization: 'Discount and premium amortized',
   amortizedCost: 'Amortized cost',
   interestReceivable: 'Interest receivable',
+  interestReserve: 'Reserve for uncollectible interest',
   pikReceivable: 'PIK receivable',
   feeReceivable: 'Fee receivable',
   deferredFee: 'Deferred fee income',
@@ -62,6 +63,8 @@ export const BALANCE_ROLES: Partial<Record<BalanceKey, string>> = {
   cost: 'INVESTMENT_COST',
   amortization: 'INVESTMENT_AMORTIZATION',
   interestReceivable: 'INTEREST_RECEIVABLE',
+  // A contra to interest receivable: a credit, so negative.
+  interestReserve: 'INTEREST_RESERVE',
   pikReceivable: 'PIK_RECEIVABLE',
   feeReceivable: 'FEE_RECEIVABLE',
   deferredFee: 'DEFERRED_FEE_INCOME',
@@ -107,6 +110,10 @@ const COLUMN_OF: Record<string, MoveColumn> = {
   UNUSED_FEE_EXPENSE: 'accrued',
   INTEREST_PAID: 'received',
   FEE_PAID: 'received',
+  // Interest owed settled without cash: written off, or reversed on going on non-accrual. Shown with what was received.
+  INTEREST_WRITTEN_OFF: 'received',
+  NON_ACCRUAL_REVERSED: 'received',
+  PIK_NON_ACCRUAL_REVERSED: 'received',
 };
 
 /**
@@ -121,8 +128,8 @@ export function columnFor(balance: BalanceKey, cause: string): MoveColumn {
 
 /** P&L causes, grouped as a fund accountant reads them. */
 export const PNL_GROUPS: Array<{ key: string; label: string; causes: string[] }> = [
-  { key: 'interest', label: 'Interest income', causes: ['INTEREST_INCOME', 'INTEREST_PURCHASED', 'INTEREST_SOLD'] },
-  { key: 'pik', label: 'PIK income', causes: ['PIK_INCOME'] },
+  { key: 'interest', label: 'Interest income', causes: ['INTEREST_INCOME', 'INTEREST_PURCHASED', 'INTEREST_SOLD', 'INTEREST_WRITTEN_OFF', 'INTEREST_RESERVED', 'RESERVE_RELEASED', 'NON_ACCRUAL_REVERSED', 'INTEREST_ON_NON_ACCRUAL'] },
+  { key: 'pik', label: 'PIK income', causes: ['PIK_INCOME', 'PIK_NON_ACCRUAL_REVERSED'] },
   { key: 'amortization', label: 'Accretion and amortization', causes: ['AMORTIZATION'] },
   { key: 'fees', label: 'Fee and dividend income', causes: ['FEE_INCOME', 'COMMITMENT_FEE_INCOME', 'UPFRONT_FEE', 'EXIT_FEE', 'DIVIDEND_INCOME'] },
   { key: 'realized', label: 'Realized gain', causes: ['REALIZED_GAIN'] },
@@ -257,7 +264,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
     sum(row(roll, 'fairValue'), [cost, amortization, unrealized]);
 
     const held = (balance: BalanceRow) => balance.closing - balance.opening - balance.moves.broughtIn;
-    const change = held(cost) + held(amortization) + held(unrealized) + held(row(roll, 'interestReceivable')) + held(row(roll, 'pikReceivable')) + held(row(roll, 'feeReceivable')) + held(row(roll, 'deferredFee'))
+    const change = held(cost) + held(amortization) + held(unrealized) + held(row(roll, 'interestReceivable')) + held(row(roll, 'interestReserve')) + held(row(roll, 'pikReceivable')) + held(row(roll, 'feeReceivable')) + held(row(roll, 'deferredFee'))
       + held(row(roll, 'borrowings')) + held(row(roll, 'interestPayable'));
     roll.untied = money(roll.pnlTotal - (change + roll.netCash));
   }

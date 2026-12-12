@@ -669,6 +669,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
     .filter((item) => item.positionId === view.position.id && item.bookId === view.bookId && item.payDate >= view.from && item.from <= view.to)
     .map((item) => ({
       from: item.from, through: dayBefore(item.paymentEnd), payDate: item.payDate, accrued: item.accrued, received: item.received,
+      writtenOff: item.writtenOff ?? 0, reversed: item.reversed ?? 0,
       difference: item.difference, status: TRUE_UP_LABELS[item.status] || item.status, receivedOn: item.receivedOn, note: item.note || null,
     }));
   const activity = {

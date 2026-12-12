@@ -350,7 +350,7 @@ export function positionsData(view: AccountingBookView, figures: ReturnType<type
   const total = totalRoll(rolls);
   const accounts = balanceAccounts(view.setup, view.basis, view.bookId);
   const trialOf = (account: string | undefined) => (account ? figures.trial.rows.find((row) => row.account === account)?.balance ?? 0 : 0);
-  const tie = (['cost', 'amortization', 'interestReceivable', 'pikReceivable', 'feeReceivable', 'deferredFee', 'unrealized'] as BalanceKey[])
+  const tie = (['cost', 'amortization', 'interestReceivable', 'interestReserve', 'pikReceivable', 'feeReceivable', 'deferredFee', 'unrealized'] as BalanceKey[])
     .filter((key) => accounts[key])
     .map((key) => {
       const positions = closingOf(total, key);
