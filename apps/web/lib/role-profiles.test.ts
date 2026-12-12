@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import { assignableToPeople, rightsByArea, roleGroups, type RoleLike } from './role-profiles';
 
 const role = (over: Partial<RoleLike>): RoleLike => ({ id: over.roleCode ?? 'x', clientId: null, roleCode: 'X', roleName: 'X', permissionCodes: [], ...over });
@@ -14,15 +15,15 @@ describe('role profiles', () => {
 
   it('groups shared profiles, add-ons and the client\'s own roles in order, leaving service roles out', () => {
     const groups = roleGroups(roles);
-    expect(groups.map((g) => g.key)).toEqual(['profiles', 'add-ons', 'client']);
-    expect(groups[0].roles.map((r) => r.roleCode)).toEqual(['A', 'B']);
-    expect(groups.flatMap((g) => g.roles).some((r) => r.roleCode === 'SVC')).toBe(false);
+    assert.deepEqual(groups.map((g) => g.key), ['profiles', 'add-ons', 'client']);
+    assert.deepEqual(groups[0].roles.map((r) => r.roleCode), ['A', 'B']);
+    assert.equal(groups.flatMap((g) => g.roles).some((r) => r.roleCode === 'SVC'), false);
   });
 
   it('shows service roles only when asked', () => {
-    expect(roleGroups(roles, { withService: true }).at(-1)?.roles.map((r) => r.roleCode)).toEqual(['SVC']);
-    expect(assignableToPeople(roles[3])).toBe(false);
-    expect(assignableToPeople(roles[4])).toBe(true);
+    assert.deepEqual(roleGroups(roles, { withService: true }).at(-1)?.roles.map((r) => r.roleCode), ['SVC']);
+    assert.equal(assignableToPeople(roles[3]), false);
+    assert.equal(assignableToPeople(roles[4]), true);
   });
 
   it('groups rights by area in catalog order', () => {
@@ -31,7 +32,7 @@ describe('role profiles', () => {
       { code: 'a.one', label: 'One', area: 'A', sortOrder: 10 },
       { code: 'b.one', label: 'One', area: 'B', sortOrder: 15 },
     ]);
-    expect(areas.map((a) => a.area)).toEqual(['A', 'B']);
-    expect(areas[1].rights.map((r) => r.code)).toEqual(['b.one', 'b.two']);
+    assert.deepEqual(areas.map((a) => a.area), ['A', 'B']);
+    assert.deepEqual(areas[1].rights.map((r) => r.code), ['b.one', 'b.two']);
   });
 });
