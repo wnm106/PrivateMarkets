@@ -286,12 +286,99 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
+    name: 'accounting fund statements',
+    question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position's stories in the facility's arc: what changes its numbers, its accrual terms and its ledger.
     name: 'accounting position stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine position, what is it accruing on, and does its trial balance tie?',
     recordName: 'Bluewater Marine',
     expectSurface: true,
     surfaceName: 'Accounting: position',
+  },
+  {
+    // Close order: the family of entities joined by holdings, the ones held first, and what each waits on.
+    name: 'accounting close order',
+    question: 'In Accounting, which entities do I have to lock before I can close Halyard Senior Credit Fund II this month, and what is each one waiting on?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Funds list: each fund's strategy and the family (master, feeders, blockers) it belongs to.
+    name: 'accounting funds by strategy and family',
+    question: 'In Accounting, which funds are in the direct lending strategy, and which feeders and blockers belong with Halyard Senior Credit Fund II?',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // GL feed: what waits to go to the general ledger kept elsewhere, what is not mapped, and each batch's standing.
+    name: 'accounting gl feed',
+    question: 'In Accounting, which accounts of Halyard Senior Credit Fund II are not mapped to our general ledger yet, and has the last journal batch been acknowledged?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
+    name: 'accounting consolidated view',
+    question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Capital accounts: each owner's account rolled from opening to closing, and whether the period's allocation is kept.
+    name: 'accounting capital account statement',
+    question: 'In Accounting, what is each investor\'s closing capital account balance in Halyard Senior Credit Fund II, and has this month\'s result been allocated to them yet?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Fees and carry: the period's management fee by owner and the carry accrued on the waterfall.
+    name: 'accounting fees and carry',
+    question: 'In Accounting, what carried interest has Halyard Senior Credit Fund II accrued, and which waterfall tier does it come from?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The owners: each investor's commitment, called, unfunded and what is receivable or payable.
+    name: 'accounting capital accounts',
+    question: 'In Accounting, how much of each investor\'s commitment to Halyard Senior Credit Fund II has been called, and what is still unfunded or receivable?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The structure: what a fund holds in other entities, by which method, and the period's pickup.
+    name: 'accounting structure and pickup',
+    question: 'In Accounting, which entities does Halyard Senior Credit Fund II hold, by what method, and what equity pickup is still to book this month?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The fund book: who keeps each part, and our NAV proved against the administrator's ledger.
+    name: 'accounting fund book nav proof',
+    question: 'In Accounting, does our NAV for Halyard Senior Credit Fund II tie to the administrator\'s, and which accounts hold the difference?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Journals booked by hand and where each stands.
+    name: 'accounting manual journals',
+    question: 'In Accounting, which manual journals on Halyard Senior Credit Fund II are waiting for approval, and who entered them?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
   },
   {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.

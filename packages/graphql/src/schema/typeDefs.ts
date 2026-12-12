@@ -5023,6 +5023,9 @@ type Query {
   supportUnreadCount: Int!
   """Books set up in Accounting that the caller can see, narrowed by their view scope (matched as of asOfDate and knowledgeDate): basis, coverage, locked through and the last run, and how many books the scope leaves out. See docs/INVESTMENT_ACCOUNTING.md."""
   accountingBooks(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these."""
+  accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!
+  accountingGlBatch(batchId: ID!): JSON!
   """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
   accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
@@ -5692,6 +5695,50 @@ type Mutation {
   runAccounting(bookId: ID!, basis: String): AccountingResult!
   """Locks a book's basis through a day: its computed journals are posted and never change. Needs accounting.manage."""
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
+  """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
+  closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
+  """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
+  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID): AccountingResult!
+  """Approves (approve true) or rejects (approve false, with a note) a manual journal waiting for approval. The person who entered it cannot approve it. Needs accounting.manage."""
+  decideManualJournal(bookId: ID!, key: String!, approve: Boolean!, note: String): AccountingResult!
+  """Voids a manual journal, with a reason. A booked journal leaves the books at the next run; on a locked day its reversal is booked in the first open day. Needs accounting.manage."""
+  voidManualJournal(bookId: ID!, key: String!, reason: String!): AccountingResult!
+  """Sets who keeps each part of a book's fund accounting from a day. parts: { CASH, CAPITAL, FEES, ALLOCATION, CARRY: OURS | ADMINISTRATOR | OFF }. Investments are always kept here. Needs accounting.manage."""
+  setFundBook(bookId: ID!, parts: JSON!, startsOn: Date!, note: String): AccountingResult!
+  """Maps an administrator's account to one of our accounts, for every book of the client (everyBook, the default) or this book only. Needs accounting.manage."""
+  mapAdminAccount(bookId: ID!, adminAccount: String!, account: String!, everyBook: Boolean): AccountingResult!
+  setExternalLedger(bookId: ID!, code: String!, name: String!, grain: String): AccountingResult!
+  loadExternalAccounts(bookId: ID!, ledgerId: ID!, accounts: JSON!): AccountingResult!
+  setGlEntity(bookId: ID!, ledgerId: ID!, entity: String!): AccountingResult!
+  setGlMapping(bookId: ID!, ledgerId: ID!, account: String!, theirAccount: String!, validFrom: Date, everyBook: Boolean): AccountingResult!
+  buildGlBatch(bookId: ID!, basis: String!, ledgerId: ID!, through: Date!): AccountingResult!
+  markGlBatch(batchId: ID!, status: String!, note: String): AccountingResult!
+  """Loads an administrator's journals onto a book. file: { name, hash }. entries: [{ ref, date, description, lines: [{ account, amount }] }], the administrator's account names, debit positive. data says whether it loaded, and lists unmapped accounts and problems: while there are any, nothing is written. checkOnly reads the file and writes nothing. Needs accounting.manage."""
+  loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
+  """Records or changes one entity's holding in another: share is the fraction held (0 to 1), method is FAIR_VALUE, EQUITY_PICKUP, PASS_THROUGH or COST (ENDED closes it). Refused when it would make a loop. Needs accounting.manage on the holder."""
+  setEntityHolding(bookId: ID!, investeeId: ID!, method: String!, share: Float!, startsOn: Date!, note: String): AccountingResult!
+  """Books the period's pickup from an entity the book holds, worked out on the server from the investee's locked figures by the holding's method. capital is what the holder itself put in less took out in the period; left out, its share of the investee's capital movement is used. Needs accounting.manage on the holder."""
+  postEntityPickup(bookId: ID!, investeeId: ID!, basis: String!, from: Date!, to: Date!, capital: Float): AccountingResult!
+  """Books every pickup that is ready across the family of entities joined to a book by holdings, for the period: each holding whose investee is locked through the end day and whose holder has not booked the period's pickup, worked out on the server as postEntityPickup does. data.booked lists the pickups booked and data.refused the ones refused with the reason (for example a holder the caller cannot manage); one refusal does not stop the rest. Needs accounting.manage on each holder."""
+  postReadyPickups(bookId: ID!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Records or changes a class of a fund's owners. input: { code, name, measure (CAPITAL or UNITS), feeRate (a yearly fraction, or null for a class that pays no management fee), feeBase (COMMITMENT or CAPITAL), carry (PAYS, NONE, RECEIVES), investments (ids for a tracking class, or null), status }. Needs accounting.manage."""
+  setFundClass(bookId: ID!, input: JSON!): AccountingResult!
+  """Records or changes one owner's interest in a class of a fund. input: { code, ownerName, ownerId, ownerKind (INVESTOR, FEEDER, GENERAL_PARTNER, AFFILIATE, OTHER), classCode, feeOverride with feeRate (a side letter rate; null for no fee), excused (investment ids), admittedOn, note, status }. Needs accounting.manage."""
+  setFundInterest(bookId: ID!, input: JSON!): AccountingResult!
+  """Records a capital event on a fund: kind COMMITMENT (lines are signed changes), CALL, RECEIPT, DISTRIBUTION, PAYMENT (lines [{ interest, amount }]) or TRANSFER (detail from, to, fraction). A CALL or DISTRIBUTION given as one amount with no lines is shared among the owners by commitment on the server (detail.classCodes keeps it to some classes). It is checked against the owners' records: a call inside commitment cannot pass the unfunded commitment unless detail.outsideCommitment, a receipt cannot pass what is owed, a payment what is payable. Where capital is kept here it books the ledger event. For an owner in a class measured by units, detail.unitPrice is the price a unit on the dealing day: a CALL issues amount / unitPrice units (required), a DISTRIBUTION redeems them (leave it out for a distribution that redeems none); the units are worked out on the server and a redemption cannot pass the units held. key replaces an event. Needs accounting.manage."""
+  postCapitalEvent(bookId: ID!, kind: String!, date: Date!, amount: Float, lines: JSON, detail: JSON, key: String): AccountingResult!
+  """Books an investor close after the first, worked out on the server from the owners' records: admissions [{ interest, amount }] are the commitments admitted or added. Every owner's called capital is reset to its new share of commitments (later owners are called, earlier ones get a recallable return of capital), equalisation interest at rate (a yearly fraction) on what each later owner would have paid at each earlier call goes to the earlier owners or, with interestTo FUND, to the fund, and with feeCatchUp the management fee from the first close is called on top of commitment. Booked as capital events, all or none. Needs accounting.manage."""
+  postInvestorClose(bookId: ID!, date: Date!, admissions: JSON!, rate: Float, interestTo: String, feeCatchUp: Boolean): AccountingResult!
+  """Records or changes a fund's waterfall terms. input: { carryRate, preferredRate, compounding (SIMPLE or COMPOUND), catchUpShare (1 full, 0 none), note }, rates as fractions. Needs accounting.manage."""
+  setCarryTerms(bookId: ID!, input: JSON!): AccountingResult!
+  """Books the period's accrual on a fund, worked out on the server: kind MANAGEMENT_FEE (each owner's own rate on its base for the period) or CARRY (the change in what a liquidation at net assets would give the carry receiver on the fund's waterfall terms). Books an expense and a payable, only where that part of the fund's books is kept here. Booking a period again replaces it. Needs accounting.manage."""
+  postFundAccrual(bookId: ID!, kind: String!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Keeps the result of the days from the last kept allocation to the end day as shared among the fund's owners, worked out on the server: the management fee in the ledger to the owners who bear one, carried interest to the owners whose class pays it, every other account's result by capital weighted for days. The book must be locked through the end day, and every cent of the ledger's result must reach an owner. Books nothing. Needs accounting.manage."""
+  keepOwnerAllocation(bookId: ID!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Takes back the newest kept allocation of a fund on a basis, with a reason; the record is kept as cancelled. Needs accounting.manage."""
+  cancelOwnerAllocation(bookId: ID!, basis: String!, periodEnd: Date!, reason: String!): AccountingResult!
+  """Cancels a capital event with a reason; every version is kept. Needs accounting.manage."""
+  cancelCapitalEvent(bookId: ID!, key: String!, reason: String!): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""

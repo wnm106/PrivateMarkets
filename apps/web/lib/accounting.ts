@@ -8,6 +8,8 @@ import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CREATE_ENTITY_MUTATION, UPDATE_ENTITY_MUTATION } from '@/lib/graphql';
 import type { AccountingFacilityView, AccountingPositionView, facilityTabs, positionParts, positionTabs } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import type { AccountingFacilitySummary } from '@tapestrai/graphql/src/lib/accounting/read';
+import type { GlBatchFile } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
+import type { BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingSetupView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
@@ -43,6 +45,9 @@ const RUN = `mutation RunAccounting($bookId: ID!, $basis: String) { runAccountin
 const LOCK = `mutation LockAccountingDay($bookId: ID!, $basis: String!, $through: Date!, $note: String) {
   lockAccountingDay(bookId: $bookId, basis: $basis, through: $through, note: $note) { ${RESULT} }
 }`;
+const CLOSE_PERIOD = `mutation CloseAccountingPeriod($bookId: ID!, $basis: String!, $periodEnd: Date!, $action: String!, $note: String) {
+  closeAccountingPeriod(bookId: $bookId, basis: $basis, periodEnd: $periodEnd, action: $action, note: $note) { ${RESULT} }
+}`;
 
 const SET_POLICY = `mutation SetAccountingPolicy($basis: String!, $key: String!, $value: String!, $bookId: ID, $positionId: ID, $validFrom: Date, $securityId: ID) {
   setAccountingPolicy(basis: $basis, key: $key, value: $value, bookId: $bookId, positionId: $positionId, validFrom: $validFrom, securityId: $securityId) { ${RESULT} }
@@ -58,10 +63,39 @@ function problem(error: unknown): string {
 
 export interface AccountingBasis { code: string; label: string; kind: string; engineReady: boolean }
 
-export async function loadAccountingBooks(dates: AccountingDates): Promise<{ books: AccountingBookSummary[]; outside: AccountingBookSummary[]; bases: AccountingBasis[]; outsideScope: number; error: string }> {
-  const result = await graphqlQuery<{ accountingBooks: { books: AccountingBookSummary[]; outside?: AccountingBookSummary[]; bases: AccountingBasis[]; outsideScope?: number } }>(BOOKS, { ...dates }, 'network-only');
+export async function loadAccountingBooks(dates: AccountingDates): Promise<{ books: AccountingBookSummary[]; outside: AccountingBookSummary[]; holdings: BookHolding[]; bases: AccountingBasis[]; outsideScope: number; error: string }> {
+  const result = await graphqlQuery<{ accountingBooks: { books: AccountingBookSummary[]; outside?: AccountingBookSummary[]; holdings?: BookHolding[]; bases: AccountingBasis[]; outsideScope?: number } }>(BOOKS, { ...dates }, 'network-only');
   const list = result.data?.accountingBooks;
-  return { books: list?.books || [], outside: list?.outside || [], bases: list?.bases || [], outsideScope: list?.outsideScope || 0, error: problem(result.error) };
+  return { books: list?.books || [], outside: list?.outside || [], holdings: list?.holdings || [], bases: list?.bases || [], outsideScope: list?.outsideScope || 0, error: problem(result.error) };
+}
+
+const GL_LEDGER_SET = `mutation($bookId: ID!, $code: String!, $name: String!, $grain: String) { setExternalLedger(bookId: $bookId, code: $code, name: $name, grain: $grain) { ${RESULT} } }`;
+const GL_CHART_LOAD = `mutation($bookId: ID!, $ledgerId: ID!, $accounts: JSON!) { loadExternalAccounts(bookId: $bookId, ledgerId: $ledgerId, accounts: $accounts) { ${RESULT} } }`;
+const GL_ENTITY_SET = `mutation($bookId: ID!, $ledgerId: ID!, $entity: String!) { setGlEntity(bookId: $bookId, ledgerId: $ledgerId, entity: $entity) { ${RESULT} } }`;
+const GL_MAPPING_SET = `mutation($bookId: ID!, $ledgerId: ID!, $account: String!, $theirAccount: String!, $validFrom: Date, $everyBook: Boolean) { setGlMapping(bookId: $bookId, ledgerId: $ledgerId, account: $account, theirAccount: $theirAccount, validFrom: $validFrom, everyBook: $everyBook) { ${RESULT} } }`;
+const GL_BATCH_BUILD = `mutation($bookId: ID!, $basis: String!, $ledgerId: ID!, $through: Date!) { buildGlBatch(bookId: $bookId, basis: $basis, ledgerId: $ledgerId, through: $through) { ${RESULT} } }`;
+const GL_BATCH_MARK = `mutation($batchId: ID!, $status: String!, $note: String) { markGlBatch(batchId: $batchId, status: $status, note: $note) { ${RESULT} } }`;
+const GL_BATCH = `query AccountingGlBatch($batchId: ID!) { accountingGlBatch(batchId: $batchId) }`;
+/** Records or changes a general ledger the client keeps outside the platform. */
+export const setExternalLedger = (bookId: string, code: string, name: string, grain: string) => change(GL_LEDGER_SET, 'setExternalLedger', { bookId, code, name, grain });
+/** Loads the other ledger's chart of accounts, replacing the one loaded before. */
+export const loadExternalAccounts = (bookId: string, ledgerId: string, accounts: Array<{ code: string; name: string }>) => change(GL_CHART_LOAD, 'loadExternalAccounts', { bookId, ledgerId, accounts });
+export const setGlEntity = (bookId: string, ledgerId: string, entity: string) => change(GL_ENTITY_SET, 'setGlEntity', { bookId, ledgerId, entity });
+/** Maps one of our accounts to the other ledger's from a day; a new row, never a change. */
+export const setGlMapping = (bookId: string, ledgerId: string, account: string, theirAccount: string, validFrom: string | null) => change(GL_MAPPING_SET, 'setGlMapping', { bookId, ledgerId, account, theirAccount, validFrom, everyBook: true });
+export const buildGlBatch = (bookId: string, basis: string, ledgerId: string, through: string) => change(GL_BATCH_BUILD, 'buildGlBatch', { bookId, basis, ledgerId, through });
+export const markGlBatch = (batchId: string, status: string, note: string | null) => change(GL_BATCH_MARK, 'markGlBatch', { batchId, status, note });
+/** One batch with its lines, for the file. */
+export async function loadGlBatch(batchId: string): Promise<{ batch: GlBatchFile | null; error: string }> {
+  const result = await graphqlQuery<{ accountingGlBatch: GlBatchFile }>(GL_BATCH, { batchId }, 'network-only');
+  return { batch: result.data?.accountingGlBatch || null, error: problem(result.error) };
+}
+
+const ADMIN_BALANCES = `query AccountingAdminBalances($bookId: ID!, $to: Date!, $excludingRef: String) { accountingAdminBalances(bookId: $bookId, to: $to, excludingRef: $excludingRef) }`;
+/** What is loaded from the administrator on each of its accounts to a day, leaving one journal out. */
+export async function loadAdminBalances(bookId: string, to: string, excludingRef: string | null): Promise<{ balances: Array<{ adminAccount: string; balance: number }>; laterJournals: number; error: string }> {
+  const result = await graphqlQuery<{ accountingAdminBalances: { balances: Array<{ adminAccount: string; balance: number }>; laterJournals: number } }>(ADMIN_BALANCES, { bookId, to, excludingRef }, 'network-only');
+  return { balances: result.data?.accountingAdminBalances?.balances || [], laterJournals: Number(result.data?.accountingAdminBalances?.laterJournals) || 0, error: problem(result.error) };
 }
 
 /** Where the books as known at a past Known stand: the live books, worked out, or being worked out. */
@@ -154,6 +188,73 @@ async function change(query: string, field: string, variables: Record<string, un
 export const setAccountingCoverage = (variables: { bookId: string; basis: string; mode: string; startsOn: string; positionId?: string | null; note?: string | null }) =>
   change(SET_COVERAGE, 'setAccountingCoverage', variables);
 export const runAccounting = (bookId: string, basis: string | null) => change(RUN, 'runAccounting', { bookId, basis });
+/** One step of a month's close: SUBMIT, RETURN, CLOSE or REOPEN. */
+export const closeAccountingPeriod = (bookId: string, basis: string, periodEnd: string, action: 'SUBMIT' | 'RETURN' | 'CLOSE' | 'REOPEN', note: string | null) =>
+  change(CLOSE_PERIOD, 'closeAccountingPeriod', { bookId, basis, periodEnd, action, note });
+const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID) {
+  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId) { ${RESULT} }
+}`;
+const MANUAL_DECIDE = `mutation($bookId: ID!, $key: String!, $approve: Boolean!, $note: String) {
+  decideManualJournal(bookId: $bookId, key: $key, approve: $approve, note: $note) { ${RESULT} }
+}`;
+const MANUAL_VOID = `mutation($bookId: ID!, $key: String!, $reason: String!) {
+  voidManualJournal(bookId: $bookId, key: $key, reason: $reason) { ${RESULT} }
+}`;
+/** Books a manual journal: lines are { account, amount }, debits positive, adding to zero. */
+export const postManualJournal = (bookId: string, date: string, description: string, lines: Array<{ account: string; amount: number }>) =>
+  change(MANUAL_POST, 'postManualJournal', { bookId, date, description, lines, positionId: null });
+export const decideManualJournal = (bookId: string, key: string, approve: boolean, note: string | null) => change(MANUAL_DECIDE, 'decideManualJournal', { bookId, key, approve, note });
+export const voidManualJournal = (bookId: string, key: string, reason: string) => change(MANUAL_VOID, 'voidManualJournal', { bookId, key, reason });
+const FUND_BOOK_SET = `mutation($bookId: ID!, $parts: JSON!, $startsOn: Date!, $note: String) { setFundBook(bookId: $bookId, parts: $parts, startsOn: $startsOn, note: $note) { ${RESULT} } }`;
+const ADMIN_MAP = `mutation($bookId: ID!, $adminAccount: String!, $account: String!, $everyBook: Boolean) { mapAdminAccount(bookId: $bookId, adminAccount: $adminAccount, account: $account, everyBook: $everyBook) { ${RESULT} } }`;
+const ADMIN_LOAD = `mutation($bookId: ID!, $file: JSON!, $entries: JSON!, $checkOnly: Boolean) { loadAdminEntries(bookId: $bookId, file: $file, entries: $entries, checkOnly: $checkOnly) { ${RESULT} } }`;
+/** What a load (or a check of one) answers: while anything is unmapped or wrong, nothing is written. */
+export interface AdminLoadResult {
+  loaded: boolean; entries: number; firstDate: string | null; lastDate: string | null;
+  unmapped: Array<{ adminAccount: string; lines: number; debits: number; credits: number }>;
+  problems: string[]; problemCount: number; posts?: number; keptBeside?: number; new?: number; changed?: number; same?: number;
+}
+export const setFundBook = (bookId: string, parts: Record<string, string>, startsOn: string, note: string | null) => change(FUND_BOOK_SET, 'setFundBook', { bookId, parts, startsOn, note });
+export const mapAdminAccount = (bookId: string, adminAccount: string, account: string) => change(ADMIN_MAP, 'mapAdminAccount', { bookId, adminAccount, account, everyBook: true });
+export const loadAdminEntries = async (bookId: string, file: { name: string }, entries: unknown[], checkOnly: boolean) => {
+  const result = await change(ADMIN_LOAD, 'loadAdminEntries', { bookId, file, entries, checkOnly });
+  return { data: result.data as AdminLoadResult | null, error: result.error };
+};
+const HOLDING_SET = `mutation($bookId: ID!, $investeeId: ID!, $method: String!, $share: Float!, $startsOn: Date!, $note: String) { setEntityHolding(bookId: $bookId, investeeId: $investeeId, method: $method, share: $share, startsOn: $startsOn, note: $note) { ${RESULT} } }`;
+const PICKUP_POST = `mutation($bookId: ID!, $investeeId: ID!, $basis: String!, $from: Date!, $to: Date!, $capital: Float) { postEntityPickup(bookId: $bookId, investeeId: $investeeId, basis: $basis, from: $from, to: $to, capital: $capital) { ${RESULT} } }`;
+/** Records or changes what a book holds in another entity; share is a fraction. */
+export const setEntityHolding = (bookId: string, investeeId: string, method: string, share: number, startsOn: string, note: string | null) => change(HOLDING_SET, 'setEntityHolding', { bookId, investeeId, method, share, startsOn, note });
+/** Books the period's pickup from an entity the book holds. */
+const READY_PICKUPS_POST = `mutation($bookId: ID!, $basis: String!, $from: Date!, $to: Date!) { postReadyPickups(bookId: $bookId, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
+/** Books every pickup in the fund's family that is ready for the period. */
+export const postReadyPickups = (bookId: string, basis: string, from: string, to: string) => change(READY_PICKUPS_POST, 'postReadyPickups', { bookId, basis, from, to });
+export const postEntityPickup = (bookId: string, investeeId: string, basis: string, from: string, to: string, capital: number | null) => change(PICKUP_POST, 'postEntityPickup', { bookId, investeeId, basis, from, to, capital });
+const FUND_CLASS_SET = `mutation($bookId: ID!, $input: JSON!) { setFundClass(bookId: $bookId, input: $input) { ${RESULT} } }`;
+const FUND_INTEREST_SET = `mutation($bookId: ID!, $input: JSON!) { setFundInterest(bookId: $bookId, input: $input) { ${RESULT} } }`;
+const CAPITAL_POST = `mutation($bookId: ID!, $kind: String!, $date: Date!, $amount: Float, $lines: JSON, $detail: JSON, $key: String) { postCapitalEvent(bookId: $bookId, kind: $kind, date: $date, amount: $amount, lines: $lines, detail: $detail, key: $key) { ${RESULT} } }`;
+const CAPITAL_CANCEL = `mutation($bookId: ID!, $key: String!, $reason: String!) { cancelCapitalEvent(bookId: $bookId, key: $key, reason: $reason) { ${RESULT} } }`;
+/** Records or changes a class of a fund's owners. */
+export const setFundClass = (bookId: string, input: Record<string, unknown>) => change(FUND_CLASS_SET, 'setFundClass', { bookId, input });
+/** Records or changes one owner's interest in a class. */
+export const setFundInterest = (bookId: string, input: Record<string, unknown>) => change(FUND_INTEREST_SET, 'setFundInterest', { bookId, input });
+/** Records a capital event; a call or distribution given as one amount is shared among the owners on the server. */
+export const postCapitalEvent = (bookId: string, variables: { kind: string; date: string; amount?: number | null; lines?: Array<{ interest: string; amount: number }> | null; detail?: Record<string, unknown> | null; key?: string | null }) => change(CAPITAL_POST, 'postCapitalEvent', { bookId, ...variables });
+const INVESTOR_CLOSE = `mutation($bookId: ID!, $date: Date!, $admissions: JSON!, $rate: Float, $interestTo: String, $feeCatchUp: Boolean) { postInvestorClose(bookId: $bookId, date: $date, admissions: $admissions, rate: $rate, interestTo: $interestTo, feeCatchUp: $feeCatchUp) { ${RESULT} } }`;
+/** Books an investor close; the server works out the rebalancing, equalisation and fee catch-up. */
+export const postInvestorClose = (bookId: string, variables: { date: string; admissions: Array<{ interest: string; amount: number }>; rate: number; interestTo: string; feeCatchUp: boolean }) => change(INVESTOR_CLOSE, 'postInvestorClose', { bookId, ...variables });
+const CARRY_TERMS_SET = `mutation($bookId: ID!, $input: JSON!) { setCarryTerms(bookId: $bookId, input: $input) { ${RESULT} } }`;
+const FUND_ACCRUAL_POST = `mutation($bookId: ID!, $kind: String!, $basis: String!, $from: Date!, $to: Date!) { postFundAccrual(bookId: $bookId, kind: $kind, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
+/** Records or changes a fund's waterfall terms; rates are fractions. */
+const OWNER_ALLOCATION_KEEP = `mutation($bookId: ID!, $basis: String!, $from: Date!, $to: Date!) { keepOwnerAllocation(bookId: $bookId, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
+const OWNER_ALLOCATION_CANCEL = `mutation($bookId: ID!, $basis: String!, $periodEnd: Date!, $reason: String!) { cancelOwnerAllocation(bookId: $bookId, basis: $basis, periodEnd: $periodEnd, reason: $reason) { ${RESULT} } }`;
+/** Keeps the period's result as shared among the owners; the server works the shares out. */
+export const keepOwnerAllocation = (bookId: string, basis: string, from: string, to: string) => change(OWNER_ALLOCATION_KEEP, 'keepOwnerAllocation', { bookId, basis, from, to });
+export const cancelOwnerAllocation = (bookId: string, basis: string, periodEnd: string, reason: string) => change(OWNER_ALLOCATION_CANCEL, 'cancelOwnerAllocation', { bookId, basis, periodEnd, reason });
+export const setCarryTerms = (bookId: string, input: Record<string, unknown>) => change(CARRY_TERMS_SET, 'setCarryTerms', { bookId, input });
+/** Books the period's management fee or carry accrual; the server works the amount out. */
+export const postFundAccrual = (bookId: string, kind: 'MANAGEMENT_FEE' | 'CARRY', basis: string, from: string, to: string) => change(FUND_ACCRUAL_POST, 'postFundAccrual', { bookId, kind, basis, from, to });
+/** Cancels a capital event with a reason. */
+export const cancelCapitalEvent = (bookId: string, key: string, reason: string) => change(CAPITAL_CANCEL, 'cancelCapitalEvent', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */

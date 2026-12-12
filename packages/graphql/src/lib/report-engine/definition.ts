@@ -14,6 +14,7 @@
  * Aggregates (SUM, AVG, MIN, MAX, WAVG, COUNT) read a query's rows (`SUM(positions.MARKET_VALUE)`)
  * or, inside a table, the rows in scope (`SUM(MARKET_VALUE)` is the group's total in a subtotal).
  */
+import { ACCOUNTING_READERS, isAccountingReader } from '../accounting/report-readers';
 import type { DataQuerySpec } from '../data-query-engine';
 import { compileExpressionText } from '../expression-text';
 import { FONT_FAMILIES } from './fonts';
@@ -268,7 +269,12 @@ export interface ReportDefinition {
    * The data. A query with `per` runs once for each row of that query, starting
    * at that row's record (a repeat's own data: each deal's tranches).
    */
-  queries: Array<DataQuerySpec & { per?: string }>;
+  /**
+   * A query reads along the tree from the subject. One with `reader` reads the subject's books instead
+   * (accounting/report-readers.ts): `reader` names it, `basis` the basis (GAAP when left out) and
+   * `periodFrom` the period's first day (a date, or the name of a parameter; the first of the end day's month when left out).
+   */
+  queries: Array<DataQuerySpec & { per?: string; reader?: string; basis?: string; periodFrom?: string }>;
   parameters?: ReportParameter[];
   names?: NamedFormula[];
   checks?: CheckDef[];
@@ -303,6 +309,8 @@ export function validateDefinition(def: ReportDefinition): string[] {
     else if (queryKeys.has(q.key)) say(`queries.${q.key}`, 'Keys must be unique.');
     queryKeys.add(q.key);
     if (q.start !== 'CONTEXT') say(`queries.${q.key}`, 'A report reads from its subject: start must be CONTEXT.');
+    if (q.reader && !isAccountingReader(q.reader)) say(`queries.${q.key}`, `"${q.reader}" is not a reader. The readers are ${Object.keys(ACCOUNTING_READERS).join(', ')}.`);
+    if (q.reader && q.per) say(`queries.${q.key}`, 'A reader reads the subject\'s own books, so it cannot run per row.');
   }
   for (const q of def.queries ?? []) {
     if (!q.per) continue;

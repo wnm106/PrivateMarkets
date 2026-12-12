@@ -72,4 +72,11 @@ describe('surface nav links', () => {
     assert.equal(surfaceLinkActive('/fund-surface', link), true);
     assert.equal(surfaceLinkActive('/workflows', link), false);
   });
+
+  it('puts the surfaces that read the books in the Fund accounting section', () => {
+    const named = (code: string, title: string): SurfaceManifest => ({ ...deal, code, title });
+    const links = surfaceNavLinks([deal, named('fund-rec', 'Reconciliation'), named('performance', 'Performance'), named('investors', 'Investors')], { clientCode: 'ACME', permissions: [], isTenantAdmin: true });
+    assert.deepEqual(links.filter((link) => link.area === 'finance').map((link) => link.code), ['fund-rec', 'performance', 'investors']);
+    assert.equal(links.find((link) => link.code === 'deal-pipeline')?.area, undefined);
+  });
 });
