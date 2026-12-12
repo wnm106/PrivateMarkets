@@ -1,3 +1,4 @@
+import { quickCheck, type FieldCard } from '@tapestrai/graphql/src/lib/new-fields/check';
 import { dependencyLoadWaves } from './load-order';
 import { POSITION_FILE_MAP } from './position-file-map';
 import {
@@ -764,6 +765,12 @@ function readSourceWithAliases(input: SpecialistInput): SpecialistReading {
         label: `${hit.domainCode} · ${hit.attribute.attributeName}`,
       }));
       const home = best.domainCode;
+      // The duplicate check's words test, so the person sees what a new field would repeat before choosing it.
+      const cards: FieldCard[] = input.catalog.attributes
+        .filter((item) => item.domainCode === home)
+        .map((item) => ({ attributeId: item.attributeCode, attributeCode: item.attributeCode, attributeName: item.attributeName, domainCode: item.domainCode, dataType: item.dataType, aliases: item.aliasLabels || [] }));
+      const looks = quickCheck({ wording: column, domainCode: home, samples: profiles.get(column)?.samples?.slice(0, 5) }, cards);
+      const checkWords = looks.verdict === 'alias' || looks.verdict === 'qualified' ? ` Duplicate check: ${looks.reason}` : '';
       options.push({ id: `new_attribute:${home}`, label: `New ${home} attribute` });
       options.push({ id: 'ignore', label: 'Do not load' });
       const asked = question(
@@ -771,7 +778,7 @@ function readSourceWithAliases(input: SpecialistInput): SpecialistReading {
           id: `column:${column}`,
           kind: 'column',
           prompt: `Where should “${column}” go?`,
-          detail: `It resembles ${best.attribute.attributeName}, but not closely enough to decide.`,
+          detail: `It resembles ${best.attribute.attributeName}, but not closely enough to decide.${checkWords}`,
           required: true,
           options,
         },
