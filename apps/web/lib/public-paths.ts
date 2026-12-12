@@ -25,3 +25,16 @@ export function isPublicPath(pathname: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   return EXACT.has(path) || PREFIXES.some((prefix) => pathname.startsWith(prefix));
 }
+
+/** The public welcome page. */
+export const WELCOME_PATH = '/welcome';
+
+/**
+ * Whether a signed-out visitor to this address is shown the welcome page rather
+ * than the sign-in form. Only the bare front door is: any other page goes to
+ * sign-in, which brings them back to it, and so does a root address carrying a
+ * provider's sign-in error. The mobile app opens on sign-in too.
+ */
+export function showsWelcome(pathname: string, query: URLSearchParams, inShell: boolean): boolean {
+  return pathname === '/' && !inShell && !query.has('error') && !query.has('code');
+}

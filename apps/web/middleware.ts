@@ -2,7 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { CLIENT_ADMIN_PERMISSIONS, isPlatformAdminPath } from '@/lib/admin-access';
 import { loginPath, NEXT_PATH_COOKIE, nextPathFromCookie, safeNextPath } from '@/lib/safe-next-path';
-import { isPublicPath } from '@/lib/public-paths';
+import { isPublicPath, showsWelcome, WELCOME_PATH } from '@/lib/public-paths';
 import { CHOOSE_CLIENT_PATH, clientGateAction, needsClient, NO_ACCESS_PATH, rememberInClient, wasRecentlyInClient } from '@/lib/client-gate';
 import { forgetDecision, rememberDecision, sessionKey, wasRecentlyAllowed } from '@/lib/sign-in-cache';
 import { NATIVE_HOME, nativeShellMode, shellShowsPath } from '@/lib/native-shell';
@@ -160,6 +160,11 @@ export async function middleware(request: NextRequest) {
   if (user && (pathname === '/welcome' || pathname === '/login')) {
     const next = pathname === '/login' ? safeNextPath(request.nextUrl.searchParams.get('redirectedFrom')) : '/';
     return redirectTo(next);
+  }
+
+  // Someone who is not signed in and comes to the front door gets the welcome page.
+  if (!user && showsWelcome(pathname, request.nextUrl.searchParams, nativeShellMode(request.headers.get('user-agent')) !== null)) {
+    return redirectTo(WELCOME_PATH);
   }
 
   // A signed-out visitor never sees the application shell, including the home page.
