@@ -349,6 +349,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The report reads like a memo: its sections in order, each under its own heading. Sections, under the list, jumps to one. The line under the title gives the As Of date, who wrote it and how long ago; right-click any of them for how it was chosen.',
           'Generate writes the report for the As Of date you have set; Run again writes a fresh one. It takes a few minutes and keeps every earlier report, which the Earlier runs list reopens. Re-run section rewrites one section.',
           'Publish marks the report everyone sees for that date. Check consistency has a second reader check the figures and the writing; Fix rewrites the section it names.',
+          'Generate also corrects what that review finds before the report is finished: wrong figures, sections that disagree and internal wording are changed, and the review is run again. The review panel lists each change under Corrected before it was finished (right-click a row for why), and anything it could not correct stays flagged with its reason. Correct flagged issues runs one more round.',
         ],
       },
       {
@@ -401,6 +402,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The Fund review is the full rundown: Bottom line, NAV and returns, Portfolio and concentration, Positions to watch, Capital deployment, Liquidity and leverage, Investors, NAV review and controls, Market backdrop, and Outlook and actions. Sections, under the list, jumps to one.',
           'Generate writes the report for the As Of date you have set; Run again writes a fresh one. It takes several minutes and is written in the background: you can leave the page, and anyone who opens the record meanwhile sees it being written. Every earlier report is kept, which the Earlier runs list reopens. Re-run section rewrites one section while you wait on the page.',
           'Right-click a figure in the report to see which section wrote it and whether the figure check found it in the data. Publish marks the report everyone sees for that date.',
+          'Before the report is finished, a second reader checks its figures and writing and the report is corrected: the review panel lists each change under Corrected before it was finished, and anything not corrected stays flagged with its reason. Correct flagged issues runs one more round.',
         ],
       },
       {
