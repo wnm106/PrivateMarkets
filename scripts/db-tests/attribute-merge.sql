@@ -1,7 +1,7 @@
 -- Merging fields: a client's own field into a shared field or another of its own.
 -- Run by scripts/db-tests/attribute-merge.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20270200110000_attribute_merge.sql and docs/NEW_FIELDS.md.
+-- See supabase/migrations/20270220110000_attribute_merge.sql and docs/NEW_FIELDS.md.
 BEGIN;
 DO $$
 DECLARE

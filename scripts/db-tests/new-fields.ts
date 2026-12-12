@@ -1,6 +1,6 @@
 /**
  * Database test for new-field candidates, decisions and Known dates on aliases. See
- * supabase/migrations/20270200100000_new_field_candidates.sql.
+ * supabase/migrations/20270220100000_new_field_candidates.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/new-fields.ts
  *

@@ -1,7 +1,7 @@
 -- New fields: candidates from files, a reviewer's decisions, and Known dates on aliases.
 -- Run by scripts/db-tests/new-fields.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20270200100000_new_field_candidates.sql and docs/NEW_FIELDS.md.
+-- See supabase/migrations/20270220100000_new_field_candidates.sql and docs/NEW_FIELDS.md.
 BEGIN;
 DO $$
 DECLARE

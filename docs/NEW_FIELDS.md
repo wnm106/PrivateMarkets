@@ -77,7 +77,7 @@ Not built: undoing a merge (the history needed is kept: the closed rows and the 
 
 ## Tables
 
-`metadata_register.field_candidates`, `field_candidate_sightings`, `field_candidate_events` (client rows) and `attribute_cards` (catalog). Migrations `20270200100000_new_field_candidates` and `20270200110000_attribute_merge` (table `attribute_merges`). Tests: `scripts/db-tests/new-fields.sql`, `scripts/db-tests/attribute-merge.sql`, `packages/graphql/src/lib/new-fields/check.test.ts`.
+`metadata_register.field_candidates`, `field_candidate_sightings`, `field_candidate_events` (client rows) and `attribute_cards` (catalog). Migrations `20270220100000_new_field_candidates` and `20270220110000_attribute_merge` (table `attribute_merges`). Tests: `scripts/db-tests/new-fields.sql`, `scripts/db-tests/attribute-merge.sql`, `packages/graphql/src/lib/new-fields/check.test.ts`.
 
 ## Not built yet
 

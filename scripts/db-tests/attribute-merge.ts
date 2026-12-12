@@ -1,6 +1,6 @@
 /**
  * Database test for merging fields. See
- * supabase/migrations/20270200110000_attribute_merge.sql.
+ * supabase/migrations/20270220110000_attribute_merge.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/attribute-merge.ts
  *
