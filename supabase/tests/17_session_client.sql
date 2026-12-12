@@ -23,12 +23,15 @@ INSERT INTO entity_instances.master_entities (id, entity_code, domain_code, enti
 
 -- ---------------------------------------------------------------- before a choice
 SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000001"}');
-SELECT tests.expect_rows('A session that chose nothing works in both clients',
-    $$SELECT 1 FROM tenancy.current_client_ids()$$, 2);
+-- A person's sign-in works in no client until it chooses one (20270180100000).
+SELECT tests.expect_rows('A session that chose nothing works in no client',
+    $$SELECT 1 FROM tenancy.current_client_ids()$$, 0);
+SELECT tests.expect_rows('It reads no record of either client',
+    $$SELECT 1 FROM public.master_entities$$, 0);
 SELECT tests.expect_rows('It is offered both clients',
     $$SELECT 1 FROM tenancy.session_client_choices() WHERE NOT is_chosen$$, 2);
-SELECT tests.expect_rows('A code both clients use matches two records',
-    $$SELECT 1 FROM public.tap_entity_matches(ARRAY['A-FUND-1']) WHERE match_kind = 'CODE'$$, 2);
+SELECT tests.expect_rows('A code both clients use matches nothing before a choice',
+    $$SELECT 1 FROM public.tap_entity_matches(ARRAY['A-FUND-1']) WHERE match_kind = 'CODE'$$, 0);
 SELECT tests.expect_denied('The choices cannot be read from the table',
     $$SELECT 1 FROM tenancy.session_clients$$);
 SELECT tests.expect_error('A choice cannot be written to the table',
@@ -70,8 +73,8 @@ SELECT tests.expect_value('It still works in client A only',
 
 -- ---------------------------------------------------------------- the same person's other sessions
 SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000002"}');
-SELECT tests.expect_rows('Another sign-in of the same person still works in both clients',
-    $$SELECT 1 FROM tenancy.current_client_ids()$$, 2);
+SELECT tests.expect_rows('Another sign-in of the same person is not narrowed by the first one''s choice: it works in none yet',
+    $$SELECT 1 FROM tenancy.current_client_ids()$$, 0);
 SELECT tests.expect_value('It may choose client B for itself',
     $$SELECT tenancy.choose_session_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
 SELECT tests.expect_value('The code both clients use names client B''s record there',
@@ -79,15 +82,15 @@ SELECT tests.expect_value('The code both clients use names client B''s record th
     'bbbbbbbb-0000-0000-0000-0000000000f9');
 
 SELECT tests.login('a0000000-0000-0000-0000-00000000000a');
-SELECT tests.expect_rows('A token with no session id works in both clients',
+SELECT tests.expect_rows('A token with no session id (server code) works in both clients',
     $$SELECT 1 FROM tenancy.current_client_ids()$$, 2);
 SELECT tests.expect_error('A token with no session id cannot choose',
     $$SELECT tenancy.choose_session_client('aaaaaaaa-0000-0000-0000-000000000001')$$, '42501');
 
 -- ---------------------------------------------------------------- writes follow the choice
 SELECT tests.login('a0000000-0000-0000-0000-00000000000b', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000003"}');
-SELECT tests.expect_value('Before a choice the steward may write in client B',
-    $$SELECT tenancy.has_entity_access('bbbbbbbb-0000-0000-0000-0000000000f1', 'WRITE')$$, 'true');
+SELECT tests.expect_value('Before a choice the steward may write nowhere',
+    $$SELECT tenancy.has_entity_access('bbbbbbbb-0000-0000-0000-0000000000f1', 'WRITE')$$, 'false');
 SELECT tests.expect_value('The steward chooses client A',
     $$SELECT tenancy.choose_session_client('aaaaaaaa-0000-0000-0000-000000000001')$$, 'aaaaaaaa-0000-0000-0000-000000000001');
 SELECT tests.expect_value('The session may still write in client A',
@@ -107,5 +110,57 @@ SELECT tests.expect_value('The client B analyst is offered client B only',
 SELECT tests.owner();
 SELECT tests.check('Each session that chose has one row',
     (SELECT count(*) FROM tenancy.session_clients) = 3);
+
+-- ---------------------------------------------------------------- entering a client in the browser (20270130100000)
+-- The browser's switch: a sign-in moves between the person's own clients, and
+-- each move is recorded. It never reaches a client they have no account in.
+-- The Excel choices above were entries too; start this person's history afresh.
+SELECT tests.owner();
+DELETE FROM tenancy.client_entries WHERE user_id = 'a0000000-0000-0000-0000-00000000000a';
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000010"}');
+SELECT tests.expect_rows('The person sees both of their clients to switch between',
+    $$SELECT 1 FROM tenancy.my_clients() WHERE NOT is_current$$, 2);
+SELECT tests.expect_value('The person enters client B',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The sign-in works in client B only',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The switch still lists both clients, client B current',
+    $$SELECT string_agg(client_code || ':' || is_current::text, ',' ORDER BY client_code) FROM tenancy.my_clients()$$,
+    'CLIENT_A:false,CLIENT_B:true');
+SELECT tests.expect_value('The person switches to client A',
+    $$SELECT tenancy.enter_client('aaaaaaaa-0000-0000-0000-000000000001')$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The sign-in now works in client A only',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_error('A client with no account in it cannot be entered',
+    $$SELECT tenancy.enter_client('dddddddd-0000-0000-0000-000000000001')$$, '42501');
+SELECT tests.expect_value('A refused switch leaves the sign-in where it was',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.expect_denied('Entries cannot be read from the table',
+    $$SELECT 1 FROM tenancy.client_entries$$);
+
+-- The next sign-in starts in no client and chooses again.
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
+SELECT tests.expect_rows('The next sign-in starts in no client',
+    $$SELECT 1 FROM tenancy.current_client_ids()$$, 0);
+SELECT tests.expect_value('It enters client A at sign-in',
+    $$SELECT tenancy.enter_client('aaaaaaaa-0000-0000-0000-000000000001', 'sign_in')$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+
+-- A client that requires a second factor refuses a password-only switch.
+SELECT tests.owner();
+INSERT INTO tenancy.client_auth_requirements (client_id, mfa_required)
+VALUES ('bbbbbbbb-0000-0000-0000-000000000001', TRUE)
+ON CONFLICT (client_id) DO UPDATE SET mfa_required = TRUE;
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal1', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
+SELECT tests.expect_error('A password-only sign-in cannot enter a client that requires a second factor',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, '42501');
+SELECT tests.expect_value('It stays in client A',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'aaaaaaaa-0000-0000-0000-000000000001');
+SELECT tests.login('a0000000-0000-0000-0000-00000000000a', 'aal2', '{"session_id":"5e551000-0000-0000-0000-000000000011"}');
+SELECT tests.expect_value('With a second factor it enters client B',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+
+SELECT tests.owner();
+SELECT tests.check('Every entry was recorded',
+    (SELECT count(*) FROM tenancy.client_entries WHERE user_id = 'a0000000-0000-0000-0000-00000000000a') = 4);
 SELECT tests.done();
 ROLLBACK;

@@ -18,10 +18,11 @@ export interface ExcelSession {
   userId: string;
   email: string;
   /**
-   * The client this sign-in works in, for the pane to show. Display only: the
-   * database holds the choice against the session and applies it (tenancy.session_clients).
+   * The client this sign-in works in, for the pane to show. Required: Excel never
+   * works without a client. Display only: the database holds the choice against
+   * the session and applies it (tenancy.session_clients).
    */
-  clientName?: string;
+  clientName: string;
   /** Public project values, so the add-in can refresh its own token. */
   supabaseUrl: string;
   anonKey: string;
@@ -55,21 +56,22 @@ export function parseExcelSessionMessage(message: unknown): ExcelSession | null 
   const supabaseUrl = text(raw.supabaseUrl);
   const anonKey = text(raw.anonKey);
   const expiresAt = Number(raw.expiresAt);
-  if (!accessToken || !refreshToken || !userId || !supabaseUrl || !anonKey || !Number.isFinite(expiresAt)) return null;
+  const clientName = text(raw.clientName);
+  // A sign-in that chose no client is not a session Excel can use.
+  if (!accessToken || !refreshToken || !userId || !supabaseUrl || !anonKey || !clientName || !Number.isFinite(expiresAt)) return null;
   try {
     const url = new URL(supabaseUrl);
     if (url.protocol !== 'https:' && url.hostname !== 'localhost' && url.hostname !== '127.0.0.1') return null;
   } catch {
     return null;
   }
-  const clientName = text(raw.clientName);
   return {
     accessToken,
     refreshToken,
     expiresAt,
     userId,
     email: text(raw.email) || '',
-    ...(clientName ? { clientName } : {}),
+    clientName,
     supabaseUrl: supabaseUrl.replace(/\/+$/, ''),
     anonKey,
   };

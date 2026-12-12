@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { graphqlQuery } from '@/lib/graphql';
+import { frameQuery, graphqlQuery } from '@/lib/graphql';
 
 interface Health {
   totalRecords: number;
@@ -38,6 +38,8 @@ interface HealthData {
 export function DataHealthModule() {
   const [health, setHealth] = useState<Health | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Kept apart from the rest: a kept figure can arrive before them. */
+  const [quality, setQuality] = useState<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -61,15 +63,16 @@ export function DataHealthModule() {
         totalSources: sources.length,
       });
     });
-    graphqlQuery<{ dataQualityDashboard: { summary: { qualityPercent: number | null } } }>(
-      `query { dataQualityDashboard { summary { qualityPercent } } }`,
-      {},
-      'network-only',
+    // The quality figure needs the whole data quality dashboard worked out: 4.7 s on hosted,
+    // the longest read on Home (page audit, 2026-12-08). It is read after the rest of the
+    // page and kept for ten minutes, so coming back to Home does not work it out again.
+    frameQuery<{ dataQualityDashboard: { summary: { qualityPercent: number | null } } }>(
+      'home:quality-percent',
+      10 * 60_000,
+      `query HomeQualityPercent { dataQualityDashboard { summary { qualityPercent } } }`,
     ).then((result) => {
       const quality = result.data?.dataQualityDashboard?.summary?.qualityPercent;
-      if (!cancelled && typeof quality === 'number') {
-        setHealth((current) => (current ? { ...current, qualityPercent: quality } : current));
-      }
+      if (!cancelled && typeof quality === 'number') setQuality(quality);
     });
     return () => {
       cancelled = true;
@@ -78,6 +81,7 @@ export function DataHealthModule() {
 
   if (problem) return <div className="home-empty">{problem}</div>;
   const loading = !health;
+  const qualityPercent = quality ?? health?.qualityPercent ?? null;
   const sourcesHealthy = !!health && health.totalSources > 0 && health.sourcesConnected === health.totalSources;
 
   return (
@@ -92,8 +96,8 @@ export function DataHealthModule() {
       <Link href="/quality" className="home-kpi">
         <div>
           <div className="home-kpi-label">Match confidence</div>
-          <div className="home-kpi-value">{health?.qualityPercent != null ? `${health.qualityPercent.toFixed(1)}%` : '—'}</div>
-          <div className="home-kpi-sub">{loading ? '\u00a0' : health.qualityPercent != null ? 'From active quality rules' : 'Not configured yet'}</div>
+          <div className="home-kpi-value">{qualityPercent != null ? `${qualityPercent.toFixed(1)}%` : '—'}</div>
+          <div className="home-kpi-sub">{loading ? '\u00a0' : qualityPercent != null ? 'From active quality rules' : 'Not configured yet'}</div>
         </div>
       </Link>
       <Link href="/quality" className="home-kpi">

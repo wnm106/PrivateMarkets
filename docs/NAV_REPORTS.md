@@ -118,18 +118,49 @@ Records are optional. The fund comes from the report: the entity name it gives i
 | Load the report | Fixed | `load_nav_report`. Refuses a held report no one confirmed. Opened on the run page, it shows the report beside where each line went, so a report that loaded on its own can still be looked over |
 | Find the breaks | Fixed | `get_nav_breaks` |
 | Keep the summary | Fixed | `save_nav_notes`: the summary as the period's reconciliation notes, written from the reconciliation, not by a model. Refused on a certified period |
-| Anything to decide? | Fixed | Ends the run when nothing breaks and no review item is open |
-| Write up the breaks | Agent | Runs as the Reconciler, to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)). Writes up each break and open item with `suggest_rec_decision`: the cause, the evidence, the decision it suggests and its confidence. Rewrites the notes, saying which criteria of done are not met. It decides nothing |
+| Review and write up | Agent | Runs on every pack, clean or not, as the Reconciler, to the reconciliation standard ([RECONCILIATION_STANDARD.md](RECONCILIATION_STANDARD.md)). Writes up each break and open item with `suggest_rec_decision`: the cause, the evidence, the decision it suggests and its confidence. Names one cause behind several entries, and raises what no check carries, with `raise_rec_finding`: a finding holds certification until a person decides it. Marks each tie it looked behind as `VERIFIED`, with what it compared it with. Rewrites the notes. It decides nothing |
 | Keep the write-ups | Fixed | Keeps the suggestions and the notes without a review: they decide nothing (docs/WORKFLOWS.md, "Keeping write-ups") |
 | Where the NAV stands now | Fixed | `get_nav_breaks` again |
 
 No step decides a break, signs off or certifies.
 
+### Submitting a pack on the reconciliation page
+
+On `/s/fund-rec`, a fund's **Pack in** point opens Rec inputs, which starts with **Submit the administrator's pack**. The person picks the file and the period end and chooses **Submit pack and start the review**:
+
+1. The file is stored through the standard loader (`POST /api/feeds/position-file/upload`, the same checks and stored file as Load data; 20 MB at most).
+2. `submitNavPack` (`packages/graphql/src/lib/rec-pack-intake.ts`) starts the client's workflow that takes a stored report, with the run pinned to the fund: `{ filters: { domainCode: 'FUND', entityIds: [fund] }, importInstanceId, periodEnd }`. The fund the run was started on wins over the name in the report.
+3. **Review runs on this fund** lists each run with its status and the step it stands at, and links to the run. The page looks again every few seconds while a run is open and reads the reconciliation again when it ends.
+
+Which workflow: the one whose start inputs take a stored report (`importInstanceId`), found by what it does, never by its code. A client's own workflow wins over a shared one, then one a report trigger already starts. No such workflow shows the reason and a link to Workflows.
+
+One file is never reviewed twice. A file with an open run starts nothing more. Where an active report trigger starts the workflow on its own, the pack is stored and left to the trigger; **Start the review now** starts it by hand when the trigger does not cover the report.
+
 ## Clearing breaks
 
-The reconciliation surface (`/s/fund-rec?fund=<fund id>`) is where a person clears what the run wrote up. The Funds tree beside it groups the funds in the close by what they need (To clear, Ready to certify, Awaiting the pack, Certified), each with its count of breaks not explained and items not decided. Choosing a fund opens its Breaks tab with the first thing to clear picked.
+The reconciliation surface (`/s/fund-rec`) is the close work queue, and `/s/fund-rec?fund=<fund id>` is where a person decides what the run wrote up. A close goes through four sign-off points, read from `recStages` (`rec-stages.ts`) on the queue and on the fund's page alike:
 
-The Breaks tab lists what is left to clear, largest NAV at stake first, each with the agent's write-up. The panel beside the list shows the one picked: its figures, the write-up and the suggestion, the cause and next step from the checks, and the controls:
+| Point | Who | Done when |
+|---|---|---|
+| 1. Pack in | Agent | The administrator's pack is loaded and every required input is on file |
+| 2. Agent review | Agent | The agent has been over the period: write-ups, findings and verified ties are on file |
+| 3. Controller review | The fund's controller (`FUND_CONTROLLER`) | Nothing needs a person or waits on the administrator, and the review is submitted for certification (`submitRecReview`, kept as `CLOSE_SUBMITTED_BY` and `CLOSE_SUBMITTED_AT`) |
+| 4. Certify | The fund's approver (`FUND_NAV_APPROVER`) | The NAV is certified (`certifyRecClose`, then the certification itself). With `FUND_CLOSE_TWO_PERSON` set, whoever submitted cannot certify |
+
+The queue lists every fund by who has its close now, the signed-in person's funds first (My funds: the funds that name them as controller or approver). The Funds tree beside a fund groups the same way: Needs a person, Ready for sign-off, With the administrator, With the agent, Certified.
+
+Every entry of the break summary (`summarizeBreaks`) is in a lane that says who has it now:
+
+| Lane | What is in it |
+|---|---|
+| Needs you | Agent findings, breaks, and review items that are material, not confirmed by a second source, or that the agent suggests adjusting or querying |
+| Confirm in a batch | Below materiality, the agent's suggestion at HIGH confidence, and nothing moves in NAV (accept an item, explain a break). **Confirm as suggested** records each as its own decision, as the signed-in person |
+| Waiting on the administrator | Queried and not yet answered; the pack itself while it is not in (one entry, not one for every check that cannot run) |
+| Not on file | A figure or document a check could not run without. It does not hold certification; the certifier sees it noted |
+
+An agent finding is a decision record whose item is `finding:<key>`, with `DISPOSITION_TITLE`, `DISPOSITION_AMOUNT` and `DISPOSITION_COVERS`. It is decided Accept (noted, nothing changes), Adjust or Query admin, each with a note. The entries it covers are worked under it. A finding that suggests `FIX` (the cause is in our own load) holds the items it covers, so none is adjusted or accepted one by one, keeps them out of the NAV bridge, and closes itself once they have cleared; setting it aside with a note releases them.
+
+The Decision desk tab is the only place a decision is recorded. The panel beside the list shows the entry picked: its figures, the write-up and the suggestion, the cause and next step from the checks, and the controls:
 
 - **Record the suggestion** records what the agent suggested, with its note. A suggestion is kept on the same decision record a decision is, in its own attributes (`DISPOSITION_SUGGESTED*`), and never counts as a decision.
 - A review item is decided **Accept**, **Adjust** or **Query admin**, as before.
@@ -139,7 +170,9 @@ The page records each decision through the `recordRecDecision` mutation, which r
 
 A change a tool makes (a decision, a suggestion, a cash pair, the notes) is valid from the earliest date anywhere on earth (UTC−12). Each person reads the reconciliation as of their own today, so a change an agent makes at 11pm in New York is in effect that evening rather than from tomorrow.
 
-Next and Previous move through what is left; the open tab and the item picked are in the URL. The page publishes the tab to the assistant with each entry's `decisionId`, decision and suggestion, so the assistant can record one with `record_rec_decision` when asked.
+Next and Previous move through what is left; the open tab and the item picked are in the URL. The page publishes the tab to the assistant with each entry's `decisionId`, lane, decision and suggestion, so the assistant can record one with `record_rec_decision` when asked. The assistant and agents cannot submit a review or certify: those two mutations take the signed-in person from the request and are not tools.
+
+A decision recorded after the review was submitted takes the submission back, as does reopening a certified close, so what is certified is always what was submitted.
 
 ### When a report is held
 

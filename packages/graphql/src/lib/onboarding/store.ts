@@ -13,7 +13,7 @@ import { loadEntityStates } from '../fund-surface';
 import { writeGoldenValues, type GoldenListItem } from '../golden-write';
 import { sharedOrClientFilter } from '../input-guards';
 import { requiredParentRules, type RelationshipTypeLike } from '../required-parents';
-import { FLOWS, flowDomains, flowLinkCodes, type FlowKey } from './flows';
+import { FLOWS, flowDomains, flowLinkCodes, flowWithSteps, type ClientStep, type FlowKey } from './flows';
 import {
   defaultTemplateCode, planOnboarding, type CatalogDomain, type CatalogField, type CatalogTemplate,
   type OnboardingCatalog, type OnboardingInput, type OnboardingPlan, type OnFile, type RecordInput,
@@ -31,7 +31,8 @@ async function rows<T>(query: PromiseLike<{ data: unknown; error: { message: str
 
 /** The catalog a flow is drawn from: each entity type's templates and fields, and the links it must have. */
 export async function loadOnboardingCatalog(supabase: SupabaseClient, flowKey: FlowKey, clientId: string | null): Promise<OnboardingCatalog> {
-  const flow = FLOWS[flowKey];
+  const steps = await loadClientSteps(supabase, flowKey, clientId);
+  const flow = flowWithSteps(FLOWS[flowKey], steps);
   const domains = flowDomains(flow);
   const scope = sharedOrClientFilter(clientId);
   const [domainRows, templates, relationshipRows] = await Promise.all([
@@ -85,7 +86,30 @@ export async function loadOnboardingCatalog(supabase: SupabaseClient, flowKey: F
   const linkCodes = new Set(flowLinkCodes(flow));
   const relationships: Record<string, string> = {};
   for (const row of relationshipRows) if (linkCodes.has(row.relationship_code)) relationships[row.relationship_code] = row.relationship_name || row.relationship_code;
-  return { flow: flowKey, domains: out, relationships, bases: flow.books ? STANDARD_BASES.map(({ code, label, engineReady }) => ({ code, label, engineReady })) : [] };
+  return { flow: flowKey, domains: out, relationships, steps, bases: flow.books ? STANDARD_BASES.map(({ code, label, engineReady }) => ({ code, label, engineReady })) : [] };
+}
+
+interface StepRow {
+  step_key: string; action: string; under_key: string | null; label: string | null; help: string | null; domain_code: string | null;
+  relationship_code: string | null; record_end: string | null; is_many: boolean | null; is_optional: boolean | null;
+  fields: string[] | null; needs: string[] | null; default_name: string | null; display_order: number | null;
+}
+
+/** The client's own steps for a flow (metadata_register.client_onboarding_steps). With no client, none. */
+export async function loadClientSteps(supabase: SupabaseClient, flowKey: FlowKey, clientId: string | null): Promise<ClientStep[]> {
+  if (!clientId) return [];
+  const found = await rows<StepRow>(supabase.schema('metadata_register').from('client_onboarding_steps')
+    .select('step_key, action, under_key, label, help, domain_code, relationship_code, record_end, is_many, is_optional, fields, needs, default_name, display_order')
+    .eq('client_id', clientId).eq('flow_key', flowKey).eq('is_active', true));
+  return found.map((row) => ({
+    stepKey: row.step_key,
+    action: (['ADD', 'FIELDS', 'HIDE'].includes(row.action) ? row.action : 'FIELDS') as ClientStep['action'],
+    underKey: row.under_key || null,
+    label: row.label, help: row.help, domain: row.domain_code, relationship: row.relationship_code,
+    recordEnd: row.record_end === 'PARENT' || row.record_end === 'CHILD' ? row.record_end : null,
+    many: row.is_many !== false, optional: row.is_optional !== false,
+    fields: row.fields || [], needs: row.needs || [], defaultName: row.default_name, order: row.display_order ?? 100,
+  }));
 }
 
 /** Every record picked in an input. */

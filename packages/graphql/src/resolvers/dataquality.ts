@@ -1,5 +1,7 @@
+import { isMissingFunction } from '../lib/missing-function';
 import { GraphQLResolveInfo, Kind, SelectionSetNode } from 'graphql';
 import { Context } from '../context';
+import { supabaseContextReader, workOutContexts } from '../lib/record-context';
 import { gateHolds, gateSummary, type GateScopeArgs } from '../lib/gate-holds';
 
 function dq(context: Context) {
@@ -125,8 +127,13 @@ export const dataQualityResolvers = {
       };
     },
 
+    recordContexts: async (_: any, args: { entityIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => {
+      const asOf = args.asOfDate || new Date().toISOString().slice(0, 10);
+      return workOutContexts(supabaseContextReader(context.supabase, asOf, args.knowledgeDate || ''), args.entityIds || []);
+    },
+
     dataQualityDashboard: async (_: any, args: { domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null; mine?: boolean | null }, context: Context, info: GraphQLResolveInfo) => {
-      const { data, error } = await context.supabase.rpc('data_quality_dashboard', {
+      const ask = {
         p_domain_code: args.domainCode || null,
         p_from_date: args.fromDate || null,
         p_to_date: args.toDate || null,
@@ -134,7 +141,11 @@ export const dataQualityResolvers = {
         p_entity_id: args.entityId || null,
         p_sections: dashboardSections(info),
         ...mineArg(args.mine),
-      });
+      };
+      // The answer kept for up to a minute per caller scope (20270101130000); the live
+      // function until the database has it.
+      let { data, error } = await context.supabase.rpc('data_quality_dashboard_kept', ask);
+      if (error && isMissingFunction(error)) ({ data, error } = await context.supabase.rpc('data_quality_dashboard', ask));
       if (error) throw error;
       return data;
     },

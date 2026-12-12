@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { requiredParentRules } from '../required-parents';
-import { FLOWS } from './flows';
+import { FLOWS, flowNodes, flowWithSteps, type ClientStep } from './flows';
 import { nodeLayout, planOnboarding, planSummary, type CatalogDomain, type CatalogField, type OnboardingCatalog, type OnFile, type PlanContext } from './plan';
 import { onboardingTabs } from './tabs';
 
@@ -191,6 +191,59 @@ describe('planOnboarding: fund and investor', () => {
     expect(plan.blocking).toEqual([]);
     expect(plan.links.map((link) => link.code).sort()).toEqual(['COMMITMENT_FUND', 'COMMITMENT_INVESTOR']);
     expect(plan.warnings).toContain('Halyard Senior Credit Fund II is on file: linked, not changed.');
+  });
+});
+
+const step = (patch: Partial<ClientStep>): ClientStep => ({
+  stepKey: 'targets', action: 'ADD', underKey: null, label: 'Target', help: 'An allocation target.', domain: 'OCIO_TARGET',
+  relationship: 'OCIO_TARGET_FUND', recordEnd: 'PARENT', many: true, optional: true,
+  fields: ['OCIO_TARGET_HIERARCHY', 'OCIO_TARGET_LEVEL', 'OCIO_TARGET_USD'], needs: [], defaultName: '{up} target {n}', order: 10, ...patch,
+});
+
+describe('client steps', () => {
+  it('adds rows of new records under the root, linked by the relationship given', () => {
+    const flow = flowWithSteps(FLOWS.FUND, [step({})]);
+    const targets = flow.root.children!.find((node) => node.key === 'targets')!;
+    expect(targets).toMatchObject({ domain: 'OCIO_TARGET', mode: 'NEW', many: true, links: [{ code: 'OCIO_TARGET_FUND', parent: 'self', child: 'up' }] });
+    // The shared flow is not changed.
+    expect(FLOWS.FUND.root.children!.some((node) => node.key === 'targets')).toBe(false);
+  });
+
+  it('shows more fields up front, hides only what the flow can do without, and skips steps that do not fit', () => {
+    const flow = flowWithSteps(FLOWS.DEAL, [
+      step({ stepKey: 'deal', action: 'FIELDS', fields: ['DEAL_VALUE'], needs: ['DEAL_TARGET_CLOSE_DATE'] }),
+      step({ stepKey: 'sponsor', action: 'HIDE' }),
+      step({ stepKey: 'issuer', action: 'HIDE' }),
+      step({ stepKey: 'tranche', action: 'ADD' }),
+      step({ stepKey: 'extra', action: 'ADD', domain: null }),
+    ]);
+    const keys = flowNodes(flow).map(({ node }) => node.key);
+    expect(keys).not.toContain('sponsor');
+    expect(keys).toContain('issuer');
+    expect(keys).not.toContain('extra');
+    expect(keys.filter((key) => key === 'tranche')).toHaveLength(1);
+    expect(flow.root.essentials).toEqual(expect.arrayContaining(['DEAL_VALUE', 'DEAL_TARGET_CLOSE_DATE']));
+    expect(flow.root.needs).toContain('DEAL_TARGET_CLOSE_DATE');
+  });
+
+  it("plans a client's targets with a new fund: required fields, names and the link to the fund", () => {
+    const base = context('FUND');
+    const withTargets: PlanContext = {
+      ...base,
+      catalog: {
+        ...base.catalog,
+        steps: [step({})],
+        domains: { ...base.catalog.domains, OCIO_TARGET: domain('OCIO_TARGET', 'Allocation Target', [field('OCIO_TARGET_HIERARCHY', 'STRING', true), field('OCIO_TARGET_LEVEL', 'STRING', true), field('OCIO_TARGET_USD', 'CURRENCY')]) },
+        relationships: { ...base.catalog.relationships, OCIO_TARGET_FUND: 'Target of fund' },
+      },
+    };
+    const plan = planOnboarding('FUND', { root: { name: 'Cascade Program', children: { targets: [
+      { attributes: { OCIO_TARGET_HIERARCHY: 'PROGRAM', OCIO_TARGET_LEVEL: 'TOTAL', OCIO_TARGET_USD: '250000000' } },
+      { attributes: { OCIO_TARGET_HIERARCHY: 'STRATEGY' } },
+    ] } } }, withTargets);
+    expect(plan.records.filter((row) => row.domain === 'OCIO_TARGET').map((row) => row.name)).toEqual(['Cascade Program target 1', 'Cascade Program target 2']);
+    expect(plan.links.filter((link) => link.code === 'OCIO_TARGET_FUND')).toHaveLength(2);
+    expect(plan.blocking).toEqual([expect.stringMatching(/Target 2.*ocio target level/i)]);
   });
 });
 

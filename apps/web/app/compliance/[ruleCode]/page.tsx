@@ -18,7 +18,7 @@ import {
   ENTITIES_QUERY,
 } from '@/lib/graphql';
 import { printExpression, type OperandContext } from '@/lib/condition-expression';
-import { ComplianceRuleForm, ComplianceRuleFormData, MeasureLineForm, OPERATOR_LABELS, buildComplianceVersionInput, dimensionFromDto, describeDimension, emptyDimension } from '@/components/forms/ComplianceRuleForm';
+import { ComplianceRuleForm, ComplianceRuleFormData, MeasureLineForm, NULLARY_OPERATORS, operatorWords, buildComplianceVersionInput, dimensionFromDto, describeDimension, emptyDimension } from '@/components/forms/ComplianceRuleForm';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { ResultDrill } from '@/components/compliance/ResultDrill';
 import { COMPLIANCE_READ_ONLY_NOTE, useCanEditCompliance } from '@/lib/compliance-access';
@@ -519,10 +519,10 @@ function conditionSentence(c: VersionDto['conditions'][number]) {
     : c.compareAttributeCode
     ? `${pathPrefix(c.compareDimension)}${words(c.compareAttributeCode)}`
     : displayConditionValue(c.operator, c.value);
-  const nullary = c.operator === 'is_null' || c.operator === 'is_not_null';
+  const nullary = NULLARY_OPERATORS.has(c.operator);
   return (
     <>
-      <b>{left}</b> {OPERATOR_LABELS[c.operator as keyof typeof OPERATOR_LABELS] || c.operator}
+      <b>{left}</b> {operatorWords(c.operator)}
       {!nullary && <> <b>{right || '…'}</b></>}
     </>
   );

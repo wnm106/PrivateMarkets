@@ -13,6 +13,7 @@ import { loadPeriodReturns } from '../lib/period-returns';
 import { activeCertification } from '../lib/certification-store';
 import { ALLOCATION_STAGE, CONFIRMED_STAGE, bookingSummary, isBookedStage, syncDealPositions } from '../lib/deal-bookings';
 import { writeManualOverride } from '../lib/source-write';
+import { DealStageError, loadDealStage, setDealStage } from '../lib/deal-stage';
 import { loadEntities, valuesFor } from '../lib/fund-surface';
 
 /** The certification process a deal's allocation is certified under (golden_master.certification_processes). */
@@ -84,6 +85,11 @@ export const allocationResolvers = {
       args: { fundIds: string[]; windows?: any[] | null; filter?: any | null; asOfDate?: string | null; knowledgeDate?: string | null },
       context: Context,
     ) => loadPerformanceBook(context.supabase, args),
+    dealStage: async (
+      _: unknown,
+      args: { dealId: string; asOfDate?: string | null; knowledgeDate?: string | null },
+      context: Context,
+    ) => loadDealStage(context.supabase, args.dealId, args.asOfDate, args.knowledgeDate),
   },
   PerformanceWindowResult: {
     legs: (window: { legs: Array<{ id: string }> }, args: { ids?: string[] | null }) => {
@@ -157,6 +163,26 @@ export const allocationResolvers = {
         return { ...result, asOfDate: result.asOf, summary: bookingSummary(result) || null, errors: [] };
       } catch (error) {
         return failed(error instanceof Error ? error.message : 'The positions could not be booked');
+      }
+    },
+    setDealStage: async (
+      _: unknown,
+      args: { dealId: string; stage: string; asOfDate?: string | null; reason?: string | null },
+      context: Context,
+    ) => {
+      try {
+        const result = await setDealStage(context.supabase, { ...args, userId: context.user?.id ?? null });
+        return {
+          dealId: args.dealId,
+          stage: result.stage,
+          asOfDate: result.asOfDate,
+          summary: result.summary,
+          errors: result.bookingError ? [{ field: 'stage', message: result.bookingError, code: 'BOOKING_FAILED' }] : [],
+        };
+      } catch (error) {
+        const code = error instanceof DealStageError ? error.code : (error as { code?: string })?.code || 'STAGE_NOT_SAVED';
+        const message = error instanceof Error ? error.message : 'The stage was not saved';
+        return { dealId: args.dealId, stage: null, asOfDate: args.asOfDate ?? null, summary: null, errors: [{ field: code === 'IC_NOT_APPROVED' ? 'reason' : 'stage', message, code }] };
       }
     },
     refreshDealPerformance: async (

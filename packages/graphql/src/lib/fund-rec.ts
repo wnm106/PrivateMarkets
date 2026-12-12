@@ -158,6 +158,31 @@ export interface RecPosition {
    * Absent means that attribute had no value of its own on that date.
    */
   openingFromHistory?: { fairValue?: boolean; accrued?: boolean; unrealized?: boolean };
+  /**
+   * The administrator's roll-forward for the position exactly as presented (the roll-forward record), with no figure of
+   * ours in its activity. Null when the administrator sent none.
+   */
+  adminRoll?: RecRoll | null;
+  /**
+   * Every transaction on file for the position in the period: the records loaded on the position, whichever ledger
+   * they came from (ours, or an outside ledger the client feeds). Our side of the roll-forward is built from these alone.
+   */
+  txns?: RecTxn[];
+  /** Our book's balances at the period end, for the build-up to land on. */
+  ourEndAccrued?: number | null;
+  ourUnrealized?: { now: number | null; prior: number | null };
+}
+
+/** A transaction on a position: a loaded record, dated in the period. */
+export interface RecTxn {
+  id: string;
+  name: string;
+  date: string;
+  /** The type as the ledger that supplied it calls it. */
+  type: string;
+  /** The roll-forward column it lands in. Null when the type is not one the roll-forward knows: it is shown, and counted in no column. */
+  bucket: FlowBucket | null;
+  amount: number;
 }
 
 /** What a person can record on a break: it was explained, with a note, and stops blocking certification. */
@@ -168,7 +193,11 @@ export type CheckDecision = 'EXPLAIN';
  * The person records it, or decides otherwise, on the reconciliation page.
  */
 export interface RecSuggestion {
-  decision: Decision | CheckDecision;
+  /**
+   * VERIFIED is on a check that ties: the agent looked behind the tie and found it sound, and nothing is asked of a
+   * person. FIX is on a finding whose cause is in our own load: the load is fixed and the entries it covers clear.
+   */
+  decision: Decision | CheckDecision | 'VERIFIED' | 'FIX';
   /** The note the decision would be recorded with. For a query, the question to the administrator. */
   note: string;
   /** The write-up: the cause of the difference, the evidence on file and what settles it. */
@@ -187,6 +216,115 @@ export interface RecDisposition {
   /** The NAV effect when decided; for an explained break, the difference it was explained at. */
   effect?: number | null;
   suggestion?: RecSuggestion | null;
+  /** Set on a finding (id finding:<key>): what the agent raised that no check or review item carries. */
+  finding?: { title: string; amount: number | null; covers: string[] } | null;
+  /** The rows the write-up rests on, as the agent cited them. */
+  cites?: RecCitation[];
+}
+
+/**
+ * A row an agent's write-up rests on, and what it shows. ref is position:<id, code or name>, transaction:<id>,
+ * line:<statement line label>, check:<id> or item:<id>; anything else (a document page) is kept as words.
+ */
+export interface RecCitation {
+  ref: string;
+  says: string;
+}
+
+/** A citation resolved against the period's data: the row, its figures with their sources, and the tab that holds it. */
+export interface RecEvidence {
+  ref: string;
+  kind: 'position' | 'transaction' | 'line' | 'check' | 'item' | 'other';
+  label: string;
+  says: string;
+  figures: Array<{ label: string; value: number; unit: 'USD' | 'POINTS'; sources: RecBind[] }>;
+  /** The tab that shows the row, and the key its row is flagged under there. */
+  tab: 'positions' | 'roll' | 'stmt' | 'integrity' | 'fees' | 'val' | 'drift' | null;
+  row: string | null;
+  /** False when the row is no longer in the period's data: the citation stands as words. */
+  found: boolean;
+}
+
+/** Something said about a row of data: an open item on it, a finding that cites it, a break, or a tie the agent verified. */
+export interface RecRowFlag {
+  kind: 'finding' | 'item' | 'break' | 'verified';
+  /** The decision desk entry it belongs to. */
+  id: string;
+  title: string;
+  state: 'open' | 'waiting' | 'settled' | 'verified';
+  says: string;
+}
+
+export const CITATION_LIMIT = 12;
+
+export function parseCitations(text: string | null | undefined): RecCitation[] {
+  if (!text) return [];
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((entry) => ({ ref: String((entry as RecCitation)?.ref ?? '').trim(), says: String((entry as RecCitation)?.says ?? '').trim() }))
+      .filter((entry) => entry.ref).slice(0, CITATION_LIMIT);
+  } catch {
+    return [];
+  }
+}
+
+/** The decision record id an agent's finding is kept on: finding:<key>. */
+export const FINDING_PREFIX = 'finding:';
+export const findingItemId = (key: string) => `${FINDING_PREFIX}${key}`;
+
+/**
+ * Something the reconciling agent raised that code does not flag (a stale mark, terms both sides got wrong), or the one
+ * cause behind several breaks and items. It stands between the period and certification until a person decides it:
+ * a finding in the notes alone would leave the close reading "ready".
+ */
+export interface RecFinding {
+  id: string;
+  title: string;
+  /** The write-up: the cause, the evidence and what settles it. */
+  why: string;
+  /** What the agent suggests: query, adjust, accept (noted, nothing changes) or fix (our load is wrong). */
+  suggested: RecSuggestion['decision'] | null;
+  /** The note or query it would be recorded with. */
+  suggestedNote: string;
+  confidence: RecSuggestion['confidence'];
+  by: string | null;
+  /** Dollars of NAV at stake, as the agent states it. Null when it is not an amount. */
+  amount: number | null;
+  /** At or above the reconciliation's materiality. A finding with no amount is treated as material. */
+  material: boolean;
+  /** The checks (check:<id>) and review items this one cause explains. */
+  covers: string[];
+  /** Of those, the ones still open. */
+  coversOpen: string[];
+  decision: Decision | null;
+  note: string;
+  /**
+   * open: a person has not decided it. waiting: queried, and the answer is awaited. resolved: accepted or adjusted
+   * with a note, or a fix whose covered entries have all cleared.
+   */
+  state: 'open' | 'waiting' | 'resolved';
+  dispositionId: string | null;
+  sources: RecBind[];
+}
+
+/** Who is accountable for the close, and what stands between it and certification, one line each. */
+export interface RecGate {
+  /** The person accountable for the fund's close (FUND_CONTROLLER), as the fund names them. Null when it names none. */
+  controller: string | null;
+  /** The person who certifies (FUND_NAV_APPROVER). Null when the fund names none. */
+  approver: string | null;
+  /** The fund asks for a second person: whoever submitted the review cannot certify it (FUND_CLOSE_TWO_PERSON). */
+  twoPerson: boolean;
+  /** The review as submitted for certification: who and when. Null until it is, and again once anything reopens. */
+  submitted: { by: string; at: string | null } | null;
+  /** The review can be submitted now: everything else is settled. */
+  canSubmit: boolean;
+  /** Why it cannot, or null. */
+  submitBlock: string | null;
+  /** Each thing the standard asks for. A criterion that does not block is shown so the certifier sees it, and certifies knowing. */
+  criteria: Array<{ key: string; label: string; met: boolean; detail: string; blocks: boolean }>;
 }
 
 export interface RecInput {
@@ -220,6 +358,11 @@ export interface RecInput {
     incomeTolerancePct?: number | null;
     /** Materiality for the reconciliation standard, in basis points of reported NAV. Blank is 5 (rec-standard.ts). */
     materialityBps?: number | null;
+    /** Who is accountable for the close and who certifies it, as the fund names them (a sign-in email). */
+    controller?: string | null;
+    approver?: string | null;
+    /** Whoever submits the review cannot certify it. */
+    twoPerson?: boolean;
   };
   periodEnd: string;
   /** Valid date of the prior period. Comparative attributes are read as of this day. */
@@ -259,7 +402,13 @@ export interface RecInput {
     distributionsInPeriod: number;
     distributions?: Array<{ id: string; name: string }>;
   };
-  close: { id: string; name?: string; signoff: StepState; certifiedAt: string | null; certifiedBy: string | null; certifiedNav: number | null } | null;
+  close: {
+    id: string; name?: string; signoff: StepState; certifiedAt: string | null; certifiedBy: string | null; certifiedNav: number | null;
+    /** Who submitted the review for certification, and when. */
+    submittedBy?: string | null; submittedAt?: string | null;
+    /** The reconciling agent has been over this period: its notes are on the close. */
+    agentReviewed?: boolean;
+  } | null;
   dispositions: Record<string, RecDisposition>;
   driftThresholdPct: number;
 }
@@ -507,6 +656,8 @@ export interface RecCheck {
   explained?: { note: string; at: number | null; lapsed: boolean; dispositionId: string | null; sources: RecBind[] } | null;
   /** What an agent suggests for the break, and its write-up. */
   suggestion?: RecSuggestion | null;
+  /** A tie the agent looked behind and found sound: what it checked, and who. Nothing is asked of a person. */
+  verified?: { why: string; by: string | null; sources: RecBind[] } | null;
   /** The decision record the explanation and suggestion are kept on, once there is one. */
   dispositionId?: string | null;
 }
@@ -519,8 +670,8 @@ export const openBreak = (check: RecCheck) => check.result === 'Break' && (!chec
 
 export interface RecItem {
   id: string;
-  /** fees, val (marks), drift, or pos: a position whose value differs from the administrator's schedule. */
-  tab: 'fees' | 'val' | 'drift' | 'pos';
+  /** fees, val (marks), drift, pos (a position whose value differs from the administrator's schedule), or roll (its period activity differs). */
+  tab: 'fees' | 'val' | 'drift' | 'pos' | 'roll';
   title: string;
   admin: number;
   ours: number;
@@ -530,6 +681,8 @@ export interface RecItem {
   drift: boolean;
   /** The one thing to do about this item, and who does it, when it is more than accept, adjust or query. */
   next?: string;
+  /** The open finding whose fix clears this item (our load is wrong): it is not decided on its own while that stands. */
+  heldBy?: string | null;
   decision: Decision | null;
   /** What an agent suggests, with its write-up. Kept apart from the decision until a person records one. */
   suggestion: RecSuggestion | null;
@@ -673,6 +826,16 @@ export interface RecReview {
   certifiedAt: string | null;
   canCertify: boolean;
   certifyBlock: string | null;
+  /** What the reconciling agent raised beyond the checks and review items, each a person's to decide. */
+  findings: RecFinding[];
+  /** Findings not yet decided, and findings queried and awaiting an answer. */
+  findingsOpen: number;
+  findingsWaiting: number;
+  /** Ties the agent looked behind and found sound. */
+  verified: number;
+  /** The agent has been over this period (notes, a suggestion, a finding or a verified tie is on file). */
+  agentReviewed: boolean;
+  gate: RecGate;
   /** The fund's materiality setting as given, null when blank. The reconciliation standard applies the default (rec-standard.ts). */
   materialityBps: number | null;
   checks: RecCheck[];
@@ -689,6 +852,12 @@ export interface RecReview {
   statements: Array<{ kind: string; title: string; lines: RecStatementLine[] }>;
   drift: RecDriftRow[];
   roll: RecRollResult;
+  /** Our roll-forward from the transactions on file beside the administrator's as presented, column by column. */
+  rollCompare: RecRollCompare;
+  /** The rows each write-up rests on, by decision desk entry (a finding's id, an item's id, check:<id>). */
+  evidence: Record<string, RecEvidence[]>;
+  /** What has been said about each row of data, by row key: position:<id>, line:<id>, check:<id>, item:<id>. */
+  rowFlags: Record<string, RecRowFlag[]>;
   marks: Array<{
     id: string; name: string; admin: number; agent: number; difference: number; effect: number; flagged: boolean;
     adminSources: RecBind[]; agentSources: RecBind[]; effectSources: RecBind[];
@@ -737,6 +906,47 @@ export interface RecRollResult {
   ties: Array<{ line: string; rollforward: number; statement: number | null; result: 'Ties' | 'Break' | 'Missing'; rollSources: RecBind[]; statementSources: RecBind[] }>;
   tied: boolean;
   present: boolean;
+}
+
+export type RollCompareState = 'Ties' | 'Differs' | 'No transactions' | 'No administrator roll-forward';
+
+export interface RecRollCompareRow {
+  id: string;
+  name: string;
+  group: string;
+  state: RollCompareState;
+  /** One figure per column: built from our transactions, as the administrator presents it, and ours less theirs. */
+  ours: Array<number | null>;
+  admin: Array<number | null>;
+  diff: Array<number | null>;
+  oursSources: RecBind[][];
+  adminSources: RecBind[][];
+  /** The column furthest apart, when the two differ. */
+  worst: { key: string; label: string; ours: number; admin: number; difference: number } | null;
+  /** Our book's own ending value (fair value and accrued interest), and what our transactions leave of it unexplained. */
+  bookEnding: number | null;
+  bookEndingSources: RecBind[];
+  unexplained: number | null;
+  /** Unrealized came from the change in our book's unrealized balance, not from a transaction. */
+  unrealizedFromBalances: boolean;
+  transactions: Array<RecTxn & { column: string | null; sources: RecBind[] }>;
+  /** Transactions whose type the roll-forward does not know: in no column. */
+  unmapped: number;
+}
+
+/**
+ * The position roll-forward twice: built period to period from the transactions on file for each position, and as
+ * the administrator presents it. The two are compared column by column. A position with no transactions is a gap,
+ * never a tie: there is nothing of ours to compare the administrator's figures with.
+ */
+export interface RecRollCompare {
+  present: boolean;
+  columns: Array<{ key: string; label: string; group: string }>;
+  rows: RecRollCompareRow[];
+  total: { ours: Array<number | null>; admin: Array<number | null>; diff: Array<number | null> };
+  counts: { positions: number; ties: number; differs: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
+  tolerance: number;
+  note: string;
 }
 
 /* ------------------------------------------------------- attribute binds */
@@ -1011,6 +1221,168 @@ function rollValues(roll: RecRoll): number[] {
   const work = open + roll.purchases + proceeds + received + pl;
   const reported = roll.endFv + roll.endAccrued;
   return [open, roll.purchases, proceeds, received, roll.interest, roll.fees, roll.pik, roll.amort, roll.realized, roll.unrealizedChg, pl, work, reported, reported - work];
+}
+
+const COMPARE_COLUMNS: RecRollCompare['columns'] = [
+  { key: 'open', label: 'Beginning value', group: 'Opening' },
+  { key: 'purchases', label: 'Purchases', group: 'Cash flows' },
+  { key: 'proceeds', label: 'Repayments and sales', group: 'Cash flows' },
+  { key: 'received', label: 'Interest and fees received', group: 'Cash flows' },
+  { key: 'interest', label: 'Interest', group: 'P&L' },
+  { key: 'fees', label: 'Fees and other', group: 'P&L' },
+  { key: 'pik', label: 'PIK', group: 'P&L' },
+  { key: 'amort', label: 'Amortization', group: 'P&L' },
+  { key: 'realized', label: 'Realized', group: 'P&L' },
+  { key: 'unrealized', label: 'Unrealized', group: 'P&L' },
+  { key: 'pl', label: 'Total P&L', group: 'P&L' },
+  { key: 'ending', label: 'Ending value', group: 'Ending' },
+];
+/** The bucket each transaction column sums, by column index. */
+const COMPARE_BUCKETS: Array<FlowBucket[] | null> = [null, ['purchases'], ['repayments', 'sales', 'realized'], ['interest', 'fees'], ['interest'], ['fees'], ['pik'], ['amort'], ['realized'], ['unrealizedChg'], ['interest', 'fees', 'pik', 'amort', 'realized', 'unrealizedChg'], null];
+const BUCKET_COLUMN: Record<FlowBucket, string> = {
+  purchases: 'Purchases', repayments: 'Repayments and sales', sales: 'Repayments and sales', pik: 'PIK', amort: 'Amortization',
+  unrealizedChg: 'Unrealized', realized: 'Realized', interest: 'Interest', fees: 'Fees and other',
+};
+
+/**
+ * Our roll-forward for each position, built from its transactions alone, beside the administrator's as presented.
+ *
+ * Ours: the opening value is our book at the prior certification. Each activity column is the sum of the period's
+ * transactions of that kind. Unrealized is the unrealized transactions when the ledger carries them, otherwise the
+ * change in our book's unrealized balance. The ending value is the build-up, and what it leaves of our book's own
+ * ending value is shown as unexplained: a transaction that was never loaded.
+ *
+ * The administrator's: the roll-forward record, untouched. The opening value is the same on both sides.
+ */
+export function compareRollForward(
+  positions: RecPosition[],
+  priorAsOf: string | null | undefined,
+  priorKnowledge: string | null | undefined,
+  tolerance = TIE,
+): RecRollCompare {
+  const columns = COMPARE_COLUMNS;
+  const none = () => columns.map(() => null as number | null);
+  const noSources = () => columns.map(() => [] as RecBind[]);
+  const rows: RecRollCompareRow[] = [];
+  const txnBind = (txn: RecTxn): RecBind => ({
+    entityId: txn.id, entityName: txn.name, domainCode: 'CASH_FLOW', code: 'AMOUNT', name: txn.name, dataType: 'CURRENCY', asOfDate: txn.date,
+  });
+  for (const position of positions) {
+    const txns = position.txns ?? [];
+    const admin = position.adminRoll ?? null;
+    if (!txns.length && !admin) continue;
+    const opening = (field: keyof typeof OPENING_CODE) => openingBind(position, field, priorAsOf, priorKnowledge);
+    const openSources = binds(opening('begin'), opening('beginAccrued'));
+    const mapped = txns.filter((txn) => txn.bucket);
+    const of = (bucket: FlowBucket) => sum(mapped.filter((txn) => txn.bucket === bucket).map((txn) => txn.amount));
+    const flowsOf = (buckets: FlowBucket[]) => mapped.filter((txn) => buckets.includes(txn.bucket!)).map(txnBind);
+    const begin = position.roll?.begin ?? admin?.begin ?? 0;
+    const beginAccrued = position.roll?.beginAccrued ?? admin?.beginAccrued ?? 0;
+
+    let ours = none();
+    let oursSources = noSources();
+    let unrealizedFromBalances = false;
+    let bookEnding: number | null = null;
+    let unexplained: number | null = null;
+    const bookEndingSources = binds(attrBind(position.id, position.name, 'MARKET_VALUE'), attrBind(position.id, position.name, 'ACCRUED_CASH_INTEREST_AMOUNT'));
+    if (mapped.length) {
+      const open = begin + beginAccrued;
+      const hasUnrealized = mapped.some((txn) => txn.bucket === 'unrealizedChg');
+      const balances = position.ourUnrealized;
+      const unrealized = hasUnrealized ? of('unrealizedChg')
+        : balances && present(balances.now) && present(balances.prior) ? balances.now - balances.prior : null;
+      unrealizedFromBalances = !hasUnrealized && unrealized != null;
+      const endAccrued = position.ourEndAccrued ?? null;
+      const interest = of('interest');
+      const fees = of('fees');
+      // Cash received is what was earned less what is still owed: opening accrued, plus earned, less closing accrued.
+      const received = present(endAccrued) ? -(beginAccrued + interest - endAccrued + fees) : null;
+      const proceeds = -(of('repayments') + of('sales') + of('realized'));
+      const pl = interest + fees + of('pik') + of('amort') + of('realized') + (unrealized ?? 0);
+      const ending = present(received) ? open + of('purchases') + proceeds + received + pl : null;
+      ours = [open, of('purchases'), proceeds, received, interest, fees, of('pik'), of('amort'), of('realized'), unrealized, pl, ending];
+      const unrealizedSources = hasUnrealized ? flowsOf(['unrealizedChg'])
+        : binds(attrBind(position.id, position.name, 'UNREALIZED_GAIN_LOSS'), opening('beginUnrealized'));
+      oursSources = COMPARE_BUCKETS.map((buckets, index) => (
+        index === 0 ? openSources
+          : index === 3 ? binds(opening('beginAccrued'), flowsOf(['interest', 'fees']), attrBind(position.id, position.name, 'ACCRUED_CASH_INTEREST_AMOUNT'))
+            : index === 9 ? unrealizedSources
+              : index === 10 ? binds(flowsOf(buckets!.filter((bucket) => bucket !== 'unrealizedChg')), unrealizedSources)
+                : index === 11 ? binds(openSources, mapped.map(txnBind), unrealizedFromBalances ? unrealizedSources : [])
+                  : flowsOf(buckets!)
+      ));
+      bookEnding = present(position.marketValue) && present(endAccrued) ? position.marketValue + endAccrued : null;
+      unexplained = present(bookEnding) && present(ending) ? bookEnding - ending : null;
+    }
+
+    let theirs = none();
+    let adminSources = noSources();
+    if (admin) {
+      const values = rollValues({ ...admin, begin, beginAccrued });
+      // rollValues ends on worked-out ending, reported ending and their difference: the comparison takes the reported one.
+      theirs = [...values.slice(0, 11), values[12]];
+      const code = (field: keyof RecRoll) => (ROLL_CODE[field] ? rollBind(position, ROLL_CODE[field]!) : null);
+      adminSources = [
+        openSources, binds(code('purchases')), binds(code('repayments'), code('sales'), code('realized')),
+        binds(opening('beginAccrued'), code('interest'), code('endAccrued'), code('fees')),
+        binds(code('interest')), binds(code('fees')), binds(code('pik')), binds(code('amort')), binds(code('realized')), binds(code('unrealizedChg')),
+        binds(code('interest'), code('fees'), code('pik'), code('amort'), code('realized'), code('unrealizedChg')),
+        binds(code('endFv'), code('endAccrued')),
+      ];
+    }
+    const diff = columns.map((_, index) => (present(ours[index]) && present(theirs[index]) ? (ours[index] as number) - (theirs[index] as number) : null));
+    let worst: RecRollCompareRow['worst'] = null;
+    diff.forEach((value, index) => {
+      // The opening value is one figure read twice, and total P&L repeats its parts: neither can be the cause.
+      if (index === 0 || index === 10 || !present(value) || Math.abs(value) < tolerance) return;
+      if (!worst || Math.abs(value) > Math.abs(worst.difference)) {
+        worst = { key: columns[index].key, label: columns[index].label, ours: ours[index] as number, admin: theirs[index] as number, difference: value };
+      }
+    });
+    const state: RollCompareState = !mapped.length ? 'No transactions' : !admin ? 'No administrator roll-forward' : worst ? 'Differs' : 'Ties';
+    rows.push({
+      id: position.id, name: position.name, group: position.group, state, ours, admin: theirs, diff, oursSources, adminSources, worst,
+      bookEnding, bookEndingSources, unexplained: present(unexplained) && Math.abs(unexplained) >= tolerance ? unexplained : present(unexplained) ? 0 : null,
+      unrealizedFromBalances,
+      transactions: [...txns].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name))
+        .map((txn) => ({ ...txn, column: txn.bucket ? BUCKET_COLUMN[txn.bucket] : null, sources: [txnBind(txn)] })),
+      unmapped: txns.length - mapped.length,
+    });
+  }
+  const rank: Record<RollCompareState, number> = { Differs: 0, 'No transactions': 1, 'No administrator roll-forward': 2, Ties: 3 };
+  rows.sort((left, right) => rank[left.state] - rank[right.state]
+    || Math.abs(right.worst?.difference ?? 0) - Math.abs(left.worst?.difference ?? 0)
+    || left.group.localeCompare(right.group) || left.name.localeCompare(right.name));
+  const add = (side: 'ours' | 'admin') => columns.map((_, index) => {
+    const values = rows.map((row) => row[side][index]).filter(present);
+    return values.length ? sum(values) : null;
+  });
+  const both = rows.filter((row) => row.state === 'Ties' || row.state === 'Differs');
+  const totalDiff = columns.map((_, index) => {
+    const values = both.map((row) => row.diff[index]).filter(present);
+    return values.length ? sum(values) : null;
+  });
+  const count = (state: RollCompareState) => rows.filter((row) => row.state === state).length;
+  const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
+  const counts = {
+    positions: rows.length, ties: count('Ties'), differs: count('Differs'), noTransactions: count('No transactions'),
+    noAdmin: count('No administrator roll-forward'), unmapped: sum(rows.map((row) => row.unmapped)),
+    unexplained: rows.filter((row) => (row.unexplained ?? 0) !== 0).length,
+  };
+  const parts = [
+    counts.differs ? `${plural(counts.differs, 'position')} where our build-up and the administrator's differ` : '',
+    counts.noTransactions ? `${plural(counts.noTransactions, 'position')} with no transactions on file, so nothing of ours to compare` : '',
+    counts.noAdmin ? `${plural(counts.noAdmin, 'position')} the administrator sent no roll-forward for` : '',
+    counts.unexplained ? `${plural(counts.unexplained, 'position')} where our transactions do not reach our own ending value` : '',
+    counts.unmapped ? `${plural(counts.unmapped, 'transaction')} of a type the roll-forward does not know` : '',
+  ].filter(Boolean);
+  return {
+    present: rows.length > 0,
+    columns, rows, total: { ours: add('ours'), admin: add('admin'), diff: totalDiff }, counts, tolerance,
+    note: !rows.length ? 'No transactions and no administrator roll-forward for this period.'
+      : parts.length ? `${counts.ties} of ${rows.length} positions agree within $${(tolerance / 1000).toFixed(0)}k in every column. ${parts.join('; ')}.`
+        : `All ${rows.length} positions agree within $${(tolerance / 1000).toFixed(0)}k in every column.`,
+  };
 }
 
 function buildRoll(
@@ -1381,7 +1753,7 @@ export function buildReview(input: RecInput): RecReview {
   const items: RecItem[] = [];
   const addItem = (item: Omit<RecItem, 'decision' | 'note' | 'dispositionId' | 'decisionSources' | 'noteSources' | 'suggestion'>) => {
     const disposition = decide(item.id);
-    const suggestion = disposition?.suggestion && disposition.suggestion.decision !== 'EXPLAIN' ? disposition.suggestion : null;
+    const suggestion = disposition?.suggestion && ['ACCEPT', 'ADJUST', 'QUERY'].includes(disposition.suggestion.decision) ? disposition.suggestion : null;
     const decisionSources = disposition?.id ? binds(attrBind(disposition.id, item.title, 'DISPOSITION_DECISION')) : [];
     const noteSources = disposition?.id ? binds(attrBind(disposition.id, item.title, 'DISPOSITION_NOTE')) : [];
     const effectSources = disposition?.id ? binds(item.effectSources, attrBind(disposition.id, item.title, 'DISPOSITION_EFFECT')) : item.effectSources;
@@ -1671,6 +2043,25 @@ export function buildReview(input: RecInput): RecReview {
   }
 
   // drift
+  // our roll-forward, built from the transactions on file, against the administrator's as presented
+  const rollCompare = compareRollForward(input.positions, input.priorAsOf, input.priorKnowledge);
+  for (const row of rollCompare.rows.filter((item) => item.state === 'Differs' && item.worst)) {
+    const worst = row.worst!;
+    const index = rollCompare.columns.findIndex((column) => column.key === worst.key);
+    const others = row.diff.filter((value, at) => at !== 0 && at !== 10 && at !== index && present(value) && Math.abs(value) >= rollCompare.tolerance).length;
+    addItem({
+      // The ending value is the position's value against the administrator's, which the positions comparison already raises.
+      id: `roll:${row.id}`, tab: 'roll', title: `${row.name} period activity`, admin: worst.admin, ours: worst.ours, effect: 0, unit: 'USD', drift: false,
+      why: `Built from the ${row.transactions.length - row.unmapped} transactions on file, ${worst.label.toLowerCase()} for the period is $${money3(Math.abs(worst.ours))}M; the administrator's roll-forward shows $${money3(Math.abs(worst.admin))}M, $${money3(Math.abs(worst.difference))}M apart.`
+        + (others ? ` ${others} other column${others === 1 ? '' : 's'} also differ${others === 1 ? 's' : ''}.` : '')
+        + (row.unmapped ? ` ${row.unmapped} transaction${row.unmapped === 1 ? ' is' : 's are'} of a type the roll-forward does not know and sit${row.unmapped === 1 ? 's' : ''} in no column.` : '')
+        + ' A transaction one side has and the other does not, one booked to a different period, or one classed differently explains it.',
+      next: `Match ${row.name}'s transactions for the period with the administrator's. (Portfolio accountant)`,
+      adminSources: row.adminSources[index] ?? [], oursSources: row.oursSources[index] ?? [],
+      effectSources: binds(row.adminSources[index] ?? [], row.oursSources[index] ?? []),
+    });
+  }
+
   const explainRules = explainDrift(lines, roll, checksByKey);
   const statementKinds: Array<[string, string, (line: RecLine) => boolean]> = [
     ['BS', 'Statement of assets and liabilities', (line) => line.statement.startsWith('BS_')],
@@ -1781,7 +2172,10 @@ export function buildReview(input: RecInput): RecReview {
     const disposition = decide(checkItemId(check.id));
     if (!disposition) return;
     check.dispositionId = disposition.id;
-    if (disposition.suggestion) check.suggestion = disposition.suggestion;
+    if (disposition.suggestion?.decision === 'VERIFIED') {
+      // Sound only while it ties: a tie that has since broken is a break like any other.
+      if (check.result === 'Ties') check.verified = { why: disposition.suggestion.why, by: disposition.suggestion.by, sources: disposition.suggestion.sources };
+    } else if (disposition.suggestion) check.suggestion = disposition.suggestion;
     if (disposition.decision === 'EXPLAIN' && check.result === 'Break') {
       const at = disposition.effect ?? null;
       // Explained at one difference, it is open again when the difference moves by more than a dollar.
@@ -1954,16 +2348,190 @@ export function buildReview(input: RecInput): RecReview {
   ];
   const readyForRec = readiness.every((item) => !item.required || item.ok);
 
+  /* the agent's findings -------------------------------------------------- */
+  // An entry a finding covers is open while its check breaks unexplained or its item is undecided.
+  const openEntryIds = new Set<string>([
+    ...scoped.filter((check) => openBreak(check) || check.result === 'Missing').map((check) => checkItemId(check.id)),
+    ...items.filter((item) => item.decision == null || item.decision === 'QUERY').map((item) => item.id),
+  ]);
+  const findings: RecFinding[] = Object.entries(input.dispositions)
+    .filter(([id, disposition]) => id.startsWith(FINDING_PREFIX) && disposition.finding)
+    .map(([id, disposition]) => {
+      const raised = disposition.finding!;
+      const suggestion = disposition.suggestion ?? null;
+      const decision = disposition.decision && disposition.decision !== 'EXPLAIN' ? disposition.decision : null;
+      const coversOpen = raised.covers.filter((entry) => openEntryIds.has(entry));
+      // A fix is done when everything it covers has cleared: the reload moved the figures, and nobody has to say so.
+      const fixed = suggestion?.decision === 'FIX' && raised.covers.length > 0 && coversOpen.length === 0;
+      const state: RecFinding['state'] = decision === 'ACCEPT' || decision === 'ADJUST' || fixed ? 'resolved' : decision === 'QUERY' ? 'waiting' : 'open';
+      return {
+        id, title: raised.title, why: suggestion?.why ?? '', suggested: suggestion?.decision ?? null, suggestedNote: suggestion?.note ?? '',
+        confidence: suggestion?.confidence ?? null, by: suggestion?.by ?? null,
+        amount: raised.amount, material: raised.amount == null || Math.abs(raised.amount) >= materiality,
+        covers: raised.covers, coversOpen, decision, note: disposition.note ?? '', state, dispositionId: disposition.id,
+        sources: disposition.id ? binds(attrBind(disposition.id, raised.title, 'DISPOSITION_TITLE'), attrBind(disposition.id, raised.title, 'DISPOSITION_SUGGESTED_WHY'), attrBind(disposition.id, raised.title, 'DISPOSITION_AMOUNT')) : [],
+      };
+    })
+    .sort((left, right) => Math.abs(right.amount ?? Infinity) - Math.abs(left.amount ?? Infinity) || left.title.localeCompare(right.title));
+  // While a fix stands, the items it covers are not decided one by one: adjusting each would book the load error into NAV.
+  for (const finding of findings) {
+    if (finding.state !== 'open' || finding.suggested !== 'FIX') continue;
+    for (const item of items) if (finding.covers.includes(item.id) && item.decision == null) item.heldBy = finding.id;
+  }
+  /* evidence and row flags ------------------------------------------------ */
+  const same = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase();
+  const ITEM_TABS: Record<RecItem['tab'], RecEvidence['tab']> = { fees: 'fees', val: 'val', drift: 'drift', pos: 'positions', roll: 'roll' };
+  /** The position an item is about, from its id: hold:<position>, pos:<position>, roll:<position>. */
+  const itemPosition = (id: string) => {
+    const match = id.match(/^(?:hold|pos|roll):(.+)$/);
+    return match && input.positions.some((position) => position.id === match[1]) ? match[1] : null;
+  };
+  const resolve = (cite: RecCitation): RecEvidence => {
+    const at = cite.ref.indexOf(':');
+    const kind = at > 0 ? cite.ref.slice(0, at).trim().toLowerCase() : '';
+    const key = at > 0 ? cite.ref.slice(at + 1).trim() : cite.ref;
+    const words: RecEvidence = { ref: cite.ref, kind: 'other', label: cite.ref, says: cite.says, figures: [], tab: null, row: null, found: false };
+    if (kind === 'position') {
+      const position = input.positions.find((item) => item.id === key || same(item.code, key) || same(item.name, key));
+      if (!position) return { ...words, kind: 'position', label: key };
+      const admin = position.adminRoll ?? position.roll ?? null;
+      const figures: RecEvidence['figures'] = [];
+      if (present(position.marketValue)) figures.push({ label: 'Our value', value: position.marketValue, unit: 'USD', sources: binds(attrBind(position.id, position.name, 'MARKET_VALUE')) });
+      if (admin && position.rollId) figures.push({ label: 'Administrator\'s value', value: admin.endFv, unit: 'USD', sources: binds(rollBind(position, 'ROLL_END_FV')) });
+      if (present(position.mark)) figures.push({ label: 'Administrator\'s mark', value: position.mark, unit: 'POINTS', sources: binds(attrBind(position.id, position.name, 'POSITION_MARK')) });
+      if (present(position.agentMark)) figures.push({ label: 'Agent mark', value: position.agentMark, unit: 'POINTS', sources: binds(attrBind(position.id, position.name, 'POSITION_AGENT_MARK')) });
+      return { ref: cite.ref, kind: 'position', label: position.name, says: cite.says, figures, tab: 'positions', row: `position:${position.id}`, found: true };
+    }
+    if (kind === 'transaction') {
+      for (const row of rollCompare.rows) {
+        const txn = row.transactions.find((item) => item.id === key);
+        if (!txn) continue;
+        return {
+          ref: cite.ref, kind: 'transaction', label: `${row.name}: ${txn.name}, ${txn.date}`, says: cite.says,
+          figures: [{ label: txn.column ?? txn.type, value: txn.amount, unit: 'USD', sources: txn.sources }], tab: 'roll', row: `position:${row.id}`, found: true,
+        };
+      }
+      return { ...words, kind: 'transaction', label: key };
+    }
+    if (kind === 'line') {
+      const line = lines.find((item) => item.id === key || same(item.code, key) || same(item.label, key));
+      if (!line) return { ...words, kind: 'line', label: key };
+      const figures: RecEvidence['figures'] = [];
+      if (present(line.admin)) figures.push({ label: 'As reported', value: line.admin, unit: 'USD', sources: binds(dated(adminBind(line), periodEnd, null)) });
+      if (present(line.prior)) figures.push({ label: 'Prior period', value: line.prior, unit: 'USD', sources: binds(priorBind(line, input.priorAsOf, input.priorKnowledge)) });
+      if (present(line.shadow)) figures.push({ label: 'Our figure', value: line.shadow, unit: 'USD', sources: binds(internalBind(line)) });
+      return { ref: cite.ref, kind: 'line', label: line.label, says: cite.says, figures, tab: 'stmt', row: `line:${line.id}`, found: true };
+    }
+    if (kind === 'check') {
+      const check = scoped.find((item) => item.id === key);
+      if (!check) return { ...words, kind: 'check', label: key };
+      const figures: RecEvidence['figures'] = [];
+      if (present(check.a)) figures.push({ label: 'First figure', value: check.a, unit: 'USD', sources: check.aSources });
+      if (present(check.b)) figures.push({ label: 'Compared with', value: check.b, unit: 'USD', sources: check.bSources });
+      return { ref: cite.ref, kind: 'check', label: check.label, says: cite.says || check.compared, figures, tab: 'integrity', row: `check:${check.id}`, found: true };
+    }
+    if (kind === 'item') {
+      const item = items.find((candidate) => candidate.id === key);
+      if (!item) return { ...words, kind: 'item', label: key };
+      const position = itemPosition(item.id);
+      return {
+        ref: cite.ref, kind: 'item', label: item.title, says: cite.says,
+        figures: [
+          { label: 'Administrator', value: item.admin, unit: item.unit, sources: item.adminSources },
+          { label: 'Ours', value: item.ours, unit: item.unit, sources: item.oursSources },
+        ],
+        tab: ITEM_TABS[item.tab], row: position ? `position:${position}` : `item:${item.id}`, found: true,
+      };
+    }
+    return words;
+  };
+  const evidence: Record<string, RecEvidence[]> = {};
+  const rowFlags: Record<string, RecRowFlag[]> = {};
+  const flag = (row: string | null, entry: RecRowFlag) => {
+    if (!row) return;
+    const list = (rowFlags[row] ??= []);
+    if (!list.some((other) => other.id === entry.id && other.kind === entry.kind)) list.push(entry);
+  };
+  const itemRow = (id: string) => { const position = itemPosition(id); return position ? `position:${position}` : `item:${id}`; };
+  const entryRow = (id: string) => (id.startsWith('check:') ? id : itemRow(id));
+  for (const item of items) {
+    const state: RecRowFlag['state'] = item.decision === 'QUERY' ? 'waiting' : item.decision ? 'settled' : 'open';
+    flag(itemRow(item.id), { kind: 'item', id: item.id, title: item.title, state, says: item.decision ? item.note : item.why });
+  }
+  for (const check of scoped) {
+    const id = checkItemId(check.id);
+    if (check.verified) flag(id, { kind: 'verified', id, title: check.label, state: 'verified', says: check.verified.why });
+    else if (check.result === 'Break') flag(id, { kind: 'break', id, title: check.label, state: openBreak(check) ? 'open' : 'settled', says: check.explained && !check.explained.lapsed ? check.explained.note : check.note ?? check.compared });
+  }
+  for (const [id, disposition] of Object.entries(input.dispositions)) {
+    if (!disposition.cites?.length) continue;
+    const finding = findings.find((candidate) => candidate.id === id);
+    const item = items.find((candidate) => candidate.id === id);
+    const check = id.startsWith('check:') ? scoped.find((candidate) => checkItemId(candidate.id) === id) : null;
+    if (!finding && !item && !check) continue;
+    const rows = disposition.cites.map(resolve);
+    evidence[id] = rows;
+    const title = finding?.title ?? item?.title ?? check?.label ?? id;
+    const state: RecRowFlag['state'] = finding ? (finding.state === 'open' ? 'open' : finding.state === 'waiting' ? 'waiting' : 'settled')
+      : check?.verified ? 'verified' : item?.decision && item.decision !== 'QUERY' ? 'settled' : 'open';
+    for (const row of rows) flag(row.row, { kind: finding ? 'finding' : check?.verified ? 'verified' : check ? 'break' : 'item', id, title, state, says: row.says });
+  }
+  // A finding also marks every entry it explains, so a row under one cause says so.
+  for (const finding of findings) {
+    const state: RecRowFlag['state'] = finding.state === 'open' ? 'open' : finding.state === 'waiting' ? 'waiting' : 'settled';
+    for (const covered of finding.covers) flag(entryRow(covered), { kind: 'finding', id: finding.id, title: finding.title, state, says: finding.why });
+  }
+
+  const findingsOpen = findings.filter((finding) => finding.state === 'open').length;
+  const findingsWaiting = findings.filter((finding) => finding.state === 'waiting').length;
+  const verified = scoped.filter((check) => check.verified).length;
+  const agentReviewed = Boolean(input.close?.agentReviewed) || findings.length > 0 || verified > 0
+    || items.some((item) => item.suggestion) || scoped.some((check) => check.suggestion);
+
   /* certification gate -------------------------------------------------- */
   const openItems = items.length - decided.length - queries;
-  const certifyBlock = certified ? null
+  const inputsMissing = readiness.filter((item) => item.required && !item.ok);
+  const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+  // What stands between the period and a review that can be submitted, first thing first.
+  const submitBlock = certified ? null
     : !hasStatement ? 'No administrator pack for this period'
       : breaks ? `${breaks} statement check${breaks === 1 ? '' : 's'} break`
         : rollBreaks ? 'Position roll-forward does not tie'
           : queries ? `${queries} query${queries === 1 ? '' : 's'} open with the admin`
             : openItems ? `${openItems} item${openItems === 1 ? '' : 's'} still open`
-              : null;
+              : findingsOpen ? `${plural(findingsOpen, 'agent finding')} to decide`
+                : findingsWaiting ? `${plural(findingsWaiting, 'agent finding')} waiting on an answer`
+                  : null;
+  // A submission stands only while nothing has reopened since.
+  const submitted = !submitBlock && input.close?.submittedBy ? { by: input.close.submittedBy, at: input.close.submittedAt ?? null } : null;
+  const certifyBlock = certified ? null : submitBlock ?? (submitted ? null : 'The review has not been submitted for certification');
   const canCertify = !certified && certifyBlock == null;
+  const explainedCount = scoped.filter((check) => check.result === 'Break' && !openBreak(check)).length;
+  const gate: RecGate = {
+    controller: fund.controller?.trim() || null,
+    approver: fund.approver?.trim() || null,
+    twoPerson: Boolean(fund.twoPerson),
+    submitted,
+    canSubmit: !certified && !submitBlock && !submitted,
+    submitBlock,
+    criteria: [
+      { key: 'inputs', blocks: false, label: 'Every required input is on file', met: hasStatement && !inputsMissing.length, detail: !hasStatement ? 'No administrator pack for this period' : inputsMissing.length ? `Missing: ${inputsMissing.map((item) => item.label).join(', ')}` : `${readiness.filter((item) => item.required).length} required inputs on file` },
+      { key: 'checks', blocks: true, label: 'Every check ties or is explained', met: hasStatement && !breaks && !rollBreaks, detail: !hasStatement ? 'Nothing to check yet' : breaks || rollBreaks ? [breaks ? plural(breaks, 'break') : '', rollBreaks ? 'roll-forward does not tie' : ''].filter(Boolean).join(', ') : `${scoped.length - explainedCount} tie${explainedCount ? `, ${explainedCount} explained` : ''}` },
+      { key: 'items', blocks: true, label: 'Every review item is decided', met: hasStatement && !openItems && !queries, detail: openItems || queries ? [openItems ? `${openItems} undecided` : '', queries ? `${queries} with the administrator` : ''].filter(Boolean).join(', ') : items.length ? `${plural(items.length, 'item')}, all decided` : 'No review items on this period' },
+      { key: 'findings', blocks: true, label: 'Every agent finding is decided', met: !findingsOpen && !findingsWaiting, detail: findingsOpen || findingsWaiting ? [findingsOpen ? `${findingsOpen} to decide` : '', findingsWaiting ? `${findingsWaiting} waiting on an answer` : ''].filter(Boolean).join(', ') : findings.length ? `${plural(findings.length, 'finding')}, all decided` : agentReviewed ? 'The agent raised nothing beyond the checks' : 'The agent has not been over this period' },
+      { key: 'submitted', blocks: true, label: 'The review is submitted for certification', met: certified || Boolean(submitted), detail: submitted ? `Submitted by ${submitted.by}${submitted.at ? ` on ${submitted.at}` : ''}` : certified ? 'Certified' : 'Not submitted' },
+    ],
+  };
+
+  // The reviewer's step is the submission itself: who sent the review for certification, and when.
+  const signoffStep = steps.find((step) => step.key === 'signoff');
+  if (signoffStep) {
+    signoffStep.state = certified || submitted ? 'Done' : 'Not started';
+    signoffStep.detail = submitted ? `Submitted by ${submitted.by}${submitted.at ? ` on ${submitted.at}` : ''}` : certified ? 'Certified' : submitBlock ?? 'Ready to submit';
+    signoffStep.manual = false;
+    signoffStep.overdue = signoffStep.state !== 'Done' && signoffStep.due < today;
+    stepsDone = steps.filter((step) => step.state === 'Done').length;
+  }
 
   /* health -------------------------------------------------------------- */
   const target = targetDate(periodEnd, fund.lagDays);
@@ -1973,10 +2541,15 @@ export function buildReview(input: RecInput): RecReview {
   let healthNote: string;
   if (certified) { health = 'CERTIFIED'; healthNote = `Certified ${input.close?.certifiedAt ?? ''}`.trim(); }
   else if (!hasStatement) { health = 'AWAITING_PACK'; healthNote = today > stepDue(periodEnd, fund.lagDays, 'pack') ? 'Admin pack is late' : 'Waiting on the admin pack'; }
-  else if (breaks || rollBreaks || queries) {
+  else if (breaks || rollBreaks || queries || findingsWaiting) {
     health = 'BLOCKED';
-    healthNote = [breaks ? `${breaks} break${breaks === 1 ? '' : 's'}` : '', rollBreaks ? 'roll-forward off' : '', queries ? `${queries} with admin` : ''].filter(Boolean).join(', ');
-  } else { health = 'IN_REVIEW'; healthNote = openItems ? `${openItems} item${openItems === 1 ? '' : 's'} to decide` : 'Ready to certify'; }
+    healthNote = [breaks ? `${breaks} break${breaks === 1 ? '' : 's'}` : '', rollBreaks ? 'roll-forward off' : '', queries ? `${queries} with admin` : '', findingsWaiting ? `${plural(findingsWaiting, 'finding')} waiting on an answer` : ''].filter(Boolean).join(', ');
+  } else {
+    health = 'IN_REVIEW';
+    healthNote = openItems ? `${openItems} item${openItems === 1 ? '' : 's'} to decide`
+      : findingsOpen ? `${plural(findingsOpen, 'agent finding')} to decide`
+        : submitted ? 'Ready to certify' : 'Ready to submit for certification';
+  }
   const atRisk = health !== 'CERTIFIED' && (overdue > 0 || daysToTarget < 0);
   const navReportedSources = binds(lineOf('netAssets'));
   const navPriorSources = P('netAssets') != null ? binds(priorOf('netAssets')) : binds(lineOf('chBegin'));
@@ -2019,6 +2592,12 @@ export function buildReview(input: RecInput): RecReview {
     certifiedAt: input.close?.certifiedAt ?? null,
     canCertify,
     certifyBlock,
+    findings,
+    findingsOpen,
+    findingsWaiting,
+    verified,
+    agentReviewed,
+    gate,
     materialityBps: fund.materialityBps ?? null,
     checks: scoped,
     breaks,
@@ -2034,6 +2613,9 @@ export function buildReview(input: RecInput): RecReview {
     statements,
     drift,
     roll,
+    rollCompare,
+    evidence,
+    rowFlags,
     marks,
     accruals,
     pack,

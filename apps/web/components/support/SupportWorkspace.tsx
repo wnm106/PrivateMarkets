@@ -42,7 +42,7 @@ import { GetHelpDialog } from './GetHelpDialog';
  * tab are in the URL (?request=&tab=).
  */
 
-const ME_QUERY = `query SupportMe { me { isTenantAdmin impersonating { clientId } } }`;
+const ME_QUERY = `query SupportMe { me { isTenantAdmin } }`;
 const TAB_KEYS = Object.keys(SUPPORT_TAB_INFO) as SupportTabKey[];
 
 export function SupportWorkspace() {
@@ -107,9 +107,9 @@ export function SupportWorkspace() {
 
   useEffect(() => {
     void loadList();
-    void graphqlQuery<{ me: { isTenantAdmin: boolean; impersonating: { clientId: string } | null } | null }>(ME_QUERY).then((result) => {
+    void graphqlQuery<{ me: { isTenantAdmin: boolean } | null }>(ME_QUERY).then((result) => {
       const me = result.data?.me;
-      setStaffView(Boolean(me?.isTenantAdmin && !me.impersonating));
+      setStaffView(Boolean(me?.isTenantAdmin));
     });
   }, [loadList]);
 

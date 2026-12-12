@@ -14,6 +14,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund surface',
   },
   {
+    // The fund home: a fund that holds positions opens on it (supabase/seed/shape_facts.sql). Strategy mix is on its Overview tab.
+    name: 'fund home strategies',
+    question: 'How is Halcyon Multi-Strategy Credit Fund I split across its strategies, and how levered are its corporate borrowers?',
+    recordName: 'Halcyon Multi-Strategy Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'Fund home',
+  },
+  {
     name: 'clo',
     question: 'Anything worrying on Granite Peak CLO 2023-1?',
     recordName: 'Granite Peak CLO 2023-1',
@@ -25,6 +33,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'bdc',
     question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',
     recordName: 'Harbor Senior Income',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
+    // The BDC surface's Tax & RIC tab: the RIC and BDC tests, read from their compliance rules' results.
+    name: 'bdc ric tests',
+    question: 'Is Meridian Credit Fund I passing its RIC diversification and qualifying asset tests, and by how much?',
+    recordName: 'Meridian Credit Fund I',
     expectSurface: true,
     surfaceName: 'BDC',
   },
@@ -65,6 +81,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'deal servicing',
     question: 'When is the next projected payment on Project Halyard, how much is it, and what rate is the term loan accruing at?',
     recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The Servicing tab's actual months: the cash flows on file for our positions against what was due.
+    name: 'deal servicing actuals',
+    question: 'On Project Linden, did we receive the interest that was due over the last year, and was any payment short or unpaid?',
+    recordName: 'Project Linden',
     expectSurface: true,
     surfaceName: 'Deal record',
   },
@@ -173,8 +197,8 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reports',
   },
   {
-    // A standalone page: a fund with a NAV statement has a reconciliation, listed under alsoOn. The Breaks tab gives
-    // the verdict at materiality, what stands in the way largest first, and reported NAV walked to proposed.
+    // A standalone page: a fund with a NAV statement has a reconciliation, listed under alsoOn. The Decision desk tab
+    // gives the verdict at materiality, what needs a person first, and reported NAV walked to proposed.
     name: 'fund reconciliation breaks',
     question: 'Can we certify the Q3 NAV close for Halyard Senior Credit Fund II on the reconciliation? What is in the way, and what would NAV be once the material items are booked?',
     recordName: 'Halyard Senior Credit Fund II',
@@ -182,9 +206,33 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
-    // The Breaks tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
+    // The Decision desk tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
     name: 'fund reconciliation write-ups',
     question: 'On the Halyard Senior Credit Fund II reconciliation, which breaks still need clearing, what does the agent suggest for each, and which have already been explained?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // The Agent review tab: findings the agent raised beyond the checks, the lane of each suggestion, and the ties it verified.
+    name: 'fund reconciliation agent review',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, what did the agent raise beyond the checks, which ties did it verify and against what, and what still needs a person rather than a batch confirmation?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // The Certification tab: the four sign-off points with their owners, the gate's criteria, who submitted the review and what was decided.
+    name: 'fund reconciliation certification',
+    question: 'For the Halyard Senior Credit Fund II close, which sign-off point is it at, who is the controller and the approver, has the review been submitted for certification, and which of the standard\'s criteria is not yet met?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // The Position roll-forward tab: our build-up from the transactions on file beside the administrator's, column by column.
+    name: 'fund reconciliation roll-forward from transactions',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, does our position roll-forward built from the transactions agree with the administrator\'s? Which positions differ, in which column, and which have no transactions on file?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Reconciliation',
@@ -230,6 +278,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The Global tab: the whole facility for every lender, our share of it and the share held outside the platform.
+    name: 'accounting facility global',
+    question: 'In Accounting, how big is the whole Bluewater Marine loan facility across every lender, what share do our funds hold, and how much is held outside by other lenders?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
     // The facility's stories: what to resolve, the par break against the agent and its likely cause, and how the receivable rolls.
     name: 'accounting facility stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine loan facility, why does our par differ from the agent, and how did its interest receivable roll this month?',
@@ -246,12 +302,107 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
+    name: 'accounting fund statements',
+    question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The fund's full NAV statement on the Statements tab: the Reconciliation page's, administrator against ours.
+    name: 'accounting nav statement',
+    question: 'In Accounting, on the full NAV statement of Halyard Senior Credit Fund II, what are net assets per the administrator and per our own figures, and which lines show a variance?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position's stories in the facility's arc: what changes its numbers, its accrual terms and its ledger.
     name: 'accounting position stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine position, what is it accruing on, and does its trial balance tie?',
     recordName: 'Bluewater Marine',
     expectSurface: true,
     surfaceName: 'Accounting: position',
+  },
+  {
+    // Close order: the family of entities joined by holdings, the ones held first, and what each waits on.
+    name: 'accounting close order',
+    question: 'In Accounting, which entities do I have to lock before I can close Halyard Senior Credit Fund II this month, and what is each one waiting on?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Funds list: each fund's strategy and the family (master, feeders, blockers) it belongs to.
+    name: 'accounting funds by strategy and family',
+    question: 'In Accounting, which funds are in the direct lending strategy, and which feeders and blockers belong with Halyard Senior Credit Fund II?',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // GL feed: what waits to go to the general ledger kept elsewhere, what is not mapped, and each batch's standing.
+    name: 'accounting gl feed',
+    question: 'In Accounting, which accounts of Halyard Senior Credit Fund II are not mapped to our general ledger yet, and has the last journal batch been acknowledged?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
+    name: 'accounting consolidated view',
+    question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Capital accounts: each owner's account rolled from opening to closing, and whether the period's allocation is kept.
+    name: 'accounting capital account statement',
+    question: 'In Accounting, what is each investor\'s closing capital account balance in Halyard Senior Credit Fund II, and has this month\'s result been allocated to them yet?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Fees and carry: the period's management fee by owner and the carry accrued on the waterfall.
+    name: 'accounting fees and carry',
+    question: 'In Accounting, what carried interest has Halyard Senior Credit Fund II accrued, and which waterfall tier does it come from?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The owners: each investor's commitment, called, unfunded and what is receivable or payable.
+    name: 'accounting capital accounts',
+    question: 'In Accounting, how much of each investor\'s commitment to Halyard Senior Credit Fund II has been called, and what is still unfunded or receivable?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The structure: what a fund holds in other entities, by which method, and the period's pickup.
+    name: 'accounting structure and pickup',
+    question: 'In Accounting, which entities does Halyard Senior Credit Fund II hold, by what method, and what equity pickup is still to book this month?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The fund book: who keeps each part, and our NAV proved against the administrator's ledger.
+    name: 'accounting fund book nav proof',
+    question: 'In Accounting, does our NAV for Halyard Senior Credit Fund II tie to the administrator\'s, and which accounts hold the difference?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Journals booked by hand and where each stands.
+    name: 'accounting manual journals',
+    question: 'In Accounting, which manual journals on Halyard Senior Credit Fund II are waiting for approval, and who entered them?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
   },
   {
     // The book's ledger views: the trial balance in the chart's order, the fair value roll-forward and the tax lots.
@@ -374,6 +525,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
+    // Rec inputs carries the pack intake: the workflow a submitted pack starts and the fund's review runs.
+    name: 'fund reconciliation pack intake',
+    question: 'On Reconciliation for Halyard Senior Credit Fund II, has the administrator pack been submitted, which workflow does submitting one start, and is a review run under way or waiting on a person?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
     // The Workflows item, read with a book's id: the Inbox (rolls due, negative accruals, overlaps, flags), each
     // workflow's steps (Approve lists bookings awaiting approval and the maker's drafts) and History with what
     // each rollback reversed and who approved each booking.
@@ -388,6 +547,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // (pricing periods paid in cash or in kind, price as OID, fees, past interest and PIK) is in its howToRead.
     name: 'accounting new loan workflow',
     question: 'In Accounting workflows for Halyard Senior Credit Fund II, how do I book a new loan with a PIK toggle and an origination fee, and which funds can it go into?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: workflows',
+  },
+  {
+    // The Inbox's Interest short and Interest unpaid rows, and the Write off interest and Non-accrual tabs: what is
+    // still owed on each payment, and how a write-off, reserve or non-accrual posts (their howToRead).
+    name: 'accounting interest short or unpaid',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, which interest payments came in short or unpaid, how much is still owed, and what happens if I write one off or put the position on non-accrual?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: workflows',
@@ -425,6 +593,38 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Cascade Credit Opportunities II',
     expectSurface: true,
     surfaceName: 'Performance',
+  },
+  {
+    // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
+    name: 'security loan',
+    question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',
+    recordName: 'Atlas Industrial Controls first lien term loan',
+    expectSurface: true,
+    surfaceName: 'Loan',
+  },
+  {
+    // The bond surface (sample records, supabase/seed/security_surface_sample.sql): yield and duration on its Risk tab.
+    name: 'security bond',
+    question: 'What is the yield to maturity and modified duration of the Northbridge Energy 8.125% Notes 2029, and how much would our holding lose on a one basis point move?',
+    recordName: 'Northbridge Energy 8.125% Notes 2029',
+    expectSurface: true,
+    surfaceName: 'Bond',
+  },
+  {
+    // The equity surface (sample records): volatility, drawdown and ownership on its Risk tab.
+    name: 'security equity',
+    question: 'How volatile has Lumenfield Software common stock been, and what share of the company do our funds own?',
+    recordName: 'Lumenfield Software common stock',
+    expectSurface: true,
+    surfaceName: 'Equity',
+  },
+  {
+    // The fund interest surface (sample records): NAV statements, look-through and NAV carried to today.
+    name: 'security fund interest',
+    question: 'Does the latest Granite Peak Partners Fund VII statement add up, what is our interest worth today, and what does the fund own underneath?',
+    recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
+    expectSurface: true,
+    surfaceName: 'Fund interest',
   },
   {
     name: 'many records',

@@ -99,7 +99,7 @@ describe('registered guides', () => {
 });
 
 /** Pages that render outside the signed-in app, so they have no Guide panel or assistant. */
-const OUTSIDE_THE_APP = ['/login', '/login/mfa', '/welcome', '/no-access', '/portal/:token', '/excel/connect', '/oauth/consent'];
+const OUTSIDE_THE_APP = ['/login', '/login/mfa', '/welcome', '/no-access', '/choose-client', '/portal/:token', '/excel/connect', '/oauth/consent'];
 
 /** Every page.tsx under apps/web/app as a route pattern: [id] becomes :id. */
 function appRoutes(): Array<{ route: string; file: string }> {

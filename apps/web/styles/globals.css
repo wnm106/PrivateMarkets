@@ -6587,6 +6587,12 @@
     overflow: auto;
   }
 
+  .chat-draft-preview-loading {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
   .chat-draft-preview-problems {
     margin: 0;
     padding-left: 18px;
@@ -7091,6 +7097,24 @@ button.pillar.active {
   font-weight: 600;
   color: var(--ink);
 }
+
+/* A record's parent chain under its name, so same-named child records can be told apart. */
+.dq-name-stack { min-width: 0; }
+.dq-within {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.dq-within.inline { display: inline; margin: 0 0 0 8px; }
+.dq-within a, .dq-name .dq-within a { color: var(--ink-2); font-weight: 500; text-decoration: none; }
+.dq-within a:hover { text-decoration: underline; }
+.dq-within-sep { margin: 0 5px; color: var(--ink-3); }
+.dq-within-none { font-style: italic; }
+.dq-within-code { margin-left: 8px; font-family: var(--font-ibm-plex-mono), monospace; }
+.dq-within-key { color: var(--ink-2); }
 
 .dq-sub {
   display: block;
@@ -7889,11 +7913,6 @@ button.sidebar-logo:hover {
   padding: 6px;
 }
 
-/* Collapsed, the client line is hidden, so a ring on the avatar marks support mode. */
-.sidebar.collapsed .user-chip-sidebar.is-support .avatar {
-  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px #9a3412;
-}
-
 .user-chip-sidebar:hover {
   background: var(--bg);
 }
@@ -7943,10 +7962,6 @@ button.sidebar-logo:hover {
   text-align: left;
 }
 
-.user-chip-client.is-support {
-  color: #9a3412;
-}
-
 .user-menu-client {
   padding: 10px 8px;
   border-bottom: 1px solid var(--line);
@@ -7961,14 +7976,6 @@ button.sidebar-logo:hover {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-3);
-}
-
-.user-menu-client-tag {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: #ffedd5;
-  color: #9a3412;
-  font-size: 11px;
 }
 
 .user-menu-client-list {
@@ -8012,11 +8019,6 @@ button.sidebar-logo:hover {
   white-space: nowrap;
 }
 
-.user-menu-client-leave {
-  margin-top: 4px;
-  color: #9a3412;
-}
-
 .user-menu-client-note {
   padding: 4px 8px;
   font-size: 13px;
@@ -8029,26 +8031,69 @@ button.sidebar-logo:hover {
   color: var(--red);
 }
 
-/* No single client chosen (components/layout/ChooseClientNotice). */
-.client-choice {
+/* /choose-client: the client a sign-in works in, chosen right after signing in. */
+.choose-client {
+  min-height: 100vh;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  margin: 12px 24px 0;
-  padding: 10px 14px;
-  border: 1px solid var(--badge-warn-fg);
-  border-left-width: 4px;
-  border-radius: 8px;
-  background: var(--badge-warn-bg);
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.45;
+  justify-content: center;
+  padding: 24px 16px;
+  background: radial-gradient(circle at 80% 0%, rgba(0, 163, 255, 0.14), transparent 45%),
+    radial-gradient(circle at 0% 100%, rgba(30, 64, 175, 0.10), transparent 45%);
 }
-.client-choice-text { flex: 1 1 420px; min-width: 0; }
-.client-choice-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.client-choice-note { color: var(--ink-2); font-size: 12px; }
-.client-choice-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
+.choose-client-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border-radius: 16px;
+  border-top: 4px solid var(--accent);
+  box-shadow: 0 12px 32px rgba(10, 22, 40, 0.14);
+  padding: 28px;
+}
+.choose-client-logo { display: flex; justify-content: center; margin-bottom: 12px; }
+.choose-client-title { margin: 0 0 6px; text-align: center; font-size: 20px; font-weight: 700; color: var(--ink); }
+.choose-client-lead { margin: 0 0 16px; text-align: center; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.choose-client-list { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.choose-client-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.choose-client-item:hover:not(:disabled) { border-color: var(--accent); background: var(--bg); }
+.choose-client-item:disabled { cursor: default; opacity: 0.7; }
+.choose-client-name { min-width: 0; overflow-wrap: anywhere; }
+.choose-client-meta { flex: none; font-size: 12px; font-weight: 500; color: var(--ink-3); }
+.choose-client-note { margin-bottom: 16px; text-align: center; font-size: 13px; color: var(--ink-2); }
+.choose-client-error {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #fef2f2;
+  color: #991b1b;
+  font-size: 13px;
+}
+.choose-client-signout {
+  display: block;
+  margin: 0 auto;
+  padding: 6px 12px;
+  border: none;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13px;
+  cursor: pointer;
+}
 
 /* One row when the page area is wide: crumbs, search, then the controls. Every
    part is in the flow, so nothing can sit on top of another (the search used
@@ -12766,6 +12811,50 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-track { display: flex; gap: 3px; margin-top: 10px; }
 .da-track i { width: 22px; height: 5px; border-radius: 2px; background: var(--line); }
 .da-track i.on { background: #0b5d73; }
+.dstage { position: relative; display: inline-block; }
+.dstage-open { font: inherit; cursor: pointer; }
+button.da-chip { border: 0; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
+button.da-chip:hover, button.da-chip[aria-expanded="true"] { background: #cce5ec; }
+.dstage-caret { font-size: 12px; line-height: 1; }
+button.da-track { border: 0; background: none; padding: 4px 0; }
+button.da-track:hover i:not(.on) { background: var(--line-strong); }
+.dstage-pop { position: fixed; z-index: 60; width: 380px; max-height: 640px; overflow: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); font-size: 13px; color: var(--ink); }
+.dstage-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 12px 16px; }
+.dstage-head b { display: block; font-size: 14px; }
+.dstage-head small { display: block; color: var(--ink-2); font-size: 12px; margin-top: 2px; }
+.dstage-pop > section { padding: 12px 16px; border-top: 1px solid var(--line-strong); }
+.dstage-pop > section > h4:first-child { margin: -12px -16px 10px; padding: 8px 16px 8px 13px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); font-size: 14px; font-weight: 700; line-height: 1.3; }
+.dstage-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.dstage-opt { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.dstage-opt span { flex: 1; font-weight: 600; }
+.dstage-opt em { font-style: normal; font-size: 12px; color: var(--ink-2); }
+.dstage-opt em.warn { color: #9a5b00; }
+.dstage-opt:hover:not(:disabled) { border-color: #0b5d73; }
+.dstage-opt.on { border-color: #0b5d73; background: #e0eff3; }
+.dstage-opt.current { background: var(--bg-alt); cursor: default; }
+.dstage-opt.current em { color: #0b5d73; font-weight: 600; }
+.dstage-opt.off-path { margin-top: 6px; }
+.dstage-opt:disabled:not(.current) { opacity: 0.6; cursor: not-allowed; }
+.dstage-confirm { margin-top: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-alt); }
+.dstage-confirm p { margin: 0 0 6px; }
+.dstage-warn { padding: 6px 8px; border-left: 3px solid #d08a00; background: #fff6e0; color: #6b4300; }
+.dstage-reason { display: grid; gap: 4px; margin-top: 6px; }
+.dstage-reason span { font-size: 12px; color: var(--ink-2); }
+.dstage-reason input { width: 100%; font: inherit; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 4px; }
+.dstage-actions { display: flex; gap: 6px; margin-top: 8px; }
+.dstage-note { margin: 0 16px 10px; font-size: 12px; color: var(--ink-2); }
+.dstage-pop > section .dstage-note { margin: 0 0 8px; }
+.dstage-note.bad { color: #b42318; }
+.dstage-ic { margin: 0; }
+.dstage-ic .ok { color: #0b6b3a; font-weight: 600; }
+.dstage-ic .warn { color: #9a5b00; font-weight: 600; }
+.dstage-hist { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.dstage-hist li { padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.dstage-hist li:first-child { border-left-color: #0b5d73; }
+.dstage-hrow { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.dstage-dates { color: var(--ink-2); font-size: 12px; }
+.dstage-hist small { display: block; color: var(--ink-2); font-size: 12px; }
+.dstage-hist small.dstage-why { color: var(--ink); font-style: italic; }
 .da-facts { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); flex: 1; }
 .da-facts.five { grid-template-columns: repeat(5, minmax(110px, 1fr)); }
 .da-facts.six { grid-template-columns: repeat(6, minmax(96px, 1fr)); }
@@ -12837,6 +12926,33 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-tabs button { border: 0; background: none; padding: 10px 14px; color: var(--da-muted); border-bottom: 3px solid transparent; font: inherit; cursor: pointer; white-space: nowrap; }
 .da-tabs button.on { color: var(--ink); border-bottom-color: #0b5d73; font-weight: 600; }
 .da-tabs button:disabled { opacity: 0.55; }
+/* A page's ribbon and the tab menu under it stay in view while the page scrolls (docs/NAVIGATION.md).
+   Wrap the two, and nothing else, in .da-stick. It pins to the top of .main, the page's scroller,
+   inside its 8px padding; the shadow paints the page colour over that gap so nothing shows above it. flow-root
+   keeps the children's margins inside its opaque band. Once pinned, components/layout/StickHeight
+   marks it data-stuck and the ribbon goes compact: the name, the headline figures and any action,
+   without chips, notes or the line under the name. It comes back in full at the top of the page.
+   In a short or narrow window only the tab menu is pinned. */
+.da-stick { position: sticky; top: 0; z-index: 20; display: flow-root; background: var(--da-stick-bg, var(--bg)); box-shadow: 0 -8px 0 var(--da-stick-bg, var(--bg)); }
+.da-stick[data-stuck] { box-shadow: 0 -8px 0 var(--da-stick-bg, var(--bg)), 0 6px 8px -6px rgba(15, 23, 42, 0.18); }
+.da-stick[data-stuck] > :first-child { margin-top: 0; }
+.da-stick[data-stuck] .da-title { padding-block: 8px; }
+.da-stick[data-stuck] .da-title h1 { margin: 0; font-size: 18px; }
+.da-stick[data-stuck] .da-title .da-chip,
+.da-stick[data-stuck] .da-title > p,
+.da-stick[data-stuck] .da-fact > small,
+.da-stick[data-stuck] .da-holdbox > p,
+.da-stick[data-stuck] .da-holdbox > .da-bar { display: none; }
+.da-stick[data-stuck] .da-facts { flex: 1 1 0; }
+.da-stick[data-stuck] .da-fact { padding-block: 6px; }
+.da-stick[data-stuck] .da-fact.big strong { font-size: 18px; }
+.da-stick[data-stuck] .da-holdbox { padding-block: 8px; }
+.da-stick[data-stuck] .da-holdtop { gap: 12px; }
+.da-stick[data-stuck] .da-holdtop b { font-size: 18px; }
+@media (max-height: 720px), (max-width: 860px) {
+  .da-stick { display: contents; }
+  .da-stick > :last-child { position: sticky; top: 0; z-index: 20; background: var(--da-stick-bg, var(--bg)); box-shadow: 0 -8px 0 var(--da-stick-bg, var(--bg)); }
+}
 .da-sec { margin-top: 8px; }
 .da-stmt .da-sechead h2 { font-size: 18px; font-weight: 600; color: #1c242e; }
 .da-stmt .da-sechead p { font-size: 13px; color: #7a868f; }
@@ -12918,8 +13034,8 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .da-cardmeta { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--da-muted); }
 .da-main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; align-items: start; margin-top: 10px; }
 .da-main.solo { grid-template-columns: minmax(0, 1fr); }
-.da-panel { position: sticky; top: 8px; height: calc(100vh - 88px); max-height: calc(100vh - 88px); overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
-.da-gridwrap { overflow: auto; max-height: calc(100vh - 160px); max-width: 100%; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
+.da-panel { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); height: calc(100vh - 88px - var(--da-stick-h, 0px)); max-height: calc(100vh - 88px - var(--da-stick-h, 0px)); overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
+.da-gridwrap { overflow: auto; max-height: max(320px, calc(100vh - 160px - var(--da-stick-h, 0px))); max-width: 100%; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
 .da-grid { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 860px; font-size: 13px; }
 .da-grid.fit { min-width: 640px; }
 .da-grid th, .da-grid td { padding: 8px 10px; border-bottom: 1px solid var(--da-line); text-align: left; vertical-align: middle; background: inherit; }
@@ -13621,9 +13737,10 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .fund-rec .da-grid.da-roll tbody tr.total td,
 .fund-rec .da-grid.da-roll tbody tr.net td { font-weight: 600; }
 
-/* The close in six stages: a numbered rail, then the open stage's question, guidance and its own tabs. */
+/* The close in four sign-off points: a numbered rail, then the open point's question, guidance and its own tabs. */
 .rec-stages { margin-top: 14px; }
-.rec-stages ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.rec-stages ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.rec-stage-text small { font-size: 12px; color: var(--da-muted); text-align: left; line-height: 1.3; }
 .rec-stage { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
 .rec-stage:hover { border-color: #0b5d73; }
 .rec-stage.on { border-color: #0b5d73; box-shadow: inset 0 -3px 0 #0b5d73; }
@@ -13640,7 +13757,7 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-stagedetail { font-size: 13px; }
 .rec-stagedetail .da-st { margin-right: 4px; }
 .rec-stagenav { flex: none; display: flex; gap: 8px; }
-.rec-process { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; counter-reset: rec-step; }
+.rec-process { list-style: none; margin: 14px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; counter-reset: rec-step; }
 /* The step's number is an ordinal, drawn from a counter so it reads as a label, not a figure. */
 .rec-process .rec-stage-num::before { content: counter(rec-step); }
 .rec-process li { counter-increment: rec-step; display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--da-line); border-radius: 8px; }
@@ -13704,8 +13821,49 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-suggest-note { margin: 4px 0 8px; padding: 6px 8px; border-left: 3px solid var(--accent-2); background: var(--accent-light); font-size: 13px; line-height: 1.45; }
 .rec-detail-note { width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical; font: inherit; font-size: 13px; }
 @media (max-width: 1100px) { .rec-shell { grid-template-columns: 1fr; } .rec-tree { position: static; max-height: 320px; } }
+/* The work queue: the four points named beside their dots, the viewer's own funds marked, one action a row. */
+.rec-points { display: grid; grid-template-columns: repeat(2, max-content); gap: 3px 12px; font-size: 12px; color: var(--ink); }
+.rec-point { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.rec-point.na { color: var(--da-muted); }
+.rec-point .rec-dot { width: 10px; height: 10px; flex: none; }
+.rec-queue tbody tr.rec-mine td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-queue td .btn { white-space: nowrap; }
+.rec-queue td small { display: block; }
+/* The decision desk: the batch bar, and entries placed under the finding that explains them. */
+.rec-batch { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; padding: 10px 12px; border: 1px solid var(--da-line); border-left: 4px solid #1b6f46; border-radius: 8px; background: #eef7f1; font-size: 13px; }
+/* Auditing from the data up: what has been said about a row, the rows a write-up rests on, and the roll-forward built from transactions. */
+.rec-flags { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; vertical-align: middle; }
+.rec-flag { border: 0; cursor: pointer; font: inherit; font-size: 12px; line-height: 1.4; }
+.rec-flag:hover { filter: brightness(0.95); }
+.rec-evidence { margin: 10px 0 4px; padding: 10px 12px; border: 1px solid var(--da-line); border-left: 4px solid var(--accent-2); border-radius: 8px; background: #f6f8fb; font-size: 13px; }
+.rec-evidence > strong { display: block; margin-bottom: 6px; font-size: 13px; }
+.rec-evidence ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.rec-evidence-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.rec-evidence-fig { color: var(--da-muted); white-space: nowrap; }
+.rec-evidence-fig b { color: var(--da-ink, inherit); font-weight: 600; }
+.rec-evidence-says { display: block; margin-top: 2px; color: var(--da-muted); }
+.rec-subhead { margin: 18px 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent-2); background: #f1f4f8; font-size: 13px; font-weight: 700; }
+.rec-note { margin: 0 0 10px; font-size: 13px; color: var(--da-muted); }
+.rec-intake { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin: 4px 0 10px; padding: 12px 14px; border: 1px solid var(--da-line); border-left: 4px solid var(--accent-2); border-radius: 8px; background: #f6f8fb; }
+.rec-intake-field { display: grid; gap: 4px; font-size: 13px; min-width: 0; }
+.rec-intake-field > span { font-weight: 600; }
+.rec-intake-field input { font-size: 13px; max-width: 100%; }
+.rec-intake-field input[type="date"] { padding: 5px 8px; border: 1px solid var(--da-line); border-radius: 6px; background: #fff; }
+.rec-intake-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--da-line); font-size: 13px; }
+.rec-intake-note.ok { background: #eef7f1; border-color: #b9dcc6; }
+.rec-intake-note.near { background: #fdf6e7; border-color: #ecd9a6; }
+.rec-intake-note.breach { background: #fdeeee; border-color: #eab8b8; }
+.rec-runs .da-st, .rec-runs td:first-child, .rec-runs td:last-child { white-space: nowrap; }
+.rec-rollpick tbody tr.on td { background: #eef4fa; }
+.rec-rollpick tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-worklist tbody tr.rec-under td:first-child { padding-left: 28px; box-shadow: inset 3px 0 0 var(--da-line); }
+.rec-worklist tbody tr.rec-under.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+/* Submit and certify, with the reason beside them when either cannot be pressed. */
+.rec-signoff { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.rec-signoff .da-note { margin: 0; }
+.fund-rec .btn:disabled, .fund-rec .btn[disabled] { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 @media (max-width: 1100px) {
-  .rec-stages ol, .rec-process { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rec-stages ol, .rec-process { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .rec-stagehead { flex-direction: column; }
 }
 
@@ -16033,6 +16191,31 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .acct-lock, .acct-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
 .acct-grow { flex: 1 1 220px; }
+/* A statement on a book's Statements tab: headings and totals stand out from the lines under them. */
+.acct-statement tr.is-heading td { font-weight: 600; background: var(--bg-alt); }
+.acct-statement tr.is-total td { font-weight: 600; border-top: 1px solid var(--ink-3); }
+.acct-statement-actions { align-items: center; margin-bottom: 10px; }
+.acct-nav-statement .acct-nav-flag { margin-left: 8px; }
+/* The month-end close on a book's Close tab: the note for a step over the table of months. */
+.acct-cap-flag { border-left: 3px solid var(--warn, #b45309); padding-left: 10px; }
+.acct-table tr.acct-cap-cancelled td { color: var(--text-muted); }
+.acct-fb-parts { max-width: 720px; }
+.acct-fb-parts select.text-input { min-width: 200px; }
+.acct-fb-proof { max-width: 720px; }
+.acct-fb-load, .acct-fb-file { display: grid; gap: 10px; }
+.acct-fb-load > p, .acct-fb-file > p { margin: 0; }
+.acct-fb-load .sup-field { max-width: 420px; }
+.acct-mj-form { display: grid; gap: 12px; max-width: 880px; }
+.acct-mj-form > p { margin: 0; }
+.acct-mj-lines select.text-input { width: 100%; min-width: 260px; }
+.acct-mj-amount { width: 140px; text-align: right; font-variant-numeric: tabular-nums; }
+.acct-mj-journal + .acct-mj-journal > tr:first-child > td { border-top: 2px solid var(--border, #d9dee7); }
+.acct-mj-journal td { vertical-align: top; }
+.acct-monthend { display: grid; gap: 10px; margin-top: 12px; }
+.acct-monthend > p { margin: 0; }
+.acct-monthend-note { max-width: 560px; }
+.acct-monthend-steps { display: inline-flex; flex-wrap: wrap; gap: 6px; margin-right: 8px; }
+.acct-monthend .btn.btn-sm { height: 24px; min-height: 0; padding: 0 10px; font-size: 12px; line-height: 22px; white-space: nowrap; }
 .acct-wide { flex-basis: 100%; margin: 0; }
 .acct-dialog > .sup-field, .acct-dialog > .resp-note, .acct-dialog > .acct-form { margin: 12px 20px; }
 .acct-section > h4 { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -16046,7 +16229,41 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-table.acct-narrow { width: auto; min-width: 420px; }
 .acct-table th.acct-group { text-align: center; border-left: 1px solid var(--line-strong); }
 .acct-contract { border-top: 1px solid var(--line); padding-top: 12px; }
-.resp-split.acct-split { grid-template-columns: minmax(210px, 250px) minmax(0, 1fr); }
+.resp-split.acct-split { grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); }
+/* The accounting tree: top rows clear the selection edge, headings sit on one line with their counts, a fund is one line. */
+.acct-split .resp-tree > li > .resp-node > .resp-pick { padding-left: 12px; }
+.acct-split .resp-node.acct-tree-head { padding-left: 12px; align-items: baseline; gap: 6px; padding-top: 8px; padding-bottom: 6px; padding-right: 8px; }
+.acct-split .resp-node.acct-tree-head .acct-branch { padding: 0; }
+.acct-split .resp-node.acct-fund-node > .resp-pick { flex-wrap: nowrap; gap: 6px; padding-top: 7px; padding-bottom: 7px; }
+.acct-fund-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+.acct-lock { display: inline-flex; flex: 0 0 auto; color: var(--ink-3); }
+/* All funds: strategy bands and each fund's bases kept together under one indented name. */
+.acct-table tr.acct-group-row th { background: var(--bg-alt); text-align: left; font-weight: 700; color: var(--ink-2); padding-top: 8px; padding-bottom: 6px; }
+.acct-table tr.acct-group-row th .acct-muted { font-weight: 400; margin-left: 6px; }
+.acct-table td.acct-fund-cell { vertical-align: top; }
+.acct-fund-line { display: inline-flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.acct-own { position: relative; display: flex; flex-direction: column; gap: 56px; padding: 8px 0 4px; overflow-x: auto; }
+.acct-own-lines { position: absolute; left: 0; top: 0; pointer-events: none; }
+.acct-own-lines path { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }
+.acct-own-row { display: flex; justify-content: center; gap: 24px; flex-wrap: nowrap; position: relative; z-index: 1; }
+.acct-own-box { display: flex; flex-direction: column; gap: 2px; min-width: 180px; max-width: 280px; padding: 8px 12px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font-size: 13px; }
+.acct-own-box.is-this { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
+.acct-own-box.acct-own-sheet { max-width: 760px; min-width: 560px; gap: 6px; }
+.acct-own-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 0; border-top: 1px solid var(--line); }
+.acct-own-side { display: flex; flex-direction: column; gap: 2px; padding: 6px 10px 4px; }
+.acct-own-side + .acct-own-side { border-left: 1px solid var(--line-strong); }
+.acct-own-side-head { font-size: 12px; font-weight: 700; color: var(--ink-2); padding-bottom: 2px; }
+.acct-own-line { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.acct-own-line.is-held { color: var(--ink); font-weight: 600; }
+.acct-own-line.is-total { border-top: 1px solid var(--line); padding-top: 2px; font-weight: 700; color: var(--ink); }
+.acct-own-pct { white-space: nowrap; color: var(--ink-3); margin-left: 4px; }
+.acct-own-line.is-owner { padding-left: 10px; color: var(--ink); }
+.acct-own-meta { font-size: 12px; color: var(--ink-3); }
+.acct-own-share { position: absolute; z-index: 2; transform: translate(-50%, -50%); font-size: 12px; font-weight: 600; color: var(--ink); background: var(--bg-alt); border: 1px solid var(--line); border-radius: 10px; padding: 0 6px; white-space: nowrap; }
+.acct-structure-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 18px; margin: 4px 0 10px; font-size: 13px; color: var(--ink-2); }
+.acct-structure-line > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+.acct-structure-piece { border: 1px solid var(--line); padding: 0 6px; background: var(--surface); }
+.acct-held-tag { font-size: 12px; color: var(--ink-3); border: 1px solid var(--line); padding: 0 6px; white-space: nowrap; }
 @media (max-width: 1100px) { .resp-split.acct-split { grid-template-columns: minmax(0, 1fr); } }
 .acct-table td:first-child { min-width: 140px; }
 .acct-tablewrap .acct-table tbody td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
@@ -16077,6 +16294,7 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-chart-bar.is-total { fill: var(--accent); }
 .acct-chart-bar.is-up { fill: #3c8c62; }
 .acct-chart-bar.is-down { fill: #b4413b; }
+.acct-chart-bar.is-muted { fill: #94a3b8; }
 .acct-chart-link { cursor: pointer; }
 .acct-chart-link:hover .acct-chart-bar { opacity: 0.8; }
 .acct-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -16111,14 +16329,23 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-life-text { paint-order: stroke; stroke: var(--surface, #fff); stroke-width: 3px; stroke-linejoin: round; }
 .acct-life-open { fill: #f3d58a; opacity: 0.6; }
 .acct-life-today { stroke: var(--ink, #1e293b); stroke-width: 1.5; }
+/* The global facility against what we hold (facility Overview band, Global tab). */
+.acct-global-band { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); font-size: 13px; line-height: 1.6; }
+.acct-row-muted td, .acct-tablewrap .acct-table tbody .acct-row-muted td:first-child { color: var(--muted, #64748b); background: color-mix(in srgb, var(--line) 30%, var(--surface)); }
+.acct-share-global { fill: none; stroke: #94a3b8; stroke-width: 2; }
+.acct-share-ours { fill: none; stroke: #3c8c62; stroke-width: 2.5; }
+.acct-share-dot { fill: #3c8c62; }
+.acct-scroll { max-height: 280px; }
 .acct-calc { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg-alt); border-radius: 6px; font-size: 13px; }
 .acct-contracts { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .acct-contracts { grid-template-columns: minmax(0, 1fr); } }
 .acct-contract-cards { display: flex; flex-direction: column; gap: 8px; }
+.acct-contract-list { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; padding-right: 4px; overscroll-behavior: contain; }
 .acct-contract-card { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); font: inherit; font-size: 13px; cursor: pointer; }
 .acct-contract-card small { color: var(--ink-2); font-size: 12px; overflow-wrap: anywhere; }
 .acct-contract-card.is-chosen { border: 2px solid var(--accent); padding: 7px 9px; }
 .acct-contract-name { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 700; overflow-wrap: anywhere; }
+.acct-contract-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex: none; }
 .acct-badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--bg-alt); color: var(--ink-2); }
 .acct-badge.is-ok { background: #e3f3ea; color: #1b6f46; }
 .acct-badge.is-warn, .acct-badge.is-pik { background: #fff1cc; color: #7a4a00; }
@@ -16177,6 +16404,20 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .acct-tab.acct-tab-flat.is-hidden { display: none; }
 .acct-wf-title { font-size: 20px; font-weight: 700; }
 .acct-wf-rail { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 8px; }
+/* Accounting scrolls as one page, on the page's own scroller: no frame of its own on the detail
+   panel or on its tables (components/accounting/page-scroll.ts). Pinned, top down: the ribbon
+   (.da-stick), the open item's tab menu, each table's header row, each a pixel into the one above
+   so no row shows through a rounding gap. The tree beside it pins too and
+   scrolls on its own only when it is taller than the window. A table wider than the panel
+   (.is-wide) scrolls sideways in its box, and its header stays at the top of the table. */
+.acct-split > .resp-pane:first-child { position: sticky; top: var(--da-stick-h, 0px); max-height: calc(100vh - 80px - var(--da-stick-h, 0px)); }
+.acct-split > .resp-detail { position: static; max-height: none; overflow: visible; }
+.acct-split > .resp-detail > .da-tabs { position: sticky; top: calc(var(--da-stick-h, 0px) - 1px); z-index: 6; margin-inline: -16px; padding-inline: 16px; background: var(--surface); }
+.acct-split .acct-tablewrap { max-height: none; overflow: visible; }
+.acct-split .acct-tablewrap.is-wide { overflow-x: auto; }
+.acct-split .acct-table thead th { top: calc(var(--da-stick-h, 0px) + var(--acct-tabs-h, 0px) - 2px); z-index: 3; }
+.acct-split .acct-wf-rail { top: calc(var(--da-stick-h, 0px) + var(--acct-tabs-h, 0px) + 8px); }
+@media (max-width: 1100px) { .acct-split > .resp-pane:first-child { position: static; max-height: 40vh; } }
 .acct-rail-box { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; background: var(--surface); }
 .acct-rail-box.is-primary { border: 2px solid var(--accent); }
 .acct-rail-box > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 6px 6px 0 0; font-size: 14px; font-weight: 700; }

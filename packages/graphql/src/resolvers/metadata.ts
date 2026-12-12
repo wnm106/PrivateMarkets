@@ -817,13 +817,7 @@ export const metadataResolvers = {
       if (failed?.error) return sectionError('general', failed.error.message);
       const updated = updates.reduce((sum, result) => sum + (result.data?.length || 0), 0);
       if (updated !== attributeIds.length) {
-        const impersonating = await supportModeIsOn(context);
-        return sectionError(
-          'attributeIds',
-          impersonating
-            ? 'Leave support mode to reorder these attributes. A client view cannot change the shared catalog.'
-            : 'These attributes could not be reordered from this session.',
-        );
+        return sectionError('attributeIds', 'These attributes could not be reordered from this session.');
       }
       await ensureAttributeSection(supabase, domainCode, sectionName);
       return { success: true, section: null, sections: null, errors: [] };
@@ -864,19 +858,6 @@ async function sectionNameTaken(
   if (error) throw new Error(error.message);
   const key = sectionName.toLowerCase();
   return (data || []).some((row) => row.id !== exceptId && String(row.section_name || '').toLowerCase() === key);
-}
-
-async function supportModeIsOn(context: Context): Promise<boolean> {
-  if (!context.user?.id || !context.supabaseAdmin) return false;
-  const { data, error } = await context.supabaseAdmin
-    .schema('tenancy')
-    .from('impersonation_sessions')
-    .select('client_id')
-    .eq('admin_user_id', context.user.id)
-    .is('ended_at', null)
-    .limit(1);
-  if (error) return false;
-  return (data || []).length > 0;
 }
 
 export async function ensureAttributeSection(

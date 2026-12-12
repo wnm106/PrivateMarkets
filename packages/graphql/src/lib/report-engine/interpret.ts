@@ -359,7 +359,7 @@ export function renderDocument(def: ReportDefinition, data: BoundData, ts: TypeS
   const built = buildDocument(def, data);
   const blank = (s: string | undefined) => !s || s === NOT_AVAILABLE;
   if (def.canvas === 'workbook') {
-    const workbook = buildWorkbook(def, built.spec.sheets ?? [], built.bindings, data.dates);
+    const workbook = buildWorkbook(def, built.spec.sheets ?? [], built.bindings, data.dates, data);
     const { report, events } = layoutWorkbook(workbook, ts, themeFor(def.theme, theme), built.spec.footer.left);
     return { ...built, report, events, workbook };
   }

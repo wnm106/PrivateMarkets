@@ -9,13 +9,25 @@
  * the same thing.
  */
 
-import { materialityThreshold, openBreak, TIE, type RecBind, type RecCheck, type RecItem, type RecReview, type RecSuggestion } from './fund-rec';
+import { checkItemId, materialityThreshold, openBreak, TIE, type RecBind, type RecCheck, type RecFinding, type RecItem, type RecReview, type RecSuggestion } from './fund-rec';
 import type { PackComponentKey, PackStatus } from './nav-pack';
 
 type Review = RecReview & { fundCode?: string };
 
-/** explained: a break a person explained, which no longer blocks certification. */
-export type BreakKind = 'break' | 'missing' | 'item' | 'gap' | 'explained';
+/**
+ * explained: a break a person explained, which no longer blocks certification.
+ * finding: something the reconciling agent raised that no check or review item carries.
+ */
+export type BreakKind = 'break' | 'missing' | 'item' | 'gap' | 'explained' | 'finding';
+
+/**
+ * Who has an entry now. needs: a person decides it. confirm: the agent's suggestion is below materiality, confirmed by
+ * a second source and safe to confirm with others like it; a person still records each. waiting: with the administrator
+ * (a query sent, a pack not yet received). gap: a figure or an input not on file, which a check cannot run without; it
+ * is something to get loaded and does not stand in the way of certification. done: decided or explained.
+ */
+export type Lane = 'needs' | 'confirm' | 'waiting' | 'gap' | 'done';
+export const LANE_LABEL: Record<Lane, string> = { needs: 'Needs you', confirm: 'Confirm in a batch', waiting: 'Waiting on the administrator', gap: 'Not on file', done: 'Settled' };
 
 export interface BreakEntry {
   kind: BreakKind;
@@ -58,6 +70,14 @@ export interface BreakEntry {
   suggestion?: RecSuggestion | null;
   /** The decision record id the decision and suggestion are kept under: the item's id, or check:<id> for a check. */
   decisionId?: string;
+  /** Who has it now. */
+  lane: Lane;
+  /** The open finding that names this entry's cause: it is worked under that finding, not on its own. */
+  group?: string | null;
+  /** Held by a fix: our load is wrong, so the entry clears when the load is fixed and is not decided on its own. */
+  held?: boolean;
+  /** For a finding: the entries it covers that are still open, by decision id. */
+  covers?: string[];
 }
 
 export interface BreakSummary {
@@ -78,7 +98,21 @@ export interface BreakSummary {
   };
   /** Reported NAV to what it would be with each material item booked at our figure. */
   bridge: { reported: number | null; steps: Array<{ id: string; title: string; effect: number }>; proposed: number | null; belowMateriality: number };
-  counts: { breaks: number; missing: number; items: number; material: number; gaps: number; checks: number; ties: number; explained: number; suggested: number };
+  counts: {
+    breaks: number; missing: number; items: number; material: number; gaps: number; checks: number; ties: number; explained: number; suggested: number;
+    /** Agent findings not yet settled. */
+    findings: number;
+    /** Things a person has to decide: findings, and entries no open finding covers. */
+    needs: number;
+    /** Entries whose suggestion can be confirmed with others like it. */
+    confirm: number;
+    /** With the administrator: queries sent, a finding queried, a pack not received. */
+    waiting: number;
+    /** Ties the agent looked behind and found sound. */
+    verified: number;
+  };
+  /** The agent has been over the period. False means the lanes are code's alone and nothing was looked behind. */
+  agentReviewed: boolean;
   entries: BreakEntry[];
   /** Checks that tie, by name, so a reader sees what was covered. */
   tied: string[];
@@ -171,7 +205,7 @@ const REPORT_GUIDANCE: Guidance = {
   owner: 'Fund administrator',
 };
 
-const ITEM_OWNER: Record<RecItem['tab'], string> = { fees: 'Fund accountant', val: 'Valuation analyst', drift: 'Senior reviewer', pos: 'Portfolio accountant' };
+const ITEM_OWNER: Record<RecItem['tab'], string> = { fees: 'Fund accountant', val: 'Valuation analyst', drift: 'Senior reviewer', pos: 'Portfolio accountant', roll: 'Portfolio accountant' };
 
 /** Who gets each input on file. */
 const GAP_OWNER: Record<string, string> = {
@@ -228,13 +262,14 @@ function checkEntry(check: RecCheck): BreakEntry {
     note: check.explained?.note ?? '',
     suggestion: check.suggestion ?? null,
     decisionId: `check:${check.id}`,
+    lane: missing ? 'gap' : 'needs',
   };
 }
 
 /** A break a person explained: listed, with the explanation, but no longer in the way of certification. */
 function explainedEntry(check: RecCheck): BreakEntry {
   const entry = checkEntry(check);
-  return { ...entry, kind: 'explained', blocking: false, action: `Explained: ${check.explained?.note || 'no note'}`, owner: entry.owner };
+  return { ...entry, kind: 'explained', blocking: false, action: `Explained: ${check.explained?.note || 'no note'}`, owner: entry.owner, lane: 'done' };
 }
 
 /** The owner a next step names in brackets at its end, and the step without it. */
@@ -246,19 +281,21 @@ function splitOwner(next: string): { action: string; owner: string | null } {
 function itemEntry(item: RecItem): BreakEntry {
   const next = item.next ? splitOwner(item.next) : null;
   const usd = item.unit === 'USD' || item.unit === 'POINTS';
+  const activity = item.tab === 'roll';
   return {
     kind: 'item',
     id: item.id,
     title: item.title,
     reported: item.admin,
     expected: item.ours,
-    difference: item.unit === 'POINTS' ? item.admin - item.ours : item.effect,
+    // A period-activity item moves no NAV of its own (the ending value is a separate entry): its difference is the two figures apart.
+    difference: item.unit === 'POINTS' ? item.admin - item.ours : activity ? item.ours - item.admin : item.effect,
     unit: item.unit,
     cause: item.why,
     action: item.decision === 'QUERY' ? `With the administrator: ${item.note || 'query sent'}` : next?.action || 'Decide it on the reconciliation page: accept, adjust or query the administrator.',
     owner: next?.owner || ITEM_OWNER[item.tab],
     blocking: item.decision !== 'ACCEPT' && item.decision !== 'ADJUST',
-    exposure: usd ? Math.abs(item.effect || 0) : 0,
+    exposure: activity ? Math.abs(item.ours - item.admin) : usd ? Math.abs(item.effect || 0) : 0,
     navEffect: usd ? item.effect || 0 : null,
     material: false,
     reportedSources: item.adminSources ?? [],
@@ -267,6 +304,36 @@ function itemEntry(item: RecItem): BreakEntry {
     note: item.note,
     suggestion: item.suggestion ?? null,
     decisionId: item.id,
+    lane: item.decision === 'QUERY' ? 'waiting' : 'needs',
+    held: Boolean(item.heldBy),
+  };
+}
+
+const FINDING_ACTION: Record<string, string> = {
+  QUERY: 'Send the query, or decide otherwise.',
+  ADJUST: 'Book the adjustment, or decide otherwise.',
+  ACCEPT: 'Note it and accept, or decide otherwise.',
+  FIX: 'Fix the load and run the reconciliation again. The entries it covers clear with it and are not decided one by one.',
+};
+
+function findingEntry(finding: RecFinding): BreakEntry {
+  const suggestion: RecSuggestion | null = finding.suggested
+    ? { decision: finding.suggested, note: finding.suggestedNote, why: finding.why, confidence: finding.confidence, by: finding.by, sources: finding.sources }
+    : null;
+  return {
+    kind: 'finding', id: finding.id, title: finding.title, reported: null, expected: null, difference: finding.amount, unit: 'USD',
+    cause: finding.why,
+    action: finding.state === 'waiting' ? `Waiting on an answer: ${finding.note || 'query sent'}`
+      : finding.state === 'resolved' ? (finding.note ? `Decided: ${finding.note}` : 'The entries it covered have cleared.')
+        : FINDING_ACTION[finding.suggested ?? ''] ?? 'Decide it: query, adjust, or accept with a note.',
+    owner: 'Fund controller',
+    blocking: finding.state !== 'resolved',
+    exposure: Math.abs(finding.amount ?? 0), navEffect: null, material: finding.material,
+    standing: finding.amount == null ? 'Raised by the agent' : finding.material ? 'Above materiality' : 'Below materiality',
+    reportedSources: finding.sources, expectedSources: [],
+    decision: finding.decision, note: finding.note, suggestion, decisionId: finding.id,
+    lane: finding.state === 'open' ? 'needs' : finding.state === 'waiting' ? 'waiting' : 'done',
+    covers: finding.coversOpen,
   };
 }
 
@@ -299,7 +366,7 @@ export function summarizeBreaks(review: Review): BreakSummary {
       kind: 'gap', id: `gap:${item.key}`, title: item.label, reported: null, expected: null, difference: null, unit: 'COUNT',
       cause: /[.!?]$/.test(item.detail) ? item.detail : `${item.detail}.`,
       action: `Get the ${item.label.toLowerCase()} on file for the period.`, owner: GAP_OWNER[item.key] || 'Fund accountant', blocking: false,
-      exposure: 0, navEffect: null, material: false, reportedSources: [], expectedSources: [],
+      exposure: 0, navEffect: null, material: false, reportedSources: [], expectedSources: [], lane: 'gap' as Lane,
     }));
   // Each part of the NAV pack the fund's terms call for, or the fund lists, that is not on file.
   const parts = review.pack?.components ?? [];
@@ -308,12 +375,39 @@ export function summarizeBreaks(review: Review): BreakSummary {
       kind: 'gap', id: `pack:${part.key}`, title: part.label, reported: null, expected: null, difference: null, unit: 'COUNT',
       cause: `${part.detail}. The pack should hold: ${part.covers.charAt(0).toLowerCase()}${part.covers.slice(1)}.`,
       action: `Ask for the ${part.label.charAt(0).toLowerCase()}${part.label.slice(1)} for the period and load it.`, owner: part.owner, blocking: part.required,
-      exposure: 0, navEffect: null, material: false, component: part.key, reportedSources: [], expectedSources: [],
+      exposure: 0, navEffect: null, material: false, component: part.key, reportedSources: [], expectedSources: [], lane: 'gap',
     });
   }
   const materialItems = items.filter((entry) => entry.material);
   const minorItems = items.filter((entry) => !entry.material);
-  const entries = [...breaks, ...materialItems, ...minorItems, ...missing, ...gaps, ...explained];
+
+  /* the agent's findings, and who has each entry now */
+  const allFindings = (review.findings ?? []).map(findingEntry);
+  const findings = allFindings.filter((entry) => entry.lane !== 'done');
+  const settledFindings = allFindings.filter((entry) => entry.lane === 'done');
+  const groupOf = new Map<string, string>();
+  for (const finding of findings) for (const covered of finding.covers ?? []) if (!groupOf.has(covered)) groupOf.set(covered, finding.id);
+  for (const entry of [...breaks, ...missing, ...items]) {
+    entry.group = groupOf.get(entry.kind === 'item' ? entry.id : checkItemId(entry.id)) ?? null;
+    if (entry.lane !== 'needs' || entry.group) continue;
+    // Safe to confirm with others like it: below materiality, a second source behind it (HIGH), and nothing moves NAV.
+    const suggested = entry.suggestion;
+    const fits = entry.kind === 'item' ? suggested?.decision === 'ACCEPT' : entry.kind === 'break' ? suggested?.decision === 'EXPLAIN' : false;
+    if (fits && suggested?.confidence === 'HIGH' && !entry.material) entry.lane = 'confirm';
+  }
+  // With no statement nothing can be checked: one line says so, in place of a line for every check that cannot run.
+  const packStep = review.steps.find((step) => step.key === 'pack');
+  const awaited: BreakEntry[] = review.statementId ? [] : [{
+    kind: 'gap', id: 'gap:statement', title: 'Administrator pack not received', reported: null, expected: null, difference: null, unit: 'COUNT',
+    cause: `No statement is loaded for ${review.periodLabel}${packStep ? `. It was due ${packStep.due}${packStep.overdue ? ' and is late' : ''}` : ''}. ${plural(missing.length, 'check')} cannot run until it is.`,
+    action: 'Chase the administrator for the pack, then load it.', owner: 'Fund administrator', blocking: true,
+    exposure: 0, navEffect: null, material: false, reportedSources: [], expectedSources: [], lane: 'waiting',
+  }];
+  const entries = review.statementId
+    ? [...findings, ...breaks, ...materialItems, ...minorItems, ...missing, ...gaps, ...explained, ...settledFindings]
+    : [...awaited, ...findings];
+  const open = entries.filter((entry) => entry.lane !== 'done');
+  const laneCount = (lane: Lane) => open.filter((entry) => entry.lane === lane && !entry.group).length;
   const ties = review.checks.filter((check) => check.result === 'Ties');
   const tied = ties.map((check) => check.label);
   const comparedWith = review.priorPeriodEnd;
@@ -328,21 +422,37 @@ export function summarizeBreaks(review: Review): BreakSummary {
   const operationsPct = operations != null && review.navPrior ? (operations / review.navPrior) * 100 : null;
 
   /* reported NAV to proposed: each material item booked at our figure */
-  const bridgeItems = materialItems.filter((entry) => entry.navEffect);
+  // An item held by a fix is not in the bridge: booking a load error at our figure would misstate the NAV it proposes.
+  const bridgeItems = materialItems.filter((entry) => entry.navEffect && !entry.held);
   const bridgeTotal = bridgeItems.reduce((total, entry) => total + (entry.navEffect ?? 0), 0);
   const proposed = review.navReported != null ? review.navReported + bridgeTotal : null;
 
   /* the verdict */
-  const blockers = breaks.length + materialItems.length;
+  const blockers = breaks.length + materialItems.length + findings.length;
+  // Entries one cause explains are counted with their finding, not again on their own.
+  const underFinding = [...breaks, ...items].filter((entry) => entry.group).length;
+  const ownBreaks = breaks.filter((entry) => !entry.group).length;
+  const ownMaterial = materialItems.filter((entry) => !entry.group).length;
+  const standing = [
+    findings.length ? `${plural(findings.length, 'agent finding')}${underFinding ? ` (explaining ${plural(underFinding, 'entry', 'entries')})` : ''}` : '',
+    ownBreaks ? plural(ownBreaks, 'break') : '',
+    ownMaterial ? `${plural(ownMaterial, 'item')} at or above materiality` : '',
+  ].filter(Boolean);
+  const standingText = standing.length > 1 ? `${standing.slice(0, -1).join(', ')} and ${standing[standing.length - 1]}` : standing[0] ?? '';
+  const inputsShort = review.gate?.criteria.find((criterion) => criterion.key === 'inputs' && !criterion.met);
+  // A missing input does not hold certification; the certifier is told, and certifies knowing.
+  const inputsNote = inputsShort ? ` To note: ${inputsShort.detail.charAt(0).toLowerCase()}${inputsShort.detail.slice(1)}.` : '';
   const verdict = review.certified
     ? `Certified. ${review.fundName}, ${review.periodLabel}, is closed.`
     : !review.statementId
       ? `Not started: no statement is loaded for ${review.periodLabel}.`
-      : !blockers && !minorItems.length
-        ? `Ready to certify: ${plural(ties.length, 'check')} tie and nothing is open.`
-        : !blockers
-          ? `Ready to certify once ${plural(minorItems.length, 'item')} below materiality ${minorItems.length === 1 ? 'is' : 'are'} decided.`
-          : `Not ready to certify: ${[breaks.length ? plural(breaks.length, 'break') : '', materialItems.length ? `${plural(materialItems.length, 'item')} at or above materiality` : ''].filter(Boolean).join(' and ')}.`;
+      : blockers
+        ? `Not ready to certify: ${standingText}.`
+        : minorItems.length
+          ? `Ready to submit once ${plural(minorItems.length, 'item')} below materiality ${minorItems.length === 1 ? 'is' : 'are'} decided.`
+          : review.canCertify
+            ? `Ready to certify: ${plural(ties.length, 'check')} tie, nothing is open and the review is submitted.${inputsNote}`
+            : `Ready to submit for certification: ${plural(ties.length, 'check')} tie and nothing is open.${inputsNote}`;
   const materialityText = `${money(materiality)} (${bps} bps of NAV${fromFund ? '' : ', the default'})`;
 
   const said: string[] = [];
@@ -391,6 +501,7 @@ export function summarizeBreaks(review: Review): BreakSummary {
         lines.push(`- **${entry.title}.**${effect} *Next:* ${entry.action} (${entry.owner})`);
       }
     };
+    full('Raised by the agent', findings);
     full('Breaks', breaks);
     full('Material items, largest first', materialItems);
     if (bridgeItems.length && review.navReported != null) {
@@ -459,7 +570,13 @@ export function summarizeBreaks(review: Review): BreakSummary {
       explained: explained.length,
       // Open breaks and items with an agent's suggestion waiting for a person.
       suggested: [...breaks, ...items].filter((entry) => entry.suggestion && !(entry.decision === 'QUERY')).length,
+      findings: findings.length,
+      needs: laneCount('needs'),
+      confirm: laneCount('confirm'),
+      waiting: laneCount('waiting'),
+      verified: review.verified ?? 0,
     },
+    agentReviewed: Boolean(review.agentReviewed),
     entries,
     tied,
     pack: parts.map((part) => ({ key: part.key, label: part.label, status: part.status, detail: part.detail, owner: part.owner, required: part.required })),

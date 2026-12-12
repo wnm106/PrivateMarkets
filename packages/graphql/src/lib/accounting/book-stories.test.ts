@@ -4,6 +4,8 @@ import { STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT
 import { money } from './money';
 import { accountingTabs, ACCOUNTING_TAB_KEYS, ACCOUNTING_TAB_MOVED, bookParts, type AccountingBookView } from './tabs';
 import type { LedgerLine } from './reports';
+import { FLAG_MEANINGS, FLAG_TITLES, flagTitle } from './book-stories';
+import { BLOCKING_FLAG_KINDS } from './types';
 
 // A fund with one loan and a credit facility with no rate on file: the book's seven stories.
 const setup: Setup = {
@@ -56,9 +58,19 @@ const view = (overrides: Partial<AccountingBookView> = {}): AccountingBookView =
 };
 
 describe("a book's stories", () => {
-  it('publishes seven tabs, and old tab keys land on the tab that tells their story', () => {
-    expect(ACCOUNTING_TAB_KEYS).toEqual(['overview', 'close', 'positions', 'activity', 'pnl', 'financing', 'ledger']);
+  it('publishes eight tabs and Fund, and old tab keys land on the tab that tells their story', () => {
+    expect(ACCOUNTING_TAB_KEYS).toEqual(['overview', 'close', 'positions', 'activity', 'pnl', 'financing', 'statements', 'fund', 'ledger']);
     for (const target of Object.values(ACCOUNTING_TAB_MOVED)) expect(ACCOUNTING_TAB_KEYS).toContain(target.tab);
+  });
+
+  it('lays out the statements so they tie to the Overview', () => {
+    const tabs = accountingTabs(view());
+    const statements = tabs.statements.data!;
+    expect(statements.measures.netAssets).toBe(tabs.overview.data!.measures.nav);
+    const changes = statements.statements.changesInNetAssets.rows.map((row) => row.amounts[0] as number);
+    expect(money(changes[0] + changes[1] + changes[2])).toBe(changes[3]);
+    expect(statements.statements.scheduleOfInvestments.rows.at(-1)!.label).toMatch(/^Total investments/);
+    expect(statements.standingKey).toBe('OPEN');
   });
 
   it('ties NAV to the trial balance and bridges it', () => {
@@ -92,5 +104,16 @@ describe("a book's stories", () => {
     expect(parts.trialBalance.data!.balances).toBe(true);
     expect(parts.borrowings.data).not.toBeNull();
     expect(parts.coverage.data!.rows[0]).toMatchObject({ mode: 'Shadow' });
+  });
+});
+
+describe('flag titles', () => {
+  it('names every kind in plain words, and never shows a code as a title', () => {
+    for (const [kind, title] of Object.entries(FLAG_TITLES)) {
+      expect(title, kind).not.toMatch(/_|^[A-Z ]+$/);
+      expect(title.length, kind).toBeLessThanOrEqual(48);
+    }
+    for (const kind of [...BLOCKING_FLAG_KINDS, ...Object.keys(FLAG_MEANINGS)]) expect(FLAG_TITLES[kind as keyof typeof FLAG_TITLES], kind).toBeTruthy();
+    expect(flagTitle('SOME_NEW_KIND')).toBe('Some new kind');
   });
 });

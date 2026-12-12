@@ -58,7 +58,13 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'EXCHANGE_SALE', 'Exchanged out at fair value', 'POSITION', 'SELL', '{EXCHANGE_SALE}', FALSE),
     (NULL, 'EXCHANGE_PURCHASE', 'Exchanged into at fair value', 'POSITION', 'BUY', '{EXCHANGE_PURCHASE}', FALSE),
     (NULL, 'TRANSFER_INTEREST_OUT', 'Accrued interest carried out', 'POSITION', 'CARRY_OUT', '{}', FALSE),
-    (NULL, 'TRANSFER_INTEREST_IN', 'Accrued interest carried in', 'POSITION', 'CARRY_IN', '{}', FALSE)
+    (NULL, 'TRANSFER_INTEREST_IN', 'Accrued interest carried in', 'POSITION', 'CARRY_IN', '{}', FALSE),
+    (NULL, 'INTEREST_WRITE_OFF', 'Interest written off', 'POSITION', 'INCOME', '{INTEREST_WRITE_OFF}', FALSE),
+    (NULL, 'INTEREST_RESERVE', 'Interest reserved', 'POSITION', 'INCOME', '{INTEREST_RESERVE}', FALSE),
+    (NULL, 'INTEREST_RESERVE_RELEASE', 'Interest reserve released', 'POSITION', 'INCOME', '{INTEREST_RESERVE_RELEASE}', FALSE),
+    (NULL, 'NON_ACCRUAL_REVERSAL', 'Accrued interest reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'Accrued PIK reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'Interest received on non-accrual', 'POSITION', 'INCOME', '{}', FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, level = EXCLUDED.level, effect = EXCLUDED.effect, cashflow_types = EXCLUDED.cashflow_types,
               accrued_interest = EXCLUDED.accrued_interest;
@@ -87,7 +93,8 @@ INSERT INTO accounting.account_roles (code, label, description) VALUES
     ('BORROWING_INTEREST_PAYABLE', 'Interest and fees payable', 'Interest and unused fees accrued on borrowings and not yet paid. A control account: only the accruals and payments post here.'),
     ('INTEREST_EXPENSE', 'Interest expense', 'Interest charged on what is drawn, or on the minimum use once the ramp ends.'),
     ('UNUSED_FEE_EXPENSE', 'Unused fee expense', 'The fee a facility charges on what is not drawn.'),
-    ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.')
+    ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.'),
+    ('INTEREST_RESERVE', 'Reserve for uncollectible interest', 'Interest owed and not received, held against the receivable out of income until it is collected, written off or released. A control account: only the Write off interest workflow posts here.')
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
 
 INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header) VALUES
@@ -96,6 +103,7 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '1000', 'Cash', 'ASSET', '10', FALSE, FALSE),
     (NULL, '11', 'Receivables', 'ASSET', '1', FALSE, TRUE),
     (NULL, '1100', 'Interest receivable', 'ASSET', '11', TRUE, FALSE),
+    (NULL, '1105', 'Reserve for uncollectible interest', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1120', 'Fee receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1150', 'PIK interest receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1190', 'Transfers and exchanges clearing', 'ASSET', '11', FALSE, FALSE),
@@ -156,7 +164,8 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'BORROWING_INTEREST_PAYABLE', '2210'),
     (NULL, NULL, NULL, 'INTEREST_EXPENSE', '5100'),
     (NULL, NULL, NULL, 'UNUSED_FEE_EXPENSE', '5110'),
-    (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190')
+    (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190'),
+    (NULL, NULL, NULL, 'INTEREST_RESERVE', '1105')
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), (COALESCE(basis_code, '')),
              (COALESCE(book_id, '00000000-0000-0000-0000-000000000000'::UUID)), role_code)
 DO UPDATE SET account_code = EXCLUDED.account_code;
@@ -267,6 +276,18 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'RESTRUCTURE_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
     (NULL, 'RESTRUCTURE_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
     (NULL, 'RESTRUCTURE_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
+    (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
+    (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
+    (NULL, 'INTEREST_RESERVE', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_RESERVED'),
+    (NULL, 'INTEREST_RESERVE', 'GAAP', 2, 'INTEREST_RESERVE', 'CREDIT', 'INCOME', 'INTEREST_RESERVED'),
+    (NULL, 'INTEREST_RESERVE_RELEASE', 'GAAP', 1, 'INTEREST_RESERVE', 'DEBIT', 'INCOME', 'RESERVE_RELEASED'),
+    (NULL, 'INTEREST_RESERVE_RELEASE', 'GAAP', 2, 'INTEREST_INCOME', 'CREDIT', 'INCOME', 'RESERVE_RELEASED'),
+    (NULL, 'NON_ACCRUAL_REVERSAL', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'NON_ACCRUAL_REVERSED'),
+    (NULL, 'NON_ACCRUAL_REVERSAL', 'GAAP', 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'INCOME', 'NON_ACCRUAL_REVERSED'),
+    (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'GAAP', 1, 'PIK_INCOME', 'DEBIT', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED'),
+    (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'GAAP', 2, 'PIK_RECEIVABLE', 'CREDIT', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED'),
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'GAAP', 1, 'CASH', 'DEBIT', 'INCOME', 'INTEREST_ON_NON_ACCRUAL'),
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'GAAP', 2, 'INTEREST_INCOME', 'CREDIT', 'INCOME', 'INTEREST_ON_NON_ACCRUAL'),
     (NULL, 'TRANSFER_INTEREST_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'AMOUNT', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_INTEREST_OUT', NULL, 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'AMOUNT', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_INTEREST_IN', NULL, 1, 'INTEREST_RECEIVABLE', 'DEBIT', 'AMOUNT', 'TRANSFER_IN'),
@@ -305,7 +326,10 @@ JOIN (VALUES
     ('RESTRUCTURE_OUT', 'Restructured out', 21, '["Restructuring out", "Exchanged out at carrying value"]'),
     ('RESTRUCTURE_IN', 'Restructured into', 22, '["Restructuring in", "New tranche from a restructuring"]'),
     ('EXCHANGE_SALE', 'Exchange out at fair value', 23, '["Exchange sale", "Extinguished in a restructuring"]'),
-    ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]')
+    ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]'),
+    ('INTEREST_WRITE_OFF', 'Interest written off', 25, '["Write-off of accrued interest", "Interest write-off", "Uncollectible interest"]'),
+    ('INTEREST_RESERVE', 'Interest reserved', 26, '["Interest reserve", "Reserve against accrued interest"]'),
+    ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
 ON CONFLICT (list_id, value_code) DO UPDATE
@@ -379,3 +403,101 @@ INSERT INTO accounting.policy_keys (code, label, description, display_order) VAL
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description, display_order = EXCLUDED.display_order;
 
 SELECT accounting.register_basis_elections(code) FROM (SELECT DISTINCT code FROM accounting.bases) b;
+
+-- The fund's own books (docs/FUND_ACCOUNTING.md, sections 1 and 2): the accounts a fund book needs beyond
+-- the investment book, each with the part of the fund's books it belongs to, and the clearing account an
+-- administrator's entries settle through. Needs migration 20270110140000_accounting_fund_book.
+INSERT INTO accounting.account_roles (code, label, description) VALUES
+    ('ADMIN_CLEARING', 'Administrator clearing', 'The other side of an administrator''s journal line that touches an account kept here, and of our own cash movements when the administrator keeps the cash. Our event and the administrator''s entry for the same cash clear it; a balance left is a timing break.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
+
+INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header, fund_part) VALUES
+    (NULL, '1195', 'Administrator clearing', 'ASSET', '11', FALSE, FALSE, 'INVESTMENTS'),
+    (NULL, '14', 'Other assets', 'ASSET', '1', FALSE, TRUE, 'FEES'),
+    (NULL, '1400', 'Capital contributions receivable', 'ASSET', '14', FALSE, FALSE, 'CAPITAL'),
+    (NULL, '1450', 'Prepaid expenses and other assets', 'ASSET', '14', FALSE, FALSE, 'FEES'),
+    (NULL, '2300', 'Management fee payable', 'LIABILITY', '2', FALSE, FALSE, 'FEES'),
+    (NULL, '2350', 'Carried interest payable', 'LIABILITY', '2', FALSE, FALSE, 'CARRY'),
+    (NULL, '2400', 'Distributions payable', 'LIABILITY', '2', FALSE, FALSE, 'CAPITAL'),
+    (NULL, '2450', 'Capital received in advance', 'LIABILITY', '2', FALSE, FALSE, 'CAPITAL'),
+    (NULL, '31', 'Partners'' capital', 'EQUITY', '3', FALSE, TRUE, 'CAPITAL'),
+    (NULL, '3100', 'Capital contributions', 'EQUITY', '31', FALSE, FALSE, 'CAPITAL'),
+    (NULL, '3200', 'Distributions', 'EQUITY', '31', FALSE, FALSE, 'CAPITAL'),
+    (NULL, '3300', 'Accumulated net results', 'EQUITY', '31', FALSE, FALSE, 'ALLOCATION'),
+    (NULL, '3400', 'Syndication and offering costs', 'EQUITY', '31', FALSE, FALSE, 'CAPITAL'),
+    (NULL, '4700', 'Other income', 'INCOME', '4', FALSE, FALSE, 'FEES'),
+    (NULL, '5200', 'Management fees', 'EXPENSE', '5', FALSE, FALSE, 'FEES'),
+    (NULL, '5300', 'Professional fees', 'EXPENSE', '5', FALSE, FALSE, 'FEES'),
+    (NULL, '5310', 'Administration fees', 'EXPENSE', '5', FALSE, FALSE, 'FEES'),
+    (NULL, '5400', 'Carried interest', 'EXPENSE', '5', FALSE, FALSE, 'CARRY'),
+    (NULL, '5500', 'Organizational costs', 'EXPENSE', '5', FALSE, FALSE, 'FEES')
+ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
+DO UPDATE SET name = EXCLUDED.name, account_type = EXCLUDED.account_type, parent_code = EXCLUDED.parent_code, is_control = EXCLUDED.is_control,
+              is_header = EXCLUDED.is_header, fund_part = EXCLUDED.fund_part;
+
+-- The parts of the accounts the starting chart already had.
+UPDATE accounting.accounts SET fund_part = v.part
+FROM (VALUES ('10', 'CASH'), ('1000', 'CASH'), ('2100', 'FEES'), ('5', 'FEES'), ('5000', 'FEES')) AS v(code, part)
+WHERE accounting.accounts.client_id IS NULL AND accounting.accounts.code = v.code AND accounting.accounts.fund_part <> v.part;
+
+INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, account_code) VALUES
+    (NULL, NULL, NULL, 'ADMIN_CLEARING', '1195')
+ON CONFLICT DO NOTHING;
+
+-- Holdings between entities (docs/FUND_ACCOUNTING.md, section 3): where a holder carries its stake in
+-- another entity, and where its share of that entity's result goes when the method does not keep the
+-- result by class. Needs migration 20270110150000_accounting_entity_holdings.
+INSERT INTO accounting.account_roles (code, label, description) VALUES
+    ('AFFILIATE_INVESTMENT', 'Investment in affiliated entities', 'The holder''s carrying amount of its stake in another entity: its share of net assets at fair value, or cost plus its share of earnings less distributions under equity pickup.'),
+    ('EQUITY_IN_EARNINGS', 'Equity in earnings of affiliated entities', 'The holder''s share of an investee''s net result for the period under equity pickup, as one line.'),
+    ('AFFILIATE_UNREALIZED', 'Change in value of affiliated entities', 'The change in the holder''s share of an investee''s net assets under fair value, after the capital that moved between them.'),
+    ('AFFILIATE_CAPITAL', 'Capital with affiliated entities', 'The other side of capital the holder put into or took out of an investee, until the cash events for it are booked.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
+
+INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header, fund_part) VALUES
+    (NULL, '1250', 'Investments in affiliated entities', 'ASSET', '12', FALSE, FALSE, 'INVESTMENTS'),
+    (NULL, '1260', 'Capital with affiliated entities, clearing', 'ASSET', '12', FALSE, FALSE, 'INVESTMENTS'),
+    (NULL, '4400', 'Equity in earnings of affiliated entities', 'INCOME', '4', FALSE, FALSE, 'INVESTMENTS'),
+    (NULL, '4650', 'Net change in value of affiliated entities', 'INCOME', '45', FALSE, FALSE, 'INVESTMENTS')
+ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
+DO UPDATE SET name = EXCLUDED.name, account_type = EXCLUDED.account_type, parent_code = EXCLUDED.parent_code, is_control = EXCLUDED.is_control,
+              is_header = EXCLUDED.is_header, fund_part = EXCLUDED.fund_part;
+
+INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, account_code) VALUES
+    (NULL, NULL, NULL, 'AFFILIATE_INVESTMENT', '1250'),
+    (NULL, NULL, NULL, 'AFFILIATE_CAPITAL', '1260'),
+    (NULL, NULL, NULL, 'EQUITY_IN_EARNINGS', '4400'),
+    (NULL, NULL, NULL, 'AFFILIATE_UNREALIZED', '4650')
+ON CONFLICT DO NOTHING;
+
+-- The owners' capital (docs/FUND_ACCOUNTING.md, section 4): the accounts a capital event books to where
+-- the capital part of a fund's books is kept here. Needs migration 20270110160000_accounting_capital.
+INSERT INTO accounting.account_roles (code, label, description) VALUES
+    ('CALL_RECEIVABLE', 'Capital contributions receivable', 'What owners owe on capital calls made and not yet received.'),
+    ('CONTRIBUTED_CAPITAL', 'Capital contributions', 'Capital called from the owners, from the day of the call.'),
+    ('CAPITAL_DISTRIBUTIONS', 'Distributions', 'Distributions declared to the owners, from the day they are declared.'),
+    ('DISTRIBUTION_PAYABLE', 'Distributions payable', 'Distributions declared to owners and not yet paid.'),
+    ('MANAGEMENT_FEE_EXPENSE', 'Management fees', 'The management fee the fund bears. It is charged to the owners who bear it at their own rates, not shared like other results.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
+
+INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, account_code) VALUES
+    (NULL, NULL, NULL, 'CALL_RECEIVABLE', '1400'),
+    (NULL, NULL, NULL, 'CONTRIBUTED_CAPITAL', '3100'),
+    (NULL, NULL, NULL, 'CAPITAL_DISTRIBUTIONS', '3200'),
+    (NULL, NULL, NULL, 'DISTRIBUTION_PAYABLE', '2400'),
+    (NULL, NULL, NULL, 'MANAGEMENT_FEE_EXPENSE', '5200')
+ON CONFLICT DO NOTHING;
+
+-- Fees and carry (docs/FUND_ACCOUNTING.md, sections 7 and 8): where a fund's management fee and carried
+-- interest accruals book. Needs migration 20270110180000_accounting_fees_and_carry.
+INSERT INTO accounting.account_roles (code, label, description) VALUES
+    ('MANAGEMENT_FEE_PAYABLE', 'Management fee payable', 'Management fees accrued and not yet paid to the manager.'),
+    ('CARRY_EXPENSE', 'Carried interest', 'The period''s change in carried interest accrued: what the carry receiver would get on a liquidation at net assets, less what was accrued before.'),
+    ('CARRY_PAYABLE', 'Carried interest payable', 'Carried interest accrued and not yet paid.')
+ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
+
+INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, account_code) VALUES
+    (NULL, NULL, NULL, 'MANAGEMENT_FEE_PAYABLE', '2300'),
+    (NULL, NULL, NULL, 'CARRY_EXPENSE', '5400'),
+    (NULL, NULL, NULL, 'CARRY_PAYABLE', '2350')
+ON CONFLICT DO NOTHING;

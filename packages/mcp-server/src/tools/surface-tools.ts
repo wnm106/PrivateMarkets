@@ -15,6 +15,14 @@ import { manifest as performanceManifest } from '../../../../surfaces/performanc
 import { buildTabs as buildBdcTabs, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
 import type { Book as BdcBook, Portfolio as BdcPortfolio } from '../../../../surfaces/bdc/src/lib/data';
 import { manifest as bdcManifest } from '../../../../surfaces/bdc/src/manifest';
+import { loadFundHome } from '@tapestrai/graphql/src/lib/fund-home-store';
+import { buildTabs as buildFundHomeTabs, TAB_INFO as FUND_HOME_TAB_INFO } from '../../../../surfaces/fund-home/src/lib/publish';
+import type { Home as FundHomeBook } from '../../../../surfaces/fund-home/src/lib/data';
+import { manifest as fundHomeManifest } from '../../../../surfaces/fund-home/src/manifest';
+import { loadSecurityBook } from '@tapestrai/graphql/src/lib/security-book-store';
+import { buildTabs as buildSecurityTabs, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
+import type { AssetClass as SecurityAssetClass, SecurityBook } from '../../../../surfaces/security/src/lib/data';
+import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
@@ -28,6 +36,7 @@ import { manifest as operationsManifest } from '../../../../surfaces/operations/
 import { manifest as fundRecManifest } from '../../../../surfaces/fund-rec/src/manifest';
 import { REC_TAB_INFO, recTabs } from '../../../../surfaces/fund-rec/src/lib/publish';
 import { closeCertification, coversFundRec, loadFundRecClose } from '@tapestrai/graphql/src/lib/fund-rec-close';
+import { loadPackIntake } from '@tapestrai/graphql/src/lib/rec-pack-intake';
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
@@ -102,6 +111,41 @@ registerReadableSurface(bdcManifest.code, {
     return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null });
   },
 });
+
+/**
+ * The fund home, read on the server. It is the surface a fund that holds positions opens on (the
+ * fund surface rules hand the fund to it, supabase/seed/shape_facts.sql). Every tab is built by
+ * the surface's own builder from the same fundHome load the page makes, for the fund level, so the
+ * assistant reads the same figures and the same levels (no strategy level for a one-strategy fund).
+ */
+registerReadableSurface(fundHomeManifest.code, {
+  name: fundHomeManifest.title,
+  tabs: FUND_HOME_TAB_INFO,
+  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
+    const home = await loadFundHome(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+    // The book is the JSON the surface's fundHome query returns.
+    return buildFundHomeTabs({ home: home as unknown as FundHomeBook, node: null });
+  },
+});
+
+/**
+ * The security surfaces (loan, bond, equity, interest in a fund), read on the server. A security
+ * opens on the one its asset class picks (the SECURITY_SURFACE handoffs in the database). Every tab
+ * is built by the surface's own builder from the same securityBook load the page makes, for the
+ * same asset class, so the assistant reads the figures the page draws at the same dates.
+ */
+for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BOND'], [equityManifest, 'EQUITY'], [fundInterestManifest, 'FUND']] as const) {
+  const info = SECURITY_TAB_INFO[assetClass as SecurityAssetClass];
+  registerReadableSurface(manifest.code, {
+    name: manifest.title,
+    tabs: Object.fromEntries(SECURITY_TABS[assetClass].map((key) => [key, info[key]])),
+    read: async (supabase, securityId, { asOfDate, knowledgeDate }) => {
+      const book = await loadSecurityBook(supabase, { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+      // The book is the JSON the surface's securityBook query returns.
+      return buildSecurityTabs(assetClass, book as unknown as SecurityBook);
+    },
+  });
+}
 
 /**
  * The Performance surface, read on the server for one fund. No surface rule opens a record on it
@@ -183,7 +227,9 @@ registerReadableSurface(fundRecManifest.code, {
     // The server's own result: tsc checks it against the shapes the surface reads.
     const close = await loadFundRecClose(supabase, fundId, null, asOfDate ?? null, knowledgeDate ?? null);
     const { certification, reopened } = await closeCertification(run, close.rec);
-    return recTabs({ close, insights: null, certification, view: 'current', reopened });
+    // What a pack submitted on this fund starts and how its review runs stand, as Rec inputs shows it.
+    const intake = await loadPackIntake(supabase, fundId).catch(() => null);
+    return recTabs({ close, certification, view: 'current', reopened, intake });
   },
 });
 

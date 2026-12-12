@@ -14,7 +14,8 @@ function fake(script: Record<string, any>, records: Array<{ id: string; entity_n
     schema: () => client,
     rpc: async (name: string, args: any) => {
       calls.push({ rpc: name, args });
-      const answer = script[name];
+      // Records by id are read in one call (entity_rows_json) where the database has it.
+      const answer = name === 'entity_rows_json' ? records : script[name];
       if (typeof answer === 'function') return answer(args);
       return { data: answer ?? null, error: null };
     },

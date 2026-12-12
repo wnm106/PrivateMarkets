@@ -1,7 +1,7 @@
 /**
  * One fund's close as the reconciliation surface (surfaces/fund-rec) reads it: the review and what
- * is worked out from it — the five stages, the stage to open on, which stage settles each check and
- * the break summary. Matching bank transactions to cash flows is the Operations hub's Cash
+ * is worked out from it — the four sign-off points, the point to open on, which point settles each check and
+ * the break summary with its lanes. Matching bank transactions to cash flows is the Operations hub's Cash
  * reconciliation tab, not part of the close. The
  * surface draws these and the assistant reads them through the same surface, so nothing here is
  * worked out a second time in the browser.

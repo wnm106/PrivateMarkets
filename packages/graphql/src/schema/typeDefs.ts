@@ -792,6 +792,38 @@ type EntityTypeQualityScore {
   waivedChecks: Int!
 }
 
+"One record above another in its chain of parents."
+type RecordContextStep {
+  id: ID!
+  entityCode: String!
+  entityName: String!
+  domainCode: String!
+}
+
+"""
+Where a record sits: the records above it, outermost first, followed by the
+catalog's parent type for each type (a covenant's deal, a tranche's capital
+structure, period and issuer). Tells apart records whose names repeat.
+"""
+type RecordContext {
+  entityId: ID!
+  domainCode: String!
+  "The type this record's type sits under. Null for a top-level type."
+  parentDomainCode: String
+  path: [RecordContextStep!]!
+  "Other records of the parent type this record is also linked to."
+  otherParents: Int!
+  "The fields of the type's identifier that tell apart records sharing a name and parent (a due date), with their values."
+  key: [RecordKeyPart!]!
+}
+
+"One field of a record's identifier and its value."
+type RecordKeyPart {
+  attributeCode: String!
+  attributeName: String!
+  value: String!
+}
+
 "An active source value that disagrees with the golden source for the same attribute."
 type ConsensusConflict {
   id: ID!
@@ -2114,6 +2146,32 @@ type AttributeSearchResult {
   entityTypes: [EntityTypeSearchHit!]!
 }
 
+"""One table function from Excel: a query of a published report template, run for a record, as of a date."""
+input TapRowsRequestInput {
+  """The report template's id (the Template id row on a report workbook's Live settings)."""
+  templateId: String!
+  """The template query's key, such as tranches."""
+  query: String!
+  """Record code or name, of the template's record type."""
+  record: String!
+  """YYYY-MM-DD. Blank means today."""
+  asOfDate: String
+}
+
+"""The rows of one table request. When it cannot be answered, error ('value' or 'na') and message say why."""
+type TapRowsResult {
+  ok: Boolean!
+  error: String
+  message: String
+  """Each row's fields: numbers and ISO dates raw, coded values the template prints as words as those words."""
+  rows: JSON
+  """How many rows the query matched; more than rows holds when it was cut to 500."""
+  total: Int!
+  """The fields each row can have: the query's select."""
+  fields: [String!]
+  recordName: String
+}
+
 """One TAP formula from Excel: an attribute of one record, as of a date."""
 input TapRequestInput {
   """Attribute code, stored alias, or name. ENTITY_CODE and ENTITY_NAME are the record's own code and name."""
@@ -2915,7 +2973,7 @@ type DeleteIntersectionResult {
 }
 
 # File: tenancy.graphql
-# Multi-tenant client/user management: tenants, membership, RBAC, entity ACLs, impersonation
+# Multi-tenant client/user management: tenants, membership, RBAC, entity ACLs, entering a client
 
 type Client {
   id: ID!
@@ -3008,18 +3066,24 @@ type EntityGrant {
   createdAt: DateTime!
 }
 
-type ImpersonationSession {
-  id: ID!
+# A client the signed-in person has their own account in (tenancy.my_clients).
+type ClientMembership {
   clientId: ID!
-  clientName: String
-  reason: String
-  startedAt: DateTime!
+  clientCode: String!
+  clientName: String!
+  # True for the client this sign-in is in.
+  isCurrent: Boolean!
+  lastEnteredAt: DateTime
 }
 
-type ResumeClientResult {
+type WorkingClient {
+  clientId: ID!
+  clientCode: String!
+  clientName: String!
+}
+
+type EnterClientResult {
   success: Boolean!
-  # True when a new support session was started for the last client.
-  resumed: Boolean!
   clientId: ID
   errors: [MutationError!]!
 }
@@ -3038,7 +3102,10 @@ type Me {
   # True when the caller may assign which roles can open an entity.
   canManageEntityAccess: Boolean!
   clients: [Client!]!
-  impersonating: ImpersonationSession
+  # Every active client the person has their own account in. A client is entered only through one of these.
+  memberships: [ClientMembership!]!
+  # The client this sign-in is in, or null when it has entered none.
+  workingClient: WorkingClient
 }
 
 "A record's code, name and type."
@@ -3988,6 +4055,71 @@ type IcTrancheYield {
   seniority: String
 }
 
+# One stage a deal can be at, in pipeline order.
+type DealStageOption {
+  code: String!
+  label: String!
+  order: Int!
+  # At this stage the deal's allocation is booked into its funds' positions.
+  books: Boolean!
+  # IC approved or a later stage on the forward path: moving here is checked against the IC memo.
+  needsIc: Boolean!
+}
+
+# A span the deal held one stage, as known at the knowledge date.
+type DealStageStep {
+  stage: String!
+  label: String!
+  from: Date!
+  # Last day at this stage. Null while it still is.
+  to: Date
+  source: String
+  setBy: String
+  # When the value was first recorded.
+  recordedAt: DateTime
+  reason: String
+}
+
+type IcVote {
+  id: ID!
+  member: String!
+  decision: String!
+  decidedOn: String
+}
+
+# The committee's standing on a deal: the memo status and each vote.
+type IcStanding {
+  memoStatus: String!
+  votes: [IcVote!]!
+  approved: Int!
+  declined: Int!
+  pending: Int!
+  abstained: Int!
+  # The memo is Approved, or every vote is in with at least one approval and none declined.
+  clear: Boolean!
+  summary: String!
+}
+
+# A deal's stage at As Of, its stage list, and the stages it went through (newest first) as known at Known.
+type DealStage {
+  dealId: ID!
+  asOfDate: Date!
+  stage: String
+  stageLabel: String
+  stages: [DealStageOption!]!
+  history: [DealStageStep!]!
+  ic: IcStanding!
+}
+
+type DealStageResult {
+  dealId: ID!
+  stage: String
+  asOfDate: Date
+  # What the move booked into or took out of the funds' positions, when it moved into or out of a booked stage.
+  summary: String
+  errors: [MutationError!]!
+}
+
 type IcMemo {
   dealId: ID!
   clientId: ID
@@ -4830,6 +4962,8 @@ type Query {
 
   """Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once."""
   tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!
+  """Rows of report template queries for the Excel table functions (TAPESTRY.ROWS, TAPESTRY.FIELD, TAPESTRY.COUNT)."""
+  tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!
 
   """Other names stored for one record, such as a project name for a borrower."""
   entityAliases(entityId: ID!): [EntityAlias!]!
@@ -4881,6 +5015,8 @@ type Query {
   # Returns pooled across funds, families, deals, sectors, positions and investors, for each window.
   performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
+  """A deal's pipeline stage at As Of, the stages it went through as known at Known, and the committee's standing."""
+  dealStage(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): DealStage!
   fundSurface(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): FundSurface!
   """Every fund the caller may see with the same headline figures, grouped by fund type, with group and firm totals."""
   fundSummaries(asOfDate: Date, knowledgeDate: DateTime): FundSummaryBook!
@@ -4888,16 +5024,22 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
-  """Close board: every fund with a close calendar, its current close, status, breaks, and what is still open."""
+  """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
   fundRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
-  """One fund close as the reconciliation surface reads it: the close (fundRec), its cash matching (cashRec), the six stages, the stage to open on, the stage of each check, the break summary and the adjustment that would clear cash."""
+  """One fund close as the reconciliation surface reads it: the close (fundRec), the four sign-off points, the point to open on and the break summary with its lanes (needs you, confirm in a batch, waiting on the administrator) and agent findings."""
   fundRecClose(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
+  """What a pack submitted on a fund's reconciliation would start (the client's published workflow that takes a stored report), and how that fund's review runs stand. fileIds: packs just submitted here, so a run a trigger starts on one is found."""
+  fundRecPackIntake(fundId: ID!, fileIds: [ID!]): JSON!
   """Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall."""
   cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One business development company (a fund whose structure is PUBLIC_BDC) as it reports to the street: its last eight filed quarters with NII before and after the adviser's fees, dividends and coverage, NAV per share and its bridge, the fee terms checked against the fees charged, the capital structure with asset coverage, the RIC tax years and tests, and what to look at first."""
   bdcBook(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One fund's book as a tree, fund > strategy > deal > position, for the fund home: each level's market value, cost, unrealized, income and gross IRR, each strategy's and deal's own figures (leverage and interest cover for corporate lending, advance rate for asset-based, loan to value and debt service cover for real estate), the fund's shape facts, and which levels the fund has (no strategy level when every deal is one strategy)."""
+  fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on."""
+  securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
@@ -4950,8 +5092,13 @@ type Query {
   supportUnreadCount: Int!
   """Books set up in Accounting that the caller can see, narrowed by their view scope (matched as of asOfDate and knowledgeDate): basis, coverage, locked through and the last run, and how many books the scope leaves out. See docs/INVESTMENT_ACCOUNTING.md."""
   accountingBooks(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these."""
+  accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!
+  accountingGlBatch(batchId: ID!): JSON!
   """One book's ledger on one basis for a period (default: the month to asOfDate, else to today): setup, coverage, locks, runs, journal lines, lots, and the tabs the Accounting page shows. knowledgeDate before now reads the books as known then."""
   accountingBook(bookId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The fund's full NAV statement for a book on Accounting: the Reconciliation page's NAV statement for the close period the As Of falls in, the administrator's figure against ours line by line. A book is its fund."""
+  accountingNavStatement(bookId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
   """One position in one book on a basis, for a period (default: the month to date): its P&L build (roll-forward), accrual terms, accrual and cash activity, and lots, with the tabs the Accounting page shows."""
   accountingPosition(bookId: ID!, positionId: ID!, basis: String!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The facilities (securities) the Accounting engine's positions hang off, each with its holders by book and basis, narrowed by the caller's view scope."""
@@ -5075,6 +5222,8 @@ type Query {
   dqGateHolds(ruleId: ID!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean, limit: Int, offset: Int): DQGateHoldPage!
   dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): AvailabilityDetail!
   staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): StaleAttributeReport!
+  "The parent chain of each record, so lists can tell apart records whose names repeat. At most 2,000 records."
+  recordContexts(entityIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): [RecordContext!]!
   
   # Source queries
   dataSources(type: String, isActive: Boolean): [DataSource!]!
@@ -5323,6 +5472,8 @@ type Mutation {
   commitAllocation(dealId: ID!, asOfDate: Date, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!
   """Confirm a deal's saved allocation (its stage becomes Closing) or step it back (Allocation). Either way its funds' positions are brought in line: confirmed amounts are booked into them, a step back takes them back out."""
   confirmDealAllocation(dealId: ID!, confirm: Boolean!, asOfDate: Date): DealBookingResult!
+  """Move a deal to a stage from asOfDate. Moving to IC approved or later while the IC memo does not show approval needs a reason. Moving to or from Closing or Funded books or takes back the allocation."""
+  setDealStage(dealId: ID!, stage: String!, asOfDate: Date, reason: String): DealStageResult!
   """Certify a process on a record. The database stamps the knowledge instant; from then on the record's page reads at that instant and the given As Of date."""
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
@@ -5422,10 +5573,8 @@ type Mutation {
   grantEntityAccess(input: GrantEntityAccessInput!): MutationResult!
   revokeEntityAccess(id: ID!): MutationResult!
   setEntityRoleAccess(clientId: ID!, entityId: ID!, roles: [EntityRoleGrantInput!]!): MutationResult!
-  startImpersonation(clientId: ID!, reason: String): MutationResult!
-  stopImpersonation: MutationResult!
-  # Called once per sign-in: returns platform staff to the client whose support session ran out.
-  resumeLastClient: ResumeClientResult!
+  # Enter one of your own clients, as a fresh sign-in into it (tenancy.enter_client).
+  enterClient(clientId: ID!): EnterClientResult!
   updateProfile(input: UpdateProfileInput!): UpdateProfileResult!
   updateClientAuthRequirements(input: UpdateClientAuthRequirementsInput!): MutationResult!
   upsertClientIdentityProvider(input: UpsertClientIdentityProviderInput!): MutationResult!
@@ -5517,6 +5666,14 @@ type Mutation {
   decideReconciliationRun(input: DecideReconciliationRunInput!): ReconciliationRunResult!
   """Record a decision on one review item or break of a fund close: ACCEPT, ADJUST or QUERY on an item, EXPLAIN with a note on check:<check id>, or an empty decision to clear the one on file. The same action as the assistant's record_rec_decision."""
   recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
+  """Submit a fund close's review for certification: the reviewer's sign-off, kept with who and when. Refused while a break, item, query or agent finding is left to settle."""
+  submitRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Take a submitted review back so it can be changed. The decisions stay as they are."""
+  withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""
+  certifyRecClose(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
+  submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
   "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
   approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, asOfDate: Date): JSON!
   "Undo an approved cash pair from the As Of date."
@@ -5611,6 +5768,50 @@ type Mutation {
   runAccounting(bookId: ID!, basis: String): AccountingResult!
   """Locks a book's basis through a day: its computed journals are posted and never change. Needs accounting.manage."""
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
+  """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
+  closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
+  """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
+  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID): AccountingResult!
+  """Approves (approve true) or rejects (approve false, with a note) a manual journal waiting for approval. The person who entered it cannot approve it. Needs accounting.manage."""
+  decideManualJournal(bookId: ID!, key: String!, approve: Boolean!, note: String): AccountingResult!
+  """Voids a manual journal, with a reason. A booked journal leaves the books at the next run; on a locked day its reversal is booked in the first open day. Needs accounting.manage."""
+  voidManualJournal(bookId: ID!, key: String!, reason: String!): AccountingResult!
+  """Sets who keeps each part of a book's fund accounting from a day. parts: { CASH, CAPITAL, FEES, ALLOCATION, CARRY: OURS | ADMINISTRATOR | OFF }. Investments are always kept here. Needs accounting.manage."""
+  setFundBook(bookId: ID!, parts: JSON!, startsOn: Date!, note: String): AccountingResult!
+  """Maps an administrator's account to one of our accounts, for every book of the client (everyBook, the default) or this book only. Needs accounting.manage."""
+  mapAdminAccount(bookId: ID!, adminAccount: String!, account: String!, everyBook: Boolean): AccountingResult!
+  setExternalLedger(bookId: ID!, code: String!, name: String!, grain: String): AccountingResult!
+  loadExternalAccounts(bookId: ID!, ledgerId: ID!, accounts: JSON!): AccountingResult!
+  setGlEntity(bookId: ID!, ledgerId: ID!, entity: String!): AccountingResult!
+  setGlMapping(bookId: ID!, ledgerId: ID!, account: String!, theirAccount: String!, validFrom: Date, everyBook: Boolean): AccountingResult!
+  buildGlBatch(bookId: ID!, basis: String!, ledgerId: ID!, through: Date!): AccountingResult!
+  markGlBatch(batchId: ID!, status: String!, note: String): AccountingResult!
+  """Loads an administrator's journals onto a book. file: { name, hash }. entries: [{ ref, date, description, lines: [{ account, amount }] }], the administrator's account names, debit positive. data says whether it loaded, and lists unmapped accounts and problems: while there are any, nothing is written. checkOnly reads the file and writes nothing. Needs accounting.manage."""
+  loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
+  """Records or changes one entity's holding in another: share is the fraction held (0 to 1), method is FAIR_VALUE, EQUITY_PICKUP, PASS_THROUGH or COST (ENDED closes it). Refused when it would make a loop. Needs accounting.manage on the holder."""
+  setEntityHolding(bookId: ID!, investeeId: ID!, method: String!, share: Float!, startsOn: Date!, note: String): AccountingResult!
+  """Books the period's pickup from an entity the book holds, worked out on the server from the investee's locked figures by the holding's method. capital is what the holder itself put in less took out in the period; left out, its share of the investee's capital movement is used. Needs accounting.manage on the holder."""
+  postEntityPickup(bookId: ID!, investeeId: ID!, basis: String!, from: Date!, to: Date!, capital: Float): AccountingResult!
+  """Books every pickup that is ready across the family of entities joined to a book by holdings, for the period: each holding whose investee is locked through the end day and whose holder has not booked the period's pickup, worked out on the server as postEntityPickup does. data.booked lists the pickups booked and data.refused the ones refused with the reason (for example a holder the caller cannot manage); one refusal does not stop the rest. Needs accounting.manage on each holder."""
+  postReadyPickups(bookId: ID!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Records or changes a class of a fund's owners. input: { code, name, measure (CAPITAL or UNITS), feeRate (a yearly fraction, or null for a class that pays no management fee), feeBase (COMMITMENT or CAPITAL), carry (PAYS, NONE, RECEIVES), investments (ids for a tracking class, or null), status }. Needs accounting.manage."""
+  setFundClass(bookId: ID!, input: JSON!): AccountingResult!
+  """Records or changes one owner's interest in a class of a fund. input: { code, ownerName, ownerId, ownerKind (INVESTOR, FEEDER, GENERAL_PARTNER, AFFILIATE, OTHER), classCode, feeOverride with feeRate (a side letter rate; null for no fee), excused (investment ids), admittedOn, note, status }. Needs accounting.manage."""
+  setFundInterest(bookId: ID!, input: JSON!): AccountingResult!
+  """Records a capital event on a fund: kind COMMITMENT (lines are signed changes), CALL, RECEIPT, DISTRIBUTION, PAYMENT (lines [{ interest, amount }]) or TRANSFER (detail from, to, fraction). A CALL or DISTRIBUTION given as one amount with no lines is shared among the owners by commitment on the server (detail.classCodes keeps it to some classes). It is checked against the owners' records: a call inside commitment cannot pass the unfunded commitment unless detail.outsideCommitment, a receipt cannot pass what is owed, a payment what is payable. Where capital is kept here it books the ledger event. For an owner in a class measured by units, detail.unitPrice is the price a unit on the dealing day: a CALL issues amount / unitPrice units (required), a DISTRIBUTION redeems them (leave it out for a distribution that redeems none); the units are worked out on the server and a redemption cannot pass the units held. key replaces an event. Needs accounting.manage."""
+  postCapitalEvent(bookId: ID!, kind: String!, date: Date!, amount: Float, lines: JSON, detail: JSON, key: String): AccountingResult!
+  """Books an investor close after the first, worked out on the server from the owners' records: admissions [{ interest, amount }] are the commitments admitted or added. Every owner's called capital is reset to its new share of commitments (later owners are called, earlier ones get a recallable return of capital), equalisation interest at rate (a yearly fraction) on what each later owner would have paid at each earlier call goes to the earlier owners or, with interestTo FUND, to the fund, and with feeCatchUp the management fee from the first close is called on top of commitment. Booked as capital events, all or none. Needs accounting.manage."""
+  postInvestorClose(bookId: ID!, date: Date!, admissions: JSON!, rate: Float, interestTo: String, feeCatchUp: Boolean): AccountingResult!
+  """Records or changes a fund's waterfall terms. input: { carryRate, preferredRate, compounding (SIMPLE or COMPOUND), catchUpShare (1 full, 0 none), note }, rates as fractions. Needs accounting.manage."""
+  setCarryTerms(bookId: ID!, input: JSON!): AccountingResult!
+  """Books the period's accrual on a fund, worked out on the server: kind MANAGEMENT_FEE (each owner's own rate on its base for the period) or CARRY (the change in what a liquidation at net assets would give the carry receiver on the fund's waterfall terms). Books an expense and a payable, only where that part of the fund's books is kept here. Booking a period again replaces it. Needs accounting.manage."""
+  postFundAccrual(bookId: ID!, kind: String!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Keeps the result of the days from the last kept allocation to the end day as shared among the fund's owners, worked out on the server: the management fee in the ledger to the owners who bear one, carried interest to the owners whose class pays it, every other account's result by capital weighted for days. The book must be locked through the end day, and every cent of the ledger's result must reach an owner. Books nothing. Needs accounting.manage."""
+  keepOwnerAllocation(bookId: ID!, basis: String!, from: Date!, to: Date!): AccountingResult!
+  """Takes back the newest kept allocation of a fund on a basis, with a reason; the record is kept as cancelled. Needs accounting.manage."""
+  cancelOwnerAllocation(bookId: ID!, basis: String!, periodEnd: Date!, reason: String!): AccountingResult!
+  """Cancels a capital event with a reason; every version is kept. Needs accounting.manage."""
+  cancelCapitalEvent(bookId: ID!, key: String!, reason: String!): AccountingResult!
   """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""

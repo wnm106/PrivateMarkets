@@ -22,7 +22,7 @@ import {
   measureTextOf,
 } from '@/lib/condition-expression';
 import { usePopulationPreview } from './CompliancePopulationPreview';
-import { ConditionBuilder, OPERATOR_LABELS, blankCondition } from './ConditionBuilder';
+import { ConditionBuilder, NULLARY_OPERATORS, OPERATOR_LABELS, blankCondition, operatorWords } from './ConditionBuilder';
 import { alignPathToPicker, columnsFromMeasureLines, domainAfterPath, sameAttributeRoute, stripCompositeMetadata } from '@/lib/measure-lines';
 
 export interface RollupHop {
@@ -156,7 +156,7 @@ interface AttributeOpt {
   dataType: string;
 }
 
-export { OPERATOR_LABELS };
+export { NULLARY_OPERATORS, OPERATOR_LABELS, operatorWords };
 const AGGREGATIONS = ['SUM', 'AVG', 'COUNT', 'MIN', 'MAX', 'VALUE', 'CONSTANT'];
 
 function defaultFormData(): ComplianceRuleFormData {
@@ -544,8 +544,8 @@ export function ComplianceRuleForm({ initial, lockIdentity, onSubmit, onCancel, 
     const domain = c.appliesTo === 'ANCHOR' ? formData.anchorDomainCode : formData.baseDomainCode;
     const left = c.leftText || (c.attributeCode ? fieldLabel(c.attributeCode, c.attributePath, domain) : '');
     if (!left) return '';
-    const op = OPERATOR_LABELS[c.operator as keyof typeof OPERATOR_LABELS] || c.operator;
-    if (c.operator === 'is_null' || c.operator === 'is_not_null') return `${left} ${op}`;
+    const op = operatorWords(c.operator);
+    if (NULLARY_OPERATORS.has(c.operator)) return `${left} ${op}`;
     const right = c.rightText || (c.compareAttributeCode ? fieldLabel(c.compareAttributeCode, c.compareAttributePath, domain) : c.value);
     return `${left} ${op} ${right || '…'}`;
   };
@@ -1367,7 +1367,7 @@ export function ConditionGroup({
 function normalizeConditionValue(c: ComplianceCondition): string | undefined {
   if (c.rightExpression) return undefined;
   if (c.compareAttributeCode && c.compareAttributeCode !== '__PICK__') return undefined;
-  if (c.operator === 'is_null' || c.operator === 'is_not_null') return undefined;
+  if (NULLARY_OPERATORS.has(c.operator)) return undefined;
   const value = (c.value || '').trim();
   if (!value) return undefined;
   if (c.operator === 'in' || c.operator === 'not_in') {

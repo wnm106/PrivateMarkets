@@ -1,6 +1,14 @@
 import type { Context } from '../context';
+import { pickup, type StructureRead } from '../lib/fund-accounting/holdings';
+import { investorClose } from '../lib/fund-accounting/closes';
+import { feesAndCarryStory, type FeesCarryRead } from '../lib/fund-accounting/fees';
+import { capitalAccountsStory, type OwnerAllocationsRead } from '../lib/fund-accounting/capital-accounts';
+import { closeOrderStory, holderCloseRefusal, type CloseOrderRead } from '../lib/fund-accounting/close-order';
+import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type CapitalEventKind, type CapitalRead } from '../lib/fund-accounting/capital';
+import { loadEntityStates } from '../lib/fund-surface';
+import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadAccountingFacilities, loadAccountingFacility, loadAccountingPosition, loadAccountingSetup, knownBooksFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -34,6 +42,22 @@ async function change(context: Context, fn: string, args: Record<string, unknown
   return { ok: true, data: data ?? null, errors: [] };
 }
 
+/** Works out and books one holder's pickup from one entity it holds for a period: the lines come from the pickup interpreter, never from the page. */
+async function bookPickup(context: Context, holderId: string, investeeId: string, basis: string, from: string, to: string, capital: number | null) {
+  const { data, error } = await context.supabase.rpc('accounting_structure', { p_book_id: holderId, p_basis_code: basis, p_from: from, p_to: to });
+  if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+  const held = (data as StructureRead | null)?.holds.find((row) => row.investeeId === investeeId);
+  if (!held || !held.figures) return { ok: false, data: null, errors: [{ field: null, message: 'This book does not hold that entity, or you cannot see its books.', code: 'P0002' }] };
+  const share = Number(held.share) || 0;
+  const figures = { ...held.figures, result: (held.figures.result || []).map((row) => ({ ...row, amount: Number(row.amount) || 0 })) };
+  const worked = pickup({ method: held.method, share, figures, carryingBefore: Number(held.carryingBefore) || 0, capital: capital ?? Math.round((Number(figures.capital) || 0) * share * 100) / 100 });
+  return change(context, 'accounting_post_pickup', {
+    p_holder_book_id: holderId, p_investee_book_id: investeeId, p_basis_code: basis, p_from: from, p_period_end: to, p_method: held.method,
+    p_lines: worked.lines.map((line) => ({ role: line.role, amount: line.amount })),
+    p_detail: { investee: (await loadEntityStates(context.supabase, [investeeId]))[0]?.entity_name || null, income: worked.income, capital: worked.capital, carryingAfter: worked.carryingAfter, steps: worked.steps },
+  });
+}
+
 /** A workflow's kind and input from the API, checked for kind; the plan checks the rest. */
 function workflowInput(kind: string, input: unknown): WorkflowInput {
   if (!(WORKFLOW_KINDS as readonly string[]).includes(kind)) throw Object.assign(new Error(`There is no workflow ${kind}.`), { code: '22023' });
@@ -56,15 +80,28 @@ async function attempt(run: () => Promise<unknown>) {
 export const accountingResolvers = {
   Query: {
     // The list of books follows the caller's view scope (the FUND conditions, or My Follows); a book's own figures never do.
+    accountingAdminBalances: async (_: unknown, args: { bookId: string; to: string; excludingRef?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_admin_balances', { p_book_id: args.bookId, p_to: args.to, p_excluding_ref: args.excludingRef || null });
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return data;
+    },
+    accountingGlBatch: async (_: unknown, args: { batchId: string }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_gl_batch', { p_batch_id: args.batchId });
+      if (error) throw Object.assign(new Error(error.message), { code: error.code });
+      return data;
+    },
     accountingBooks: async (_: unknown, args: Dates, context: Context) => {
-      const [all, bases] = await Promise.all([loadAccountingBooks(context.supabase), context.supabase.rpc('accounting_bases')]);
+      const [listed, bases, holdings] = await Promise.all([loadAccountingBooks(context.supabase), context.supabase.rpc('accounting_bases'), loadBookHoldings(context.supabase)]);
       if (bases.error) throw new Error(bases.error.message);
+      // Each fund's strategy on the day read, so the tree can group by it.
+      const strategies = await loadBookStrategies(context.supabase, listed.map((book) => book.bookId), todayOf(args), knownOf(args) || new Date().toISOString());
+      const all = listed.map((book) => ({ ...book, strategy: strategies.get(book.bookId) || null }));
       const kept = await idsInViewScope(context, 'FUND', all.map((book) => book.bookId), { asOfDate: todayOf(args), knowledgeDate: knownOf(args) });
       const books = kept ? all.filter((book) => kept.has(book.bookId)) : all;
       const outsideScope = new Set(all.map((book) => book.bookId)).size - new Set(books.map((book) => book.bookId)).size;
       // The books the scope leaves out are not listed, but a link still opens one: the scope narrows lists, not a record's own page.
       const outside = kept ? all.filter((book) => !kept.has(book.bookId)) : [];
-      return { books, outside, bases: bases.data || [], outsideScope, tab: accountingBooksTab(books, outsideScope) };
+      return { books, outside, holdings, bases: bases.data || [], outsideScope, tab: accountingBooksTab(books, outsideScope, undefined, holdings) };
     },
     accountingBook: async (_: unknown, args: { bookId: string; basis: string; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
@@ -73,8 +110,13 @@ export const accountingResolvers = {
       if (known.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: known.knowledgeAt }), known };
       if (known.status === 'NONE' || known.status === 'FAILED') return { view: null, tabs: accountingTabs(null, { unavailable: { at: known.knowledgeAt, reason: known.reason } }), known };
       const view = await loadAccountingBook(context.supabase, args.bookId, args.basis, period.from, period.to, known.status === 'READY' ? known.runId : null);
+      // The entities its structure and consolidation reach are read as known then too, each from its own run.
+      const family = await knownFamilyFor(context.supabase, view, args.basis, knownOf(args));
+      if (family?.status === 'PENDING') return { view: null, tabs: accountingTabs(null, { pending: family.knowledgeAt }), known: family };
       return { view, tabs: accountingTabs(view), known };
     },
+    accountingNavStatement: async (_: unknown, args: { bookId: string } & Dates, context: Context) =>
+      loadBookNavStatement(context.supabase, args.bookId, todayOf(args), knownOf(args)),
     accountingPosition: async (_: unknown, args: { bookId: string; positionId: string; basis: string; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
       if (!period.from || !period.to) return null;
@@ -95,8 +137,10 @@ export const accountingResolvers = {
     accountingFacility: async (_: unknown, args: { securityId: string; basis?: string | null; from?: string | null; to?: string | null } & Dates, context: Context) => {
       const period = periodFor(args.from, args.to, todayOf(args));
       if (!period.from || !period.to) return null;
-      const view = await loadAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
-      return view ? { view, tabs: facilityTabs(view) } : null;
+      // A past Known reads the holders' books as known then (worked out by a job, like a book's) and the contracts as on record then.
+      const { view, known } = await readAccountingFacility(context.supabase, { securityId: args.securityId, basis: args.basis, from: period.from, to: period.to, knowledge: knownOf(args) });
+      if (!view && known.status !== 'LIVE') return { view: null, tabs: facilityTabs(null), known };
+      return view ? { view, tabs: facilityTabs(view), known } : null;
     },
     accountingWorkflows: async (_: unknown, args: Dates & { rollFrom?: string | null; rollTo?: string | null }, context: Context) =>
       loadWorkflowsView(context.supabase, todayOf(args), { from: args.rollFrom, to: args.rollTo }),
@@ -169,6 +213,163 @@ export const accountingResolvers = {
       change(context, 'accounting_request_run', { p_book_id: args.bookId, p_basis_code: args.basis || null }),
     lockAccountingDay: (_: unknown, args: { bookId: string; basis: string; through: string; note?: string | null }, context: Context) =>
       change(context, 'accounting_lock_day', { p_book_id: args.bookId, p_basis_code: args.basis, p_through: args.through, p_note: args.note || null }),
+    // The figures a close certifies are read here, from the month's own books, never taken from the page.
+    closeAccountingPeriod: async (_: unknown, args: { bookId: string; basis: string; periodEnd: string; action: string; note?: string | null }, context: Context) => {
+      const action = String(args.action || '').toUpperCase();
+      let figures: Record<string, unknown> = {};
+      if (action === 'SUBMIT' || action === 'CLOSE') {
+        try {
+          const view = await loadAccountingBook(context.supabase, args.bookId, args.basis, `${args.periodEnd.slice(0, 8)}01`, args.periodEnd);
+          const overview = accountingTabs(view).overview.data as { measures?: Parameters<typeof closeFigures>[0] } | null;
+          figures = closeFigures(overview?.measures, { flags: Array.isArray(view.lastRun?.flags) ? view.lastRun!.flags.length : 0, entries: view.lastRun?.entries ?? null });
+          // A holder's month waits for what it holds: each investee locked through the month end and its pickup booked.
+          const waits = holderCloseRefusal(closeOrderStory(view.closeOrder), args.note);
+          if (waits) return { ok: false, data: null, errors: [{ field: 'note', message: waits, code: '22023' }] };
+        } catch (error) {
+          return { ok: false, data: null, errors: [mutationError(error as { message: string; code?: string })] };
+        }
+      }
+      return change(context, 'accounting_close_period', {
+        p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_action: action, p_note: args.note || null, p_figures: figures,
+      });
+    },
+    postManualJournal: (_: unknown, args: { bookId: string; date: string; description: string; lines: unknown; positionId?: string | null }, context: Context) =>
+      change(context, 'accounting_post_manual_journal', { p_book_id: args.bookId, p_date: args.date, p_description: args.description, p_lines: args.lines, p_position_id: args.positionId || null }),
+    decideManualJournal: (_: unknown, args: { bookId: string; key: string; approve: boolean; note?: string | null }, context: Context) =>
+      change(context, 'accounting_decide_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_approve: args.approve, p_note: args.note || null }),
+    voidManualJournal: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
+      change(context, 'accounting_void_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
+    setFundBook: (_: unknown, args: { bookId: string; parts: unknown; startsOn: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_set_fund_book', { p_book_id: args.bookId, p_parts: args.parts, p_starts_on: args.startsOn, p_note: args.note || null }),
+    mapAdminAccount: (_: unknown, args: { bookId: string; adminAccount: string; account: string; everyBook?: boolean | null }, context: Context) =>
+      change(context, 'accounting_map_admin_account', { p_book_id: args.bookId, p_admin_account: args.adminAccount, p_account_code: args.account, p_every_book: args.everyBook !== false }),
+    setExternalLedger: (_: unknown, args: { bookId: string; code: string; name: string; grain?: string | null }, context: Context) =>
+      change(context, 'accounting_set_external_ledger', { p_book_id: args.bookId, p_code: args.code, p_name: args.name, p_grain: args.grain || 'SUMMARY' }),
+    loadExternalAccounts: (_: unknown, args: { bookId: string; ledgerId: string; accounts: unknown }, context: Context) =>
+      change(context, 'accounting_load_external_accounts', { p_book_id: args.bookId, p_ledger_id: args.ledgerId, p_accounts: args.accounts }),
+    setGlEntity: (_: unknown, args: { bookId: string; ledgerId: string; entity: string }, context: Context) =>
+      change(context, 'accounting_set_gl_entity', { p_book_id: args.bookId, p_ledger_id: args.ledgerId, p_their_entity: args.entity }),
+    setGlMapping: (_: unknown, args: { bookId: string; ledgerId: string; account: string; theirAccount: string; validFrom?: string | null; everyBook?: boolean | null }, context: Context) =>
+      change(context, 'accounting_set_gl_mapping', { p_book_id: args.bookId, p_ledger_id: args.ledgerId, p_account_code: args.account, p_their_account: args.theirAccount, p_valid_from: args.validFrom || null, p_every_book: args.everyBook !== false }),
+    buildGlBatch: (_: unknown, args: { bookId: string; basis: string; ledgerId: string; through: string }, context: Context) =>
+      change(context, 'accounting_build_gl_batch', { p_book_id: args.bookId, p_basis_code: args.basis, p_ledger_id: args.ledgerId, p_through: args.through }),
+    markGlBatch: (_: unknown, args: { batchId: string; status: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_mark_gl_batch', { p_batch_id: args.batchId, p_status: args.status, p_note: args.note || null }),
+    loadAdminEntries: (_: unknown, args: { bookId: string; file: unknown; entries: unknown; checkOnly?: boolean | null }, context: Context) =>
+      change(context, 'accounting_load_admin_entries', { p_book_id: args.bookId, p_file: args.file, p_entries: args.entries, p_check_only: Boolean(args.checkOnly) }),
+    setEntityHolding: (_: unknown, args: { bookId: string; investeeId: string; method: string; share: number; startsOn: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_set_holding', { p_holder_book_id: args.bookId, p_investee_book_id: args.investeeId, p_method: args.method, p_share: args.share, p_starts_on: args.startsOn, p_note: args.note || null }),
+    // The pickup is worked out here, from the investee's own figures, never taken from the page.
+    postEntityPickup: (_: unknown, args: { bookId: string; investeeId: string; basis: string; from: string; to: string; capital?: number | null }, context: Context) =>
+      bookPickup(context, args.bookId, args.investeeId, args.basis, args.from, args.to, args.capital ?? null),
+    // Every pickup in the fund's family that is ready for the period: the investee is locked and the holder has not picked it up.
+    // Each is worked out and booked as postEntityPickup would; one that is refused is reported and does not stop the rest.
+    postReadyPickups: async (_: unknown, args: { bookId: string; basis: string; from: string; to: string }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_close_order', { p_book_id: args.bookId, p_basis_code: args.basis, p_to: args.to });
+      if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+      const read = data as CloseOrderRead;
+      const names = new Map((await loadEntityStates(context.supabase, read.entities.filter((row) => row.canSee !== false).map((row) => row.id))).map((row) => [row.id, row.entity_name || row.entity_code]));
+      const story = closeOrderStory({ ...read, entities: read.entities.map((row) => ({ ...row, name: names.get(row.id) })) });
+      if (!story || !story.readyPickups.length) return { ok: false, data: null, errors: [{ field: null, message: 'No pickup is ready: each waits for the entity held to be locked through the end day, or is already booked.', code: '22023' }] };
+      const booked: Array<{ holder: string; investee: string }> = [];
+      const refused: Array<{ holder: string; investee: string; message: string }> = [];
+      for (const item of story.readyPickups) {
+        const result = await bookPickup(context, item.holderId, item.investeeId, args.basis, args.from, args.to, null);
+        if (result.ok) booked.push({ holder: item.holder, investee: item.investee });
+        else refused.push({ holder: item.holder, investee: item.investee, message: result.errors[0]?.message || 'It was refused.' });
+      }
+      if (!booked.length) return { ok: false, data: null, errors: [{ field: null, message: `${refused[0].holder} from ${refused[0].investee}: ${refused[0].message}`, code: '22023' }] };
+      return { ok: true, data: { booked, refused }, errors: [] };
+    },
+    setFundClass: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
+      change(context, 'accounting_set_fund_class', { p_book_id: args.bookId, p_class: args.input }),
+    setFundInterest: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
+      change(context, 'accounting_set_interest', { p_book_id: args.bookId, p_interest: args.input }),
+    // A capital event is checked here against the owners' records as they stand, and a call or distribution
+    // given as one amount is shared among the owners here, never on the page.
+    postCapitalEvent: async (_: unknown, args: { bookId: string; kind: string; date: string; amount?: number | null; lines?: Array<{ interest: string; amount: number }> | null; detail?: Record<string, unknown> | null; key?: string | null }, context: Context) => {
+      const kind = String(args.kind || '').toUpperCase() as CapitalEventKind;
+      const today = new Date().toISOString().slice(0, 10);
+      const { data, error } = await context.supabase.rpc('accounting_capital', { p_book_id: args.bookId, p_basis_code: 'GAAP', p_from: today, p_to: today });
+      if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+      const read = data as CapitalRead;
+      // Replacing an event: judge the new one against the records without the old.
+      const story = capitalStory({ ...read, events: read.events.filter((event) => event.key !== args.key) });
+      if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The owners of this book could not be read.', code: 'P0002' }] };
+      const detail = { ...(args.detail || {}) } as Record<string, unknown> & { outsideCommitment?: boolean; classCodes?: string[] | null };
+      let lines = (args.lines || []).map((line) => ({ interest: String(line.interest).toUpperCase(), amount: Number(line.amount) || 0 })).filter((line) => line.amount !== 0);
+      if (!lines.length && (kind === 'CALL' || kind === 'DISTRIBUTION') && Number(args.amount) > 0) {
+        const shared = shareCapitalEvent(kind, Number(args.amount), story, { classCodes: detail.classCodes || null, outsideCommitment: Boolean(detail.outsideCommitment) });
+        if (shared.short > 0) return { ok: false, data: null, errors: [{ field: 'amount', message: `That is ${shared.short.toFixed(2)} more than the owners have left to call. Call less, or mark it as outside commitment.`, code: '22023' }] };
+        if (!shared.lines.length) return { ok: false, data: null, errors: [{ field: 'amount', message: 'No owner with a commitment takes part in this, so there is nobody to share it among.', code: '22023' }] };
+        lines = shared.lines.map((line) => ({ interest: line.interest, amount: line.amount }));
+        detail.sharedBy = 'Commitment in force';
+      }
+      // Units are worked out here from the price a unit, never taken from the page.
+      delete detail.units;
+      if (kind === 'CALL' || kind === 'DISTRIBUTION') {
+        const units = unitsDealt(lines, story, Number(detail.unitPrice) || 0);
+        if (units) detail.units = units; else delete detail.unitPrice;
+      }
+      const refusal = capitalEventRefusal(kind, lines, story, detail as { outsideCommitment?: boolean; from?: string; to?: string; fraction?: number; units?: Record<string, number> | null });
+      if (refusal) return { ok: false, data: null, errors: [{ field: null, message: refusal, code: '22023' }] };
+      return change(context, 'accounting_post_capital_event', { p_book_id: args.bookId, p_kind: kind, p_date: args.date, p_lines: lines, p_detail: detail, p_key: args.key || null });
+    },
+    // An investor close is worked out here from the owners' records, never taken from the page, and booked whole.
+    postInvestorClose: async (_: unknown, args: { bookId: string; date: string; admissions: Array<{ interest: string; amount: number }>; rate?: number | null; interestTo?: string | null; feeCatchUp?: boolean | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('accounting_capital', { p_book_id: args.bookId, p_basis_code: 'GAAP', p_from: args.date, p_to: args.date });
+      if (error) return { ok: false, data: null, errors: [mutationError(error)] };
+      const story = capitalStory(data as CapitalRead);
+      if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The owners of this book could not be read.', code: 'P0002' }] };
+      const close = investorClose({
+        date: args.date, rate: Math.max(0, Number(args.rate) || 0), interestTo: args.interestTo === 'FUND' ? 'FUND' : 'EARLIER_OWNERS', feeCatchUp: Boolean(args.feeCatchUp),
+        owners: story.interests.filter((row) => row.status === 'ACTIVE').map((row) => ({ code: row.code, owner: row.owner, commitment: row.commitment, calledInside: row.calledInside, feeRate: row.feeRate })),
+        admissions: (args.admissions || []).map((row) => ({ interest: String(row.interest).toUpperCase(), amount: Number(row.amount) || 0 })),
+        calls: story.calls, firstClose: story.firstClose,
+      });
+      if (!close.canBook) return { ok: false, data: null, errors: [{ field: null, message: close.problems[0] || 'The close books nothing.', code: '22023' }] };
+      return change(context, 'accounting_post_investor_close', {
+        p_book_id: args.bookId, p_date: args.date,
+        p_events: close.events.map((event) => ({ kind: event.kind, lines: event.lines, detail: event.detail })),
+        p_detail: { rate: close.rate, interestTo: close.interestTo, commitmentAfter: close.totals.commitmentAfter, interest: close.totals.interest, feeCatchUp: close.totals.feeCatchUp },
+      });
+    },
+    setCarryTerms: (_: unknown, args: { bookId: string; input: unknown }, context: Context) =>
+      change(context, 'accounting_set_carry_terms', { p_book_id: args.bookId, p_terms: args.input }),
+    // The accrual is worked out here from the owners' records and the fund's terms, never taken from the page.
+    postFundAccrual: async (_: unknown, args: { bookId: string; kind: string; basis: string; from: string; to: string }, context: Context) => {
+      const period = { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to };
+      const [capital, fees] = await Promise.all([context.supabase.rpc('accounting_capital', period), context.supabase.rpc('accounting_fees_and_carry', period)]);
+      if (capital.error || fees.error) return { ok: false, data: null, errors: [mutationError((capital.error || fees.error)!)] };
+      const story = feesAndCarryStory(fees.data as FeesCarryRead, capital.data as CapitalRead);
+      if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The fund\'s fees and carry could not be read.', code: 'P0002' }] };
+      const carry = String(args.kind).toUpperCase() === 'CARRY';
+      if (carry && !story.carry.worked) return { ok: false, data: null, errors: [{ field: null, message: story.carry.waitingOn || 'There is no carry to accrue.', code: '22023' }] };
+      return change(context, 'accounting_post_fund_accrual', {
+        p_book_id: args.bookId, p_kind: carry ? 'CARRY' : 'MANAGEMENT_FEE', p_from: args.from, p_period_end: args.to,
+        p_amount: carry ? story.carry.change : story.fee.byTerms,
+        p_detail: carry
+          ? { basis: args.basis, earned: story.carry.worked!.earned, accruedBefore: story.carry.accruedBefore, payingNetAssets: story.carry.payingNetAssets, tiers: story.carry.worked!.tiers }
+          : { basis: args.basis, owners: story.fee.owners.map((row) => ({ interest: row.code, fee: row.fee })) },
+      });
+    },
+    // The shares are worked out here from the owners' records and the ledger, never taken from the page.
+    keepOwnerAllocation: async (_: unknown, args: { bookId: string; basis: string; from: string; to: string }, context: Context) => {
+      const period = { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to };
+      const [capital, kept] = await Promise.all([context.supabase.rpc('accounting_capital', period), context.supabase.rpc('accounting_owner_allocations', period)]);
+      if (capital.error || kept.error) return { ok: false, data: null, errors: [mutationError((capital.error || kept.error)!)] };
+      const story = capitalAccountsStory(capital.data as CapitalRead, kept.data as OwnerAllocationsRead);
+      if (!story?.toKeep) return { ok: false, data: null, errors: [{ field: null, message: 'Every day of the period already has a kept allocation.', code: '22023' }] };
+      if (story.toKeep.waitingOn) return { ok: false, data: null, errors: [{ field: null, message: story.toKeep.waitingOn, code: '22023' }] };
+      return change(context, 'accounting_keep_owner_allocation', {
+        p_book_id: args.bookId, p_basis_code: args.basis, p_from: story.toKeep.from, p_period_end: story.toKeep.to, p_lines: story.toKeep.lines,
+        p_detail: { key: story.toKeep.key },
+      });
+    },
+    cancelOwnerAllocation: (_: unknown, args: { bookId: string; basis: string; periodEnd: string; reason: string }, context: Context) =>
+      change(context, 'accounting_cancel_owner_allocation', { p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_reason: args.reason }),
+    cancelCapitalEvent: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
+      change(context, 'accounting_cancel_capital_event', { p_book_id: args.bookId, p_key: args.key, p_reason: args.reason }),
     setAccountingPolicy: (
       _: unknown,
       args: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTapFormula, SHORT_NAME_FORMULA, splitArguments, tapCellsToReenter } from './formula';
+import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, splitArguments, tapCellsToReenter } from './formula';
 
 describe('buildTapFormula', () => {
   it('writes =TAP when the workbook has the name, and the full name when it does not', () => {
@@ -96,5 +96,19 @@ describe('TAP cells Excel read before the add-in loaded', () => {
       { row: 0, column: 1, formula: '=TAP("B", "X")' },
       { row: 1, column: 0, formula: '=TAP("C", "X")' },
     ]);
+  });
+});
+
+describe('table functions read from a file', () => {
+  it('writes the stored name back as TAPESTRY.X, without the implicit @', () => {
+    expect(reenteredTableFormula(`=_xldudf_TAPESTRY_FIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`))
+      .toBe(`=TAPESTRY.FIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`);
+    expect(reenteredTableFormula('=@TAPESTRY.COUNT("tranches",B5,B4,B11)')).toBe('=TAPESTRY.COUNT("tranches",B5,B4,B11)');
+    expect(reenteredTableFormula('=SUM(A1:A4)')).toBeNull();
+  });
+
+  it('is picked up with TAP cells that need writing again', () => {
+    const found = tapCellsToReenter([['=_xldudf_TAPESTRY_COUNT("q",B5,B4,B11)', '=TAPESTRY.COUNT("q",B5,B4,B11)']], [['#NAME?', 3]], false);
+    expect(found).toEqual([{ row: 0, column: 0, formula: '=TAPESTRY.COUNT("q",B5,B4,B11)' }]);
   });
 });

@@ -17,6 +17,8 @@ import { signInWithDialog } from '../office/sign-in';
 import { h } from './dom';
 import { mountOverrides } from './overrides';
 import { mountTables } from './tables';
+import { mountReport } from './report';
+import type { ReportsClient } from '../lib/report-run';
 import type { TableSync } from '../office/table-sync';
 import { activeCellFormula, ensureShortName, hasShortName, insertFormula, onSelectionChanged, recalculateAll } from '../office/workbook';
 
@@ -34,6 +36,8 @@ interface Services {
   persistentSignIn?: boolean;
   /** The workbook's synced tables. */
   tables?: TableSync;
+  /** Building a report workbook again for another record. */
+  reports?: ReportsClient;
 }
 
 function debounce<T extends unknown[]>(fn: (...args: T) => void, ms: number) {
@@ -394,12 +398,28 @@ export function mountPane(root: HTMLElement, services: Services): void {
 
   const overrides = h('section', { className: 'overrides' });
   mountOverrides(overrides, { auth, graphql, setStatus, afterSave: () => recalculateAll() });
+  const reportSection = h('section', { className: 'report' });
+  if (services.reports) {
+    const report = mountReport(reportSection, {
+      auth,
+      graphql,
+      reports: services.reports,
+      setStatus,
+      afterRun: async () => {
+        // The new sheets' =TAP cells arrive unread, as from a file: write them again, then recalculate.
+        await ensureShortName();
+        await recalculateAll();
+      },
+    });
+    void report.reload();
+  }
   const tablesSection = h('section', { className: 'tables' });
   if (services.tables) mountTables(tablesSection, { auth, graphql, sync: services.tables, setStatus });
 
   root.replaceChildren(
     h('header', {}, [h('h1', {}, ['Tapestry']), account]),
     status,
+    ...(services.reports ? [reportSection] : []),
     h('section', { className: 'builder' }, [
       h('h2', {}, ['Formula builder']),
       h('label', { for: 'attribute' }, [h('span', { className: 'step' }, ['1']), 'Attribute']),

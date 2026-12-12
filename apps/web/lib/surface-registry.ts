@@ -9,7 +9,7 @@
 import type { SurfaceManifest, SurfaceModule } from '@tapestrai/surface-sdk';
 import { SURFACE_MANIFESTS } from './surface-manifests';
 
-const { bdc, clo, dealPipeline, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance } = SURFACE_MANIFESTS;
+const { bdc, clo, dealPipeline, fundHome, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance, securityBond, securityEquity, securityFund, securityLoan } = SURFACE_MANIFESTS;
 
 export interface SurfaceRegistration {
   manifest: SurfaceManifest;
@@ -20,6 +20,7 @@ export const SURFACES: readonly SurfaceRegistration[] = [
   { manifest: bdc, load: () => import('@surfaces/bdc/src') },
   { manifest: clo, load: () => import('@surfaces/clo/src') },
   { manifest: dealPipeline, load: () => import('@surfaces/deal-pipeline/src') },
+  { manifest: fundHome, load: () => import('@surfaces/fund-home/src') },
   { manifest: fundIndex, load: () => import('@surfaces/fund-index/src') },
   { manifest: fundRec, load: () => import('@surfaces/fund-rec/src') },
   { manifest: investors, load: () => import('@surfaces/investors/src') },
@@ -28,6 +29,11 @@ export const SURFACES: readonly SurfaceRegistration[] = [
   { manifest: ocioPipeline, load: () => import('@surfaces/ocio/src/pipeline') },
   { manifest: operations, load: () => import('@surfaces/operations/src') },
   { manifest: performance, load: () => import('@surfaces/performance/src') },
+  // One package mounts a surface per asset class; a security's handoff picks which (supabase/seed/security_handoff.sql).
+  { manifest: securityLoan, load: () => import('@surfaces/security/src/loan') },
+  { manifest: securityBond, load: () => import('@surfaces/security/src/bond') },
+  { manifest: securityEquity, load: () => import('@surfaces/security/src/equity') },
+  { manifest: securityFund, load: () => import('@surfaces/security/src/fund') },
 ];
 
 export function findSurface(code: string): SurfaceRegistration | undefined {

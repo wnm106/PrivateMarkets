@@ -20,6 +20,7 @@ import { TRUE_UP_LABELS, type InterestTrueUp } from './true-up';
 import type { CommitmentSegment, Lot, LotRelief, PolicyRow, SegmentAdjustment } from './types';
 import { FACILITY_OVERVIEW_INFO, facilityOverviewData, POSITION_OVERVIEW_INFO, positionOverviewData } from './overview';
 import { facilityStories } from './facility-stories';
+import { facilityGlobal, type GlobalOnFile } from './facility-global';
 
 export interface SegmentRow {
   bookId: string;
@@ -142,6 +143,8 @@ export interface AccountingPositionView {
 
 export interface AccountingFacilityView {
   security: { id: string; code: string; name: string };
+  /** Read at a past Known: the holders' books as worked out from what was on record then, and when. None for the live books. */
+  asKnown?: { knowledgeAt: string; finishedAt: string } | null;
   basis: string;
   from: string;
   to: string;
@@ -162,12 +165,14 @@ export interface AccountingFacilityView {
   /** Each holder's values on file at the end day, by position id. */
   onFile: Record<string, Record<string, OnFileValue>>;
   /** The holders' lines, balances brought forward, lots and reliefs (none before they are read). */
-  ledger?: Pick<ActivityData, 'lines' | 'broughtForward' | 'accrualDays' | 'lots' | 'reliefs'>;
+  ledger?: Pick<ActivityData, 'lines' | 'broughtForward' | 'accrualDays' | 'lots' | 'reliefs'> & { faceMoves?: ActivityData['faceMoves'] };
   /** The holders' books' transactions, accruals by month and reliefs, kept to the holders' positions (none before they are read). */
   transactions?: TransactionsData | null;
   eventTypes?: Setup['eventTypes'];
   /** The security's own maturity, currency and payment frequency at the end day (none before they are read). */
   securityTerms?: { maturity: string | null; currency: string | null; frequency: string | null };
+  /** The facility's global values on file (outstanding, commitment, our role) by day, as known on the Knowledge date; null when they could not be read. */
+  global?: GlobalOnFile | null;
 }
 
 /** The parts a position's tabs are built from, each published inside the tab that tells its story (POSITION_TAB_INFO). */
@@ -276,12 +281,19 @@ export const FACILITY_TAB_INFO = {
       FACILITY_OVERVIEW_INFO.howToRead +
       " Issues are what keeps a figure from being whole (entries computed but not posted, par that differs from the par on file, no payment schedule, a contract with no end date, a coupon on file that differs from the contract in force), each naming the tab that shows it. The value bridge goes from the lots' cost as bought, through PIK and add-ons, sales and accretion to amortized cost, then the mark to fair value, then the receivables to GAV; its check is the lots against the ledger. Period figures (income, cash, return) are for the days chosen; choose Since opening for the facility's whole life, which also gives the return since opening (an IRR of the cash in and out with GAV at the end day). Yield at cost and current yield are the annual coupon at the rate in force over amortized cost and fair value. Interest to maturity is today's rate on today's par to maturity, on the contract's day count; a floating rate is held where it is.",
   },
+  global: {
+    label: 'Global',
+    purpose:
+      "The facility as a whole, for every lender, and what we hold of it: the global commitment, funded outstanding and undrawn at the end day, our role on it (lender, administrative agent or both), our books' par and its share of the global outstanding, the share held outside the platform by other lenders, the checks that ours fits inside the whole, and our share of the facility day by day over the period.",
+    howToRead:
+      "Global figures are the facility across every lender, as the agent's register or notices have them: Current Outstanding Amount is the funded outstanding and Global Commitment Amount the commitment, funded plus undrawn, each a dated value on the facility read at the end day as known on the Knowledge date. When no outstanding is on file, the Amount on the contract in force stands in, and is flagged: it is the size when that contract started and does not move with paydowns or PIK. Ours is our holders' funded par at the end day, as on the Positions tab; our commitment adds each holder's unfunded commitment on file. Our share is our par over the global outstanding; Other lenders is the global outstanding less ours, held outside the platform (named lenders come with the lender register, a later step). When we are administrative agent, the other lenders' holdings are ones we administer but do not own. Share over time puts the global outstanding on each day read (the period's ends, each month end and each day our face moved) against our par worked back from the end day by our face moves; a step in our share with no step in the global outstanding is a trade or a non-pro-rata move of ours, and a step in the global outstanding alone is a move by the other lenders.",
+  },
   accruals: {
     label: 'Accruals',
     purpose:
       "What is accruing, on which terms, and how each figure is worked out: the term issues, the contracts on a timeline and which one the engine uses on the end day, each component (cash coupon, PIK, accretion, fees) daily and for the period, the coupon worked as face x rate x day fraction, the interest receivable from opening to closing, each holder's accrual against its coupon on file, the contracts and their terms (add or change one here), the principal method and discount policy, and each day's accrual.",
     howToRead:
-      "A contract runs from its effective date to its end date; one with no end date runs to the day before the next contract starts, which is flagged so its end can be set. Rate applied is the rate of the accrual stretches the engine ran. The receivable rolls opening + interest accrued + PIK accrued - cash received - PIK capitalized +/- other = closing; Posted is the receivable in the ledger from posted lines only, so it lags until the days are locked. Implied days is the receivable over one day's accrual at today's rate: whole days when the last payment cleared the receivable. Daily rows come from the journal: each day's interest, PIK and accretion income for the holders, the stretch it fell in, the period to date and the receivable after it. " +
+      "A contract runs from its effective date to its end date; one with no end date runs to the day before the next contract starts, which is flagged so its end can be set. A contract's name is only its label; when it states a rate (\"PIK pay 16%\") that is not one of its terms, it is flagged so it can be renamed. Known reads the terms as they were on record then: a rate changed later shows from that Known on. Rate applied is the rate of the accrual stretches the engine ran. The receivable rolls opening + interest accrued + PIK accrued - cash received - PIK capitalized +/- other = closing; Posted is the receivable in the ledger from posted lines only, so it lags until the days are locked. Implied days is the receivable over one day's accrual at today's rate: whole days when the last payment cleared the receivable. Daily rows come from the journal: each day's interest, PIK and accretion income for the holders, the stretch it fell in, the period to date and the receivable after it. " +
       'Terms: ' + "Each contract runs from its effective date to its end, or to the next contract's start. The PIK election splits the period's rate: Cash pays it all in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate in kind out of the rate and the rest in cash; Mandatory, or none, pays the PIK rate in kind on top. Frequency is how often interest is paid; Resets how often the rate is set. Principal method outranks the security's schedule: Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet; Prepayments says where a prepayment goes against the installments to come. A saved change applies to every holder from its effective date at their next run. Discount and premium shows the amortization method in force for the facility on each basis and where it is set; a facility's own choice outranks a book's.",
   },
   positions: {
@@ -667,6 +679,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
     .filter((item) => item.positionId === view.position.id && item.bookId === view.bookId && item.payDate >= view.from && item.from <= view.to)
     .map((item) => ({
       from: item.from, through: dayBefore(item.paymentEnd), payDate: item.payDate, accrued: item.accrued, received: item.received,
+      writtenOff: item.writtenOff ?? 0, reversed: item.reversed ?? 0,
       difference: item.difference, status: TRUE_UP_LABELS[item.status] || item.status, receivedOn: item.receivedOn, note: item.note || null,
     }));
   const activity = {
@@ -855,6 +868,10 @@ const PRINCIPAL_METHOD_LABELS: Record<string, string> = {
 };
 const PREPAYMENT_LABELS: Record<string, string> = { INVERSE_ORDER: 'Inverse order of maturity', DIRECT_ORDER: 'Direct order of maturity', PRO_RATA: 'Pro rata' };
 const ADJUSTMENT_REASONS: Record<string, string> = { DEFAULT: 'Default interest', COVENANT: 'Covenant step-up', GRID: 'Pricing grid step', OTHER: 'Rate adjustment' };
+
+const FACE_CAUSE_LABELS: Record<string, string> = {
+  PURCHASE: 'Bought', PAYDOWN: 'Paydown', SALE: 'Sale', PIK: 'PIK capitalized', TRANSFER_IN: 'Transfer in', TRANSFER_OUT: 'Transfer out', FEE: 'Fee',
+};
 
 /** Every facility tab's published entry, or every tab with data null while it loads. */
 export function facilityTabs(view: AccountingFacilityView | null, options: LedgerTabOptions = {}) {
@@ -1136,11 +1153,48 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
       : null,
   });
 
+  // The facility as a whole and what we hold of it (facility-global.ts): the Global tab and the Overview's first line.
+  const inForceId = stories.overview.terms.inForce?.id || null;
+  const inForceRow = inForceId ? view.contracts.find((contract) => contract.id === inForceId) : undefined;
+  const amountText = inForceRow ? attr(inForceRow, 'CONTRACT_AMOUNT') : '';
+  const global = facilityGlobal({
+    facility: view.security.name,
+    securityId: view.security.id,
+    from: view.from,
+    to: view.to,
+    holders: view.holders.map((holder) => ({
+      book: holder.bookName, bookId: holder.bookId, position: holder.positionName, positionId: holder.positionId,
+      par: (() => { const roll = rollOf(holder); return roll ? closing(roll, 'par') : 0; })(), unfunded: num(view.onFile[holder.positionId]?.UNFUNDED_COMMITMENT_AMOUNT),
+    })),
+    contract: inForceRow && stories.overview.terms.inForce ? { id: inForceRow.id, name: stories.overview.terms.inForce.name, amount: amountText === '' || !Number.isFinite(Number(amountText)) ? null : Number(amountText) } : null,
+    onFile: view.global ?? null,
+    // Our face moves by day: the engine's own, read with the holders' lines (else the par history the Positions tab lists).
+    parMoves: view.ledger?.faceMoves
+      ? view.ledger.faceMoves
+        .filter((item) => view.holders.some((holder) => holder.bookId === item.bookId && holder.positionId === item.positionId) && item.cause !== 'OPENING')
+        .map((item) => ({ date: item.date, face: Number(item.face), what: FACE_CAUSE_LABELS[item.cause] || item.cause }))
+      : stories.positions.parHistory.rows.map((row) => ({ date: row.date, face: row.face, what: row.what })),
+  });
+  const globalHeld = {
+    source: global.source,
+    outstanding: global.measures.outstanding,
+    commitment: global.measures.commitment,
+    ourPar: global.measures.ourPar,
+    ourSharePct: global.measures.ourSharePct,
+    outside: global.measures.outside,
+    outsideSharePct: global.measures.outsideSharePct,
+    role: global.role?.label ?? null,
+    weAreAgent: global.weAreAgent,
+    books: new Set(view.holders.map((holder) => holder.bookId)).size,
+    contract: global.contract?.name ?? null,
+  };
+
   return {
     overview: {
       ...FACILITY_TAB_INFO.overview,
-      data: { ...stories.overview, global: overview.economics, contractInForce: overview.contract, nextRoll: overview.nextRoll, allInRatePct: overview.allInRatePct, keyActivity: overview.keyActivity, activityByType: overview.activityByType, activityLeftOut: overview.activityLeftOut, pnlByCause: overview.pnl },
+      data: { ...stories.overview, issues: [...stories.overview.issues, ...global.issues], globalHeld, global: { ...overview.economics, globalAmount: global.measures.outstanding, ourSharePct: global.measures.ourSharePct }, contractInForce: overview.contract, nextRoll: overview.nextRoll, allInRatePct: overview.allInRatePct, keyActivity: overview.keyActivity, activityByType: overview.activityByType, activityLeftOut: overview.activityLeftOut, pnlByCause: overview.pnl },
     },
+    global: { ...FACILITY_TAB_INFO.global, data: global },
     accruals: { ...FACILITY_TAB_INFO.accruals, data: { ...stories.accruals, byContract: accruals.byContract, terms } },
     positions: { ...FACILITY_TAB_INFO.positions, data: { ...stories.positions, holders: balances.holders, openItems: balances.openItems, totalUnfunded: balances.totalUnfunded, fairValueRoll: rollforward } },
     activity: { ...FACILITY_TAB_INFO.activity, data: transactions ? { ...stories.activity, reliefs: transactions.reliefs, transactionsLeftOut: transactions.transactionsLeftOut } : null },

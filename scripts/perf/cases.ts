@@ -37,6 +37,18 @@ export interface Fixtures {
   accountingBook?: { id: string; basis: string; from: string; to: string; positionId?: string | null } | null;
   /** Whether the database has accounting_transactions yet (checked each run, never saved). */
   hasAccountingTransactions?: boolean;
+  hasAccountingPeriods?: boolean;
+  hasManualJournals?: boolean;
+  hasFundBook?: boolean;
+  hasStructure?: boolean;
+  hasCapital?: boolean;
+  hasFeesCarry?: boolean;
+  hasOwnerAllocations?: boolean;
+  hasCloseOrder?: boolean;
+  hasConsolidation?: boolean;
+  hasBookHoldings?: boolean;
+  hasGlFeed?: boolean;
+  hasAdminBalances?: boolean;
   /** Whether the database has the figures written to positions, and their measures seeded (checked each run). */
   hasPositionFigures?: boolean;
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
@@ -194,6 +206,14 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.fundIds.length > 0,
   },
   {
+    name: 'shape_facts_fund',
+    why: 'Shape facts read on every fund page open, to pick the fund home and its levels (20270120100000); a Knowledge date two minutes back takes the live path, not the kept answer',
+    signedIn: true,
+    sql: `SELECT public.shape_facts($1::uuid, 'FUND', $2::date, $3::timestamptz - interval '2 minutes') IS NOT NULL`,
+    params: (f) => [f.anchorFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.anchorFundId,
+  },
+  {
     name: 'deal_capacity_observations',
     why: 'Deal capacity across eligible funds, the second costliest app call',
     signedIn: true,
@@ -303,6 +323,110 @@ export const CASES: PerfCase[] = [
     needs: (f) => !!f.accountingBook,
   },
   {
+    name: 'accounting_periods',
+    why: "Accounting page, Close tab: a book's ended months with each one's close status, history and certification, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_periods($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
+  },
+  {
+    name: 'accounting_prior_period_adjustments',
+    why: "Accounting page, Ledger > Prior-period adjustments: every prior-day adjustment of a book by the month it corrects, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_prior_period_adjustments($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasAccountingPeriods,
+  },
+  {
+    name: 'accounting_manual_journals',
+    why: "Accounting page, Ledger > Manual journals: a book's journals booked by hand with who entered and decided each, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_manual_journals($1::uuid)::text)`,
+    params: (f) => [f.accountingBook!.id],
+    needs: (f) => !!f.accountingBook && !!f.hasManualJournals,
+  },
+  {
+    name: 'accounting_admin_book',
+    why: "Accounting page, Fund > Fund book: who keeps each part and the administrator's balance on every account to a day, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_admin_book($1::uuid, $2::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasFundBook,
+  },
+  {
+    name: 'accounting_structure',
+    why: "Accounting page, Fund > Structure: what a book holds and who holds it, with each investee's figures for the period from its journal, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_structure($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasStructure,
+  },
+  {
+    name: 'accounting_capital',
+    why: "Accounting page, Fund > Capital: a book's classes, interests and capital events to a day, the ledger accounts they must agree to and the period's result by account, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_capital($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasCapital,
+  },
+  {
+    name: 'accounting_fees_and_carry',
+    why: "Accounting page, Fund > Fees and carry: a book's carry terms, the fee and carry accruals booked and the balances of the four accounts they book to, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_fees_and_carry($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasFeesCarry,
+  },
+  {
+    name: 'accounting_owner_allocations',
+    why: "Accounting page, Fund > Capital accounts: a book's kept allocations and the ledger's figures for the stretch not kept yet, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_owner_allocations($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasOwnerAllocations,
+  },
+  {
+    name: 'accounting_close_order',
+    why: "Accounting page, Fund > Close order: the family of entities joined to a book by holdings, each one's lock and each holding's pickup, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_close_order($1::uuid, $2, $3::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasCloseOrder,
+  },
+  {
+    name: 'accounting_consolidation',
+    why: "Accounting page, Fund > Consolidated: a book and every entity under it with balances by account from the journal, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_consolidation($1::uuid, $2, $3::date, $4::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis, f.accountingBook!.from, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasConsolidation,
+  },
+  {
+    name: 'accounting_gl_feed',
+    why: "Accounting page, Ledger > GL feed: each external ledger with the locked journal lines not yet in a batch by account, its mappings and its batches, read beside the book",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_gl_feed($1::uuid, $2)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook && !!f.hasGlFeed,
+  },
+  {
+    name: 'accounting_book_holdings',
+    why: 'Accounting page, the tree of funds: the holdings in force between the books the reader can see, read with the list of books on every open',
+    signedIn: true,
+    sql: `SELECT length(public.accounting_book_holdings()::text)`,
+    params: () => [],
+    needs: (f) => !!f.hasBookHoldings,
+  },
+  {
+    name: 'accounting_admin_balances',
+    why: "Accounting page, Fund > Fund book, loading a trial balance: the administrator's balance on each of its accounts from the journals loaded",
+    signedIn: true,
+    sql: `SELECT length(public.accounting_admin_balances($1::uuid, $2::date)::text)`,
+    params: (f) => [f.accountingBook!.id, f.accountingBook!.to],
+    needs: (f) => !!f.accountingBook && !!f.hasAdminBalances,
+  },
+  {
     name: 'accounting_transactions',
     why: "Accounting page, Transactions tab: every entry in a month by role, accruals and amortization by position and month, reliefs",
     signedIn: true,
@@ -351,6 +475,73 @@ export const CASES: PerfCase[] = [
     signedIn: true,
     sql: `SELECT count(*) FROM compliance.resolve_rule_versions(ARRAY(SELECT id FROM compliance.rules), $1::date, $2::timestamptz)`,
     params: (f) => [f.asOf, f.knowledge],
+  },
+  {
+    name: 'surface_variant_requirements',
+    why: 'Every surface page reads which experiences each active page variant needs (1.2 s signed in on 2026-12-08: the read policy worked out the caller once per row)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.surface_variant_requirements
+          WHERE variant_id IN (SELECT id FROM public.surface_page_variants WHERE is_active)`,
+    params: () => [],
+  },
+  {
+    name: 'surface_page_variants',
+    why: 'Every surface page reads its active page variants',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.surface_page_variants WHERE is_active`,
+    params: () => [],
+  },
+  {
+    name: 'data_quality_dashboard_all',
+    why: 'The Data quality page as it opens: every entity type, today, without the per-record lists (3 s signed in on 2026-12-08)',
+    signedIn: true,
+    sql: `SELECT length(public.data_quality_dashboard(NULL, $1::date, $1::date, NULL, NULL, ARRAY[]::text[], false)::text)`,
+    params: (f) => [f.asOf],
+  },
+  {
+    name: 'stale_attributes',
+    why: 'The Data quality page as it opens: values not received for 30 days, every entity type (174k blocks on 2026-12-08)',
+    signedIn: true,
+    sql: `SELECT length(public.stale_attributes(NULL, 30, $1::date, NULL, NULL, false)::text)`,
+    params: (f) => [f.asOf],
+  },
+  {
+    name: 'entity_resolution_population',
+    why: 'The Resolve page: every active record with its match attributes (216k blocks on 2026-12-08)',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.entity_resolution_population()`,
+    params: () => [],
+  },
+  {
+    name: 'compliance_latest_results',
+    why: 'The Compliance page: the latest result of every rule as of a date (1.7 to 9.5 s signed in in live stats, 2026-12-08)',
+    signedIn: true,
+    sql: `SELECT jsonb_array_length(compliance.latest_results_as_of(ARRAY(SELECT id FROM compliance.rules), $1::date, $2::timestamptz))`,
+    params: (f) => [f.asOf, f.knowledge],
+  },
+  {
+    name: 'accounting_books',
+    why: 'The Accounting page: the books the caller can open, read on every Accounting view',
+    signedIn: true,
+    sql: `SELECT length(public.accounting_books()::text)`,
+    params: () => [],
+    needs: (f) => !!f.accountingBook,
+  },
+  {
+    name: 'accounting_kept_positions',
+    why: 'The Accounting page tree: the positions each book keeps on a basis',
+    signedIn: true,
+    sql: `SELECT length(public.accounting_kept_positions($1)::text)`,
+    params: (f) => [f.accountingBook!.basis],
+    needs: (f) => !!f.accountingBook,
+  },
+  {
+    name: 'on_read_attribute_values',
+    why: "A record page: the figures worked out when read (a fund's, here), 0.6 s mean and 4.4 s at worst in live stats on 2026-12-08",
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.on_read_attribute_values($1::uuid, $2::date, NULL)`,
+    params: (f) => [f.anchorFundId, f.asOf],
+    needs: (f) => !!f.anchorFundId,
   },
   {
     name: 'data_quality_dashboard',

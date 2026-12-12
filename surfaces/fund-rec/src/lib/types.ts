@@ -19,7 +19,8 @@ export type CheckDecision = 'EXPLAIN';
  * The person records it, or decides otherwise, on the reconciliation page.
  */
 export interface RecSuggestion {
-  decision: Decision | CheckDecision;
+  /** VERIFIED: a tie the agent looked behind. FIX: on a finding whose cause is in our own load. */
+  decision: Decision | CheckDecision | 'VERIFIED' | 'FIX';
   /** The note the decision would be recorded with. For a query, the question to the administrator. */
   note: string;
   /** The write-up: the cause of the difference, the evidence on file and what settles it. */
@@ -28,6 +29,39 @@ export interface RecSuggestion {
   /** Who suggested it: the agent and the run. */
   by: string | null;
   sources: RecBind[];
+}
+
+/** Something the reconciling agent raised that no check or item carries, or the one cause behind several. Blocks certification until decided. */
+export interface RecFinding {
+  id: string;
+  title: string;
+  why: string;
+  suggested: RecSuggestion['decision'] | null;
+  suggestedNote: string;
+  confidence: RecSuggestion['confidence'];
+  by: string | null;
+  /** Dollars of NAV at stake. Null when it is not an amount. */
+  amount: number | null;
+  material: boolean;
+  /** The checks (check:<id>) and review items its one cause explains, and those still open. */
+  covers: string[];
+  coversOpen: string[];
+  decision: Decision | null;
+  note: string;
+  state: 'open' | 'waiting' | 'resolved';
+  dispositionId: string | null;
+  sources: RecBind[];
+}
+
+/** Who is accountable for the close, and what stands between it and certification. */
+export interface RecGate {
+  controller: string | null;
+  approver: string | null;
+  twoPerson: boolean;
+  submitted: { by: string; at: string | null } | null;
+  canSubmit: boolean;
+  submitBlock: string | null;
+  criteria: Array<{ key: string; label: string; met: boolean; detail: string; blocks: boolean }>;
 }
 
 export type StepState = 'Done' | 'In progress' | 'Blocked' | 'Not started';
@@ -81,6 +115,8 @@ export interface RecCheck {
   explained?: { note: string; at: number | null; lapsed: boolean; dispositionId: string | null; sources: RecBind[] } | null;
   /** What an agent suggests for the break, and its write-up. */
   suggestion?: RecSuggestion | null;
+  /** A tie the agent looked behind and found sound: what it checked, and who. */
+  verified?: { why: string; by: string | null; sources: RecBind[] } | null;
   /** The decision record the explanation and suggestion are kept on, once there is one. */
   dispositionId?: string | null;
 }
@@ -88,7 +124,7 @@ export interface RecCheck {
 export interface RecItem {
   id: string;
   /** fees, val (marks), drift, or pos: a position whose value differs from the administrator's schedule. */
-  tab: 'fees' | 'val' | 'drift' | 'pos';
+  tab: 'fees' | 'val' | 'drift' | 'pos' | 'roll';
   title: string;
   admin: number;
   ours: number;
@@ -103,6 +139,8 @@ export interface RecItem {
   suggestion: RecSuggestion | null;
   note: string;
   dispositionId: string | null;
+  /** The open finding whose fix clears this item: it is not decided on its own while that stands. */
+  heldBy?: string | null;
   adminSources: RecBind[];
   oursSources: RecBind[];
   effectSources: RecBind[];
@@ -239,6 +277,15 @@ export interface RecReview {
   certifiedAt: string | null;
   canCertify: boolean;
   certifyBlock: string | null;
+  /** What the reconciling agent raised beyond the checks and review items, each a person's to decide. */
+  findings: RecFinding[];
+  findingsOpen: number;
+  findingsWaiting: number;
+  /** Ties the agent looked behind and found sound. */
+  verified: number;
+  /** The agent has been over this period. */
+  agentReviewed: boolean;
+  gate: RecGate;
   /** The fund's materiality setting as given, null when blank. */
   materialityBps: number | null;
   checks: RecCheck[];
@@ -255,6 +302,12 @@ export interface RecReview {
   statements: Array<{ kind: string; title: string; lines: RecStatementLine[] }>;
   drift: RecDriftRow[];
   roll: RecRollResult;
+  /** Our roll-forward from the transactions on file beside the administrator's as presented, column by column. */
+  rollCompare: RecRollCompare;
+  /** The rows each write-up rests on, by decision desk entry (a finding's id, an item's id, check:<id>). */
+  evidence: Record<string, RecEvidence[]>;
+  /** What has been said about each row of data, by row key: position:<id>, line:<id>, check:<id>, item:<id>. */
+  rowFlags: Record<string, RecRowFlag[]>;
   marks: Array<{
     id: string; name: string; admin: number; agent: number; difference: number; effect: number; flagged: boolean;
     adminSources: RecBind[]; agentSources: RecBind[]; effectSources: RecBind[];
@@ -303,6 +356,71 @@ export interface RecRollResult {
   ties: Array<{ line: string; rollforward: number; statement: number | null; result: 'Ties' | 'Break' | 'Missing'; rollSources: RecBind[]; statementSources: RecBind[] }>;
   tied: boolean;
   present: boolean;
+}
+
+export type RollCompareState = 'Ties' | 'Differs' | 'No transactions' | 'No administrator roll-forward';
+
+/** A transaction on a position: a loaded record, dated in the period, whichever ledger supplied it. */
+export interface RecTxn {
+  id: string;
+  name: string;
+  date: string;
+  type: string;
+  bucket: string | null;
+  amount: number;
+  /** The roll-forward column it lands in. Null: a type the roll-forward does not know. */
+  column: string | null;
+  sources: RecBind[];
+}
+
+export interface RecRollCompareRow {
+  id: string;
+  name: string;
+  group: string;
+  state: RollCompareState;
+  ours: Array<number | null>;
+  admin: Array<number | null>;
+  diff: Array<number | null>;
+  oursSources: RecBind[][];
+  adminSources: RecBind[][];
+  worst: { key: string; label: string; ours: number; admin: number; difference: number } | null;
+  bookEnding: number | null;
+  bookEndingSources: RecBind[];
+  unexplained: number | null;
+  unrealizedFromBalances: boolean;
+  transactions: RecTxn[];
+  unmapped: number;
+}
+
+export interface RecRollCompare {
+  present: boolean;
+  columns: Array<{ key: string; label: string; group: string }>;
+  rows: RecRollCompareRow[];
+  total: { ours: Array<number | null>; admin: Array<number | null>; diff: Array<number | null> };
+  counts: { positions: number; ties: number; differs: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
+  tolerance: number;
+  note: string;
+}
+
+/** A row a write-up rests on, resolved against the period's data. */
+export interface RecEvidence {
+  ref: string;
+  kind: 'position' | 'transaction' | 'line' | 'check' | 'item' | 'other';
+  label: string;
+  says: string;
+  figures: Array<{ label: string; value: number; unit: 'USD' | 'POINTS'; sources: RecBind[] }>;
+  tab: 'positions' | 'roll' | 'stmt' | 'integrity' | 'fees' | 'val' | 'drift' | null;
+  row: string | null;
+  found: boolean;
+}
+
+/** Something said about a row of data: an open item, a finding that cites it, a break, or a tie the agent verified. */
+export interface RecRowFlag {
+  kind: 'finding' | 'item' | 'break' | 'verified';
+  id: string;
+  title: string;
+  state: 'open' | 'waiting' | 'settled' | 'verified';
+  says: string;
 }
 
 export type PackComponentKey =
@@ -553,7 +671,10 @@ export interface CashRec extends CashRecInput {
 }
 
 /** explained: a break a person explained, which no longer blocks certification. */
-export type BreakKind = 'break' | 'missing' | 'item' | 'gap' | 'explained';
+export type BreakKind = 'break' | 'missing' | 'item' | 'gap' | 'explained' | 'finding';
+
+/** Who has an entry now. gap: a figure or input not on file, which does not block. */
+export type Lane = 'needs' | 'confirm' | 'waiting' | 'gap' | 'done';
 
 export interface BreakEntry {
   kind: BreakKind;
@@ -596,6 +717,13 @@ export interface BreakEntry {
   suggestion?: RecSuggestion | null;
   /** The decision record id the decision and suggestion are kept under: the item's id, or check:<id> for a check. */
   decisionId?: string;
+  lane: Lane;
+  /** The open finding that names this entry's cause: it is worked under that finding. */
+  group?: string | null;
+  /** Held by a fix: it clears when our load is fixed and is not decided on its own. */
+  held?: boolean;
+  /** For a finding: the entries it covers that are still open. */
+  covers?: string[];
 }
 
 export interface BreakSummary {
@@ -616,7 +744,11 @@ export interface BreakSummary {
   };
   /** Reported NAV to what it would be with each material item booked at our figure. */
   bridge: { reported: number | null; steps: Array<{ id: string; title: string; effect: number }>; proposed: number | null; belowMateriality: number };
-  counts: { breaks: number; missing: number; items: number; material: number; gaps: number; checks: number; ties: number; explained: number; suggested: number };
+  counts: {
+    breaks: number; missing: number; items: number; material: number; gaps: number; checks: number; ties: number; explained: number; suggested: number;
+    findings: number; needs: number; confirm: number; waiting: number; verified: number;
+  };
+  agentReviewed: boolean;
   entries: BreakEntry[];
   /** Checks that tie, by name, so a reader sees what was covered. */
   tied: string[];
@@ -625,7 +757,7 @@ export interface BreakSummary {
   markdown: string;
 }
 
-export type StageKey = 'inputs' | 'nav' | 'positions' | 'roll' | 'signoff';
+export type StageKey = 'pack' | 'agent' | 'review' | 'certify';
 
 export type StageState = 'done' | 'open' | 'blocked' | 'waiting' | 'ready';
 
@@ -636,10 +768,10 @@ export interface StageDef {
   question: string;
   /** What the reconciler does in the stage. */
   guide: string;
-  /** The page's tabs that belong to the stage, first one opens first. */
+  /** Who acts at the point. */
+  who: 'Agent' | 'Controller' | 'Approver';
+  /** The page's tabs that belong to the point, first one opens first. */
   tabs: string[];
-  /** The review items the stage settles. */
-  itemTabs: Array<RecItem['tab']>;
 }
 
 export interface RecStage extends StageDef {
@@ -648,6 +780,10 @@ export interface RecStage extends StageDef {
   /** Things left to settle in the stage: breaks, open review items, inputs not on file. */
   open: number;
   detail: string;
+  /** Who has the point: the person the fund names, or the role. */
+  owner: string;
+  due: string;
+  overdue: boolean;
 }
 
 export interface IncomeRow {
@@ -732,8 +868,20 @@ export interface FundRecSummary {
   stepsTotal: number;
   overdueSteps: number;
   nextStep: string | null;
-  /** Where the close stands in each stage, in order: inputs, NAV, positions, roll-forward, cash (bank tie only), sign-off. */
-  stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail'>>;
+  /** Where the close stands at each of the four sign-off points: pack in, agent review, controller review, certify. */
+  stages: Array<Pick<RecStage, 'key' | 'number' | 'label' | 'state' | 'open' | 'detail' | 'owner' | 'due' | 'overdue'>>;
+  point: StageKey;
+  controller: string | null;
+  approver: string | null;
+  twoPerson: boolean;
+  submittedBy: string | null;
+  lanes: { needs: number; confirm: number; waiting: number; verified: number; findings: number };
+  agentReviewed: boolean;
+  /** Who has the close now. */
+  holder: 'controller' | 'approver' | 'admin' | 'agent' | 'none';
+  action: { label: string; tab: string };
+  top: { title: string; exposure: number; kind: string } | null;
+  atStake: number;
   nextDue: string | null;
   itemsOpen: number;
   itemsTotal: number;
@@ -750,7 +898,11 @@ export interface FundRecBoard {
   totals: {
     funds: number; certified: number; inReview: number; blocked: number; awaitingPack: number;
     atRisk: number; breaks: number; openItems: number; withAdmin: number; notReady: number;
+    needs: number; confirm: number; waiting: number; verified: number; findings: number; toSubmit: number; toCertify: number;
   };
+  /** The signed-in person's email, and how many funds name them as controller or approver. */
+  viewer: string | null;
+  mine: number;
 }
 
 /** One fund's close as fundRecClose returns it: the reconciliation and its extras. */
@@ -767,14 +919,48 @@ export type FundRec = RecReview & {
 /** What fundRecClose returns: the close, and what the platform works out from it. */
 export interface FundRecClose {
   rec: FundRec;
-  /** The five stages, in order, as the close board reads them too. */
+  /** The four sign-off points, in order, as the work queue reads them too. */
   stages: RecStage[];
   /** The stage the page opens on: the first with something to do. */
   current: StageKey;
   /** The stage that settles each statement check, by check id. */
   checkStages: Record<string, StageKey>;
   breaks: BreakSummary;
+  /** The signed-in person's email, for the second-person rule. Absent when the close is read without a person. */
+  viewer?: string | null;
 }
 
 /** fundRecBoard, with the stages every close runs through. */
-export type FundRecBoardView = FundRecBoard & { process: Array<Pick<StageDef, 'key' | 'label' | 'question'>> };
+export type FundRecBoardView = FundRecBoard & { process: Array<Pick<StageDef, 'key' | 'label' | 'question' | 'who'>> };
+
+/** One review run of a pack on a fund: the workflow run the pack started. */
+export interface PackRun {
+  id: string;
+  status: string;
+  open: boolean;
+  standing: string;
+  step: string | null;
+  fileId: string | null;
+  fileName: string | null;
+  periodEnd: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  startedBy: 'page' | 'trigger';
+}
+
+/** What a pack submitted on this fund starts, and how the fund's review runs stand. */
+export interface PackIntake {
+  workflow: { id: string; name: string; shared: boolean } | null;
+  problem: string | null;
+  triggers: Array<{ name: string; entityNames: string[] }>;
+  alsoTakeReports: string[];
+  runs: PackRun[];
+  running: boolean;
+}
+
+export interface SubmitPackResult {
+  outcome: 'started' | 'existing' | 'trigger';
+  runId: string | null;
+  message: string;
+  intake: PackIntake;
+}

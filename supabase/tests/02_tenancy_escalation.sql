@@ -109,33 +109,50 @@ SELECT tests.expect_error('Staff with a password only cannot start support mode'
 SELECT tests.expect_value('Sign-in decision for staff says a second factor is required',
     $$SELECT (tenancy.current_sign_in_decision()) ->> 'mfa_required'$$, 'true');
 
-SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2');
+SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2', '{"session_id":"5e550000-0000-0000-0000-0000000000c2"}');
 SELECT tests.expect_value('Staff with a second factor has staff powers', $$SELECT tenancy.is_tenant_admin()$$, 'true');
-SELECT tests.expect_ok('Staff with a second factor starts support mode for client B',
-    $$SELECT tenancy.start_impersonation('bbbbbbbb-0000-0000-0000-000000000001', 'support ticket 1')$$);
-SELECT tests.expect_value('Support mode scopes staff to client B only',
-    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'bbbbbbbb-0000-0000-0000-000000000001');
-SELECT tests.expect_rows('Staff in support mode reads client B records',
-    $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 3);
-SELECT tests.expect_rows('Staff in support mode for B reads no A record',
-    $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'aaaaaaaa-0000-0000-0000-000000000001'$$, 0);
+-- Support mode is retired (20270130100000): staff enter a client only through
+-- their own account in it, with the roles that account holds.
+SELECT tests.expect_error('Staff with a second factor cannot start support mode either',
+    $$SELECT tenancy.start_impersonation('bbbbbbbb-0000-0000-0000-000000000001', 'support ticket 1')$$, '42501');
+SELECT tests.expect_error('Staff with no account in client B cannot enter it',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, '42501');
+SELECT tests.expect_error('Excel offers staff no way into client B either',
+    $$SELECT tenancy.choose_session_client('bbbbbbbb-0000-0000-0000-000000000001')$$, '42501');
+SELECT tests.expect_rows('Client B is not among the staff member''s Excel choices',
+    $$SELECT 1 FROM tenancy.session_client_choices() WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 0);
+SELECT tests.expect_rows('Staff with no account in client B reads no B record',
+    $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 0);
+SELECT tests.expect_value('Staff holds no permission in client B',
+    $$SELECT COALESCE(tenancy.has_permission('bbbbbbbb-0000-0000-0000-000000000001', 'entity.read'), FALSE)$$, 'false');
 
-SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal1');
-SELECT tests.expect_rows('Support mode stops counting when the session drops to a password only',
-    $$SELECT 1 FROM entity_instances.master_entities$$, 0);
-
--- T16: an open session outlives neither expiry nor demotion.
+-- Given an account in client B as an analyst, staff enter it as that analyst.
 SELECT tests.owner();
-UPDATE tenancy.impersonation_sessions SET expires_at = now() - interval '1 minute'
-WHERE admin_user_id = 'c0000000-0000-0000-0000-00000000000c' AND ended_at IS NULL;
-SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2');
-SELECT tests.expect_value('T16 an expired support session is ignored',
-    $$SELECT tenancy.active_impersonation_client_id()$$, NULL);
-SELECT tests.expect_rows('T16 staff with an expired session reads no B record',
+INSERT INTO tenancy.client_users (client_id, user_id) VALUES
+    ('bbbbbbbb-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-00000000000c');
+INSERT INTO tenancy.user_roles (client_id, user_id, role_id)
+SELECT 'bbbbbbbb-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-00000000000c', r.id
+FROM tenancy.roles r WHERE r.role_code = 'ANALYST' AND r.client_id IS NULL;
+SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2', '{"session_id":"5e550000-0000-0000-0000-0000000000c2"}');
+SELECT tests.expect_value('Staff with an account in client B enters it',
+    $$SELECT tenancy.enter_client('bbbbbbbb-0000-0000-0000-000000000001')$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.expect_value('The sign-in now works in client B only',
+    $$SELECT string_agg(c::text, ',') FROM tenancy.current_client_ids() c$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.expect_rows('Staff in client B reads client B records',
+    $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 3);
+SELECT tests.expect_value('Staff in client B holds the analyst''s permissions, not every permission',
+    $$SELECT COALESCE(tenancy.has_permission('bbbbbbbb-0000-0000-0000-000000000001', 'user.manage'), FALSE)$$, 'false');
+SELECT tests.expect_value('The entry is recorded',
+    $$SELECT client_id::text FROM tenancy.my_clients() WHERE is_current$$, 'bbbbbbbb-0000-0000-0000-000000000001');
+SELECT tests.owner();
+DELETE FROM tenancy.user_roles WHERE user_id = 'c0000000-0000-0000-0000-00000000000c' AND client_id = 'bbbbbbbb-0000-0000-0000-000000000001';
+DELETE FROM tenancy.client_users WHERE user_id = 'c0000000-0000-0000-0000-00000000000c' AND client_id = 'bbbbbbbb-0000-0000-0000-000000000001';
+DELETE FROM tenancy.session_clients WHERE user_id = 'c0000000-0000-0000-0000-00000000000c';
+SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2', '{"session_id":"5e550000-0000-0000-0000-0000000000c2"}');
+SELECT tests.expect_rows('Once the account is removed, staff reads no B record',
     $$SELECT 1 FROM entity_instances.master_entities WHERE client_id = 'bbbbbbbb-0000-0000-0000-000000000001'$$, 0);
 
-SELECT tests.expect_ok('T16 staff starts a new support session',
-    $$SELECT tenancy.start_impersonation('bbbbbbbb-0000-0000-0000-000000000001', 'support ticket 2')$$);
+-- T16: demotion leaves staff with nothing.
 SELECT tests.owner();
 UPDATE tenancy.profiles SET is_tenant_admin = FALSE, is_active = FALSE WHERE id = 'c0000000-0000-0000-0000-00000000000c';
 SELECT tests.login('c0000000-0000-0000-0000-00000000000c', 'aal2');

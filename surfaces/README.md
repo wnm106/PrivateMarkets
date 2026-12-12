@@ -47,7 +47,7 @@ These are the house standards a surface is checked against (`apps/web/lib/surfac
 - A table that can grow taller than the window scrolls in its own frame with a sticky header.
 - A side panel that repeats the main area can be hidden.
 
-**Pick a thing in a tree, pick a view of it in tabs.** Items that nest, or more than about eight peers, are chosen from a tree beside the panel; one item's facets are tabs; a panel shows one subject, with no more than four headed sections. New content goes where `docs/NAVIGATION.md` says, never appended at the bottom or nested under an unrelated heading. Keep the open tab and the selected item in the URL with `host.useQueryParam`.
+**Pick a thing in a tree, pick a view of it in tabs.** Items that nest, or more than about eight peers, are chosen from a tree beside the panel; one item's facets are tabs; a panel shows one subject, with no more than four headed sections. New content goes where `docs/NAVIGATION.md` says, never appended at the bottom or nested under an unrelated heading. Keep the open tab and the selected item in the URL with `host.useQueryParam`. Wrap the ribbon and the tab menu under it in `.da-stick` so they stay in view while the page scrolls (`docs/NAVIGATION.md`).
 
 **Sections stand apart.** A reader finds a section by its heading without reading the text around it.
 

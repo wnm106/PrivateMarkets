@@ -122,9 +122,10 @@ export const BASICS_GUIDE: PageGuide = {
       title: 'Switch client',
       steps: [
         'Open your name at the bottom of the sidebar.',
-        'Choose a client under Client. Your home page and saved views are kept per client.',
-        'If you belong to more than one client and none is chosen, for example after support mode runs out, No client chosen shows under the top bar. Choose Work in and the client, or Keep both to see both clients together for the rest of this sign-in.',
-        'While both are shown, screens made for one client, the switch between a record and its surface, follows and your brief are off.',
+        'Choose a client under Client. Only clients you have your own account in are listed. Switching signs you in to that client afresh and opens its home page; your home page and saved views are kept per client.',
+        'To work in a client that is not listed, ask its administrator to add you as a user (Members & Roles, Invite a user). There is no other way in, for platform staff too.',
+        'If a client requires a second factor and you signed in with a password only, the switch is refused. Sign out, then sign in again with your authenticator code.',
+        'Every sign-in works in one client. Right after you sign in, Choose a client lists your clients if you have more than one (Last used marks where you were); choose one to open its home. With one client you go straight in.',
       ],
     },
     {
@@ -328,6 +329,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Move a deal to another pipeline stage',
+        steps: [
+          'Click the stage chip beside the deal\'s name (for example Diligence), or the stage dots under the description. The Deal stage panel opens.',
+          'Under Move to, choose the stage. The move takes effect from your As Of date; earlier dates keep their stage. Add a Reason if you like, then choose Move to and the stage name.',
+          'IC approved and later stages are checked against the IC memo. When the memo is not Approved and the votes do not show approval, the stage reads IC not approved and the move needs a reason. You can still go ahead.',
+          'Moving to Closing or Funded books the saved allocation into the funds\' positions, as Confirm allocation does. Moving back to Allocation or earlier, or to Cancelled, takes it back out.',
+          'History lists each stage the deal was at, from and to which dates, who set it, when and why, as known at your Known date. Committee shows whether the committee has approved; right-click it for the memo status and each vote.',
+          'With Known set to a past date, or on a certified allocation, the panel shows the stage and its history but does not move it.',
+        ],
+      },
+      {
         title: 'Certify the allocation',
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
@@ -349,6 +361,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The report reads like a memo: its sections in order, each under its own heading. Sections, under the list, jumps to one. The line under the title gives the As Of date, who wrote it and how long ago; right-click any of them for how it was chosen.',
           'Generate writes the report for the As Of date you have set; Run again writes a fresh one. It takes a few minutes and keeps every earlier report, which the Earlier runs list reopens. Re-run section rewrites one section.',
           'Publish marks the report everyone sees for that date. Check consistency has a second reader check the figures and the writing; Fix rewrites the section it names.',
+          'Generate also corrects what that review finds before the report is finished: wrong figures, sections that disagree and internal wording are changed, and the review is run again. The review panel lists each change under Corrected before it was finished (right-click a row for why), and anything it could not correct stays flagged with its reason. Correct flagged issues runs one more round.',
         ],
       },
       {
@@ -401,6 +414,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The Fund review is the full rundown: Bottom line, NAV and returns, Portfolio and concentration, Positions to watch, Capital deployment, Liquidity and leverage, Investors, NAV review and controls, Market backdrop, and Outlook and actions. Sections, under the list, jumps to one.',
           'Generate writes the report for the As Of date you have set; Run again writes a fresh one. It takes several minutes and is written in the background: you can leave the page, and anyone who opens the record meanwhile sees it being written. Every earlier report is kept, which the Earlier runs list reopens. Re-run section rewrites one section while you wait on the page.',
           'Right-click a figure in the report to see which section wrote it and whether the figure check found it in the data. Publish marks the report everyone sees for that date.',
+          'Before the report is finished, a second reader checks its figures and writing and the report is corrected: the review panel lists each change under Corrected before it was finished, and anything not corrected stays flagged with its reason. Correct flagged issues runs one more round.',
         ],
       },
       {
@@ -411,6 +425,17 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Each scheduled report is written for you, from the data you can see, and shows as written by a schedule. Pause, Resume and Remove change a schedule; reports it has written stay.',
         ],
       },
+    ],
+  },
+  {
+    id: 'security-surface',
+    title: 'Security surface',
+    paths: ['/securities/:id/surface'],
+    summary: 'One security on the surface for its asset class: a loan, a bond, an equity or an interest in another fund. It shows every attribute, which funds hold it and what it is worth, its risk and its returns; an interest in a fund adds the fund\'s NAV statements, look-through holdings and commitment.',
+    tasks: [
+      { title: 'Open a security on its surface', steps: ['Open the security from Securities or a fund\'s positions. A loan, bond, equity or fund interest opens here; any other security opens its record page.', 'Record in the top bar, or Open record in the header, opens the record page with every source and conflict.'] },
+      { title: 'Read a figure', steps: ['Right-click a value to see its sources, or a worked-out figure to see how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
+      { title: 'Change which securities open here', steps: ['An administrator changes it under Record surfaces for the Security type, or turns it off for the client.', 'Which surface a security opens on follows its asset class, instrument type and template, as the security surface rules set them.'] },
     ],
   },
   {
@@ -520,6 +545,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Resolve a source conflict',
         steps: [
           'Open Consensus, then open an attribute. Choose Entity under View to work record by record.',
+          'A record of a child type, such as a covenant or an open item, shows the records above it under its name (its deal, or an issuer and period), each a link, then the fields that tell apart records with the same name under it, such as a due date. Search entities matches those too.',
           'Choose Resolve on a row to see the value each source holds.',
           'Under Keep, pick a source or Custom value, set Reason and Resolution note, then choose Keep this value.',
           'Keeping the golden value accepts the variance. Any other value is saved as a manual override.',
@@ -798,6 +824,8 @@ export const PAGE_GUIDES: PageGuide[] = [
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
           'Under Workbook and theme, Write figures read from records as =TAP formulas is ticked for a new workbook, so the Tapestry add-in keeps it up to date. Cards, statement lines and charts worked out from figures on any sheet are written as formulas over those cells, so they follow.',
           'A live workbook has a Live settings sheet. Change As of there and refresh in the add-in to read every figure at another date. Rows and text stay as the report ran; a new quarter or position needs a new run.',
+          "To build the same workbook for another record in Excel, open the Tapestry add-in: under Report, search in Run for another record, pick the record and click Run for it twice. The report's sheets are built again for that record and replace the old ones; your own sheets stay.",
+          'A workbook that follows its record (such as the Company tear sheet) has Record on Live settings. Type another record\'s name or code there and every figure, table and chart reads that record; tables keep room for more rows and leave the rest blank. A table with groups or its own filter keeps the run\'s records and says so under it.',
         ],
       },
       {
@@ -1438,11 +1466,13 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Required (*)', meaning: 'A field the record\'s template marks required, or one the flow cannot do without, such as a commitment\'s amount. A required yes/no left blank is saved as No.' },
       { term: 'More fields', meaning: 'The rest of the template\'s fields, grouped by its sections. Worked-out and read-only fields are left out.' },
       { term: 'On file / New', meaning: 'A related record is one already on file, linked to and not changed, or a new one made with the rest.' },
+      { term: 'Client steps', meaning: 'Steps one client adds to a flow, or fields it shows up front, stored for that client. Harbor Lite\'s New fund has a Targets step: each row is an allocation target for the new fund at one level of a hierarchy (Level is the codes from the top down joined by a slash, TOTAL for the total program), the same targets Client Management edits.' },
     ],
     tips: [
       'Which fields are required follows the client\'s template for the record type, set on Admin, Entity types.',
       'If any step of Create fails, the records it made are removed, so nothing is left half made.',
       'New loan in Accounting, Workflows uses the same Borrower picker and the facility\'s More fields.',
+      'A client\'s own steps appear in the flow like any other: add rows with the Add button under the step\'s heading. Who sees which steps is set per client, not by the person.',
     ],
     related: ['accounting'],
   },
@@ -1454,14 +1484,23 @@ export const PAGE_GUIDES: PageGuide[] = [
       'The investment ledger for the books your client accounts for, built from the position up. A book, a position and a facility each open on an Overview: the book\'s GAV story with each position\'s contribution, the position\'s value, P&L, accrual terms, key activity and trial balance, and the facility\'s economics, key activity and P&L across its holders. Behind it: each book\'s trial balance in the chart\'s order with each account\'s ledger, the fair value roll-forward of every position, the transaction listing with accruals and amortization, the daily P&L, journal and tax lots; each position\'s P&L build, accruals, amortization and cash; each tax lot\'s activity, income and relief; each facility\'s accrual terms and balances; and the chart of accounts, posting rules and lot relief and amortization policies, with days locked once they are right.',
     tasks: [
       {
+        title: 'See where every fund\'s close stands',
+        steps: [
+          'Choose All funds at the top of the tree. The tiles count the funds Closed through the last ended month, In review, Reopened and To close.',
+          'The table lists each fund with its Close status, the month it is Closed through and Where it stands: the month to work on and how many ended months are not closed.',
+          'Choose the line under Where it stands to open that fund on its Close tab, where the month is submitted, closed, sent back or reopened. Choose the fund\'s name to open its Overview.',
+          'This is the accounting close of each fund\'s investment book. The NAV close against the administrator is on Reconciliation, linked above the table.',
+        ],
+      },
+      {
         title: 'Read a fund\'s story',
         steps: [
-          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing and Ledger follow.',
+          'Choose the book in the tree. It opens on the Overview tab for the period from the From day through the As Of date in the top bar; Close, Positions, Activity, P&L, Financing, Statements and Ledger follow.',
           'The box at the top of Overview lists what changes the numbers (borrowings with no rate, flags from the last run, entries not posted, a chart with no expense accounts). Each links to the tab that shows it.',
           'NAV bridge and balance sheet takes opening NAV to closing NAV by income, gains, expenses and capital beside the balance sheet at the end day. GAV story bridges the investments alone. Portfolio lists each position; choose one to open it.',
-          'Close is where the books are run, checked and locked: the year as a timeline with the day locked through, Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind, and Coverage.',
+          'Close is where the books are run, checked, locked and closed: Month-end close with the year as a timeline and each ended month (its status, who submitted it, who closed it and the net assets certified), Run the books, Lock through with Lock days, the Before you lock checklist, the flags from the last run by kind in plain words, and Coverage with Change coverage.',
           'Positions has Balances, Roll-forward, Lots and Income. Activity bridges cash and loans at cost, then lists every transaction. P&L splits income by type and month and by position, then day by day.',
-          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal and Tax lots.',
+          'Financing shows what is drawn, the rate, what missing terms would cost at a few rates, and leverage, then each facility with the tie to the trial balance. Ledger has Trial balance (with Ties to the other tabs), Journal, Tax lots, Prior-period adjustments, Manual journals. A fund that keeps owners, holds other entities or keeps more than the investment book also has a Fund tab with Capital, Structure and Fund book; on any other fund, Set up the fund\'s books on the Close tab opens it.',
           'A link to one of the earlier tabs still opens: Today and Coverage open Close, Roll-forward opens Positions, Transactions opens Activity, Daily P&L opens P&L, Borrowings opens Financing, and Trial balance, Journal and Tax lots open Ledger.',
         ],
       },
@@ -1489,7 +1528,9 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a facility\'s story',
         steps: [
-          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Accruals, Positions, Activity, P&L and Ledger follow.',
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Global, Accruals, Positions, Activity, P&L and Ledger follow.',
+          'The line under Things to resolve tells the whole facility against what we hold: the global outstanding and commitment, our par and share, what is held outside by other lenders, and our role. Holders and books adds a Held outside row so Share of global adds up to the whole.',
+          'Global shows the facility for every lender: Global to held (the commitment, undrawn, funded outstanding, ours by book and the rest held outside), Who holds it with its checks, and Our share over time. Set Current Outstanding Amount, Global Commitment Amount and Facility Role on the facility record from the agent\'s register; each is dated, so the page reads them at the As Of day as known on the Knowledge date.',
           'Choose MTD, QTD, YTD or Since opening beside From to set the period; it ends at the top bar\'s As Of. Since opening starts on the first lot\'s trade date and works out the return since opening (IRR).',
           'Things to resolve, at the top of Overview, lists what keeps the facility\'s story from tying: entries not posted, par that differs from the par on file and its likely cause, a missing payment frequency or currency, an open-ended contract, a coupon on file that differs from the contract in force. Each links to the tab that shows it.',
           'Lifecycle draws the par we hold and every contract from the first lot to maturity, with today marked. Value and income takes cost to GAV step by step beside the income and cash. Returns, terms and what lies ahead, and Holders and key activity follow. Choose a holder to open its position.',
@@ -1511,11 +1552,164 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Run the books and lock days',
         steps: [
-          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Where the year stands draws the year with the day locked through and a suggested lock.',
+          'Choose the book in the tree, then the Close tab. The tiles say where the book stands; Month-end close draws the year with the day locked through and a suggested lock, and lists each ended month.',
           'Choose Run the books to bring the ledger up to date with the cash flows on file. The page updates when the run finishes.',
           'Read Before you lock: each check says whether it passes. When the open days are right, enter a day in Lock through (the suggested lock is filled in when nothing blocks) and choose Lock days. Locked days are posted and never change.',
           'A change that reaches a locked day later is booked on the first open day as a prior-day adjustment naming the day it corrects.',
-          'After a run, the note under Where the year stands says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+          'After a run, the note under Month-end close says how much it moved the P&L of days the run before had already booked, and What the last run restated lists the events recorded since that run and dated before it (a backdated paydown, a corrected payment) and each day it moved, before and after.',
+        ],
+      },
+      {
+        title: 'Close a month, send it back or reopen it',
+        steps: [
+          'Choose the book in the tree, then the Close tab. Month-end close lists each ended month, newest first, with its Status (Open, In review, Closed or Reopened), whether its Days are locked, who it was Submitted by and Closed by, and the Net assets at close.',
+          'Months close in order. Run the books and clear any blocking flag first; the Step column says what a month is waiting on.',
+          'Choose Close month to lock the month\'s days, if they are not locked yet, and certify the book for the month end under your name. Choose Submit for review instead to hand the month to a second person.',
+          'A book that holds other entities waits for them: Submit for review and Close month are refused while an entity it holds is not locked through the month end or its pickup is not booked. Fund, Close order shows what is left. To go ahead anyway, say why in Note for the step.',
+          'With maker-checker on (the switch on Workflows), Submit for review comes first and the person who submitted the month cannot close it. The reviewer chooses Close month, or enters a reason in Note for the step and chooses Send back.',
+          'To change a closed month, enter the reason in Note for the step and choose Reopen on the latest closed month. Its days stay locked, so book the correction, choose Run the books (it lands as a prior-day adjustment), then close the month again. The Status shows the new version.',
+          'Right-click Closed by for the time the close was certified. Set Known in the top bar to that time to read the books as they were closed.',
+        ],
+      },
+      {
+        title: 'Read and download a fund\'s statements',
+        steps: [
+          'Choose the book in the tree, the Basis and the From day, then the Statements tab. The period runs through the As Of date in the top bar.',
+          'Choose Statement of assets and liabilities, Statement of operations, Statement of changes in net assets or Schedule of investments. The Period tile says whether the period is Closed, Locked, not closed or Open.',
+          'Choose Download CSV for the statement shown, or Download all four. Each file carries the fund, the statement, the period, the basis and whether the period is closed, with amounts as plain numbers.',
+          'Choose Download Excel pack for one workbook with a sheet per statement and amounts as numbers. Choose Print or save as PDF for the four statements a page each; pick Save as PDF in the print dialog.',
+          'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
+          'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
+        ],
+      },
+      {
+        title: 'Read the fund\'s full NAV statement',
+        steps: [
+          'Choose the book in the tree, then the Statements tab and NAV statement.',
+          'It is the NAV statement from the Reconciliation page: the statement of assets and liabilities, operations, changes in net assets and cash flows, each line with Fund admin, Internal, Variance, Prior, Change and %. It carries management fees, fund expenses and investor capital.',
+          'The period is the fund\'s close period that the As Of date falls in, from its close calendar; From does not change it. Lines marked Source variance or Unexplained drift are counted in Lines to look at.',
+          'Right-click a figure for its sources, or a variance, change or % for how it is worked out. Choose Download CSV for the whole statement, or Open in Reconciliation to work its breaks.',
+        ],
+      },
+      {
+        title: 'See what changed a closed month',
+        steps: [
+          'Choose the book in the tree, then the Ledger tab and Prior-period adjustments.',
+          'Closed months restated lists each month corrected after the fact: its P&L as closed, what was Adjusted after close, and its P&L as known now. Adjusted before close was already in the closed figure.',
+          'Schedule lists the adjustments by Month corrected and the month they were Booked in, and says whether each was Recorded after the close. Entries lists each adjustment with the day it was booked on and the day it corrects.',
+          'The whole history of the book is read here, not only the period above the tabs. To read the full books as they were closed, right-click Closed by on the Close tab for the time, and set Known in the top bar to it.',
+        ],
+      },
+      {
+        title: 'Build a NAV from the administrator\'s ledger',
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Fund book. On a fund with no Fund tab yet, choose Set up the fund\'s books on the Close tab.',
+          'Under Who keeps the fund\'s books, choose a Setting: Investment book only, Administrator-fed fund book or Full fund book, or set each part (Cash and financing, Capital, Fees and expenses, Allocation to owners, Carry) to Kept here, The administrator or Off. Set From and choose Save setting. Investments are always kept here.',
+          'Under Administrator\'s ledger, choose the administrator\'s general ledger detail as a CSV file: a date, an account, Debit and Credit (or one Amount) and a journal reference. The file is checked and nothing is written yet.',
+          'Where the administrator sends only a trial balance, set The file is to A trial balance, give Trial balance as of, and choose the file: an account and a Balance, or Debit and Credit, adding to zero. It is loaded as one journal of each account\'s movement since what was loaded, so load trial balances in date order.',
+          'Each administrator account with no mapping is listed. Choose Our account for it and choose Map; the mapping is kept for every fund. When nothing is unmapped and no problem is listed, choose Load journals, then Run the books on the Close tab.',
+          'Lines on accounts the administrator keeps post to our books as written. Lines on accounts kept here do not post: our own events book them, and the journal shows them as Kept beside ours.',
+          'NAV proof reads Investment book plus Fund accounts plus Left in clearing as Our NAV, against the Administrator\'s NAV. Where the difference sits lists each account kept here that the administrator has at another balance; they add up to the Difference. Right-click any figure for how it is worked out.',
+          'Loading the same file again writes nothing. A corrected file changes only the journals that differ, and keeps the versions before.',
+        ],
+      },
+      {
+        title: 'See the fund structure and book an equity pickup',
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Structure. Set From and As Of to the period, usually a month.',
+          'Entities this fund holds lists each entity held with its Method, Share held, Its net assets, what is Carried here and the period\'s Pickup. Ownership draws every entity joined to the fund, each holder above what it holds, with the share on each line; choose an entity to open its own Structure.',
+          'Under Add or change a holding, choose the Entity held, a Method (Fair value, Equity pickup, Pass-through or Cost), the Share held (%) and From, then Save holding. A feeder holds its master; a fund holds a blocker or holding company. A holding that would make a loop is refused.',
+          'Choose an entity\'s name to see What the pickup books: each line with its debit or credit. Equity pickup books the share of the net result as one line; Pass-through books the share of each class of income and expense on its own account; Fair value books the change in the share of net assets.',
+          'Lock the entity held through the period\'s end first (its Close tab). Then choose Book pickup, and Run the books on this fund\'s Close tab. Book again after a change replaces the period\'s pickup with a new version.',
+          'End holding closes a holding from today. What was booked stays booked.',
+        ],
+      },
+      {
+        title: 'Find a fund in the tree by strategy and family',
+        steps: [
+          'Under Funds, the tree lists each strategy with its funds. A fund with no strategy on its record is under No strategy set; with no strategy set on any fund, the funds are one list.',
+          'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy. Point at a fund\'s name to see how it is joined and how far it is locked.',
+          'Each fund is one line: its name, and a lock when its books are locked through the As Of date in the top bar. Right-click the lock to see the day it is locked through.',
+          'All funds lists the funds in the same order: each strategy as a band, and the feeders, blockers and vehicles indented under their fund with the share held beside the name.',
+          'Choose a fund to open its books. Under its name, Held by and Holds list the funds and vehicles joined to it with the share; choose See the structure to open the Fund tab at Structure. Holdings are recorded there.',
+        ],
+      },
+      {
+        title: 'See a fund and the entities it controls as one set of figures',
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Consolidated. Set the period above the tabs.',
+          'Entity added in lists the fund and each entity it controls: one a member holds more than half of, whose books are kept here. Held and left out lists the rest with the reason.',
+          'Assets and liabilities and Result show each account with a column for each entity, Eliminations and Consolidated. Right-click a figure to see what was taken out and why.',
+          'Belonging to outside owners is the part of each entity the fund does not own. The badge says whether the fund\'s owners\' part agrees to the fund\'s own net assets.',
+          'Choose Download CSV for the figures as a file. Nothing here is booked: each entity keeps its own books.',
+        ],
+      },
+      {
+        title: 'Feed a general ledger kept elsewhere',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and GL feed. Under The other ledger, give its Code and Name, choose what A batch holds (Every journal line, or Summed by account and day) and choose Save ledger.',
+          'Give This book\'s entity code there and choose Set entity code. To check mappings against their accounts, load Their chart of accounts (CSV): a file with a column named Account or Code and, if you have it, one named Name.',
+          'Waiting and mappings lists each of our accounts with locked journal lines not yet in a batch. Where Account in the ledger reads Not mapped, type their account and choose Map. To change a mapping from a day on, use Our account, Their account, From and Set mapping: earlier days keep the old mapping.',
+          'Lock the book through the day you want to send (its Close tab). When nothing stands in the way, choose Build the batch through that day. A batch carries locked days only, balances to zero and is never changed afterwards.',
+          'Under Batches, choose Download CSV and load the file in the other ledger. Then choose Mark sent, and Mark acknowledged when it is in. If it was refused, give the Reason and choose Reject: its days wait again for the next batch.',
+        ],
+      },
+      {
+        title: 'Close a fund with feeders, a master or blockers in the right order',
+        steps: [
+          'Choose any fund of the structure in the tree, then the Fund tab and Close order. Set As Of to the period\'s end.',
+          'Close order lists every entity joined to the fund by holdings, the entities held first. Standing says Locked, Ready to lock, Waiting or Not kept here, and Waiting on says what must happen first.',
+          'Start with the entities after Lock next. Choose an entity\'s name to open its Close tab, and lock it through the period\'s end.',
+          'When Waiting on says Book the pickup, choose Book the pickups that are ready: it books every pickup whose entity held is locked, across the structure, and says which were booked and which were refused. Run each holder\'s books on its Close tab, then lock it.',
+          'Work up the list until the badge reads Every entity is locked. A holding at cost needs no pickup, and an entity whose books are not kept here holds nothing up.',
+        ],
+      },
+      {
+        title: "Keep each owner's capital account and share a period's result",
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Capital accounts. Set From and As Of to the period, usually a month.',
+          'Capital accounts lists each owner from Opening through Contributions, Distributions, Net income and gains, Management fee and Carried interest to Closing, with its Share of the fund. The badge says whether the accounts agree to the ledger\'s net assets.',
+          'Choose an owner\'s name to open its Statement: the period beside Since inception, and the period by class of income. Download CSV saves it.',
+          'Lock the book through the period\'s end first (its Close tab). Then, under Keep the period\'s allocation, choose Keep the allocation. It fixes each owner\'s share of the result for the days since the last period kept; it books nothing.',
+          'Periods kept lists each one. To redo the newest, give a Reason for taking back and choose Take back, then keep it again. Earlier periods can be taken back only after the later ones.',
+        ],
+      },
+      {
+        title: 'Accrue the management fee and carried interest',
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Fees and carry. Set From and As Of to the period, usually a month.',
+          'Management fee lists each owner with its Rate a year and its Fee for the period. An owner whose class has no fee, such as the general partner, bears none. Choose Book the fee to book the period\'s expense and payable.',
+          'Under Carry terms, give Carry (%), Preferred return (% a year), whether it accrues Compounded or Simple, and Catch-up (%), then Save terms. 100 is a full catch-up; 0 is none.',
+          'Carried interest runs the net assets of the owners who pay carry through the tiers as if paid out today: return of capital, preferred return, catch-up and the split. Carry earned on a liquidation today is what the carry receiver would get. Choose Book the carry to book the change since the last period; it is negative when carry has fallen.',
+          'Accruals book only where fees and carry are kept here, set under Fund book. Where the administrator keeps them, the figures are a check against the administrator\'s. Accruals booked lists each one; booking a period again replaces it.',
+        ],
+      },
+      {
+        title: "Keep a fund's owners: classes, commitments, calls and distributions",
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Capital. Set From and As Of to the period.',
+          'Under Record a class, an owner or a capital event, set Record to Class and give a Code, a Name, the Management fee (% a year), what the Fee is charged on and Carry, then Record. Leave the fee empty for a class that pays none, such as the general partner\'s own commitment.',
+          'Set Record to Owner and give a Code, a Name, a Kind (Investor, Feeder fund, General partner, Affiliate or Other) and a Class. For a side letter, set Side letter fee to Its own rate and give Own fee (% a year).',
+          'Set Record to Commitment, choose the Owner and give the Change in commitment and the Day.',
+          'Set Record to Capital call and give the Total amount, the Purpose, whether it is Inside commitment or Outside commitment, and the Due day. It is shared among the owners by commitment, to the cent. Distribution works the same way, with its Character and whether it is Recallable.',
+          'Set Record to Call received or Distribution paid when the cash moves: one Owner and an Amount, or every owner for all that is owed or payable.',
+          'For a close after the first, record the new Owner, then set Record to Investor close. Choose the Owner, give the Commitment added and choose Add to the close, for each owner in it. Give the Equalisation rate (% a year), where the Interest goes to (The earlier owners or The fund) and whether to call the Management fee catch-up. What the close books shows each owner\'s Called before and Called after, what it Pays in or is Paid back, and the interest. Book the close records it as capital events, all or none.',
+          'Transfer between owners moves the Part moved (%) of one owner\'s interest to another: commitment, calls and distributions all move.',
+          'Owners shows each owner\'s Commitment, Called, Unfunded, Receivable, Distributed, Payable and Net contributed, with its management fee and its share of the result for the period, and whether the owners\' records agree to the ledger. To take an event back, give a Reason beside it under Capital events and choose Cancel event.',
+          'Capital events book the ledger only where capital is kept here. Set that under Fund book; where the administrator keeps capital, the events are the owners\' record and the ledger comes from the administrator\'s entries.',
+          'Capital events lists every event. On a call or a distribution, under Notices, choose Print for a notice a page per owner (save it as a PDF from the print dialog) or CSV for one row per owner. Each notice gives the owner\'s amount, its share of the total, and its unfunded commitment before and after.',
+          'To load the administrator\'s capital activity instead of typing it, set Record to Capital activity file and choose the File (CSV): each row has a Date, an Investor (the owner\'s code or name), a Type and an Amount. What the file records lists the events it makes, and any problem is shown under it. Choose Record the file. Recording the same file again replaces its events, it does not add them twice.',
+          'For a class whose owners hold units, set Ownership measured by to Units when you record the Class. Then set Record to Subscription for units or Redemption of units, choose the Owner, and give the Amount and the Price a unit: the units are the amount divided by the price. Capital accounts shows each unit class\'s units, net assets and value of a unit.',
+        ],
+      },
+      {
+        title: 'Book a journal by hand, approve it or void it',
+        steps: [
+          'Choose the book in the tree, then the Ledger tab and Manual journals.',
+          'Under New journal, set the Date and a Description, choose an Account on each line and enter a Debit or a Credit. Add a line adds one. Headings and control accounts are not offered: only the subledger posts to a control account.',
+          'Difference must read zero. Choose Book journal. With maker-checker off the next run posts it as written; with it on, the journal shows Waiting for approval and is in no balance until a second person chooses Approve. The person who entered it cannot approve it.',
+          'To take a journal out, enter a Reason and choose Reject (a waiting journal) or Void (a booked one, or your own waiting one). A voided journal stays in the list with who voided it and why.',
+          'A journal dated on a locked day is booked in the first open day as a prior-day adjustment that names its day, and is listed under Prior-period adjustments.',
         ],
       },
       {
@@ -1548,9 +1742,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'See what needs doing before a workflow',
         steps: [
           'Choose Workflows in the tree. It opens on the Inbox tab.',
-          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Review accruals, Fix terms or Close.',
+          'Needs attention lists each Awaiting your approval, Sent back, Roll due, Interest short, Interest unpaid, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Write off or reserve, Consider non-accrual, Review accruals, Fix terms or Close.',
+          'Interest short or unpaid counts the positions with a payment due that came in short or not at all, and what is still owed.',
           'Drafts counts your own drafts; Awaiting approval counts bookings waiting for a second person, and says how many are yours to approve.',
-          'Start a workflow has a card for Global paydown, Contract roll, Cross transfer and Restructuring. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
+          'Start a workflow has a card for New loan, Global paydown, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
         ],
       },
       {
@@ -1562,6 +1757,24 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Under Fees and since funding choose Add a fee for an origination, closing or arrangement fee, and Add a paydown for principal repaid off schedule since funding. Leave Book past interest and PIK ticked to book each period already paid at what the books accrue: cash interest received on its pay date, PIK added to principal at its end.',
           'Choose Check. What it books lists the purchase, fees, interest, PIK and paydowns in date order, Interest contracts the contracts it writes, and the rail What this will book: Funded, OID, Fees received, Interest received, PIK capitalized, Paid down and Face today.',
           'Choose Book (or Request approval with maker-checker on). The fund\'s books run from the funding day. The loan appears under the fund, and under Facilities in the tree.',
+        ],
+      },
+      {
+        title: 'Write off or reserve interest that came in short or late',
+        steps: [
+          'Choose Workflows in the tree. On the Inbox, an Interest short or Interest unpaid row shows the payment and what is still owed; choose Write off or reserve. Or choose the Write off interest tab.',
+          'Under Interest to write off or reserve choose the Fund, the Position and the day it is Booked on. What the position carries shows its interest receivable and reserve on each basis. Under Payments short or unpaid choose Use on a row to fill in the position and amount.',
+          'Choose the Action: Write off (it will not be collected), Reserve (it may not be) or Release reserve (it was collected after all). Give the Amount and a Reason.',
+          'Choose Check, then Book (or Request approval with maker-checker on). A cash basis books nothing. On the position\'s Activity, the payment reads Written off.',
+        ],
+      },
+      {
+        title: 'Put a position on non-accrual, or take it off',
+        steps: [
+          'Choose Workflows in the tree, then the Non-accrual tab, or choose Consider non-accrual on an Inbox row for a payment unpaid 90 days or more.',
+          'Choose the Fund, the Position and the day it applies From. Choose the Action: Put on non-accrual or Take off non-accrual, and give a Reason.',
+          'Choose Check. Put on shows the unpaid accrued interest it reverses on each basis. Choose Book. From that day the books stop accruing and amortizing, and interest received is taken straight to income.',
+          'Take off non-accrual starts accrual again from the day you give. What was reversed is not put back; it is income when it is paid.',
         ],
       },
       {
@@ -1641,7 +1854,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose Ledger, then Tax lots, on a book or on a position. Relief and amortization in force names the methods each sale and paydown use.',
           'Each lot shows how long it has been held and its term, its face, cost, amortization, amortized cost, yield and maturity.',
-          'Choose a lot, in the table or under its position in the tree, to open it. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
+          'Choose a lot in the Tax lots table to open it; the tree stops at positions and does not list lots. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
         ],
       },
       {
@@ -1740,7 +1953,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Change what is accounted for',
         steps: [
           'Open the book and choose the Close tab. Coverage is the last section.',
-          'Under the coverage table, choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
+          'Under the coverage table choose Change coverage. In the dialog choose the Basis, Coverage and Accounting starts, and choose Save coverage.',
           'Once a day is locked the start day cannot move; the coverage can still change.',
         ],
       },

@@ -18,6 +18,7 @@ import { DealView, PortfolioTab, type DealLayout } from './components/PortfolioT
 import { FundsTab, VehicleView, type FundsFilter } from './components/FundsTab';
 import { InvestorsTab } from './components/InvestorsTab';
 import { ExploreTab } from './components/ExploreTab';
+import { emptyPick } from './lib/pick-tree';
 import { DEFAULT_SPEC, isDefaultSpec, queryKey, specRequest, STANDARD_PERIODS, type AdhocSpec } from './lib/adhoc';
 
 const PERIOD_SHORT: Record<string, string> = { ITD: 'Inception', LTM: 'LTM', YTD: 'YTD', QTD: 'QTD' };
@@ -105,7 +106,7 @@ function Performance() {
   // Figures follow the view: a changed selection is measured shortly after the last change.
   useEffect(() => {
     if (queryKey(spec) === queryKey(applied)) { if (spec !== applied) setApplied(spec); return; }
-    const timer = setTimeout(() => { if (spec.periods.length + spec.custom.length > 0) void measure(spec); }, 500);
+    const timer = setTimeout(() => { if (spec.periods.length + spec.custom.length > 0 && !emptyPick(spec)) void measure(spec); }, 500);
     return () => clearTimeout(timer);
   }, [spec]);
   // A new As Of or Knowledge date measures the applied selection again.
@@ -172,24 +173,26 @@ function Performance() {
   return (
     <div className="view-fade da performance">
       <style>{PERF_CSS}</style>
-      <header className="page-header x-head">
-        <div className="page-title-block">
-          <span className="page-title">Performance</span>{' '}
-          <span className="page-meta">· {title}{book ? ` · gross as of ${fmtDay(window?.endDate ?? book.asOfDate)}` : ''}{statementEnd ? ` · net from LP statements to ${fmtDay(statementEnd)}` : ''}</span>
-        </div>
-        {tab !== 'explore' && (
-          <div className="acct-presets" role="group" aria-label="Period">
-            {STANDARD_PERIODS.map((p) => (
-              <button key={p.key} type="button" className={(window?.key ?? 'ITD') === p.key ? 'is-on' : undefined} aria-pressed={(window?.key ?? 'ITD') === p.key} title={p.label} onClick={() => setPeriodParam(p.key === 'ITD' ? null : p.key)}>{PERIOD_SHORT[p.key]}</button>
-            ))}
+      <div className="da-stick">
+        <header className="page-header x-head">
+          <div className="page-title-block">
+            <span className="page-title">Performance</span>{' '}
+            <span className="page-meta">· {title}{book ? ` · gross as of ${fmtDay(window?.endDate ?? book.asOfDate)}` : ''}{statementEnd ? ` · net from LP statements to ${fmtDay(statementEnd)}` : ''}</span>
           </div>
-        )}
-        {loading && book && <span className="x-refreshing" role="status"><Spinner />Measuring again{host.asOfDate ? ` as of ${fmtDay(host.asOfDate)}` : ''}…</span>}
-      </header>
-      <div className="da-tabs x-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button key={t} type="button" className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => openTab(t)}>{TAB_INFO[t].label}</button>
-        ))}
+          {tab !== 'explore' && (
+            <div className="acct-presets" role="group" aria-label="Period">
+              {STANDARD_PERIODS.map((p) => (
+                <button key={p.key} type="button" className={(window?.key ?? 'ITD') === p.key ? 'is-on' : undefined} aria-pressed={(window?.key ?? 'ITD') === p.key} title={p.label} onClick={() => setPeriodParam(p.key === 'ITD' ? null : p.key)}>{PERIOD_SHORT[p.key]}</button>
+              ))}
+            </div>
+          )}
+          {loading && book && <span className="x-refreshing" role="status"><Spinner />Measuring again{host.asOfDate ? ` as of ${fmtDay(host.asOfDate)}` : ''}…</span>}
+        </header>
+        <div className="da-tabs x-tabs" role="tablist">
+          {TABS.map((t) => (
+            <button key={t} type="button" className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => openTab(t)}>{TAB_INFO[t].label}</button>
+          ))}
+        </div>
       </div>
       <BusyBar on={loading || adhocLoading} />
       {body}

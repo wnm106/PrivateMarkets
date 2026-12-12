@@ -10,7 +10,7 @@ import {
 } from '../lib/enterprise-sso';
 import { requireUuid } from '../lib/input-guards';
 import { ok } from '../lib/db-result';
-import { clientToResume, type SupportSessionRow } from '../lib/resume-client';
+import { membershipFields } from '../lib/client-memberships';
 
 // Always the caller's JWT. The service role bypasses row level security, so
 // tenancy reads and writes go through `supabase` and Postgres policies.
@@ -92,21 +92,12 @@ export const tenancyResolvers = {
         throw new Error('Not authenticated');
       }
 
-      const [{ data: profile }, { data: clientUsers }, { data: impersonation }, { data: roleRows }] = await Promise.all([
+      const [{ data: profile }, { data: clientUsers }, { data: membershipRows }, { data: roleRows }] = await Promise.all([
         tn(context).from('profiles').select('*').eq('id', context.user.id).maybeSingle(),
         tn(context).from('client_users').select('client:clients(*)').eq('user_id', context.user.id).eq('is_active', true),
-        tn(context)
-          .from('impersonation_sessions')
-          .select('*, client:clients(client_name)')
-          .eq('admin_user_id', context.user.id)
-          .is('ended_at', null)
-          // A support session runs out on its own. The database stops scoping reads to the
-          // client at that moment (tenancy.active_impersonation_client_id), so the banner must
-          // stop saying it is viewing as that client at the same moment.
-          .gt('expires_at', new Date().toISOString())
-          .order('started_at', { ascending: false })
-          .limit(1)
-          .maybeSingle(),
+        // Every client the person has an account in, and which one this sign-in is in.
+        // Row security on client_users shows only the client in force, so this reads its own function.
+        context.supabase.rpc('my_clients'),
         tn(context)
           .from('user_roles')
           .select('role:roles(role_permissions(permission:permissions(permission_code)))')
@@ -127,15 +118,7 @@ export const tenancyResolvers = {
         canAccessAdmin: access.canAccessAdmin,
         canManageEntityAccess: access.canManageEntityAccess,
         clients: (clientUsers || []).map((row: any) => mapClient(row.client, modules.get(row.client?.id) ?? [])).filter(Boolean),
-        impersonating: impersonation
-          ? {
-              id: impersonation.id,
-              clientId: impersonation.client_id,
-              clientName: impersonation.client?.client_name ?? null,
-              reason: impersonation.reason,
-              startedAt: impersonation.started_at,
-            }
-          : null,
+        ...membershipFields(membershipRows),
       };
     },
 
@@ -538,61 +521,23 @@ export const tenancyResolvers = {
       }
     },
 
-    startImpersonation: async (_: any, args: { clientId: string; reason?: string }, context: Context) => {
-      try {
-        // Public wrapper, called with the caller's JWT. The service-role client
-        // and a tenancy-schema switch both clear auth.uid(), so the session
-        // never starts and entity lists stay unscoped.
-        const { error } = await context.supabase.rpc('start_impersonation', { p_client_id: args.clientId, p_reason: args.reason ?? null });
-        if (error) throw error;
-        return { success: true, errors: [] };
-      } catch (error: any) {
-        return { success: false, errors: [{ field: 'general', message: error.message, code: 'IMPERSONATION_FAILED' }] };
-      }
-    },
-
     /**
-     * Called once per sign-in. Puts platform staff back in the client whose
-     * support session ran out, as a new session with its own audit row.
-     * Does nothing for anyone else, or when there is nothing to go back to.
+     * Enter one of the person's own clients. The database rebinds this sign-in to
+     * it (tenancy.enter_client) and refuses a client they have no account in, or
+     * whose second-factor rule the sign-in does not meet. The browser then opens
+     * the client's home as a fresh sign-in.
      */
-    resumeLastClient: async (_: any, __: any, context: Context) => {
-      const nothing = { success: true, resumed: false, clientId: null, errors: [] };
+    enterClient: async (_: any, args: { clientId: string }, context: Context) => {
       try {
         if (!context.user) {
-          return { ...nothing, success: false, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
+          return { success: false, clientId: null, errors: [{ field: 'general', message: 'Not authenticated', code: 'UNAUTHENTICATED' }] };
         }
-        // False until the session has passed its second factor, so nothing resumes before then.
-        const { data: staff, error: staffError } = await tn(context).rpc('is_tenant_admin');
-        if (staffError) throw staffError;
-        if (!staff) return nothing;
-
-        const { data: sessions, error: sessionsError } = await tn(context)
-          .from('impersonation_sessions')
-          .select('client_id, started_at, ended_at, expires_at')
-          .eq('admin_user_id', context.user.id)
-          .order('started_at', { ascending: false })
-          .limit(1);
-        if (sessionsError) throw sessionsError;
-
-        const clientId = clientToResume((sessions || []) as SupportSessionRow[], new Date());
-        if (!clientId) return nothing;
-
-        const { error } = await context.supabase.rpc('start_impersonation', { p_client_id: clientId, p_reason: 'Resumed at sign-in' });
+        // Public wrapper, called with the caller's JWT, so the sign-in's session id reaches the database.
+        const { data, error } = await context.supabase.rpc('enter_client', { p_client_id: args.clientId });
         if (error) throw error;
-        return { success: true, resumed: true, clientId, errors: [] };
+        return { success: true, clientId: data ?? args.clientId, errors: [] };
       } catch (error: any) {
-        return { ...nothing, success: false, errors: [{ field: 'general', message: error.message, code: 'RESUME_FAILED' }] };
-      }
-    },
-
-    stopImpersonation: async (_: any, __: any, context: Context) => {
-      try {
-        const { error } = await context.supabase.rpc('stop_impersonation', {});
-        if (error) throw error;
-        return { success: true, errors: [] };
-      } catch (error: any) {
-        return { success: false, errors: [{ field: 'general', message: error.message, code: 'STOP_FAILED' }] };
+        return { success: false, clientId: null, errors: [{ field: 'general', message: error.message, code: 'ENTER_CLIENT_FAILED' }] };
       }
     },
 
@@ -641,7 +586,8 @@ export const tenancyResolvers = {
           canAccessAdmin: access.canAccessAdmin,
           canManageEntityAccess: access.canManageEntityAccess,
           clients: [],
-          impersonating: null,
+          memberships: [],
+          workingClient: null,
         };
         return { success: true, profile: meResult, errors: [] };
       } catch (error: any) {

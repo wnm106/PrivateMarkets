@@ -141,9 +141,53 @@ describe('flags', () => {
       quarter('2026-09-30', { incentiveFee: 30 * M, nonAccrualCost: 160 * M }),
     ], terms);
     const cap = capitalStructure([{ id: 'n', name: 'Notes due 2027', domain: 'BDC_FINANCING', type: 'UNSECURED_NOTE', secured: false, inAssetCoverage: true, holder: null, commitment: null, outstanding: 400 * M, borrowingBase: null, rateType: 'FIXED', couponPct: 3.875, benchmark: null, spreadBps: null, issued: null, maturity: '2027-01-15', rating: null }], qs[1], terms, '2026-09-30');
-    const flags = bdcFlags(qs, cap, taxYears(qs, terms), regulatoryTests(qs[1], cap));
+    const flags = bdcFlags(qs, cap, taxYears(qs, terms), regulatoryTests([], [], qs));
     expect(flags[0].severity).toBe('HIGH');
     expect(flags.map((f) => f.key)).toEqual(expect.arrayContaining(['coverage', 'maturity', 'nonAccrual', 'fee-incentive fee']));
+  });
+});
+
+describe('RIC and BDC tests', () => {
+  const qs = deriveQuarters([quarter('2026-06-30'), quarter('2026-09-30')], terms);
+  const rule = (id: string, key: string, order: number, direction: 'MIN' | 'MAX', clientId: string | null = null) => ({
+    id, code: id.toUpperCase(), name: `Rule ${id}`, description: `About ${id}`, clientId, direction,
+    metadata: { bdc_test: key, bdc_order: order, statute: 'Statute' },
+  });
+  const result = (ruleId: string, asOfDate: string, computed: number | null, hard: number, soft: number, status: string, direction = 'MIN') => ({
+    id: `res-${ruleId}`, ruleId, asOfDate, evaluatedAt: '2026-12-11T10:00:00Z', computed, soft, hard, direction, status,
+    terms: [{ side: 'numerator', label: 'Reported', value: computed, sign: 1 }],
+  });
+
+  it('shows each rule\'s stored result in rule order, with the engine\'s status', () => {
+    const tests = regulatoryTests(
+      [rule('b', 'largestIssuer', 5, 'MAX'), rule('a', 'qualifyingAssets', 2, 'MIN'), { ...rule('x', '', 9, 'MIN'), metadata: {} }],
+      [result('a', '2026-09-30', 72, 70, 75, 'SOFT_BREACH'), result('b', '2026-12-11', 26, 25, 20, 'HARD_BREACH', 'MAX')],
+      qs,
+    );
+    expect(tests.map((t) => t.key)).toEqual(['qualifyingAssets', 'largestIssuer']);
+    expect(tests[0]).toMatchObject({ value: 72, limit: 70, warning: 75, cushion: 2, status: 'NEAR', quarterLabel: qs[1].label, behind: false, note: null });
+    expect(tests[1]).toMatchObject({ direction: 'MAX', cushion: -1, status: 'FAIL' });
+    expect(tests[0].terms).toEqual([{ side: 'numerator', label: 'Reported', value: 72, sign: 1, attributeCode: null }]);
+    expect(tests[0].quarterId).toBe(qs[1].id);
+  });
+
+  it('says when a result read an earlier quarter, and when there is none', () => {
+    const tests = regulatoryTests([rule('a', 'qualifyingAssets', 1, 'MIN'), rule('c', 'goodIncome', 2, 'MIN')], [result('a', '2026-07-15', 80, 70, 75, 'PASS')], qs);
+    expect(tests[0]).toMatchObject({ quarterLabel: qs[0].label, behind: true, status: 'PASS' });
+    expect(tests[1]).toMatchObject({ resultId: null, value: null, status: 'NO_DATA' });
+    expect(tests[1].note).toMatch(/Not scored/);
+  });
+
+  it('prefers a client\'s own copy of a test to the shared rule', () => {
+    const tests = regulatoryTests([rule('shared', 'goodIncome', 1, 'MIN'), rule('own', 'goodIncome', 1, 'MIN', 'client-1')], [], qs);
+    expect(tests.map((t) => t.ruleId)).toEqual(['own']);
+  });
+
+  it('flags a test inside its warning level', () => {
+    const cap = capitalStructure([], qs[1], terms, '2026-09-30');
+    const tests = regulatoryTests([rule('a', 'qualifyingAssets', 1, 'MIN')], [result('a', '2026-09-30', 72, 70, 75, 'SOFT_BREACH')], qs);
+    const flags = bdcFlags(qs, cap, taxYears(qs, terms), tests);
+    expect(flags.find((f) => f.key === 'test-qualifyingAssets')?.severity).toBe('MEDIUM');
   });
 });
 

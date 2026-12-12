@@ -119,29 +119,31 @@ function Operations() {
       <div className="x-layout">
         <ScopeTree root={tree} selected={scopeKey(scope)} onSelect={select} />
         <div className="x-panel">
-          <header className="x-scopehead">
-            <div>
-              <span className="da-chip">{scope.kind === 'firm' ? 'Firm' : scope.kind === 'fund' ? 'Fund' : scope.kind === 'account' ? 'Bank account' : label(facility?.type ?? null)}</span>
-              <h2>{scope.kind === 'firm' ? 'All funds' : scope.kind === 'fund' ? <a href={host.href(recordHref('FUND', scope.id))}>{ctx.scopeLabel(scope)}</a> : <a href={host.href(recordHref(scope.kind === 'account' ? 'BANK_ACCOUNT' : 'CREDIT_FACILITY', scope.id))}>{ctx.scopeLabel(scope)}</a>}</h2>
-              {fv && <p>{fv.borrower}{fv.parent ? ` · under ${fv.parent}` : ''}{facility?.lender ? ` · ${facility.lender}` : ''} · commitment {fmtUsd(facility?.commitment)}</p>}
-              {scope.kind === 'account' && <p>{ctx.fundName(ctx.account.get(scope.id)?.fundId)}</p>}
+          <div className="da-stick">
+            <header className="x-scopehead">
+              <div>
+                <span className="da-chip">{scope.kind === 'firm' ? 'Firm' : scope.kind === 'fund' ? 'Fund' : scope.kind === 'account' ? 'Bank account' : label(facility?.type ?? null)}</span>
+                <h2>{scope.kind === 'firm' ? 'All funds' : scope.kind === 'fund' ? <a href={host.href(recordHref('FUND', scope.id))}>{ctx.scopeLabel(scope)}</a> : <a href={host.href(recordHref(scope.kind === 'account' ? 'BANK_ACCOUNT' : 'CREDIT_FACILITY', scope.id))}>{ctx.scopeLabel(scope)}</a>}</h2>
+                {fv && <p>{fv.borrower}{fv.parent ? ` · under ${fv.parent}` : ''}{facility?.lender ? ` · ${facility.lender}` : ''} · commitment {fmtUsd(facility?.commitment)}</p>}
+                {scope.kind === 'account' && <p>{ctx.fundName(ctx.account.get(scope.id)?.fundId)}</p>}
+              </div>
+              {onFacility && facility && (
+                <button className="btn btn-sm" disabled={scoring} onClick={() => void score(facility.id)} title="Score the facility's rules again at the As Of date">{scoring ? <><Spinner />Scoring…</> : 'Score again'}</button>
+              )}
+            </header>
+            <div className="da-tabs x-tabs" role="tablist">
+              {tabs.map((t) => (
+                <button key={t} role="tab" className={tab === t ? 'on' : ''} aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === tabs[0] ? null : t)}>
+                  {TAB_INFO[t].label}{t === DUE_TAB && due.length > 0 && (
+                    <Derived name="Items due" how={() => ({ title: 'Items due', value: String(due.length), formula: `Everything due for ${ctx.scopeLabel(scope)} at ${fmtDay(ctx.asOf)}, blocking first. Red when any item is blocking.`, rows: due.slice(0, 40).map((d) => ({ label: d.text, sub: TAB_INFO[d.tab as TabKey]?.label ?? d.tab, value: d.tone === 'breach' ? 'Blocking' : 'To watch' })), more: Math.max(0, due.length - 40) })}>
+                      <span className={`x-count${due.some((d) => d.tone === 'breach') ? ' breach' : ''}`} aria-label={`${due.length} items`}>{due.length}</span>
+                    </Derived>
+                  )}
+                </button>
+              ))}
             </div>
-            {onFacility && facility && (
-              <button className="btn btn-sm" disabled={scoring} onClick={() => void score(facility.id)} title="Score the facility's rules again at the As Of date">{scoring ? <><Spinner />Scoring…</> : 'Score again'}</button>
-            )}
-          </header>
-          {scoreError && <div className="x-error" role="alert">Could not score the facility: {scoreError}</div>}
-          <div className="da-tabs x-tabs" role="tablist">
-            {tabs.map((t) => (
-              <button key={t} role="tab" className={tab === t ? 'on' : ''} aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === tabs[0] ? null : t)}>
-                {TAB_INFO[t].label}{t === DUE_TAB && due.length > 0 && (
-                  <Derived name="Items due" how={() => ({ title: 'Items due', value: String(due.length), formula: `Everything due for ${ctx.scopeLabel(scope)} at ${fmtDay(ctx.asOf)}, blocking first. Red when any item is blocking.`, rows: due.slice(0, 40).map((d) => ({ label: d.text, sub: TAB_INFO[d.tab as TabKey]?.label ?? d.tab, value: d.tone === 'breach' ? 'Blocking' : 'To watch' })), more: Math.max(0, due.length - 40) })}>
-                    <span className={`x-count${due.some((d) => d.tone === 'breach') ? ' breach' : ''}`} aria-label={`${due.length} items`}>{due.length}</span>
-                  </Derived>
-                )}
-              </button>
-            ))}
           </div>
+          {scoreError && <div className="x-error" role="alert">Could not score the facility: {scoreError}</div>}
           {error && <div className="x-error" role="alert">Could not refresh: {error}</div>}
           <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined} role="tabpanel">
             {tab === DUE_TAB && <DueTodayTab ctx={ctx} scope={scope} onOpen={openTab} />}

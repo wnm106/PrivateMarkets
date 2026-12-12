@@ -100,6 +100,8 @@ export function layoutWorkbook(book: Workbook, ts: TypeSetter, theme: Theme, foo
 
     for (let r = 1; r <= sheet.rows; r++) {
       const row = byRow.get(r) ?? [];
+      // Rows kept blank for records with more rows are for Excel; the PDF shows this run's rows.
+      if (row.length && row.every((cell) => cell.spare)) continue;
       // Lay the row's cells to find its height first.
       const laid = row.map((cell) => {
         const st = { ...styleOf(cell.style), align: cell.align ?? (typeof cell.v === 'number' || cell.v instanceof Date ? 'right' : 'left') };

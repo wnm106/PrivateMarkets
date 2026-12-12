@@ -34,7 +34,6 @@ interface ClientRow { id: string; clientName: string }
 interface Caller {
   isTenantAdmin: boolean;
   clients: ClientRow[];
-  impersonating?: { clientId: string; clientName?: string | null } | null;
 }
 
 type Mode = 'inherit' | 'record' | 'surface';
@@ -105,7 +104,7 @@ export function RecordSurfaces() {
       const me = result.data?.me;
       if (!me) return;
       setCaller(me);
-      if (me.isTenantAdmin && !me.impersonating) {
+      if (me.isTenantAdmin) {
         const all = await graphqlQuery<{ clients: ClientRow[] }, Record<string, never>>(CLIENTS_QUERY, undefined, 'network-only');
         setClients(all.data?.clients || []);
       }
@@ -114,12 +113,9 @@ export function RecordSurfaces() {
       .then((result) => setExperiences(result.data?.recordExperiences || []));
   }, [load]);
 
-  // Whose settings can be chosen here. Platform staff outside a simulation also set the default.
+  // Whose settings can be chosen here. Platform staff also set the default.
   const scopes = useMemo<Array<{ value: string; label: string }>>(() => {
     if (!caller) return [];
-    if (caller.impersonating) {
-      return [{ value: caller.impersonating.clientId, label: caller.impersonating.clientName || 'This client' }];
-    }
     if (caller.isTenantAdmin) {
       return [{ value: DEFAULT_SCOPE, label: 'All clients (default)' }, ...clients.map((client) => ({ value: client.id, label: client.clientName }))];
     }

@@ -7,6 +7,7 @@
  *   npm run perf -- --apply some.sql  # measure before and after a SQL file (a candidate change)
  *   --allow-locks                     # apply files that lock tables or views (blocks the app until the run ends)
  *   npm run perf -- --only entity_master_page,proforma_snapshot
+ *   npm run perf -- --budgets     # also fail on every page over its load-time budget, not only new ones
  *
  * Reads DATABASE_URL from .env. Everything runs in one transaction that is
  * rolled back, so nothing is written, even with --pending.
@@ -21,6 +22,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { config } from 'dotenv';
 import { Client } from 'pg';
+import { PAGE_BUDGET, PAGES, measurePage, overBudget, type PageMeasure } from './pages';
 import { CASES, currentKnowledge, fixturesStillValid, pickAccountingBook, pickAccountingPosition, pickFixtures, type Fixtures, type PerfCase } from './cases';
 
 const ROOT = join(__dirname, '..', '..');
@@ -52,6 +54,7 @@ const UPDATE = flag('update');
 const PENDING = flag('pending');
 const APPLY = option('apply');
 const ALLOW_LOCKS = flag('allow-locks');
+const STRICT_BUDGETS = flag('budgets');
 /*
  * Statements that lock a table (or view) against the app's reads or writes
  * until the run's transaction ends. Replacing a function does not.
@@ -108,9 +111,21 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
 }
 
 /** Which accounting functions the database has, and whether their setup rows are seeded: checked each run, never saved. */
-async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
+async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasCapital' | 'hasFeesCarry' | 'hasOwnerAllocations' | 'hasCloseOrder' | 'hasConsolidation' | 'hasBookHoldings' | 'hasGlFeed' | 'hasAdminBalances' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch'>> {
   const { rows } = await db.query(`SELECT
       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
+      to_regprocedure('public.accounting_periods(uuid,text,integer)') IS NOT NULL AS periods,
+      to_regprocedure('public.accounting_manual_journals(uuid,integer)') IS NOT NULL AS journals,
+      to_regproc('public.accounting_admin_book') IS NOT NULL AS fundbook,
+      to_regproc('public.accounting_structure') IS NOT NULL AS structure,
+      to_regproc('public.accounting_capital') IS NOT NULL AS capital,
+      to_regproc('public.accounting_fees_and_carry') IS NOT NULL AS feescarry,
+      to_regproc('public.accounting_owner_allocations') IS NOT NULL AS ownerallocations,
+      to_regprocedure('public.accounting_close_order(uuid,text,date)') IS NOT NULL AS closeorder,
+      to_regproc('public.accounting_consolidation') IS NOT NULL AS consolidation,
+      to_regprocedure('public.accounting_book_holdings()') IS NOT NULL AS bookholdings,
+      to_regprocedure('public.accounting_gl_feed(uuid,text)') IS NOT NULL AS glfeed,
+      to_regprocedure('public.accounting_admin_balances(uuid,date,text)') IS NOT NULL AS adminbalances,
       to_regclass('accounting.measures') IS NOT NULL AND COALESCE(to_regprocedure('accounting.write_position_figures(uuid,text,uuid[])'), to_regprocedure('accounting.write_position_figures(uuid,text)')) IS NOT NULL AS figures,
       to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch,
       to_regclass('compliance.dirty_scopes') IS NOT NULL AND to_regprocedure('public.job_run_compliance_watch()') IS NOT NULL AS cwatch`);
@@ -119,6 +134,18 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
   const seeded = async (table: string) => Boolean((await db.query(`SELECT EXISTS (SELECT 1 FROM ${table}) AS ok`)).rows[0]?.ok);
   return {
     hasAccountingTransactions: Boolean(has.transactions),
+    hasAccountingPeriods: Boolean(has.periods),
+    hasManualJournals: Boolean(has.journals),
+    hasFundBook: Boolean(has.fundbook),
+    hasStructure: Boolean(has.structure),
+    hasCapital: Boolean(has.capital),
+    hasFeesCarry: Boolean(has.feescarry),
+    hasOwnerAllocations: Boolean(has.ownerallocations),
+    hasCloseOrder: Boolean(has.closeorder),
+    hasConsolidation: Boolean(has.consolidation),
+    hasBookHoldings: Boolean(has.bookholdings),
+    hasGlFeed: Boolean(has.glfeed),
+    hasAdminBalances: Boolean(has.adminbalances),
     hasPositionFigures: Boolean(has.figures) && (await seeded('accounting.measures')),
     hasAccountingWatch: Boolean(has.watch) && (await seeded('accounting.watch_paths')),
     hasComplianceWatch: Boolean(has.cwatch),
@@ -169,6 +196,46 @@ function verdict(now: Measure, was: Measure | undefined): { failed: boolean; not
 function table(rows: string[][]) {
   const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => row[i].length)));
   for (const row of rows) console.log('  ' + row.map((cell, i) => (i === 0 || i === row.length - 1 ? cell.padEnd(widths[i]) : cell.padStart(widths[i]))).join('  '));
+}
+
+/**
+ * Each page's first view, summed from its cases (pages.ts), against the budget.
+ * A page that goes over its budget fails: over now and within it at the baseline,
+ * or (with --pending or --apply) over after the branch's change and within it before.
+ * A page already over at the baseline is listed, and fails only with --budgets.
+ */
+function pageBudgets(now: Record<string, Measure>, after: Record<string, Measure> | null, was: Record<string, Measure> | undefined): boolean {
+  const pages = PAGES.filter((page) => page.cases.some((name) => now[name] || after?.[name]));
+  if (!pages.length) return false;
+  const fmt = (m: PageMeasure) => `${m.blocks}`;
+  const rows: string[][] = [['page', 'baseline', 'now', ...(after ? ['after'] : []), 'ms', 'budget']];
+  let failed = false;
+  const over: string[] = [];
+  for (const page of pages) {
+    const m = measurePage(page, now);
+    const a = after ? measurePage(page, { ...now, ...after }) : null;
+    const b = was ? measurePage(page, was) : null;
+    const shown = a ?? m;
+    const out = overBudget(shown);
+    let note = out.blocks ? `OVER (${Math.round(shown.blocks / 1000)}k blocks)` : out.ms ? `over on time only (${shown.ms} ms)` : 'within';
+    if (out.blocks) {
+      const before = a ? m : b;
+      const newly = !before || before.missing.length > 0 ? false : !overBudget(before).blocks;
+      if (newly) {
+        failed = true;
+        note += a ? ': the change takes it over' : ': newly over';
+      } else if (STRICT_BUDGETS) {
+        failed = true;
+      }
+      over.push(page.label);
+    }
+    if (shown.missing.length) note += `; not measured: ${shown.missing.join(', ')}`;
+    rows.push([`${page.label} (${page.path})`, b ? fmt(b) : '-', fmt(m), ...(a ? [fmt(a)] : []), String(shown.ms), note]);
+  }
+  console.log(`\nPage budgets: the first view's calls together, at most ${PAGE_BUDGET.blocks} blocks and ${PAGE_BUDGET.ms} ms (scripts/perf/pages.ts).`);
+  table(rows);
+  if (over.length) console.log(`  ${over.length} page(s) over budget: ${over.join(', ')}.${STRICT_BUDGETS ? '' : ' Already over at the baseline, so not failed; --budgets fails them.'}`);
+  return failed;
 }
 
 async function main() {
@@ -268,6 +335,8 @@ async function main() {
       rows.push([c.name, was ? String(was.blocks) : '-', String(m.blocks), ...(after ? [String(after[c.name]?.blocks ?? '-')] : []), String((after?.[c.name] ?? m).ms), note]);
     }
     table(rows);
+
+    failed = pageBudgets(now, after, baseline?.cases) || failed;
 
     if (UPDATE) {
       const errors = Object.entries(now).filter(([, m]) => m.error);

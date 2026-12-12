@@ -13,11 +13,16 @@
  */
 import {
   figureCheckSystemPrompt,
+  fixSystemPrompt,
+  fixUserPrompt,
   normalizeChecks,
+  normalizeEdits,
   normalizeReview,
   reviewSystemPrompt,
   reviewUserPrompt,
   type FigureCheck,
+  type ReviewEdit,
+  type ReviewIssue,
   type ReviewSectionInput,
   type RunReview,
 } from '@tapestrai/graphql/src/lib/narrative-review';
@@ -380,6 +385,11 @@ export async function reviewRun(args: {
   asOfDate?: string | null;
   entityCode?: string | null;
   toolSupabase?: any;
+  /**
+   * A confirming review after corrections: the figures were checked against the data in the first review,
+   * so they are not checked again. Checks marked corrected are not put to the judge.
+   */
+  reuseChecks?: FigureCheck[];
 }): Promise<RunReview> {
   if (!geminiApiKey()) throw new Error('Gemini API key not configured');
   const model = args.model || DEFAULT_NARRATIVE_MODEL;
@@ -388,8 +398,8 @@ export async function reviewRun(args: {
   const language = !!settings.language;
 
   // 1. Agentic: check the figures the report leans on against the data before judging it.
-  let checks: FigureCheck[] | undefined;
-  if (settings.agentic && args.toolSupabase && args.asOfDate) {
+  let checks: FigureCheck[] | undefined = args.reuseChecks;
+  if (!checks && settings.agentic && args.toolSupabase && args.asOfDate) {
     try {
       const looped = await toolLoop({
         model,
@@ -442,6 +452,30 @@ export async function reviewRun(args: {
     ...(checks ? { checks } : {}),
     ...(language ? { language } : {}),
   };
+}
+
+/**
+ * The editor: proposes exact replacements for the issues a review flagged, so the report can be corrected
+ * before it is finished. One model call, no tools: the evidence it may use is in the issues (what the data
+ * showed) and the report itself. The caller applies only edits that keep to that evidence (applyEdits).
+ */
+export async function fixRun(args: {
+  model?: string | null;
+  sections: ReviewSectionInput[];
+  issues: ReviewIssue[];
+  spec?: Pick<NarrativeSpec, 'persona' | 'audience' | 'rules'>;
+}): Promise<{ edits: ReviewEdit[]; skipped: Array<{ issue: number; reason: string }> }> {
+  if (!geminiApiKey()) throw new Error('Gemini API key not configured');
+  const model = args.model || DEFAULT_NARRATIVE_MODEL;
+  const t0 = performance.now();
+  const response = await gemini(model, {
+    systemInstruction: { parts: [{ text: fixSystemPrompt(args.spec ? { persona: args.spec.persona, audience: args.spec.audience, rules: args.spec.rules } : undefined) }] },
+    contents: [{ role: 'user', parts: [{ text: fixUserPrompt(args.sections, args.issues) }] }],
+    generationConfig: { temperature: 0.1, maxOutputTokens: 16000, responseMimeType: 'application/json', ...FAST_THINKING },
+  }, 'narrative.fix');
+  const parsed = normalizeEdits(parseJsonLoose(textOf(response)), args.issues.length);
+  log('fix', t0, `edits=${parsed.edits.length} skipped=${parsed.skipped.length}`);
+  return parsed;
 }
 
 /** JSON from a model reply, allowing a fenced block or text around it. Null when there is none. */
