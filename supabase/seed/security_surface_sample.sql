@@ -19,7 +19,7 @@
 -- exactly (beginning + contributions - distributions - fees - expenses + income + gains - carry =
 -- ending), and their contributions and distributions are the cash flows dated in their period.
 --
--- Needs migration 20270140100000_security_surfaces and seed security_handoff.sql.
+-- Needs migration 20270170100000_security_surfaces and seed security_handoff.sql.
 -- Run: psql "$DATABASE_URL" -f supabase/seed/security_surface_sample.sql
 -- Safe to run again: records are upserted by code and their values replaced.
 -- Generated; to change it, change the figures and keep the roll-forward exact.
@@ -45,7 +45,7 @@ BEGIN
         RAISE EXCEPTION 'Security surfaces sample needs a client and a source (client %, source %)', v_client, v_src;
     END IF;
     IF NOT EXISTS (SELECT 1 FROM metadata_register.domain_types WHERE domain_code = 'FUND_INTEREST_STATEMENT') THEN
-        RAISE EXCEPTION 'Apply migration 20270140100000_security_surfaces first';
+        RAISE EXCEPTION 'Apply migration 20270170100000_security_surfaces first';
     END IF;
 
     CREATE TEMP TABLE t_ent (entity_code text, domain_code text, entity_name text, description text) ON COMMIT DROP;

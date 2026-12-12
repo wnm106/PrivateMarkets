@@ -9,7 +9,7 @@ One security at a time, on the surface for its asset class. One package mounts f
 | `security-equity` | Equity | common and preferred equity, warrants, direct equity co-investments |
 | `security-fund` | Fund interest | an LP interest in another fund (fund of funds) or a separate account |
 
-Which one a security opens on is data: the `SECURITY_SURFACE` definition (migration `20270140100000_security_surfaces.sql`) and its handoffs (`supabase/seed/security_handoff.sql`) test the security's `ASSET_CLASS`, `INSTRUMENT_TYPE`, OCIO classification, `LIEN_PRIORITY`, template and links. A security's own address, `/securities/<id>`, opens `/securities/<id>/surface` through the record surface row in the same seed; that page mounts the surface the handoffs pick, or goes on to the record page (`?view=record`) when none does. **Open record** in the header, and Record in the top bar, keep the record page one click away. The surfaces are not listed in the sidebar.
+Which one a security opens on is data: the `SECURITY_SURFACE` definition (migration `20270170100000_security_surfaces.sql`) and its handoffs (`supabase/seed/security_handoff.sql`) test the security's `ASSET_CLASS`, `INSTRUMENT_TYPE`, OCIO classification, `LIEN_PRIORITY`, template and links. A security's own address, `/securities/<id>`, opens `/securities/<id>/surface` through the record surface row in the same seed; that page mounts the surface the handoffs pick, or goes on to the record page (`?view=record`) when none does. **Open record** in the header, and Record in the top bar, keep the record page one click away. The surfaces are not listed in the sidebar.
 
 ## Data
 

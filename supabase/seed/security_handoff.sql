@@ -1,6 +1,6 @@
 -- A security's page opens on the surface for its asset class: loan, bond, equity, or an interest in
 -- another fund. Each is a handoff on the SECURITY_SURFACE definition (migration
--- 20270140100000_security_surfaces); the lowest priority that qualifies wins, so a security that
+-- 20270170100000_security_surfaces); the lowest priority that qualifies wins, so a security that
 -- reads as both (a fund's direct co-investment with a lien, say) opens on the first.
 --
 -- Each rule is a list of groups joined by OR; the rows inside a group are joined by AND. A rule tests
@@ -8,7 +8,7 @@
 -- ...), its template (TEMPLATE_CODE) or a link (a statement of the interest, FIS_SECURITY). A
 -- security that no handoff takes keeps its record page.
 --
--- Needs migration 20270140100000_security_surfaces. Safe to run again.
+-- Needs migration 20270170100000_security_surfaces. Safe to run again.
 
 INSERT INTO public.surface_handoffs (
     surface_id, handoff_code, handoff_name, description, target_surface_code,
