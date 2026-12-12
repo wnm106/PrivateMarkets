@@ -253,7 +253,7 @@ One proposed change per decision, pair, or adjustment, so each can be approved o
 const REPORT_FILE: RunInputField = { key: 'importInstanceId', label: 'Stored report', type: 'text', help: 'The id of the 10-Q, 10-K or financial statements in Load data.' };
 const REPORT_PERIOD: RunInputField = { key: 'periodEnd', label: 'Period end', type: 'date', help: 'Leave blank for the report\'s latest balance sheet date.' };
 
-const NAV_BREAKS_INSTRUCTIONS = `Write up what breaks or is open in this fund's NAV reconciliation, and suggest how each is cleared.
+const NAV_BREAKS_INSTRUCTIONS = `Review this fund's NAV reconciliation the way its controller would: write up what breaks or is open and suggest how each is cleared, look behind the ties, and raise what the checks cannot see.
 
 The run covers one fund and one filed report. The "Load the report" step says which fund (its fund.id and fund.code) and which period end; use those with every tool, and write about no other fund. The NAV is already loaded and the "Write the notes" step already kept a summary as the close's notes. Nothing you write decides anything: a person clears each break and item on the reconciliation page, reading your write-up beside it. Your write-ups are kept as you write them, with no review, so write them for that person.
 
@@ -266,13 +266,25 @@ For each break and each open review item, propose one suggest_rec_decision:
 - confidence is HIGH only when a second source confirms the suggestion.
 A check with a figure missing, and an input not on file, are gaps rather than breaks: name what supplies them in the notes, and suggest nothing on them. Leave a decision a person has already made alone. Do not write on a certified period.
 
+One cause, one finding. When several breaks and items share one cause, propose one raise_rec_finding that names it, with covers listing each entry's decisionId, instead of a write-up on each: the person then works one thing, not fourteen. When that cause is in our own load (units, sign, period, a duplicate, a line on the wrong chart line), suggest FIX and say exactly what to fix and reload: the entries are held so none is adjusted or accepted one by one, and the finding closes itself when they clear. Entries with a cause of their own still get their own suggest_rec_decision.
+
+Look behind the ties, whether or not anything breaks. Go through "Ties that hide errors" in your charter against this period: marks unchanged since an old valuation date, fee terms past a step-down date, two sides from the same file, errors that cancel in a total, a move that ties but is not reasonable, something absent. For each thing you find that no break or item carries, propose one raise_rec_finding: title is the finding in one line, amount the dollars of NAV at stake when it is an amount, why the write-up, suggested what the person should do (QUERY with the question as the note, ADJUST, or ACCEPT when it is noted and nothing changes). A finding blocks certification until a person decides it, so raise what a controller would want to stop for, and put the rest in the notes. A finding written only in the notes blocks nothing: never leave one there.
+
+For each check that ties and that you looked behind and found sound, propose one suggest_rec_decision on check:<id> with decision VERIFIED, and why saying what you compared it with (the second source, the lineage, the prior period). This asks nothing of the person: it shows them what was checked and how, so they do not check it again. Mark VERIFIED only what you looked behind; a tie you did not look behind is left as it is.
+
+Cite the rows. Every finding and every suggestion carries evidence: the rows the conclusion rests on, each with what it shows (position:<id>, transaction:<id>, line:<statement line label>, check:<id>, item:<id>; a document page in words). The person audits the write-up by opening those rows, and each is marked on the tab that holds it, so cite the rows that carry the conclusion and not every row you read.
+
+Read the roll-forward both ways. get_position_reconciliation gives fromTransactions: our roll-forward built from the transactions loaded on each position, beside the administrator's as presented, with the difference in every column. A position that differs is a review item (roll:<position id>): read its transactions, name the one that is missing, in another period or classed differently, and cite it. A position with no transactions is a gap in what was loaded, never a tie: say so in the notes. A transaction in no column is of a type the roll-forward does not know: say which, so the load can be fixed.
+
 ${PACK_RULE}
 
 standard in get_nav_reconciliation gives the fund's materiality (standard.materiality.threshold) and where the close stands against each criterion of done.
 
-Then propose one save_reconciliation_notes change, with dependsOn naming every suggestion you proposed. It replaces the summary the run kept. The close keeps at most 4,000 bytes of notes (about 550 words); longer notes are refused, so write tightly and put the detail in the write-ups. Markdown, in this order:
+Then propose one save_reconciliation_notes change, with dependsOn naming every suggestion and finding you proposed. It replaces the summary the run kept. The close keeps at most 4,000 bytes of notes (about 550 words); longer notes are refused, so write tightly and put the detail in the write-ups. Markdown, in this order:
 ## Outcome
 Lead with the verdict as get_nav_breaks gives it (ready to certify or not) and the materiality it uses. Then two sentences: how many breaks and items at or above materiality, and what stands between here and certification, naming each criterion of done still not met.
+## Raised beyond the checks
+Each finding you raised: what it is, the dollars at stake and what you suggest. "None" when you raised none, with one line on what you looked behind.
 ## Breaks
 Each break, largest first: the two figures, the difference, the cause in one sentence, and what you suggest.
 ## Material items
@@ -287,7 +299,7 @@ One line for the parts that tie, one for each that does not, and who supplies wh
 One line per suggested query to the administrator: what to ask and why.
 Use figures from the tools only, with record names and codes, never record ids.
 
-One proposed change per write-up. Send them in batches, at most five changes in one propose_changes call, largest first, and the notes in a call of their own once every write-up is in: a reply too long to finish is cut off and nothing in it is kept. Finish with a short summary: what ties, what does not and why, and which suggestions most need the person's judgement.`;
+One proposed change per write-up. Send them in batches, at most five changes in one propose_changes call, largest first, and the notes in a call of their own once every write-up is in: a reply too long to finish is cut off and nothing in it is kept. Finish with a short summary: what needs the person (findings first), what can be confirmed as suggested, what you verified, and what waits on the administrator.`;
 
 /**
  * For a step that only reports. An agent step with nothing listed may propose
@@ -1260,32 +1272,32 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
           position: { x: 1760, y: 160 },
           config: { tool: 'save_nav_notes', args: { fundId: '{{steps.load.fund.id}}', periodEnd: '{{steps.load.periodEnd}}' }, allowWrite: true },
         },
-        { id: 'open', type: 'branch', label: 'Anything to decide?', position: { x: 1980, y: 160 }, config: { path: 'steps.review.needsDecision', op: 'truthy', value: null } },
         {
           id: 'explain',
           type: 'agent',
-          label: 'Write up the breaks',
-          position: { x: 2200, y: 60 },
+          label: 'Review and write up',
+          position: { x: 1980, y: 160 },
           config: {
             agent: RECONCILER_AGENT_CODE,
             instructions: NAV_BREAKS_INSTRUCTIONS,
             tools: ['get_nav_breaks', 'get_nav_reconciliation', 'get_position_reconciliation', 'get_nav_report', 'get_position_file_text', 'search_documents', 'get_document_section', 'get_entity', 'get_field_lineage', 'get_temporal_history', 'query_data', 'get_model_map'],
-            // Write-ups only: each break and item is cleared by a person on the reconciliation page.
-            proposable: ['suggest_rec_decision', 'save_reconciliation_notes'],
+            // Write-ups only: each break, item and finding is decided by a person on the reconciliation page. The step runs
+            // on every pack, clean or not: a pack where everything ties is where a stale mark or a missed step-down hides.
+            proposable: ['suggest_rec_decision', 'raise_rec_finding', 'save_reconciliation_notes'],
             maxRounds: 30,
             provider: 'claude',
           },
         },
         // Kept without a review: a suggestion and the notes decide nothing (docs/WORKFLOWS.md, "Keeping write-ups").
-        { id: 'writeups', type: 'apply', label: 'Keep the write-ups', position: { x: 2420, y: 60 }, config: { source: 'explain' } },
+        { id: 'writeups', type: 'apply', label: 'Keep the write-ups', position: { x: 2200, y: 160 }, config: { source: 'explain' } },
         {
           id: 'after',
           type: 'tool',
           label: 'Where the NAV stands now',
-          position: { x: 2640, y: 60 },
+          position: { x: 2420, y: 160 },
           config: { tool: 'get_nav_breaks', args: { fundId: '{{steps.load.fund.id}}', periodEnd: '{{steps.load.periodEnd}}' }, allowWrite: false },
         },
-        { id: 'end', type: 'end', label: 'End', position: { x: 3080, y: 160 }, config: {} },
+        { id: 'end', type: 'end', label: 'End', position: { x: 2640, y: 160 }, config: {} },
       ],
       edges: [
         { id: 'e0', from: 'start', to: 'select' },
@@ -1299,9 +1311,7 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
         { id: 'e7', from: 'ready', to: 'load' },
         { id: 'e8', from: 'load', to: 'review' },
         { id: 'e9', from: 'review', to: 'notes' },
-        { id: 'e10', from: 'notes', to: 'open' },
-        { id: 'e11', from: 'open', to: 'explain', when: 'true' },
-        { id: 'e12', from: 'open', to: 'end', when: 'false' },
+        { id: 'e10', from: 'notes', to: 'explain' },
         { id: 'e13', from: 'explain', to: 'writeups' },
         { id: 'e14', from: 'writeups', to: 'after' },
         { id: 'e15', from: 'after', to: 'end' },

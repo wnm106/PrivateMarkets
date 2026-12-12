@@ -266,6 +266,38 @@ export function positionDigest(review: Review, options: { offset?: number; limit
       flagged: mark.flagged,
     })),
     accruals: review.accruals.map((row) => ({ positionId: row.id, name: row.name, administrator: round(row.admin), ours: round(row.ours), difference: round(row.difference) })),
+    // Our roll-forward, built from the transactions on file for each position, beside the administrator's as presented.
+    fromTransactions: compareDigest(review, options),
+  };
+}
+
+/**
+ * The two roll-forwards column by column. Positions that differ come first, each with its transactions, so a cause
+ * can be read off the rows; a position that ties carries its figures and a count.
+ */
+function compareDigest(review: Review, options: { offset?: number; limit?: number }) {
+  const compare = review.rollCompare;
+  if (!compare?.present) return { onFile: false, note: compare?.note ?? 'No transactions and no administrator roll-forward for this period.' };
+  const keys = compare.columns.map((column) => column.key);
+  const named = (values: Array<number | null>) => Object.fromEntries(keys.map((key, index) => [key, round(values[index])]));
+  const shown = page(compare.rows, options.offset ?? 0, options.limit ?? DEFAULT_ROWS);
+  return {
+    onFile: true,
+    note: compare.note,
+    howToRead: 'ours is built from the transactions loaded on the position (opening value at the prior certification, plus the period\'s transactions by kind); administrator is their roll-forward as presented; difference is ours less theirs. "No transactions" is a gap, not a tie. unexplained is what our transactions leave of our own book\'s ending value.',
+    counts: compare.counts,
+    toleranceUsd: compare.tolerance,
+    positions: shown.rows.map((row) => ({
+      positionId: row.id, name: row.name, group: row.group, state: row.state, itemId: row.state === 'Differs' ? `roll:${row.id}` : null,
+      furthestApart: row.worst ? { column: row.worst.label, ours: round(row.worst.ours), administrator: round(row.worst.admin), difference: round(row.worst.difference) } : null,
+      ours: named(row.ours), administrator: named(row.admin), difference: named(row.diff),
+      ourBookEnding: round(row.bookEnding), unexplained: round(row.unexplained),
+      unrealizedFrom: row.unrealizedFromBalances ? 'change in our unrealized balance' : 'transactions',
+      transactionCount: row.transactions.length, unmappedTransactions: row.unmapped,
+      transactions: row.state === 'Ties' ? undefined : row.transactions.slice(0, 40).map((txn) => ({ transactionId: txn.id, date: txn.date, type: txn.type, column: txn.column ?? 'not in a column', amount: round(txn.amount), name: txn.name })),
+    })),
+    positionsNotShown: shown.more,
+    totals: { ours: named(compare.total.ours), administrator: named(compare.total.admin), difference: named(compare.total.diff) },
   };
 }
 

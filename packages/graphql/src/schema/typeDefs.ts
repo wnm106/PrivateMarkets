@@ -4948,12 +4948,14 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
-  """Close board: every fund with a close calendar, its current close, status, breaks, and what is still open."""
+  """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
   fundRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
-  """One fund close as the reconciliation surface reads it: the close (fundRec), its cash matching (cashRec), the six stages, the stage to open on, the stage of each check, the break summary and the adjustment that would clear cash."""
+  """One fund close as the reconciliation surface reads it: the close (fundRec), the four sign-off points, the point to open on and the break summary with its lanes (needs you, confirm in a batch, waiting on the administrator) and agent findings."""
   fundRecClose(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime, driftThresholdPct: Float): JSON!
+  """What a pack submitted on a fund's reconciliation would start (the client's published workflow that takes a stored report), and how that fund's review runs stand. fileIds: packs just submitted here, so a run a trigger starts on one is found."""
+  fundRecPackIntake(fundId: ID!, fileIds: [ID!]): JSON!
   """Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall."""
   cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One business development company (a fund whose structure is PUBLIC_BDC) as it reports to the street: its last eight filed quarters with NII before and after the adviser's fees, dividends and coverage, NAV per share and its bridge, the fee terms checked against the fees charged, the capital structure with asset coverage, the RIC tax years and tests, and what to look at first."""
@@ -5581,6 +5583,14 @@ type Mutation {
   decideReconciliationRun(input: DecideReconciliationRunInput!): ReconciliationRunResult!
   """Record a decision on one review item or break of a fund close: ACCEPT, ADJUST or QUERY on an item, EXPLAIN with a note on check:<check id>, or an empty decision to clear the one on file. The same action as the assistant's record_rec_decision."""
   recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
+  """Submit a fund close's review for certification: the reviewer's sign-off, kept with who and when. Refused while a break, item, query or agent finding is left to settle."""
+  submitRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Take a submitted review back so it can be changed. The decisions stay as they are."""
+  withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""
+  certifyRecClose(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
+  submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
   "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
   approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, asOfDate: Date): JSON!
   "Undo an approved cash pair from the As Of date."

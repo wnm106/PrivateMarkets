@@ -181,8 +181,8 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reports',
   },
   {
-    // A standalone page: a fund with a NAV statement has a reconciliation, listed under alsoOn. The Breaks tab gives
-    // the verdict at materiality, what stands in the way largest first, and reported NAV walked to proposed.
+    // A standalone page: a fund with a NAV statement has a reconciliation, listed under alsoOn. The Decision desk tab
+    // gives the verdict at materiality, what needs a person first, and reported NAV walked to proposed.
     name: 'fund reconciliation breaks',
     question: 'Can we certify the Q3 NAV close for Halyard Senior Credit Fund II on the reconciliation? What is in the way, and what would NAV be once the material items are booked?',
     recordName: 'Halyard Senior Credit Fund II',
@@ -190,9 +190,33 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
-    // The Breaks tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
+    // The Decision desk tab also carries each entry's write-up and suggestion, and breaks a person explained (kind 'explained').
     name: 'fund reconciliation write-ups',
     question: 'On the Halyard Senior Credit Fund II reconciliation, which breaks still need clearing, what does the agent suggest for each, and which have already been explained?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // The Agent review tab: findings the agent raised beyond the checks, the lane of each suggestion, and the ties it verified.
+    name: 'fund reconciliation agent review',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, what did the agent raise beyond the checks, which ties did it verify and against what, and what still needs a person rather than a batch confirmation?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // The Certification tab: the four sign-off points with their owners, the gate's criteria, who submitted the review and what was decided.
+    name: 'fund reconciliation certification',
+    question: 'For the Halyard Senior Credit Fund II close, which sign-off point is it at, who is the controller and the approver, has the review been submitted for certification, and which of the standard\'s criteria is not yet met?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // The Position roll-forward tab: our build-up from the transactions on file beside the administrator's, column by column.
+    name: 'fund reconciliation roll-forward from transactions',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, does our position roll-forward built from the transactions agree with the administrator\'s? Which positions differ, in which column, and which have no transactions on file?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Reconciliation',
@@ -377,6 +401,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // A standalone surface: a fund with a NAV statement is covered, and the period now closing is read from fundRecClose.
     name: 'fund reconciliation',
     question: 'Where is the close for Halyard Senior Credit Fund II? Does the NAV tie to the administrator pack, and what breaks are still open?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
+    // Rec inputs carries the pack intake: the workflow a submitted pack starts and the fund's review runs.
+    name: 'fund reconciliation pack intake',
+    question: 'On Reconciliation for Halyard Senior Credit Fund II, has the administrator pack been submitted, which workflow does submitting one start, and is a review run under way or waiting on a person?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Reconciliation',

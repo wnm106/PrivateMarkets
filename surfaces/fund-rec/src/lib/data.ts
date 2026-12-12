@@ -4,7 +4,7 @@
  * `fundRecClose`); the writes record the person's decisions on the close's own records.
  */
 import type { SurfaceFigures, SurfaceHost } from '@tapestrai/surface-sdk';
-import type { FundRec, FundRecBoardView, FundRecClose, RecItem } from './types';
+import type { FundRec, FundRecBoardView, FundRecClose, PackIntake, RecItem, SubmitPackResult } from './types';
 
 export const FUND_REC_BOARD_QUERY = `
   query FundRecBoard($asOfDate: Date, $knowledgeDate: DateTime) {
@@ -184,45 +184,97 @@ export async function recordDecision(
   await recordSubjectDecision(ctx, itemSubject(item), decision, note);
 }
 
-export async function setSignoff(ctx: WriteContext, value: string): Promise<void> {
-  const closeId = await ensureClose(ctx);
-  await update(ctx.host, closeId, { CLOSE_SIGNOFF: value }, ctx.asOfDate);
+const SUBMIT_REC_REVIEW = `
+  mutation SubmitRecReview($fundId: ID!, $periodEnd: Date!, $asOfDate: Date) {
+    submitRecReview(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate)
+  }
+`;
+const WITHDRAW_REC_REVIEW = `
+  mutation WithdrawRecReview($fundId: ID!, $periodEnd: Date!, $asOfDate: Date) {
+    withdrawRecReview(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate)
+  }
+`;
+const CERTIFY_REC_CLOSE = `
+  mutation CertifyRecClose($fundId: ID!, $periodEnd: Date!, $asOfDate: Date) {
+    certifyRecClose(fundId: $fundId, periodEnd: $periodEnd, asOfDate: $asOfDate)
+  }
+`;
+
+const periodOf = (ctx: WriteContext) => ({ fundId: ctx.rec.fundId, periodEnd: ctx.rec.periodEnd, asOfDate: ctx.asOfDate });
+
+/** Submits the review for certification, as the signed-in person. Refused by the server while anything is left to settle. */
+export async function submitReview(ctx: WriteContext): Promise<void> {
+  const result = await ctx.host.mutate<{ submitRecReview: unknown }>(SUBMIT_REC_REVIEW, periodOf(ctx));
+  if (result.error) throw new Error(result.error.message || 'The review could not be submitted.');
 }
 
-/** Marks the close certified on its records and returns the close record's id. The caller then records the certification. */
+/** Takes a submitted review back so it can be changed. */
+export async function withdrawReview(ctx: WriteContext): Promise<void> {
+  const result = await ctx.host.mutate<{ withdrawRecReview: unknown }>(WITHDRAW_REC_REVIEW, periodOf(ctx));
+  if (result.error) throw new Error(result.error.message || 'The submission could not be taken back.');
+}
+
+/**
+ * Marks the close certified on its records and returns the close record's id. The server reads the reconciliation
+ * again and refuses unless the gate is met (and a second person certifies, where the fund asks). The caller then
+ * records the certification.
+ */
 export async function certify(ctx: WriteContext): Promise<string> {
-  const closeId = await ensureClose(ctx);
-  await update(ctx.host, closeId, {
-    CLOSE_CERTIFIED_AT: ctx.asOfDate,
-    CLOSE_CERTIFIED_NAV: String(ctx.rec.navProposed ?? ctx.rec.navReported ?? ''),
-  }, ctx.asOfDate);
-  if (ctx.rec.statementId) await update(ctx.host, ctx.rec.statementId, { STATEMENT_CERTIFIED: 'true' }, ctx.asOfDate);
+  const result = await ctx.host.mutate<{ certifyRecClose: { closeId?: string } }>(CERTIFY_REC_CLOSE, periodOf(ctx));
+  const closeId = result.data?.certifyRecClose?.closeId;
+  if (result.error || !closeId) throw new Error(result.error?.message || 'The close could not be certified.');
   return closeId;
 }
 
 export async function reopen(ctx: WriteContext): Promise<void> {
   if (ctx.rec.closeEntityId) await update(ctx.host, ctx.rec.closeEntityId, { CLOSE_CERTIFIED_AT: '' }, ctx.asOfDate);
   if (ctx.rec.statementId) await update(ctx.host, ctx.rec.statementId, { STATEMENT_CERTIFIED: 'false' }, ctx.asOfDate);
+  // A reopened close is reviewed again: the old submission does not carry over.
+  if (ctx.rec.gate.submitted) await withdrawReview(ctx);
 }
 
-// ---- The model's reading of a period ----
+/* ------------------------------------------------ submitting a pack here */
 
-export type InsightSeverity = 'info' | 'watch' | 'break';
-export interface RecInsight {
-  title: string;
-  detail: string;
-  severity: InsightSeverity;
+const PACK_INTAKE = /* GraphQL */ `query FundRecPackIntake($fundId: ID!, $fileIds: [ID!]) { fundRecPackIntake(fundId: $fundId, fileIds: $fileIds) }`;
+const SUBMIT_NAV_PACK = /* GraphQL */ `mutation SubmitNavPack($fundId: ID!, $fileId: ID!, $periodEnd: Date, $fileName: String, $startNow: Boolean) {
+  submitNavPack(fundId: $fundId, fileId: $fileId, periodEnd: $periodEnd, fileName: $fileName, startNow: $startNow)
+}`;
+
+/** The largest pack the loader takes. */
+export const PACK_LIMIT_BYTES = 20 * 1024 * 1024;
+
+/** What a pack submitted on this fund would start, and how its review runs stand. */
+export async function loadPackIntake(host: SurfaceHost, fundId: string, fileIds: string[] = []): Promise<PackIntake> {
+  const result = await host.query<{ fundRecPackIntake: PackIntake }>(PACK_INTAKE, { fundId, fileIds }, 'network-only');
+  if (result.error || !result.data) throw new Error(result.error?.message || 'The review runs could not be read.');
+  return result.data.fundRecPackIntake;
 }
 
-/**
- * The model's further points on one period, beyond the rules (POST /api/fund-rec/insights). The
- * route reads the close itself, at these dates, so the model sees what the page shows.
- */
-export async function loadInsights(
-  host: SurfaceHost,
-  input: { fundId: string; periodEnd: string; asOfDate: string; knowledgeDate?: string | null; driftThresholdPct: number },
-  signal?: AbortSignal,
-): Promise<RecInsight[]> {
-  const body = await host.post<{ points?: RecInsight[] }>('/api/fund-rec/insights', input, { signal });
-  return Array.isArray(body.points) ? body.points : [];
+function toBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`${file.name} could not be read.`));
+    // A data URL is "data:<type>;base64,<bytes>": the bytes are what is sent.
+    reader.onload = () => resolve(String(reader.result).split(',').pop() || '');
+    reader.readAsDataURL(file);
+  });
+}
+
+/** Stores the file in Load data through the standard loader, and returns the stored file. */
+export async function storePack(host: SurfaceHost, file: File): Promise<{ id: string; fileName: string }> {
+  if (file.size > PACK_LIMIT_BYTES) throw new Error('Files need to be 20 MB or smaller.');
+  const stored = await host.post<{ id: string; fileName?: string }>('/api/feeds/position-file/upload', {
+    fileName: file.name, contentType: file.type || 'application/octet-stream', base64: await toBase64(file),
+  });
+  if (!stored?.id) throw new Error('The file could not be stored.');
+  return { id: String(stored.id), fileName: stored.fileName || file.name };
+}
+
+/** Starts the review of a stored pack on the fund. */
+export async function submitPack(
+  host: SurfaceHost, input: { fundId: string; fileId: string; periodEnd?: string | null; fileName?: string | null; startNow?: boolean },
+): Promise<SubmitPackResult> {
+  const result = await host.mutate<{ submitNavPack: SubmitPackResult }>(SUBMIT_NAV_PACK, input);
+  if (result.error || !result.data) throw new Error(result.error?.message || 'The review could not be started.');
+  return result.data.submitNavPack;
 }

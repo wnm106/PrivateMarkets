@@ -100,21 +100,20 @@ describe('a run as a story of its steps', () => {
         'Load the report:done',
         'Find the breaks:done',
         'Write the notes:done',
-        'Anything to decide?:done',
-        'Write up the breaks:done',
+        'Review and write up:done',
         'Decide the NAV breaks and open items:waiting',
         'Record the decisions:ahead',
         'Where the NAV stands now:ahead',
       ],
     );
-    assert.equal(story.doneCount, 9);
-    assert.equal(storySummary(story), '9 of 11 steps done by the system and the agent, 2 still to run');
+    assert.equal(story.doneCount, 8);
+    assert.equal(storySummary(story), '8 of 10 steps done by the system and the agent, 2 still to run');
   });
 
   it('runs a NAV reconciliation to its end without a person once the report loads, keeping the write-ups', () => {
     const steps: StoryStepInput[] = [...NAV_STEPS.slice(0, 12), step('writeups', { applied: 2, failed: 0 }), step('after', null)];
     const story = runStory({ graph: NAV_NOW, status: 'SUCCEEDED', currentNode: null, steps, events: [] });
-    assert.deepEqual(story.steps.slice(-3).map((entry) => `${entry.label}:${entry.state}`), ['Write up the breaks:done', 'Keep the write-ups:done', 'Where the NAV stands now:done']);
+    assert.deepEqual(story.steps.slice(-3).map((entry) => `${entry.label}:${entry.state}`), ['Review and write up:done', 'Keep the write-ups:done', 'Where the NAV stands now:done']);
     assert.equal(story.steps.some((entry) => entry.kind === 'human'), false);
   });
 

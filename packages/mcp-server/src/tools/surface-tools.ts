@@ -32,6 +32,7 @@ import { manifest as operationsManifest } from '../../../../surfaces/operations/
 import { manifest as fundRecManifest } from '../../../../surfaces/fund-rec/src/manifest';
 import { REC_TAB_INFO, recTabs } from '../../../../surfaces/fund-rec/src/lib/publish';
 import { closeCertification, coversFundRec, loadFundRecClose } from '@tapestrai/graphql/src/lib/fund-rec-close';
+import { loadPackIntake } from '@tapestrai/graphql/src/lib/rec-pack-intake';
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
@@ -203,7 +204,9 @@ registerReadableSurface(fundRecManifest.code, {
     // The server's own result: tsc checks it against the shapes the surface reads.
     const close = await loadFundRecClose(supabase, fundId, null, asOfDate ?? null, knowledgeDate ?? null);
     const { certification, reopened } = await closeCertification(run, close.rec);
-    return recTabs({ close, insights: null, certification, view: 'current', reopened });
+    // What a pack submitted on this fund starts and how its review runs stand, as Rec inputs shows it.
+    const intake = await loadPackIntake(supabase, fundId).catch(() => null);
+    return recTabs({ close, certification, view: 'current', reopened, intake });
   },
 });
 

@@ -2,21 +2,31 @@ import type { Context } from '../context';
 import { loadCashRec } from '../lib/cash-rec-store';
 import { loadFundRecClose } from '../lib/fund-rec-close';
 import { loadFundRec, loadFundRecBoard } from '../lib/fund-rec-store';
-import { approveCashMatch, postCashAdjustment, recordRecDecision, saveCashRules, today, unmatchCash } from '../lib/rec-actions';
+import {
+  approveCashMatch, certifyRecClose, postCashAdjustment, recordRecDecision, saveCashRules, submitRecReview, today, unmatchCash, withdrawRecReview,
+} from '../lib/rec-actions';
+import { loadPackIntake, submitNavPack } from '../lib/rec-pack-intake';
 import { STAGES } from '../lib/rec-stages';
+import { callerClientId } from './jobs';
 
 export const fundRecResolvers = {
   Query: {
     fundRecBoard: async (_: unknown, args: { asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => ({
-      ...(await loadFundRecBoard(context.supabase, args.asOfDate, args.knowledgeDate)),
-      // The stages every close runs through, for the board's "how a close runs" strip.
-      process: STAGES.map(({ key, label, question }) => ({ key, label, question })),
+      ...(await loadFundRecBoard(context.supabase, args.asOfDate, args.knowledgeDate, context.user?.email ?? null)),
+      // The four sign-off points every close goes through, for the queue's column heads.
+      process: STAGES.map(({ key, label, question, who }) => ({ key, label, question, who })),
     }),
     fundRecClose: async (
       _: unknown,
       args: { fundId: string; periodEnd?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; driftThresholdPct?: number | null },
       context: Context,
-    ) => loadFundRecClose(context.supabase, args.fundId, args.periodEnd, args.asOfDate, args.knowledgeDate, args.driftThresholdPct ?? 10),
+    ) => ({
+      ...(await loadFundRecClose(context.supabase, args.fundId, args.periodEnd, args.asOfDate, args.knowledgeDate, args.driftThresholdPct ?? 10)),
+      // Who is reading, so the page can say when the second-person rule keeps them from certifying.
+      viewer: context.user?.email?.toLowerCase() ?? null,
+    }),
+    fundRecPackIntake: (_: unknown, args: { fundId: string; fileIds?: string[] | null }, context: Context) =>
+      loadPackIntake(context.supabase, args.fundId, args.fileIds ?? []),
     fundRec: async (
       _: unknown,
       args: { fundId: string; periodEnd?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; driftThresholdPct?: number | null },
@@ -39,6 +49,20 @@ export const fundRecResolvers = {
       { fundId: args.fundId, periodEnd: args.periodEnd, itemId: args.itemId, decision: args.decision.toUpperCase() as never, note: args.note ?? '' },
       args.asOfDate || today(),
     ),
+    // The reviewer's sign-off: who submitted the review for certification, and when. A person's act, never an agent's.
+    submitRecReview: async (_: unknown, args: { fundId: string; periodEnd: string; asOfDate?: string | null }, context: Context) =>
+      submitRecReview(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, by: context.user?.email ?? '' }, args.asOfDate || today()),
+    withdrawRecReview: async (_: unknown, args: { fundId: string; periodEnd: string; asOfDate?: string | null }, context: Context) =>
+      withdrawRecReview(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd }, args.asOfDate || today()),
+    // Reads the reconciliation again and refuses unless the gate is met and, where the fund asks, a second person certifies.
+    certifyRecClose: async (_: unknown, args: { fundId: string; periodEnd: string; asOfDate?: string | null }, context: Context) =>
+      certifyRecClose(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, by: context.user?.email ?? '' }, args.asOfDate || today()),
+    // Starts the client's own report workflow on the stored pack, as the signed-in person: the run start checks their right to run it.
+    submitNavPack: async (_: unknown, args: { fundId: string; fileId: string; periodEnd?: string | null; fileName?: string | null; startNow?: boolean | null }, context: Context) => {
+      const clientId = await callerClientId(context);
+      if (!clientId) throw new Error('Choose a client before submitting a pack.');
+      return submitNavPack(context.supabase, { clientId, fundId: args.fundId, fileId: args.fileId, periodEnd: args.periodEnd, fileName: args.fileName, startNow: args.startNow });
+    },
     // The Operations hub's cash reconciliation writes through the same actions as the assistant.
     approveCashMatch: async (
       _: unknown,
