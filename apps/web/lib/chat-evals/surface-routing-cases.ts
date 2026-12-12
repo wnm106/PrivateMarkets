@@ -29,6 +29,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'BDC',
   },
   {
+    // The BDC surface's Tax & RIC tab: the RIC and BDC tests, read from their compliance rules' results.
+    name: 'bdc ric tests',
+    question: 'Is Meridian Credit Fund I passing its RIC diversification and qualifying asset tests, and by how much?',
+    recordName: 'Meridian Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
     // The BDC surface's Returns and Liquidity tabs: total return for shareholders and sources against uses.
     name: 'bdc returns liquidity',
     question: 'What total return did Meridian Credit Fund I give shareholders over the last four quarters, and can it cover its unfunded commitments?',

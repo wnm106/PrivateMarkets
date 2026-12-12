@@ -243,15 +243,69 @@ export interface CapitalStructure {
   asOfQuarter: string | null;
 }
 
+/**
+ * One RIC or BDC quarter-end test, as the compliance engine scored it. The tests are compliance
+ * rules (supabase/seed/bdc_compliance_rules.sql) anchored on the fund; the book reads each rule's
+ * latest result on or before the As Of date, known by the Knowledge date, and works out nothing
+ * itself.
+ */
 export interface RegulatoryTest {
+  /** The rule's metadata.bdc_test: which test this is. */
   key: string;
+  ruleId: string;
+  ruleCode: string;
   label: string;
+  /** What the statute requires and how the value is read: the rule's description. */
   rule: string;
+  statute: string | null;
+  /** The stored result, or null when the fund has no result for the rule by the As Of date. */
+  resultId: string | null;
+  /** The As Of date the result was scored for, and when it was scored. */
+  scoredAsOf: string | null;
+  scoredAt: string | null;
+  /** The quarter the result read: the latest quarter on file on or before scoredAsOf. */
+  quarterLabel: string | null;
+  quarterId: string | null;
+  /** True when the result read an earlier quarter than the latest one on file at the As Of date. */
+  behind: boolean;
   value: number | null;
-  limit: number;
+  /** The fund's target: the hard limit, and the warning level inside it. */
+  limit: number | null;
+  warning: number | null;
   direction: 'MIN' | 'MAX';
   cushion: number | null;
   status: Status;
+  /** The engine's own status: PASS, SOFT_BREACH, HARD_BREACH or NO_DATA. */
+  engineStatus: string | null;
+  /** The amounts the result was worked out from, as the engine stored them. */
+  terms: Array<{ side: 'numerator' | 'denominator'; label: string; value: number | null; sign: number; attributeCode: string | null }>;
+  /** Set when the test is not scored for this fund, saying why. */
+  note: string | null;
+}
+
+/** A BDC test rule as the book reads it from compliance.rules. */
+export interface TestRuleInput {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  clientId: string | null;
+  metadata: Record<string, unknown> | null;
+  direction: 'MIN' | 'MAX';
+}
+
+/** A stored result as compliance.latest_results_as_of returns it. */
+export interface TestResultInput {
+  id: string;
+  ruleId: string;
+  asOfDate: string;
+  evaluatedAt: string | null;
+  computed: number | null;
+  soft: number | null;
+  hard: number | null;
+  direction: string | null;
+  status: string | null;
+  terms: Array<{ side?: string; label?: string; value?: number | null; sign?: number; attributeCode?: string | null }> | null;
 }
 
 export interface TaxYear {
@@ -561,12 +615,6 @@ export function taxYearOf(periodEnd: string, endMonth: number | null): string {
   return String(m > end ? y + 1 : y);
 }
 
-function status(value: number | null, limit: number, direction: 'MIN' | 'MAX', near: number): Status {
-  if (value == null) return 'NO_DATA';
-  const cushion = direction === 'MIN' ? value - limit : limit - value;
-  return cushion < 0 ? 'FAIL' : cushion < near ? 'NEAR' : 'PASS';
-}
-
 /**
  * Each tax year in the quarters given: taxable income against what was declared, the 90 percent
  * distribution requirement and the 4 percent excise tax test, and the spillover left at its end.
@@ -613,23 +661,43 @@ export function taxYears(quarters: Quarter[], terms: BdcTerms): TaxYear[] {
   });
 }
 
-/** The quarter-end tests that keep the BDC a BDC and a RIC, as of the latest quarter. */
-export function regulatoryTests(q: Quarter | null, capital: CapitalStructure | null): RegulatoryTest[] {
-  const make = (key: string, label: string, rule: string, value: number | null, limit: number, direction: 'MIN' | 'MAX', near: number): RegulatoryTest => ({
-    key, label, rule, value, limit, direction,
-    cushion: value == null ? null : direction === 'MIN' ? value - limit : limit - value,
-    status: status(value, limit, direction, near),
-  });
-  const tests = [
-    make('qualifyingAssets', 'Qualifying assets', '1940 Act section 55(a): at least 70% of total assets in qualifying assets before buying any other asset', q?.qualifyingAssetsPct ?? null, 70, 'MIN', 5),
-    make('goodIncome', 'RIC qualifying income', 'Code section 851(b)(2): at least 90% of gross income from dividends, interest, gains and other qualifying sources', q?.ricGoodIncomePct ?? null, 90, 'MIN', 2),
-    make('diversified', 'RIC 50% basket', 'Code section 851(b)(3)(A): at least 50% of assets in cash, government securities, RICs and issuers under 5% of assets each', q?.ricDiversifiedPct ?? null, 50, 'MIN', 5),
-    make('largestIssuer', 'RIC largest issuer', 'Code section 851(b)(3)(B): no more than 25% of assets in one issuer', q?.ricLargestIssuerPct ?? null, 25, 'MAX', 5),
-  ];
-  if (capital?.minAssetCoverage != null) {
-    tests.unshift(make('assetCoverage', 'Asset coverage', `1940 Act sections 18 and 61: senior securities covered at least ${capital.minAssetCoverage}% after any borrowing`, capital.assetCoverage, capital.minAssetCoverage, 'MIN', 25));
+const ENGINE_STATUS: Record<string, Status> = { PASS: 'PASS', SOFT_BREACH: 'NEAR', HARD_BREACH: 'FAIL', NO_DATA: 'NO_DATA' };
+
+/**
+ * The quarter-end tests that keep the BDC a BDC and a RIC, from the compliance engine's results.
+ * One row per BDC test rule (a client's own copy of a test replaces the shared one), in the rules'
+ * metadata.bdc_order. A rule with no result for the fund says why instead of showing a value.
+ */
+export function regulatoryTests(rules: TestRuleInput[], results: TestResultInput[], quarters: Quarter[]): RegulatoryTest[] {
+  const byKey = new Map<string, TestRuleInput>();
+  for (const r of rules) {
+    const key = typeof r.metadata?.bdc_test === 'string' ? r.metadata.bdc_test : null;
+    if (!key) continue;
+    const held = byKey.get(key);
+    if (!held || (!held.clientId && r.clientId)) byKey.set(key, r);
   }
-  return tests;
+  const order = (r: TestRuleInput) => Number(r.metadata?.bdc_order ?? 99);
+  const latestQuarter = quarters[quarters.length - 1] ?? null;
+  return [...byKey.entries()].sort(([, a], [, b]) => order(a) - order(b)).map(([key, r]) => {
+    const res = results.find((x) => x.ruleId === r.id) ?? null;
+    const direction = (res?.direction === 'MAX' || res?.direction === 'MIN' ? res.direction : r.direction);
+    const value = res?.computed ?? null;
+    const limit = res?.hard ?? null;
+    const read = res ? [...quarters].reverse().find((q) => q.periodEnd <= res.asOfDate) ?? null : null;
+    const status: Status = res ? ENGINE_STATUS[res.status ?? ''] ?? 'NO_DATA' : 'NO_DATA';
+    return {
+      key, ruleId: r.id, ruleCode: r.code, label: r.name, rule: r.description ?? '',
+      statute: typeof r.metadata?.statute === 'string' ? r.metadata.statute : null,
+      resultId: res?.id ?? null, scoredAsOf: res?.asOfDate ?? null, scoredAt: res?.evaluatedAt ?? null,
+      quarterLabel: read?.label ?? null, quarterId: read?.id ?? null,
+      behind: !!(res && latestQuarter && (!read || read.periodEnd < latestQuarter.periodEnd)),
+      value, limit, warning: res?.soft ?? null, direction,
+      cushion: value == null || limit == null ? null : direction === 'MIN' ? value - limit : limit - value,
+      status, engineStatus: res?.status ?? null,
+      terms: (res?.terms ?? []).map((t) => ({ side: t.side === 'denominator' ? 'denominator' as const : 'numerator' as const, label: t.label ?? '', value: t.value ?? null, sign: t.sign ?? 1, attributeCode: t.attributeCode ?? null })),
+      note: res ? null : 'Not scored for this fund by the As Of date: the fund has no target for this rule, or the rule has not run for it yet.',
+    };
+  });
 }
 
 const fmtM = (n: number) => `$${(n / 1e6).toFixed(Math.abs(n) >= 1e9 ? 0 : 1)}m`;
@@ -687,7 +755,7 @@ export function bdcFlags(quarters: Quarter[], capital: CapitalStructure, years: 
   if (q.feeWaiver) flags.push({ key: 'waiver', severity: 'INFO', tab: 'earnings', text: `The adviser waived ${fmtM(q.feeWaiver)} of fees in ${q.label}; NII is ${fmtP((q.feeWaiver / q.nii) * 100, 0)} higher for it.` });
   for (const t of tests) {
     if (t.key === 'assetCoverage') continue;
-    if (t.status === 'FAIL' || t.status === 'NEAR') flags.push({ key: `test-${t.key}`, severity: t.status === 'FAIL' ? 'HIGH' : 'MEDIUM', tab: 'tax', text: `${t.label} is ${fmtP(t.value ?? 0, 1)} against the ${t.direction === 'MIN' ? 'minimum' : 'maximum'} of ${fmtP(t.limit)}.` });
+    if ((t.status === 'FAIL' || t.status === 'NEAR') && t.limit != null) flags.push({ key: `test-${t.key}`, severity: t.status === 'FAIL' ? 'HIGH' : 'MEDIUM', tab: 'tax', text: `${t.label} is ${fmtP(t.value ?? 0, 1)} against the ${t.direction === 'MIN' ? 'minimum' : 'maximum'} of ${fmtP(t.limit)}${t.status === 'NEAR' ? `, inside the ${fmtP(t.warning ?? t.limit)} warning level` : ''}.` });
   }
   const order = { HIGH: 0, MEDIUM: 1, INFO: 2 };
   return flags.sort((a, b) => order[a.severity] - order[b.severity]);
