@@ -12,6 +12,8 @@ The Tapestry pane has a formula builder. It searches attributes first, then reco
 
 The pane can also save new values as manual entries, the same as a manual override on the record screen. Formulas only read; writing is always an action someone takes in the pane.
 
+A workbook the report builder wrote can be built again for another record from the pane ([Run for another record](#run-for-another-record)).
+
 The pane also brings whole tables into the workbook: the records of one entity type, with the columns you choose, filtered on the way in. A filter can point at a cell, and changing that cell refreshes the table ([Synced tables](#synced-tables)).
 
 ## The pieces
@@ -35,6 +37,12 @@ The pane also brings whole tables into the workbook: the records of one entity t
 | Synced tables: reading filter cells, writing the Excel table, the saved definitions | `apps/excel-addin/src/office/tables.ts` |
 | Synced tables: refreshing and auto-refresh | `apps/excel-addin/src/office/table-sync.ts` |
 | The Tables panel | `apps/excel-addin/src/ui/tables.ts` |
+| Run for another record: the stamp on Live settings, shared by both sides | `packages/graphql/src/lib/report-workbook-stamp.ts`, written by `stampWorkbook` in `report-engine/workbook-model.ts` |
+| Run for another record: the server build (`action: 'workbook'`) | `apps/web/app/api/reports/route.ts`, `buildReportWorkbook` in `packages/graphql/src/lib/report-service.ts` |
+| Tables that follow a record: the functions and their batching (pure, tested) | `apps/excel-addin/src/lib/tap-rows.ts`, registered in `apps/excel-addin/src/taskpane.ts` and `static/functions.json` |
+| Tables that follow a record: the `tapRows` query | `packages/graphql/src/lib/tap-rows.ts`, `tapRows` in `resolvers/excel.ts` |
+| Tables that follow a record: how the report builder writes them | `packages/graphql/src/lib/report-engine/workbook-follow.ts`, `followRecord` in `workbook-model.ts` |
+| Run for another record: the plan (pure, tested), the sheet swap, the Report panel | `apps/excel-addin/src/lib/report-run.ts`, `apps/excel-addin/src/office/report.ts`, `apps/excel-addin/src/ui/report.ts` |
 | The rows a table reads (`gridQuery`, the same query as the app's grids) | `packages/graphql/src/resolvers/reporting.ts`, `public.report_grid` |
 
 ## The function
@@ -229,6 +237,53 @@ While any table in a workbook has auto-refresh on, the add-in asks Excel to star
 
 In the workbook, as an add-in setting (`tapestry.tables` in `Office.context.document.settings`): the entity type, columns, filters and their references, as-of, sort, auto-refresh, where the table is, and a signature of the filter values at the last refresh. It travels with the file. No data from Tapestry is kept there; the values in the table are ordinary cells.
 
+## Run for another record
+
+A live workbook from the report builder (a workbook template with =TAP on, such as the Company tear sheet) records on its **Live settings** sheet which template and record it was built from: the rows under *Run for another record* (Template id, Record id, Record type, Report sheets), and the record's name beside **Record**. The pane finds them by their labels in column A.
+
+In such a workbook the pane shows **Report**: the report, the record and the As of. To run it for another record:
+
+1. Under **Run for another record**, search by name or code. Only records of the report's type are offered (a company for the tear sheet).
+2. Pick one and click **Run for …**, then click again to confirm.
+3. The server builds the published template for that record at the As of on Live settings (`POST /api/reports`, `action: 'workbook'`), under the person's own access. Nothing is kept as a run; keep a run from the template's Runs tab.
+4. The pane deletes the report's sheets, inserts the new ones where they were (`insertWorksheetsFromBase64`), writes their =TAP cells again and recalculates.
+
+What it changes and what it leaves:
+
+- **Rows follow the record.** The whole report is laid out again, so the tranche table has as many rows as the new record has facilities, and every heading and sentence is the new record's.
+- **Your own sheets stay.** A formula on one of them that points into a report sheet shows `#REF!`, because that sheet was deleted. Excel cannot undo the swap.
+- **A sheet of yours with a name the report writes** (for example a per-row sheet named after a position) stops the run, and the pane says which to rename.
+- **Needs ExcelApi 1.13** (Excel 2021, Microsoft 365, Excel on the web). Older Excel says so and points to Reports in Tapestry.
+- **A workbook written before this change** has no stamp, so the panel does not show. Run it once more from Reports to get one.
+
+## Tables that follow a record
+
+A report workbook whose template sets `followRecord` (the Company tear sheet does) reads the record named in **Record** on Live settings (B5). Type another company's name or code there and every figure, table, heading and chart reads that company, without running the report again. The rows, columns and formulas stay where they are.
+
+Three functions do it. Each reads one query of the report template: the curated path the report itself reads (company to deals to facilities, company to reported quarters), named by its key.
+
+```
+=TAPESTRY.FIELD(query, field, n, record, as_of, template)     the nth row's field; "" past the last row
+=TAPESTRY.ROWS(query, field, record, as_of, template, [across])  every row's field, as an array: spills down, or across with TRUE
+=TAPESTRY.COUNT(query, record, as_of, template)               how many rows the query matched
+```
+
+| Argument | Is |
+| --- | --- |
+| `query` | The template query's key, such as `"tranches"` or `"financials"` |
+| `field` | A field the query selects, such as `"TRANCHE_SIZE"`, `"entity_name"` or a lookup's `"sp.entity_name"` |
+| `record` | A record of the template's type, by code or name: `'Live settings'!$B$5` |
+| `as_of` | As for =TAP: `'Live settings'!$B$4` |
+| `template` | The template's id: `'Live settings'!$B$11` |
+
+- **Values.** Numbers as numbers and dates as Excel dates (unlike =TAP, which gives dates as text). A coded value the template prints as words, such as a strategy, comes as those words. Quarters are worked out in the cell: `"Q"&INT((MONTH(x)+2)/3)&" "&YEAR(x)`.
+- **One read per query.** Every cell that names the same query, record and date shares one `tapRows` request, so a table of sixty cells is one read. The server returns at most 500 rows of a query.
+- **Tables keep room.** A plain table keeps `reserve` rows (the template's, else the query's `limit`, else 10). A record with fewer rows leaves the rest blank, and totals sit below the kept rows, so they never move. A record with more rows than that shows a note under the table: raise `reserve` in the template. In a table ordered oldest first (quarters), the latest row is at the bottom and the blanks are at the top, so "the last four quarters" stays the last four rows.
+- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPESTRY.ROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
+- **What does not follow.** A table with groups or subtotals, its own filter or limit, or an order other than its query's keeps the run's records as =TAP cells, with a note saying so. In the tear sheet that is the covenant tests and Our positions by security. Run for another record rebuilds those too.
+- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRY_FIELD(…)` and so on, as for =TAP, and the pane writes them again on open (`reenteredTableFormula`).
+- **Each person's own access.** Reads run as the signed-in person, in the client they signed in to (`resolveTapRows` in `packages/graphql/src/lib/tap-rows.ts`).
+
 ## Deploying
 
 1. Apply `20261121150100_excel_tap_matches.sql` and `20261123160000_session_client.sql` to the hosted project before the web app that calls them is deployed (docs/MIGRATIONS.md). The first only adds two functions. The second adds the session's client and replaces `tenancy.client_session_ok`: compare the live function with the copy in the file first. Until it is applied, the Excel sign-in page stops at "Your clients could not be read".
@@ -261,6 +316,8 @@ EXCEL_ADDIN_ORIGIN=https://localhost:3000 npm run dev -- --experimental-https
 - **Knowledge date.** `tapValues` takes one, but the function and the pane do not offer it yet. Formulas read current knowledge.
 - **Clearing a manual entry from Excel.** Clear it on the record screen. A blank value in the pane is skipped rather than read as "clear".
 - **More than 50 cells at once.** The pane lists the first 50 TAP cells of a selection. Larger edits are a file load, which stages and checks a batch (docs/STAGING.md).
+- **A drop-down on Record.** Record on Live settings is typed (a name or code). A list of the template's records to pick from is not added yet.
+- **Followed tables with groups or their own filter.** They keep the run's records ([Tables that follow a record](#tables-that-follow-a-record)).
 - **Ranges.** One cell asks for one value. A spilled array of attributes across records (for example a column of funds by a row of fields) is the natural next function. Synced tables cover the case of many records by many fields.
 - **Saved views as tables.** A synced table is built from an entity type, columns and filters. Starting one from a saved view needs the saved views work merged first.
 - **Knowledge date on tables.** `gridQuery` takes one; the Tables panel does not offer it yet. Tables read current knowledge.
