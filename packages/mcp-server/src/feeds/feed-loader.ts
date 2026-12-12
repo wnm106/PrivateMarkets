@@ -14,6 +14,7 @@ import { describeSuggestion, rulesForDomain, suggestListValues, type ListEntry }
 import { loadMatchRules } from './match-rules';
 import { applyTransform, coerceAttributeValue, dayBefore, planPeriod, indexListParents, indexReferenceLists, listLevelKey, normalizeToList, parseUsDate, type ListValueRow } from './values';
 import { planTreeValues, type ListParents, type TreeAttribute } from './tree-values';
+import { absenceMissing, planLoadAbsences, readAbsenceScope, saveAbsenceOutcome, writeAbsences, type LoadAbsencePlan, type ScopeDomainInput } from './absence-store';
 
 const OPEN_TO = '9999-12-31';
 const OPEN_SYSTEM_TO = '9999-12-31 23:59:59';
@@ -1153,11 +1154,13 @@ export interface LoadRecorder {
      * VALUE_SUPERSEDE: a value row was retired and a changed copy written (after.replacement_id).
      * VALUE_UPDATE and VALUE_CLOSE are what older loads recorded when they changed rows in place.
      */
-    kind: 'VALUE_SUPERSEDE' | 'VALUE_UPDATE' | 'VALUE_CLOSE' | 'LINK_CLOSE' | 'RECORD_RENAME';
+    kind: 'VALUE_SUPERSEDE' | 'VALUE_UPDATE' | 'VALUE_CLOSE' | 'LINK_CLOSE' | 'LINK_REVISE' | 'RECORD_RENAME';
     targetId: string;
     before: Record<string, unknown>;
     after: Record<string, unknown>;
   }): void;
+  /** Records in the map's scope that the file leaves out, and what closing each changes (docs/LOAD_ABSENCE.md). */
+  absence?(plan: LoadAbsencePlan): void;
 }
 
 export interface LoadOptions {
@@ -1172,6 +1175,11 @@ export interface LoadOptions {
    * each record and value. Left out for an unattended feed, which has no person.
    */
   actorId?: string | null;
+  /**
+   * Records left out of the file that a person keeps open (by id), and a reason to close
+   * the rest even though a guardrail held them. Only a real load closes anything.
+   */
+  absence?: { keep?: Record<string, string | null>; closeAnyway?: string | null; skip?: boolean };
 }
 
 export async function executeFeed(map: FeedMap, fileName: string, bytes: Buffer, asOfDate: string, client?: SupabaseClient, clientId?: string): Promise<FeedLoadResult> {
@@ -2069,6 +2077,14 @@ export async function executeParsedFeed(
     domainStats.push(stats);
   }
 
+  // Records the map's scope holds that the file leaves out (docs/LOAD_ABSENCE.md).
+  let absenceSummary: FeedLoadResult['absence'];
+  try {
+    absenceSummary = await closeAbsentRecords();
+  } catch (error: any) {
+    if (!absenceMissing(error)) errors.push(`Records left out of the file were not checked: ${error?.message || error}`);
+  }
+
   if (!dry) await db.schema('entity_instances').from('feed_lineage').insert({
     source_id: catalog.sourceId,
     feed_batch_id: crypto.randomUUID(),
@@ -2099,7 +2115,84 @@ export async function executeParsedFeed(
     rejectCount,
     resolutions,
     matched,
+    ...(absenceSummary ? { absence: absenceSummary } : {}),
   };
+
+  async function closeAbsentRecords(): Promise<FeedLoadResult['absence']> {
+    if (options.absence?.skip || catalog.sourceId.startsWith(DRY_PREFIX)) return undefined;
+    const scope = map.absence || await readAbsenceScope(db, catalog.clientId, map.mapCode);
+    if (!scope) return undefined;
+    const scoped: ScopeDomainInput[] = [];
+    for (const item of scope.domains) {
+      const domain = domainByCode.get(item.domainCode);
+      if (!domain) continue;
+      const failed = domainStats.find((stats) => stats.domainCode === item.domainCode);
+      if (failed && failed.failed > 0 && failed.created + failed.matched === 0) {
+        warnings.push(`${item.domainCode}: no records loaded, so none were closed.`);
+        continue;
+      }
+      const parent = domain.parents.find((candidate) => candidate.parentDomainCode === item.partitionDomain);
+      if (!parent) {
+        warnings.push(`The map says its files are complete for each ${item.partitionDomain} of ${item.domainCode}, but it has no ${item.partitionDomain} column. Nothing was closed.`);
+        continue;
+      }
+      const relationship = chooseRelationship(item.domainCode, item.partitionDomain, catalog.relationshipTypes, parent.relationshipCode);
+      if (!relationship) continue;
+      const partitions = new Map<string, string>();
+      for (const entity of drafts.get(item.domainCode) || []) {
+        const code = entity.parents.get(item.partitionDomain);
+        const id = code ? ids.get(item.partitionDomain)?.get(code) || externalIds.get(item.partitionDomain)?.get(code) : null;
+        if (code && id && !id.startsWith(DRY_PREFIX)) partitions.set(id, code);
+      }
+      scoped.push({
+        domainCode: item.domainCode,
+        partitionDomain: item.partitionDomain,
+        relationshipCode: relationship.relationship_code,
+        partitionIsParent: relationship.parent_domain_code === item.partitionDomain && relationship.child_domain_code === item.domainCode,
+        partitions,
+        named: new Set([...(ids.get(item.domainCode)?.values() || [])]),
+      });
+    }
+    if (scoped.length === 0) return undefined;
+    const plan = await planLoadAbsences(db, {
+      clientId: catalog.clientId,
+      mapCode: map.mapCode,
+      scope,
+      domains: scoped,
+      sourceId: catalog.sourceId,
+      asOf: asOfDate,
+      rowCount: rows.length,
+      batchId: options.batchId,
+    });
+    recorder?.absence?.(plan);
+    warnings.push(...plan.warnings);
+    const keepReasons = options.absence?.keep || {};
+    const keep = new Set(Object.keys(keepReasons));
+    const closeAnyway = Boolean(options.absence?.closeAnyway?.trim());
+    const holding = plan.held.length > 0 && !closeAnyway;
+    const toClose = holding ? [] : plan.absent.filter((record) => !keep.has(record.entityId));
+    const summary = {
+      absent: plan.absent.length,
+      closed: 0,
+      kept: plan.absent.filter((record) => keep.has(record.entityId)).length,
+      held: holding ? plan.absent.length : 0,
+      reopened: plan.reopened.length,
+      guardrails: plan.held,
+    };
+    summary.closed = toClose.length;
+    if (dry) return summary;
+    if (holding) warnings.push(`${plan.absent.length} ${plan.absent.length === 1 ? 'record' : 'records'} left out of the file ${plan.absent.length === 1 ? 'was' : 'were'} not closed: ${plan.held[0]}`);
+    const context = { clientId: catalog.clientId, sourceId: catalog.sourceId, precedenceRank: catalog.precedenceRank, asOf: asOfDate, batchId: options.batchId || null, actorId, mapCode: map.mapCode };
+    const written = await writeAbsences(db, [...toClose, ...plan.reopened], context);
+    for (const entry of written.journal) recorder?.journal?.(entry);
+    errors.push(...written.errors);
+    if (options.batchId) {
+      const reasons = new Map<string, string | null>(Object.entries(keepReasons));
+      if (closeAnyway && plan.held.length > 0) for (const record of toClose) reasons.set(record.entityId, options.absence?.closeAnyway?.trim() || null);
+      await saveAbsenceOutcome(db, options.batchId, catalog.clientId, plan, (record) => (keep.has(record.entityId) ? 'KEPT' : holding ? 'HELD' : 'APPLIED'), reasons);
+    }
+    return summary;
+  }
 }
 
 export function positionFileMap(): FeedMap {
