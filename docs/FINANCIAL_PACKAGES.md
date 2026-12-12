@@ -31,7 +31,7 @@ The fund 10-Q reader (`import-intake/financial-report.ts`) reads only a fund's r
 | Year to date, last twelve months, a full year | A check: the sum of its quarters (or, for a balance, the balance at its end) |
 | A change, a variance, a month | Nothing |
 
-**Units.** A figure is multiplied out by the table's scale ("USD in thousands", "($ in millions)", "$000s"), taken from the words nearest above it or the page's title lines. Percents, multiples, days and counts are left as they are. A deduction printed in brackets under a "Less:" label is the line itself. A table with no scale is read as printed, and that is reported.
+**Units.** A figure is multiplied out by the table's scale ("USD in thousands", "($ in millions)", "$000s"), taken from the words nearest above it or the page's title lines. Percents, multiples, days and counts are left as they are. A deduction printed in brackets under a "Less:" label is the line itself. On an income statement, a cost line printed in brackets in every column ("Cost of goods sold (11,418)") is read as a positive cost, because every statement on file keeps costs positive and EBITDA subtracts them; results such as a loss or "Income before taxes" keep their sign, and the reading says which lines it turned. A line flipped on the extraction map is flipped after this, so a real credit can be kept negative. A table with no scale is read as printed, and that is reported.
 
 **Lines.** A label is matched with its number, footnote marks, sign words ("plus", "Less:"), references ("(lines 1 + 2)", "(clause (v))") and trailing dates and pricing taken off. It is matched to a field of the statement record in this order:
 

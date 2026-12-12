@@ -180,7 +180,8 @@ export type FindingKind =
   | 'restated'
   | 'matches_file'
   | 'rounded_on_file'
-  | 'period_end_on_file';
+  | 'period_end_on_file'
+  | 'costs_printed_negative';
 
 export interface FindingPlace {
   tableId: string;
@@ -421,6 +422,10 @@ export function readingTableFromGrid(table: GridTable): ReadingTable {
 /* ------------------------------------------------------------ labels */
 
 const SUBTRACTING = /^(less|minus|deduct)\b/i;
+/** A line that names a cost: kept as a positive amount, the way every statement on file keeps it. */
+const COST_LINE = /\b(costs?|expenses?|interest|tax(es)?|depreciation|amorti[sz]ation|d\s?&\s?a|sg\s?&\s?a|selling|marketing|administrative|research|development|r\s?&\s?d|rent|salaries|wages|compensation)\b/i;
+/** Words that make the line a result or an income, which can be negative in its own right. */
+const NOT_A_COST = /\b(before|after|net (income|loss|earnings)|loss|gain|profit|revenues?|sales|ebitda|ebit|margin|income from|operating income|other income|interest income|investment income|benefit)\b/i;
 const SIGN_WORDS = /^(plus|add|add back|add:|less|less:|minus|deduct|deduct:|plus:|\+|-|–)\s*:?\s+/i;
 // Only a date or a period comes off the end: "Cash at beginning of period" keeps its words.
 const DATE_WORDS = String.raw`(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{1,2},?\s+\d{4}|\d{1,2}\/\d{1,2}\/\d{2,4}|\d{4}-\d{2}-\d{2})`;
@@ -735,6 +740,7 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
   const scaleOfTable = new Map<string, number>();
   const unscaledTables: string[] = [];
   const assumedQuarters = new Set<string>();
+  const costsInParentheses = new Map<string, Array<{ label: string; box: TextBox | null }>>();
   const rules = compileRules(options.rules);
   // How each column is used, with the map's overrides applied: the statements are built from these.
   const usesOf = new Map<string, Array<ReadColumn['use']>>();
@@ -782,6 +788,10 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
       else parent = clean;
       // "Less: restricted cash (8,938)" prints a deduction: the line itself is 8,938.
       const deducted = SUBTRACTING.test(splitLineNumber(row.label).rest);
+      // An income statement that prints its costs in parentheses: "Cost of revenue (11,418)" is a cost of 11,418.
+      const amounts = figures.filter((figure): figure is NonNullable<typeof figure> => Boolean(figure && figure.value != null && figure.unit !== 'percent'));
+      const costInParentheses = kind === 'INCOME' && !deducted && amounts.length > 0 && amounts.every((figure) => (figure.value as number) < 0)
+        && COST_LINE.test(clean) && !NOT_A_COST.test(clean);
       const unit = lineUnit(clean, figures);
       // The map's choice for the line wins: a field, or left out on purpose.
       const lineRule = rules.line(table, clean);
@@ -796,13 +806,19 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
         if (!printed || !figure) return null;
         let value = figure.value;
         if (value != null) {
+          if ((deducted || costInParentheses) && value < 0) value = -value;
+          // The map's flip comes last, so it also turns a cost read from parentheses back into a credit.
           if (lineRule?.flip) value = -value;
-          if (deducted && value < 0) value = -value;
           if (unit === 'percent' && figure.unit === 'percent') value = value / 100;
           else if (unit === 'amount' && figure.unit === 'amount') value = value * scale;
         }
         return { value, printed, box: row.boxes[columnIndex] ?? null, step: stepOf(printed, unit, scale) };
       });
+      if (costInParentheses && match && !lineRule?.flip) {
+        const list = costsInParentheses.get(table.id) || [];
+        list.push({ label: row.label, box: row.labelBox ?? null });
+        costsInParentheses.set(table.id, list);
+      }
       lines.push({ tableId: table.id, page: table.page, row: rowIndex, label: row.label, clean, lineNo: row.lineNo, section: row.section, marks: row.marks, labelBox: row.labelBox, unit, match, values, ...(lineRule && !lineRule.code ? { leftOut: true } : {}) });
       count += 1;
     });
@@ -1100,6 +1116,16 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
         where: [{ tableId: column.tableId, page: tables.find((table) => table.id === column.tableId)?.page ?? null, box: null }],
       });
     }
+  }
+  if (costsInParentheses.size) {
+    const all = [...costsInParentheses.values()].flat();
+    findings.push({
+      kind: 'costs_printed_negative',
+      severity: 'info',
+      title: `${all.length} cost line${all.length === 1 ? ' is' : 's are'} printed in parentheses and ${all.length === 1 ? 'was' : 'were'} read as positive costs`,
+      detail: `${all.slice(0, 6).map((line) => `"${line.label}"`).join(', ')}${all.length > 6 ? ' and others' : ''}. Costs are kept as positive amounts, so EBITDA and the covenant figures subtract them. If a line is really a credit, flip it on the extraction map.`,
+      where: [...costsInParentheses.entries()].flatMap(([tableId, list]) => list.map((line) => ({ tableId, page: tables.find((table) => table.id === tableId)?.page ?? null, box: line.box }))),
+    });
   }
   if (assumedQuarters.size) {
     const labels = [...assumedQuarters].map((key) => {
