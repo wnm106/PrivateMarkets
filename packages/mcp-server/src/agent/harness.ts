@@ -110,10 +110,8 @@ export function runWithAgentContext<T>(context: AgentContext, fn: () => Promise<
   return storage.run(agentStore(context), fn);
 }
 
-/** Applies to the rest of this request, so a tool that calls a model keeps the caller's user and client. */
-export function bindAgentContext(context: AgentContext): void {
-  storage.enterWith(agentStore(context));
-}
+// No enterWith(): Cloudflare's Worker runtime does not implement it, and the chat
+// route failed on every turn when it was used. Wrap the work in runWithAgentContext.
 
 /** The bearer token a client was built with (`global.headers.Authorization`), when it has one. */
 function bearerOf(supabase: SupabaseClient): string | null {

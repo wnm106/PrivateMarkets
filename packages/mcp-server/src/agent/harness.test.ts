@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  bindAgentContext,
   invokeAgent,
   runWithAgentContext,
   setAgentAuditSink,
@@ -236,14 +235,15 @@ describe('invokeAgent', () => {
 
   it('keeps a caller bound for the rest of the request on a later model call', async () => {
     sink();
-    bindAgentContext({ userId: 'user-5', clientId: 'client-5', feature: 'chat', activity: 'chat.turn' });
-    const { audit } = await invokeAgent({
-      provider: 'claude',
-      model: 'claude-haiku',
-      feature: 'feed-intake',
-      activity: 'feed.extract-table',
-      execute: async () => ({ model: 'claude-haiku', content: [], usage: { input_tokens: 3, output_tokens: 1 } }),
-    });
+    const { audit } = await runWithAgentContext({ userId: 'user-5', clientId: 'client-5', feature: 'chat', activity: 'chat.turn' }, () =>
+      invokeAgent({
+        provider: 'claude',
+        model: 'claude-haiku',
+        feature: 'feed-intake',
+        activity: 'feed.extract-table',
+        execute: async () => ({ model: 'claude-haiku', content: [], usage: { input_tokens: 3, output_tokens: 1 } }),
+      })
+    );
     expect(audit).toMatchObject({ userId: 'user-5', clientId: 'client-5', feature: 'feed-intake', activity: 'feed.extract-table' });
   });
 
