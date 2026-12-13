@@ -20,7 +20,7 @@ Each right carries `area`, `label` and `sort_order` in `tenancy.permissions`.
 | Data quality | `dq.manage` |
 | Portfolio compliance | `compliance.manage` (client rule editing: docs/COMPLIANCE_CLIENT_RULES.md) |
 | KYC and AML | `kyc.read`, `kyc.manage`, `kyc.approve`, `kyc.pii.read`, `kyc.sar` |
-| Accounting | `accounting.manage` (book, run, lock days, submit a month), `accounting.approve` (approve another person's booking or journal; return, close or reopen a month) |
+| Accounting | `accounting.manage` (book, run, lock days, submit a month), `accounting.approve` (approve another person's booking or journal; return, close or reopen a month; approve, reject or turn on a cash match rule someone else proposed, docs/CASH_RULES.md) |
 | Workflows and agents | `workflow.run`, `workflow.review`, `workflow.manage`, `agent.manage` |
 | Reporting and documents | `document.manage`, `report.design` |
 | Workspace setup | `surface.manage`, `assistant.connections.manage` |

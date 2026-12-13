@@ -11,7 +11,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { loadCashRec } from './cash-rec-store';
-import type { AdjustmentSide, CashRec, CashRule, CashRuleKind } from './cash-rec';
+import { explainedAdjustment, type AdjustmentSide, type CashRec, type CashRule, type CashRuleKind } from './cash-rec';
 import { checkItemId, CITATION_LIMIT, FINDING_PREFIX, findingItemId, type CheckDecision, type Decision } from './fund-rec';
 import { loadFundRec } from './fund-rec-store';
 import { NOTES_LIMIT_BYTES } from './nav-breaks';
@@ -60,7 +60,7 @@ function numericOf(value: string): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-interface NewRecord {
+export interface NewRecord {
   code: string;
   name: string;
   domainCode: string;
@@ -75,7 +75,7 @@ interface NewRecord {
   validFrom: string;
 }
 
-async function createRecord(supabase: SupabaseClient, input: NewRecord): Promise<string> {
+export async function createRecord(supabase: SupabaseClient, input: NewRecord): Promise<string> {
   if (!input.clientId) throw new Error('This fund has no client, so the change cannot be saved.');
   const defs = await attributeDefs(supabase, Object.keys(input.attributes));
   const sourceId = await manualSourceId(supabase);
@@ -608,7 +608,7 @@ export function cashPairing(rec: CashRec, bankTxnId: string, flowIds: string[]):
     if (flow.status === 'APPROVED') throw new Error(`Cash flow ${flow.code} is already paired to a bank transaction.`);
     total += flow.amount;
   }
-  const proposed = rec.matches.find((match) => match.status === 'PROPOSED' && match.bankTxnId === bankTxnId && sameSet(match.flowIds, ids));
+  const proposed = rec.matches.find((match) => match.status === 'PROPOSED' && match.bankTxnId === bankTxnId && (match.bankTxnIds?.length ?? 1) === 1 && sameSet(match.flowIds, ids));
   if (proposed) return { kind: proposed.kind, confidence: proposed.confidence, variance: proposed.variance };
   return { kind: 'MANUAL', confidence: 1, variance: Math.round((txn.amount - total) * 100) / 100 };
 }
@@ -616,20 +616,36 @@ export function cashPairing(rec: CashRec, bankTxnId: string, flowIds: string[]):
 export interface CashMatchInput extends PeriodRef {
   bankTxnId: string;
   flowIds: string[];
+  /** More bank transactions in the same pair, for a cash flow settled by several wires. */
+  bankTxnIds?: string[];
 }
 
-/** Pair one bank transaction with the positional cash flows it settled. */
+/**
+ * Pair one bank transaction (or several, for a split) with the positional cash flows it settled. A pair a
+ * rule proposes keeps that rule; when the rule's named difference explains the gap, the difference is
+ * booked as a bank adjustment with the rule's reason, so the pair still ties.
+ */
 export async function approveCashMatch(supabase: SupabaseClient, input: CashMatchInput, asOf: string = today()) {
   const rec = await loadCashRec(supabase, input.fundId, input.periodEnd, asOf, null);
   const flowIds = [...new Set((input.flowIds || []).map(String).filter(Boolean))];
-  const pairing = cashPairing(rec, input.bankTxnId, flowIds);
+  const extra = [...new Set((input.bankTxnIds || []).map(String).filter((id) => id && id !== input.bankTxnId))];
+  for (const id of extra) {
+    const other = rec.transactions.find((row) => row.id === id);
+    if (!other) throw new Error('A bank transaction in the pair is not in this period of the cash reconciliation.');
+    if (other.status === 'APPROVED') throw new Error(`Bank transaction ${other.code} is already paired. Unmatch it before pairing it again.`);
+  }
+  const proposal = rec.matches.find((match) => match.status === 'PROPOSED' && match.bankTxnId === input.bankTxnId && sameSet(match.flowIds, flowIds) && sameSet(match.bankTxnIds.slice(1), extra));
+  const pairing = extra.length && proposal
+    ? { kind: proposal.kind, confidence: proposal.confidence, variance: proposal.variance }
+    : extra.length ? splitPairing(rec, input.bankTxnId, extra, flowIds) : cashPairing(rec, input.bankTxnId, flowIds);
   const txn = rec.transactions.find((row) => row.id === input.bankTxnId)!;
+  const ruleId = proposal?.ruleId && rec.rules.some((rule) => rule.id === proposal.ruleId && rule.persisted) ? proposal.ruleId : null;
   const matchId = await createRecord(supabase, {
     code: `${rec.fundCode}-MATCH-${stamp(rec.periodEnd)}-${txn.code}-${unique()}`,
     name: txn.description || txn.code,
     domainCode: 'CASH_MATCH',
     templateCode: 'CASH_MATCH_STANDARD',
-    description: `${flowIds.length} positional cash flow${flowIds.length === 1 ? '' : 's'} paired to ${txn.description || 'a bank transaction'}.`,
+    description: `${flowIds.length} positional cash flow${flowIds.length === 1 ? '' : 's'} paired to ${extra.length ? `${extra.length + 1} bank transactions` : txn.description || 'a bank transaction'}.`,
     clientId: rec.clientId,
     attributes: {
       MATCH_RULE: pairing.kind,
@@ -637,14 +653,44 @@ export async function approveCashMatch(supabase: SupabaseClient, input: CashMatc
       MATCH_CONFIDENCE: String(pairing.confidence),
       MATCH_VARIANCE: String(pairing.variance),
       MATCH_PERIOD_END: rec.periodEnd,
+      ...(ruleId ? { MATCH_RULE_ID: ruleId } : {}),
     },
     links: [
       { childId: input.bankTxnId, type: 'Match to bank transaction', code: 'MATCH_BANK_TXN' },
+      ...extra.map((childId) => ({ childId, type: 'Match to bank transaction', code: 'MATCH_BANK_TXN' })),
       ...flowIds.map((childId) => ({ childId, type: 'Match to cash flow', code: 'MATCH_CASHFLOW' })),
     ],
     validFrom: asOf,
   });
-  return { fund: rec.fundName, periodEnd: rec.periodEnd, matchId, bankTransaction: txn.code, bankAmount: txn.amount, cashFlows: flowIds.length, ...pairing };
+  let adjustmentId: string | null = null;
+  if (proposal?.explained) {
+    const entry = explainedAdjustment(proposal.explained);
+    const reason = `${proposal.explained.reason} (${proposal.ruleName}, ${txn.description || txn.code})`;
+    adjustmentId = await createRecord(supabase, {
+      code: `${rec.fundCode}-CASH-ADJ-${stamp(rec.periodEnd)}-${unique()}`,
+      name: reason.slice(0, 80),
+      domainCode: 'CASH_ADJUSTMENT',
+      templateCode: 'CASH_ADJUSTMENT_STANDARD',
+      description: `Booked with the pair: the rule's named difference. ${reason}`,
+      clientId: rec.clientId,
+      attributes: { ADJ_AMOUNT: String(entry.amount), ADJ_SIDE: entry.side, ADJ_REASON: reason, ADJ_PERIOD_END: rec.periodEnd, ADJ_STATUS: 'POSTED' },
+      links: [{ childId: rec.fundId, type: 'Adjustment of fund', code: 'ADJUSTMENT_FUND' }],
+      validFrom: asOf,
+    });
+  }
+  return {
+    fund: rec.fundName, periodEnd: rec.periodEnd, matchId, bankTransaction: txn.code, bankAmount: txn.amount, cashFlows: flowIds.length,
+    ...(extra.length ? { bankTransactions: extra.length + 1 } : {}),
+    ...pairing,
+    ...(adjustmentId && proposal?.explained ? { explained: proposal.explained, adjustmentId } : {}),
+  };
+}
+
+/** A split pair: one or more cash flows against several bank transactions, as a person makes it. */
+function splitPairing(rec: CashRec, bankTxnId: string, extra: string[], flowIds: string[]): { kind: CashRuleKind; confidence: number; variance: number } {
+  const first = cashPairing(rec, bankTxnId, flowIds);
+  const others = extra.reduce((total, id) => total + (rec.transactions.find((row) => row.id === id)?.amount ?? 0), 0);
+  return { kind: 'MANUAL', confidence: 1, variance: Math.round((first.variance + others) * 100) / 100 };
 }
 
 export interface CashAdjustmentInput extends PeriodRef {
@@ -710,13 +756,15 @@ export interface CashRulesInput extends PeriodRef {
  */
 export async function saveCashRules(supabase: SupabaseClient, input: CashRulesInput, asOf: string = today()) {
   const rec = await loadCashRec(supabase, input.fundId, input.periodEnd, asOf, null);
-  const byId = new Map(rec.rules.map((rule) => [rule.id, rule]));
+  // The fund's own rules. The client's rules are changed through their own approval (cash-rule-actions.ts).
+  const own = rec.rules.filter((rule) => rule.level !== 'CLIENT');
+  const byId = new Map(own.map((rule) => [rule.id, rule]));
   const order = (input.rules || []).filter((rule) => byId.has(rule.id));
-  if (order.length !== rec.rules.length || new Set(order.map((rule) => rule.id)).size !== rec.rules.length) {
+  if (order.length !== own.length || new Set(order.map((rule) => rule.id)).size !== own.length) {
     throw new Error('Send every match rule of the fund once, in the order they should run.');
   }
   const next = order.map((rule, place) => ({ ...byId.get(rule.id)!, enabled: Boolean(rule.enabled), priority: (place + 1) * 10 }));
-  if (rec.rules.some((rule) => !rule.persisted)) {
+  if (own.some((rule) => !rule.persisted)) {
     if (!rec.clientId) throw new Error('This fund has no client, so the rules cannot be saved.');
     for (const rule of next) {
       await createRecord(supabase, {
@@ -745,7 +793,11 @@ export async function saveCashRules(supabase: SupabaseClient, input: CashRulesIn
   for (const rule of next) {
     const prev = byId.get(rule.id)!;
     const attributes: Record<string, string> = {};
-    if (prev.enabled !== rule.enabled) attributes.RULE_ENABLED = rule.enabled ? 'true' : 'false';
+    if (prev.enabled !== rule.enabled) {
+      attributes.RULE_ENABLED = rule.enabled ? 'true' : 'false';
+      // A rule with a state reads its state, not the switch: keep the two in step.
+      if (prev.state === 'ON' || prev.state === 'OFF') attributes.RULE_STATE = rule.enabled ? 'ON' : 'OFF';
+    }
     if (prev.priority !== rule.priority) attributes.RULE_PRIORITY = String(rule.priority);
     if (!Object.keys(attributes).length) continue;
     await setAttributes(supabase, rule.id, attributes, asOf);

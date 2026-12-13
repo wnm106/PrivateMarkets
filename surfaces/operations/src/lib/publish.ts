@@ -6,6 +6,7 @@
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { OperationsBook } from './data';
 import { cashRecDeskData, type CashRec } from './cash-rec';
+import { cashRulesData, type FinderStatus, type RuleBook } from './cash-rules';
 import { DUE_TAB, FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab, type TabKey } from './tab-info';
 import {
   calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, dueToday, eligibilityView, facilityView,
@@ -169,6 +170,8 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, 
       morePayments: list.more,
     };
   }
+  // A fund's rules are read with its reconciliation; buildTabs fills this tab in once they are.
+  if (key === 'cashRules') return { inView };
   const v = cashRecView(ctx, scope);
   return {
     inView, openItems: v.openItems, openAmount: r0(v.openAmount), residual: r0(v.residual), fundsNotTied: v.untied, proposedPairsToReview: v.proposed,
@@ -242,6 +245,8 @@ export function buildTabs(input: {
   scope: Scope;
   /** The cash reconciliation of the fund the selection resolves to (recFundOf), once read. Undefined or another fund's: not loaded. */
   cashRec?: CashRec | null;
+  /** That fund's match rules and the client's rule finder, once read (loadCashRules). */
+  cashRules?: { fundId: string; book: RuleBook; finder: FinderStatus | null } | null;
 }): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
   if (!input.book) {
@@ -257,6 +262,14 @@ export function buildTabs(input: {
   if (recFund) {
     const rec = input.cashRec && input.cashRec.fundId === recFund ? input.cashRec : null;
     out.cashRec = tab('cashRec', rec ? { asOf: ctx.asOf, inView: ctx.scopeLabel(hubScope), ...cashRecDeskData(rec, hubScope.kind === 'account' ? hubScope.id : null) } : null);
+    const rules = input.cashRules && input.cashRules.fundId === recFund ? input.cashRules : null;
+    out.cashRules = tab('cashRules', rules ? { asOf: ctx.asOf, inView: ctx.scopeLabel(hubScope), ...cashRulesData(rules.book, rec, rules.finder) } : null);
+  } else {
+    const v = cashRecView(ctx, hubScope);
+    out.cashRules = tab('cashRules', {
+      asOf: ctx.asOf, inView: ctx.scopeLabel(hubScope), note: 'Match rules belong to a fund. Choose a fund or one of its bank accounts in the tree to see its rules.',
+      funds: v.rows.map((r) => ({ fund: r.fund, periodEnd: r.rec.periodEnd || null, proposedPairs: r.rec.proposed, openBankTransactions: r.rec.openTxns, openCashFlows: r.rec.openFlows })),
+    });
   }
   const facilities = input.scope.kind === 'facility' ? [input.scope.id] : ctx.facilities(input.scope).map((f) => f.id);
   for (const key of FACILITY_TABS) {

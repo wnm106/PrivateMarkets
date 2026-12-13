@@ -157,6 +157,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Operations',
   },
   {
+    // Match rules sit beside the cash reconciliation on the Operations hub: rules waiting for a controller, with their backtest.
+    name: 'operations match rules',
+    question: 'In operations, which cash match rules are waiting for approval on Halyard Senior Credit Fund II, how many breaks would each have cleared in past periods, and did any make a wrong pair?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
     // A credit facility opens on no surface of its own: read_surface lists the Operations hub under alsoOn.
     name: 'operations facility',
     question: 'How much headroom is left in the borrowing base on the Funding I senior secured revolver, and is any concentration limit breached?',

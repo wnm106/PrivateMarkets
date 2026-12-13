@@ -7,13 +7,13 @@
  * selected in the tree.
  */
 
-export type HubTab = 'cash' | 'positions' | 'funding' | 'forecast' | 'calendar' | 'investors' | 'financing' | 'payments' | 'cashRec';
+export type HubTab = 'cash' | 'positions' | 'funding' | 'forecast' | 'calendar' | 'investors' | 'financing' | 'payments' | 'cashRec' | 'cashRules';
 export type FacilityTab = 'borrowingBase' | 'eligibility' | 'concentration' | 'covenants' | 'draws' | 'certificates';
 export type DueTab = 'dueToday';
 export type TabKey = DueTab | HubTab | FacilityTab;
 
 export const DUE_TAB: DueTab = 'dueToday';
-export const HUB_TABS: HubTab[] = ['cash', 'positions', 'funding', 'forecast', 'calendar', 'investors', 'financing', 'payments', 'cashRec'];
+export const HUB_TABS: HubTab[] = ['cash', 'positions', 'funding', 'forecast', 'calendar', 'investors', 'financing', 'payments', 'cashRec', 'cashRules'];
 export const FACILITY_TABS: FacilityTab[] = ['borrowingBase', 'eligibility', 'concentration', 'covenants', 'draws', 'certificates'];
 /** The tabs the page shows for a selection: Due today, then the hub's or the facility's own. */
 export const tabsFor = (onFacility: boolean): TabKey[] => [DUE_TAB, ...(onFacility ? FACILITY_TABS : HUB_TABS)];
@@ -69,7 +69,12 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   cashRec: {
     label: 'Cash reconciliation',
     purpose: 'Whether the bank agrees with the books for the period now closing: at the firm, every fund side by side; for a fund or a bank account, the fund’s own reconciliation, where bank transactions are paired with the positional cash flows they settle, proposed pairs are approved and adjustments posted.',
-    howToRead: `Amounts are dollars and cents. With the whole firm (or a fund with no bank account) selected, funds lists each fund's reconciliation for its period now closing: matched pairs, proposed pairs to review, open cash flows and bank transactions, the residual left after adjustments, and tied (the books and the bank agree to the cent). With a fund or bank account selected, the tab is that fund's reconciliation: tieOut is positional cash flows plus position book adjustments (positionTied) against bank transactions plus bank adjustments (bankTied), residual = positionTied − bankTied, and clearingAdjustment is the entry that would tie the period. proposedPairs are pairs the match rules propose (rule, confidencePct, variance = bank amount − the cash flows) that no one has approved; approvedPairs are kept. openBankTransactions and openCashFlows have no pair yet. A cash flow amount is signed: money leaving the fund is negative. matchRules run top to bottom and the first that fits wins; a bank account selection lists that account's open transactions only. Valuation entries (PIK, accretion, unrealized) are not cash and are left out.`,
+    howToRead: `Amounts are dollars and cents. With the whole firm (or a fund with no bank account) selected, funds lists each fund's reconciliation for its period now closing: matched pairs, proposed pairs to review, open cash flows and bank transactions, the residual left after adjustments, and tied (the books and the bank agree to the cent). With a fund or bank account selected, the tab is that fund's reconciliation: tieOut is positional cash flows plus position book adjustments (positionTied) against bank transactions plus bank adjustments (bankTied), residual = positionTied − bankTied, and clearingAdjustment is the entry that would tie the period. proposedPairs are pairs the match rules propose (rule, confidencePct, variance = bank amount − the cash flows) that no one has approved; approvedPairs are kept. openBankTransactions and openCashFlows have no pair yet. A pair settled by several bank transactions lists the others under alsoSettledBy. explainedDifference is a difference the rule explains (withholding tax, an agent's fee): approving the pair books it as a bank adjustment with that reason. wouldPairInShadow names a rule in Shadow that would pair an open transaction; it proposes nothing until it is turned on (Match rules tab). A cash flow amount is signed: money leaving the fund is negative. A bank account selection lists that account's open transactions only. Valuation entries (PIK, accretion, unrealized) are not cash and are left out.`,
+  },
+  cashRules: {
+    label: 'Match rules',
+    purpose: 'The rules that pair bank transactions with cash flows for the selected fund: the rules waiting for a controller, each with the backtest it was proposed on, the rules in the order they run with what each did this period, rules turned down, a rule tried against past periods, and the client’s cash rule finder.',
+    howToRead: 'Rules run top to bottom; for each bank transaction the first rule that fits wins. A rule is Proposed (waiting for a controller who did not propose it; it pairs nothing), Shadow (approved, runs beside the others for at least one close and only says what it would pair), On, Off or Retired. Fund rules are the fund’s own; client rules apply to every fund of the client unless narrowed. A loosening change to a rule in use needs two approvers. Backtest evidence replays the rule over the fund’s last periods, earlier periods as they stood when certified: cleared counts breaks it pairs, handPairsReproduced pairs people made by hand that it makes too, wrongPairs pairs that differ from an approved pair or repeat one people unmatched, stoodDown times it found two equally good candidates and paired neither. meetsBar is no wrong pair, pairs in at least two periods and at least three cleared. thisPeriod counts the rule’s proposed, approved, shadow, stood-down and unmatched pairs in the period now closing. With the whole firm selected, choose a fund to see its rules.',
   },
   borrowingBase: {
     label: 'Borrowing base',

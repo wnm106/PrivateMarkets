@@ -63,7 +63,7 @@ The other tolerances, all settings or rules already in the platform:
 | A mark is flagged | 1 point between the administrator's and the agent mark | `MARK_TOLERANCE_PTS` in `fund-rec.ts` |
 | Income from positions | 5% of what the positions should have earned, and over $5,000 | `FUND_INCOME_TOLERANCE_PCT` |
 | An applied FX rate | 0.25% of the market rate | `FUND_FX_RATE_TOLERANCE_PCT` |
-| Cash matching rules | To the cent, except the dollar-variance rule (up to $10,000) | The fund's cash match rules |
+| Cash matching rules | To the cent, except the dollar-variance rule (up to $10,000), and a client rule's own tolerance or explained difference ([CASH_RULES.md](CASH_RULES.md)) | The fund's cash match rules |
 
 A cash pair the dollar-variance rule proposes carries its variance. It is at most MEDIUM confidence, and its variance counts as a difference like any other.
 

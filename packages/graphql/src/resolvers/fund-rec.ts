@@ -66,9 +66,9 @@ export const fundRecResolvers = {
     // The Operations hub's cash reconciliation writes through the same actions as the assistant.
     approveCashMatch: async (
       _: unknown,
-      args: { fundId: string; periodEnd: string; bankTxnId: string; flowIds: string[]; asOfDate?: string | null },
+      args: { fundId: string; periodEnd: string; bankTxnId: string; flowIds: string[]; bankTxnIds?: string[] | null; asOfDate?: string | null },
       context: Context,
-    ) => approveCashMatch(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, bankTxnId: args.bankTxnId, flowIds: args.flowIds }, args.asOfDate || today()),
+    ) => approveCashMatch(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, bankTxnId: args.bankTxnId, flowIds: args.flowIds, bankTxnIds: args.bankTxnIds ?? [] }, args.asOfDate || today()),
     unmatchCash: async (
       _: unknown,
       args: { fundId: string; periodEnd: string; matchId: string; asOfDate?: string | null },
