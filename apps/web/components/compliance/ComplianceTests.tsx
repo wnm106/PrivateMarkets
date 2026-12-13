@@ -2,7 +2,10 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import type { CellContextMenuEvent } from 'ag-grid-community';
+import type { CellContextMenuEvent, GridApi } from 'ag-grid-community';
+import { InChatTag } from '@/components/layout/InChatTag';
+import { useShowRow } from '@/lib/chat-selection';
+import { useTemporalStore, type ChatSelection } from '@/lib/store';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { ResultDrill } from '@/components/compliance/ResultDrill';
 import { GroupLimits, type GroupLimitInput } from '@/components/compliance/ComplianceGroupLimits';
@@ -28,6 +31,30 @@ type WorkingActions = {
 /** Where the rule's definition opens. */
 function ruleHref(row: Pick<TestRow, 'ruleCode'>) {
   return `/compliance/${encodeURIComponent(row.ruleCode)}`;
+}
+
+/** What Ask Assistant brings to the chat for one test: its key, a short name and the figures the row shows. */
+function testSelection(row: TestRow): ChatSelection {
+  const short = row.ruleName.split(/\s+of\s+/i)[0];
+  return {
+    key: row.key,
+    label: [short, row.group ? groupName(row.group) : row.entityName].join(' · '),
+    facts: {
+      entity: row.entityName,
+      rule: row.ruleName,
+      ruleHref: ruleHref(row),
+      group: row.group ? groupName(row.group) : null,
+      status: testStatusLabel(row),
+      numerator: row.numerator,
+      denominator: row.denominator,
+      result: row.value,
+      warning: row.scoredSoft ?? row.soft,
+      limit: row.scoredHard ?? row.hard,
+      capacity: row.capacity,
+      unit: row.resultUnit,
+      asOfDate: row.asOfDate,
+    },
+  };
 }
 
 /**
@@ -59,12 +86,24 @@ function TestWorkingRow(props: {
   }, [node, api]);
   const row = props.data;
   const actions = props.context?.get();
+  const askAbout = useTemporalStore((state) => state.askAbout);
   if (!row || !actions) return null;
   return (
     <div ref={box} className="ctst-working">
       <div className="ctst-wbar">
         <span><b>{row.ruleName}</b> for {row.entityName}{row.group ? ` · ${groupName(row.group)}` : ''}{row.limitMode === 'RANK' && row.rank != null ? ` · rank ${row.rank}` : ''}</span>
         <Link className="btn" href={ruleHref(row)}>Open rule</Link>
+        <button
+          type="button"
+          className="btn"
+          title="Bring this test to the assistant"
+          onClick={() => {
+            askAbout(testSelection({ ...row, key: row.key.replace(WORKING, '') }));
+            actions.close();
+          }}
+        >
+          Ask Assistant
+        </button>
         <button type="button" className="btn" disabled={actions.busy} onClick={() => actions.onRecalculate(row)}>
           {actions.busy ? 'Working…' : `Recalculate ${row.entityName}`}
         </button>
@@ -192,6 +231,16 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
   };
   const context = useMemo(() => ({ get: () => actions.current as WorkingActions }), []);
 
+  // "Show in grid" from the assistant: scroll to the test and flash it.
+  const gridApi = useRef<GridApi<TestRow> | null>(null);
+  useShowRow((key) => {
+    const api = gridApi.current;
+    const node = api?.getRowNode(key);
+    if (!api || !node) return;
+    api.ensureNodeVisible(node, 'middle');
+    api.flashCells({ rowNodes: [node] });
+  });
+
   const allRows = useMemo(() => (board && results ? testRows(board, results, mode) : []), [board, results, mode]);
   const rows = useMemo(() => capGroupRows(allRows, limitGroups ? GROUP_CAP : null), [allRows, limitGroups]);
   const hasGroupedRows = useMemo(() => allRows.some((row) => row.expanded), [allRows]);
@@ -251,6 +300,7 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
           <div className="ctst-rule">
             <span className="ctst-rulehead">
               <b>{row.ruleName}</b>
+              {row.group == null && <InChatTag rowKey={row.key} />}
               <Link
                 className="ctst-rulelink"
                 href={ruleHref(row)}
@@ -281,6 +331,7 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
         return (
           <span className="ctst-group">
             <b>{label}</b>
+            <InChatTag rowKey={row.key} />
           </span>
         );
       },
@@ -436,6 +487,7 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
         singleClickEdit
         suppressContextMenu
         onCellContextMenu={rightClick}
+        onGridReady={(api) => { gridApi.current = api; }}
         onRowClicked={toggle}
         context={context}
         layoutKey={openKey || 'closed'}

@@ -551,6 +551,27 @@ export function complianceTabs(input: {
   };
 }
 
+/**
+ * What the assistant opens with on the Compliance page: the counts the Results tab shows and
+ * questions about them, from the Results tab's own data (resultsTabData).
+ */
+export function complianceAssist(data: ReturnType<typeof resultsTabData> | null): { summary: string; suggestions: string[] } | null {
+  if (!data) return null;
+  const breaches = data.entities.reduce((sum, item) => sum + item.hardBreaches, 0);
+  const warnings = data.entities.reduce((sum, item) => sum + item.warnings, 0);
+  const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+  const date = data.asOfDate ? new Date(`${data.asOfDate}T00:00:00`).toLocaleDateString('en-US') : null;
+  const summary = `I can see the results on this page: ${count(data.entities.length, 'entity', 'entities')}, ${count(breaches, 'breach', 'breaches')} and ${count(warnings, 'warning', 'warnings')}${date ? ` as of ${date}` : ''}.`;
+  const warning = data.tests.find((test) => test.status === 'Warning');
+  const suggestions = [
+    breaches ? `Explain the ${count(breaches, 'breach', 'breaches')} by rule` : null,
+    'Which tests are closest to their limit?',
+    warning ? `Why is ${warning.entity} in warning on ${warning.rule.toLowerCase()}?` : null,
+    'What changed since the last run?',
+  ].filter((item): item is string => !!item);
+  return { summary, suggestions };
+}
+
 // ---------------------------------------------------------------------------
 // Off the page (read_surface)
 // ---------------------------------------------------------------------------
