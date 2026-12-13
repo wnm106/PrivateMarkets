@@ -611,9 +611,10 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
   },
   {
     // Performance, a firm-wide surface: a fund is covered and listed under alsoOn, measured over its family. With the fund
-    // chosen, the Funds tab holds the deals behind its gross return and the net basis and flags (net above gross).
+    // chosen, the Funds tab holds the deals behind its gross return, the net basis, and gross to net over the same dates
+    // (gross measured to the last LP statement, netRunsTo / grossIrrToNetEnd).
     name: 'performance fund',
-    question: 'On the Performance page, which deals drove Cascade Credit Opportunities II\'s gross return, and why does its net read above gross?',
+    question: 'On the Performance page, which deals drove Cascade Credit Opportunities II\'s gross return, and how far below gross is its net once both run to the same date?',
     recordName: 'Cascade Credit Opportunities II',
     expectSurface: true,
     surfaceName: 'Performance',

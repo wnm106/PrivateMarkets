@@ -3764,6 +3764,10 @@ type PerformanceGroup {
   gross: PerformanceMetrics
   # LP level, from capital account statements.
   net: PerformanceMetrics
+  # The last capital account statement date net runs to, when it is before the window's end.
+  netEndDate: String
+  # Gross over the same dates as net (window start to netEndDate). Gross to net compares net with this.
+  grossAtNetEnd: PerformanceMetrics
   positionIds: [ID!]!
   accountIds: [String!]!
 }

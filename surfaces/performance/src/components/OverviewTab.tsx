@@ -7,7 +7,7 @@ import { countHow } from '../lib/how';
 import { STANDARD_PERIODS } from '../lib/adhoc';
 import type { OverviewStory } from '../lib/stories';
 import type { TabKey } from '../lib/tab-info';
-import type { Ctx } from '../lib/view';
+import { grossForNet, type Ctx } from '../lib/view';
 import { BoundOr, Derived } from './common';
 import { Counted, Metric, ShareOf, Sum } from './cells';
 import { GrossNetChart } from './charts';
@@ -57,14 +57,16 @@ export function OverviewTab({ ctx, netCtx, story, onTab, onDeal }: { ctx: Ctx; n
               label="Gross and net IRR by fund family"
               rows={s.families.map((f) => ({
                 label: f.view.family.label,
-                gross: f.view.family.gross?.irr ?? null,
+                // Gross over the same dates as net, so the line between the dots is the drag.
+                gross: (f.view.heldOut ? f.view.family.gross : grossForNet(f.view.family) ?? f.view.family.gross)?.irr ?? null,
                 net: f.view.heldOut ? null : f.view.family.net?.irr ?? null,
                 reported: f.view.family.net?.legs && !f.view.heldOut ? null : f.reportedNet,
                 right: f.view.heldOut ? (f.reportedNet != null ? 'Reported only' : 'Held out') : f.spread != null ? `${fmtBps(f.spread)}${f.spread > 0 ? ' ⚑' : ''}` : f.view.family.net?.legs ? '—' : f.reportedNet != null ? 'Reported only' : 'No net yet',
                 warn: (f.spread ?? 0) > 0,
               }))}
             />
-            {s.families.some((f) => (f.spread ?? 0) > 0) && <p className="acct-muted">⚑ Net above gross: gross runs to {fmtDay(ctx.window.endDate)}, net to {net.statementEnd ? fmtDay(net.statementEnd) : 'the last statement'}. Align dates before reading this spread.</p>}
+            {s.families.some((f) => !f.view.heldOut && f.view.family.netEndDate) && <p className="acct-muted">Where a family's net stops at an LP statement before {fmtDay(ctx.window.endDate)}, its gross here is measured to that statement, so both cover the same months.</p>}
+            {s.families.some((f) => (f.spread ?? 0) > 0) && <p className="acct-muted">⚑ Net above gross over the same dates: fees, expenses and carry cannot explain it. Check the LP statements against the positions.</p>}
           </Col>
           <Col title="Where the gain came from" aside={<>Share of <Metric ctx={ctx} group={t} basis="gross" k="gain" /> total gain</>}>
             <div className="x-stack" aria-hidden="true">

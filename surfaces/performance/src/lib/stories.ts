@@ -7,7 +7,7 @@ import type { Group } from './data';
 import { STANDARD_PERIODS } from './adhoc';
 import { fmtRate, fmtX } from './format';
 import { attention, confidenceIssues, coverage, familyViews, FLAG_ORDER, netBasis, type FamilyView, type Issue } from './signals';
-import { byValue, ctxFor, dealTree, fundLabel, fundOfShare, investorRows, latestStatement, latestStatementDate, vehicleDeals, type Ctx, type DealNode } from './view';
+import { byValue, ctxFor, dealTree, fundLabel, fundOfShare, investorRows, latestStatement, latestStatementDate, spread, vehicleDeals, type Ctx, type DealNode } from './view';
 
 const has = (m: Group['gross']) => Boolean(m && m.legs);
 const share = (part: number | null | undefined, whole: number | null | undefined) => (part != null && whole ? part / whole : null);
@@ -89,7 +89,7 @@ export function overviewStory(ctx: Ctx, scope: NetScope): OverviewStory {
     coverage: coverage(ctx),
     families: views.map((view) => ({
       view,
-      spread: view.family.gross?.irr != null && view.family.net?.irr != null ? view.family.net.irr - view.family.gross.irr : null,
+      spread: spread(view.family),
       reportedNet: view.fund?.reportedNetIrr ?? null,
     })),
     gain: {
@@ -201,7 +201,7 @@ export function fundsStory(ctx: Ctx, scope: NetScope): FundsStory {
   const views = familyViews(ctx);
   const vehicles = views.flatMap((v) => v.rows.map((group) => ({ label: v.rows.length > 1 ? `${v.family.label}: ${group.label}` : group.label, group })));
   const irrDots = vehicles.filter((v) => v.group.gross?.irr != null);
-  const spreadDots = vehicles.filter((v) => v.group.gross?.irr != null && v.group.net?.irr != null).map((v) => ({ ...v, spread: v.group.net!.irr! - v.group.gross!.irr! }));
+  const spreadDots = vehicles.flatMap((v) => { const value = spread(v.group); return value == null ? [] : [{ ...v, spread: value }]; });
   const bases = new Map<string, ReturnType<typeof netBasis>>();
   for (const v of views) {
     bases.set(`FAMILY|${v.family.key}`, netBasis(ctx, v.family, v.rows.length > 1 ? v.rows : undefined));
