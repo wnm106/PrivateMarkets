@@ -9,6 +9,7 @@
  * are not booked here until the fund book is (docs/FUND_ACCOUNTING.md), and each statement says so.
  */
 import { money } from './money';
+import { chartStatements, type StatementLineDef } from './statement-lines';
 
 export type StatementKey = 'assetsAndLiabilities' | 'operations' | 'changesInNetAssets' | 'scheduleOfInvestments';
 export const STATEMENT_TITLES: Record<StatementKey, string> = {
@@ -30,6 +31,11 @@ export interface StatementRow {
   amounts: Array<number | null>;
   /** The account behind a line, when it is one account. */
   account?: string;
+  /** The NAV chart line the row is, or reports under, when the statement is laid out in chart lines. */
+  line?: string;
+  /** How a worked-out line is worked out, and its parts, for right-click. */
+  formula?: string;
+  parts?: Array<{ label: string; amount: number }>;
 }
 
 export interface Statement {
@@ -64,6 +70,16 @@ export interface StatementsInput {
   /** The day the books are locked through, and the month they are closed through. */
   lockedThrough: string | null;
   closedThrough: string | null;
+  /**
+   * The NAV chart the statements are laid out in, and each account's line (setup statementLines and
+   * statementLine). Without it, or with no line, the three statements fall back to one row per account.
+   */
+  chart?: {
+    lines: StatementLineDef[];
+    lineOf: (account: string) => string | null | undefined;
+    /** Lines the fund's NAV statement shows, so the two show the same line items. */
+    onNavStatement?: ReadonlySet<string>;
+  } | null;
 }
 
 const INVESTMENT_BOOK_NOTE = "The investment book only: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund's NAV.";
@@ -140,6 +156,33 @@ export function bookStatements(input: StatementsInput) {
     ],
     note: `Capital and other movements is what moved net assets that no income or expense account explains: cash put into or taken out of the book. ${INVESTMENT_BOOK_NOTE}`,
   };
+
+  // In the NAV chart's lines, as the NAV statement and the administrator lay them out.
+  const laid = input.chart?.lines.length ? chartStatements({ lines: input.chart.lines, accounts: input.accounts, lineOf: input.chart.lineOf, onNavStatement: input.chart.onNavStatement }) : null;
+  if (laid) {
+    const unplacedRows = (types: string[], kind: 'BS' | 'OPS') => {
+      const rows = laid.unplaced.filter((row) => types.includes(row.type));
+      if (!rows.length) return [];
+      return [
+        { key: 'unplaced', label: 'Accounts on no statement line (not in the totals above)', level: 0, kind: 'heading' as const, amounts: kind === 'BS' ? [null, null] : [null] },
+        ...rows.map((row) => {
+          const sign = row.type === 'ASSET' || row.type === 'EXPENSE' ? 1 : -1;
+          return { key: `unplaced:${row.account}`, label: `${row.account} ${row.name}`, level: 1, kind: 'line' as const, account: row.account,
+            amounts: kind === 'BS' ? [money(sign * row.closing), money(sign * row.opening)] : [money(sign * (row.closing - row.opening))] };
+        }),
+      ];
+    };
+    const unplacedNote = laid.unplaced.length
+      ? ` ${laid.unplaced.length === 1 ? 'One account reports' : `${laid.unplaced.length} accounts report`} on no statement line and ${laid.unplaced.length === 1 ? 'is' : 'are'} listed at the foot, outside the totals: give ${laid.unplaced.length === 1 ? 'it' : 'each'} a line in Setup > Accounts.`
+      : '';
+    const chartNote = 'Laid out in the NAV chart\'s lines, the same lines as the NAV statement: each line adds up the accounts under it.';
+    assetsAndLiabilities.rows = [...laid.BS, ...unplacedRows(['ASSET', 'LIABILITY', 'EQUITY'], 'BS')];
+    assetsAndLiabilities.note = `${chartNote}${unplacedNote} ${INVESTMENT_BOOK_NOTE}`;
+    operations.rows = [...laid.OPS, ...unplacedRows(['INCOME', 'EXPENSE'], 'OPS')];
+    operations.note = `${chartNote}${unplacedNote} ${INVESTMENT_BOOK_NOTE}`;
+    changesInNetAssets.rows = laid.CHANGES;
+    changesInNetAssets.note = `Worked out from the statement of assets and liabilities and the statement of operations, in the NAV chart's lines. Other capital transactions is what moved net assets that no other line explains. ${INVESTMENT_BOOK_NOTE}`;
+  }
 
   // Schedule of investments: what is held at the end day, largest first, as a share of net assets.
   const held = input.portfolio.filter((row) => !row.exited && (row.par !== 0 || row.fairValue !== 0 || row.amortizedCost !== 0));

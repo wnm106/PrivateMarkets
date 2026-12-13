@@ -31,13 +31,14 @@ function AccountsTab({ tabs }: { tabs: SetupTabs }) {
       <Section title={`Chart of accounts (${data.counts.accounts} accounts under ${data.counts.headings} headings)`}>
         <div className="acct-tablewrap">
           <table className="acct-table acct-tb">
-            <thead><tr><th>Account</th><th>Type</th><th>Reports on</th><th>Kept</th><th>Roles posted here</th></tr></thead>
+            <thead><tr><th>Account</th><th>Type</th><th>Reports on</th><th>Statement line</th><th>Kept</th><th>Roles posted here</th></tr></thead>
             <tbody>
               {data.accounts.map((row) => (
                 <tr key={row.account} className={row.heading ? `acct-tb-heading acct-tb-level-${Math.min(row.level, 2)}` : undefined}>
                   <td style={{ paddingLeft: `${8 + row.level * 16}px` }}><Text name={`Account ${row.account}`} value={`${row.account} ${row.name}`} formula={CHART} /></td>
                   <td>{row.type}</td>
                   <td>{row.statement || '—'}</td>
+                  <td>{row.heading || !data.counts.chartLines ? '' : row.statementLine ? <Text name={`Statement line, account ${row.account}`} value={row.statementLine} formula="The NAV chart line this account adds into on Accounting > Statements: the same lines the NAV statement uses." /> : <span className="acct-neg"><Text name={`Statement line, account ${row.account}`} value="On no line" formula="This account reports on no NAV chart line, so Accounting > Statements lists it apart, outside the totals." /></span>}</td>
                   <td>{row.heading ? 'Heading' : row.control ? 'By position (control)' : 'In total'}</td>
                   <td>{row.roles.length ? row.roles.join('; ') : row.heading ? '' : 'None'}</td>
                 </tr>
@@ -45,6 +46,7 @@ function AccountsTab({ tabs }: { tabs: SetupTabs }) {
             </tbody>
           </table>
         </div>
+        {data.counts.onNoStatementLine > 0 && <p className="resp-note resp-error">{data.counts.onNoStatementLine === 1 ? 'One account reports' : `${data.counts.onNoStatementLine} accounts report`} on no statement line. Accounting &gt; Statements lists {data.counts.onNoStatementLine === 1 ? 'it' : 'them'} apart, outside the totals.</p>}
         {data.rolesNotMapped.length > 0 && <p className="resp-note resp-error">Roles with no account on any basis: {data.rolesNotMapped.join(', ')}. An event that posts to one is left unposted and flagged.</p>}
       </Section>
     </div>

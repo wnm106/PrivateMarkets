@@ -429,6 +429,14 @@ function StatementsTab(props: BookPanelProps & { data: Data<'statements'> }) {
   return <BookStatementsPart {...props} />;
 }
 
+/** How a book statement figure is worked out, in words. */
+function statementFormula(row: Statement['rows'][number], chosen: StatementKey, index: number): string {
+  if (row.parts) return index === 0 ? `${row.label}: worked out from the NAV chart lines listed.` : `${row.label} the day before the period, worked out the same way.`;
+  if (row.account) return chosen === 'operations' ? `What account ${row.account} moved in the period, from the trial balance on Ledger.` : `Account ${row.account}'s balance in the trial balance on Ledger.`;
+  if (row.line) return `The accounts under this NAV chart line, added up${chosen === 'operations' ? ': what they moved in the period' : ''}.`;
+  return row.kind === 'total' ? 'The lines above it, added up.' : 'From the positions on the Overview and Positions tabs.';
+}
+
 function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { data: Data<'statements'> }) {
   const name = view.bookName;
   const chosen: StatementKey = (STATEMENT_KEYS as string[]).includes(part || '') ? (part as StatementKey) : 'assetsAndLiabilities';
@@ -461,7 +469,7 @@ function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { dat
             <tbody>
               {statement.rows.map((row) => (
                 <tr key={row.key} className={`is-${row.kind}`}>
-                  <td style={{ paddingLeft: 12 + row.level * 18 }}>{row.kind === 'line' ? <Text name={`${statement.title} line, ${name}`} value={row.label} formula={row.account ? `Account ${row.account} in the chart.` : 'A line of the statement.'} /> : row.label}</td>
+                  <td style={{ paddingLeft: 12 + row.level * 18 }}>{row.kind === 'line' ? <Text name={`${statement.title} line, ${name}`} value={row.label} formula={row.account ? (row.line ? `Account ${row.account} in the chart, reporting on the NAV chart line ${row.line} (Setup > Accounts).` : `Account ${row.account} in the chart.`) : row.line ? `NAV chart line ${row.line}: the same line as on the NAV statement. ${row.parts ? 'Worked out from other lines.' : 'It adds up the accounts under it.'}` : 'A line of the statement.'} /> : row.label}</td>
                   {row.amounts.map((amount, index) => {
                     const column = statement.columns[index];
                     const what = `${row.label}, ${column.label}, ${name}`;
@@ -469,7 +477,7 @@ function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { dat
                       <td key={index} className="num">
                         {amount == null ? '' : column.percent
                           ? <Pct name={what} value={amount} formula="Fair value over net assets." rows={[mRow('Net assets', m.netAssets)]} />
-                          : <Fig strong={row.kind === 'total'} name={what} value={amount} work={row.account && index === 0 && chosen === 'assetsAndLiabilities' ? { kind: 'account', account: row.account, at: 'closing' } : undefined} formula={row.kind === 'total' ? 'The lines above it, added up.' : row.account ? (chosen === 'operations' ? `What account ${row.account} moved in the period, from the trial balance on Ledger.` : `Account ${row.account}'s balance in the trial balance on Ledger.`) : 'From the positions on the Overview and Positions tabs.'} />}
+                          : <Fig strong={row.kind === 'total'} name={what} value={amount} work={row.account && index === 0 && chosen === 'assetsAndLiabilities' ? { kind: 'account', account: row.account, at: 'closing' } : undefined} formula={statementFormula(row, chosen, index)} rows={row.parts && index === 0 ? row.parts.map((part) => mRow(part.label, part.amount)) : undefined} />}
                       </td>
                     );
                   })}

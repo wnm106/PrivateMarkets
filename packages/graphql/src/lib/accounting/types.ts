@@ -120,6 +120,8 @@ export interface Account {
   isControl: boolean;
   /** A heading in the chart that groups accounts and takes no postings itself. */
   isHeader?: boolean;
+  /** The NAV chart line (a NAV_STATEMENT attribute code) the account reports on in the fund's statements. */
+  statementLine?: string | null;
 }
 
 export interface JournalLine {

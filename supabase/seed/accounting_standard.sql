@@ -501,3 +501,61 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'CARRY_EXPENSE', '5400'),
     (NULL, NULL, NULL, 'CARRY_PAYABLE', '2350')
 ON CONFLICT DO NOTHING;
+
+-- The NAV chart line each shared account reports on in the fund's statements (migration
+-- 20270250100000_statement_lines). A client's own account row carries its own.
+-- standard-setup.ts STANDARD_STATEMENT_LINES holds the same pairs.
+UPDATE accounting.accounts a
+SET statement_line = s.line
+FROM (VALUES
+    ('1000', 'NAV_BS_CASH'),
+    ('1100', 'NAV_BS_RECEIVABLE'),
+    ('1105', 'NAV_BS_RECEIVABLE'),
+    ('1120', 'NAV_BS_RECEIVABLE'),
+    ('1150', 'NAV_BS_RECEIVABLE'),
+    ('1190', 'NAV_BS_OTHER_ASSETS'),
+    ('1195', 'NAV_BS_OTHER_ASSETS'),
+    ('1200', 'NAV_BS_INVESTMENTS'),
+    ('1210', 'NAV_BS_INVESTMENTS'),
+    ('1250', 'NAV_BS_INVESTMENTS'),
+    ('1260', 'NAV_BS_INVESTMENTS'),
+    ('1300', 'NAV_BS_INVESTMENTS'),
+    ('1400', 'NAV_BS_SUBSCRIPTIONS_RECEIVABLE'),
+    ('1450', 'NAV_BS_OTHER_ASSETS'),
+    ('2000', 'NAV_BS_PAYABLE_PURCHASED'),
+    ('2100', 'NAV_BS_ACCRUED_EXPENSES'),
+    ('2150', 'NAV_BS_OTHER_LIABILITIES'),
+    ('2200', 'NAV_BS_FACILITY'),
+    ('2210', 'NAV_BS_INTEREST_PAYABLE'),
+    ('2300', 'NAV_BS_ACCRUED_FEE'),
+    ('2350', 'NAV_BS_ACCRUED_PERF'),
+    ('2400', 'NAV_BS_DISTRIBUTION_PAYABLE'),
+    ('2450', 'NAV_BS_OTHER_LIABILITIES'),
+    ('3000', 'NAV_BS_CONTRIBUTIONS'),
+    ('3100', 'NAV_BS_CONTRIBUTIONS'),
+    ('3200', 'NAV_BS_DISTRIBUTIONS'),
+    ('3300', 'NAV_BS_ACCUMULATED'),
+    ('3400', 'NAV_BS_CONTRIBUTIONS'),
+    ('4000', 'NAV_OP_CASH_INTEREST'),
+    ('4050', 'NAV_OP_CASH_INTEREST'),
+    ('4100', 'NAV_OP_FEE_INCOME'),
+    ('4110', 'NAV_OP_FEE_INCOME'),
+    ('4200', 'NAV_OP_CASH_INTEREST'),
+    ('4300', 'NAV_OP_PIK'),
+    ('4400', 'NAV_OP_FEE_INCOME'),
+    ('4500', 'NAV_OP_REALIZED'),
+    ('4510', 'NAV_OP_REALIZED_OTHER'),
+    ('4600', 'NAV_OP_UNREALIZED'),
+    ('4610', 'NAV_OP_UNREALIZED_OTHER'),
+    ('4650', 'NAV_OP_UNREALIZED'),
+    ('4700', 'NAV_OP_FEE_INCOME'),
+    ('5000', 'NAV_OP_OTHER'),
+    ('5100', 'NAV_OP_FACILITY_INTEREST'),
+    ('5110', 'NAV_OP_FACILITY_INTEREST'),
+    ('5200', 'NAV_OP_MGMT_FEE'),
+    ('5300', 'NAV_OP_PROFESSIONAL'),
+    ('5310', 'NAV_OP_PROFESSIONAL'),
+    ('5400', 'NAV_OP_INCENTIVE_FEE'),
+    ('5500', 'NAV_OP_OTHER')
+) AS s(code, line)
+WHERE a.client_id IS NULL AND a.code = s.code;

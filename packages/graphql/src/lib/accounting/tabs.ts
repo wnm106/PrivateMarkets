@@ -1031,6 +1031,7 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
               portfolio: s.overview.portfolio,
               lockedThrough: view.lockedThrough,
               closedThrough: periodCloseStory(view.periods)?.closedThrough ?? null,
+              chart: statementChart(view),
             }),
             // Null until the fund's NAV statement is read (it is read apart from the book).
             navStatement: navStatementStory(view.navStatement),
@@ -1043,6 +1044,16 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
 }
 
 export type BookTabs = ReturnType<typeof bookTabsOf>;
+
+/** The NAV chart the book's statements are laid out in, each account's line, and the lines the fund's NAV statement shows. */
+function statementChart(view: AccountingBookView) {
+  const lines = view.setup?.statementLines || [];
+  if (!lines.length) return null;
+  const lineOf = new Map((view.setup?.accounts || []).map((account) => [account.code, account.statementLine ?? null]));
+  const nav = view.navStatement?.status === 'READY' ? view.navStatement.statements : [];
+  const onNavStatement = new Set(nav.flatMap((sheet) => sheet.lines.map((line) => line.code).filter((code): code is string => !!code)));
+  return { lines, lineOf: (account: string) => lineOf.get(account), onNavStatement };
+}
 
 /**
  * The parts back out of a book's published tabs, in the shape each part's view draws (label, purpose,

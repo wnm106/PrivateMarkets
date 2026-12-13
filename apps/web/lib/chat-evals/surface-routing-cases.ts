@@ -310,6 +310,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The book's statements are laid out in the NAV chart's lines, each with the accounts under it.
+    name: 'accounting statement lines',
+    question: 'In Accounting, on the statement of operations of Halyard Senior Credit Fund II, which accounts add into the management fee line, and is any account on no statement line?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // The fund's full NAV statement on the Statements tab: the Reconciliation page's, administrator against ours.
     name: 'accounting nav statement',
     question: 'In Accounting, on the full NAV statement of Halyard Senior Credit Fund II, what are net assets per the administrator and per our own figures, and which lines show a variance?',
