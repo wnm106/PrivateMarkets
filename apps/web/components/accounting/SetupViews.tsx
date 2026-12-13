@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { setAccountingPolicy, today, type SetupTabs } from '@/lib/accounting';
+import { setAccountingEngine, setAccountingPolicy, today, type SetupTabs } from '@/lib/accounting';
 import { SETUP_TAB_INFO, SETUP_TAB_KEYS, type SetupTabKey } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import { Section, Tabs, Text } from './PositionViews';
 
@@ -19,6 +19,7 @@ export function SetupPanel({ tabs, tab, onTab, onChanged }: { tabs: SetupTabs; t
       <Tabs keys={SETUP_TAB_KEYS} labels={SETUP_TAB_INFO} tab={tab} onTab={onTab} />
       <div hidden={tab !== 'accounts'}><AccountsTab tabs={tabs} /></div>
       <div hidden={tab !== 'rules'}><RulesTab tabs={tabs} /></div>
+      <div hidden={tab !== 'engine'}><EngineTab tabs={tabs} onChanged={onChanged} /></div>
       <div hidden={tab !== 'policies'}><PoliciesTab tabs={tabs} onChanged={onChanged} /></div>
     </>
   );
@@ -221,5 +222,154 @@ function PolicyForm({ tabs, onSaved }: { tabs: SetupTabs; onSaved: () => Promise
       <p className="resp-note acct-wide">{applies ? chosen?.description : 'This policy is not used on this basis.'} {validFrom ? '' : 'With no From day it applies from the start of the books.'}</p>
       {message && <p className="resp-note acct-wide" role="status">{message}</p>}
     </form>
+  );
+}
+
+const ENGINE = "From the client's engine setting in force at the Known date (accounting.engine_settings); a client nobody has set is on.";
+const when = (value: string | null) => (value ? new Date(value).toLocaleString() : '—');
+
+/** Setup > Engine: whether the engine keeps the client's books, how cash posts, what runs, and the history. */
+function EngineTab({ tabs, onChanged }: { tabs: SetupTabs; onChanged: () => Promise<void> }) {
+  const data = tabs.engine.data!;
+  return (
+    <div className="acct-tab">
+      <Section title="Engine">
+        <p>
+          <span className={`acct-engine-state ${data.on ? 'is-on' : 'is-off'}`}><Text name="Accounting engine" value={data.state} formula={ENGINE} /></span>{' '}
+          <Text name="What the engine does now" value={data.summary} formula={ENGINE} />
+        </p>
+        <table className="acct-table acct-fb-parts">
+          <tbody>
+            <tr><th scope="row">Set</th><td><Text name="Engine set" value={data.everSet ? `${when(data.since)}${data.setBy ? ` by ${data.setBy}` : ''}` : 'Never: on by default'} formula={ENGINE} /></td></tr>
+            <tr><th scope="row">Reason</th><td><Text name="Engine reason" value={data.note || '—'} formula="The reason given when the engine was last turned on or off." /></td></tr>
+            <tr><th scope="row">Cash waits for the bank</th><td><Text name="Cash waits for the bank from" value={data.cash.from ? `From ${data.cash.from}` : 'No'} formula={data.cash.posting} /></td></tr>
+            <tr><th scope="row">How cash posts</th><td><Text name="How cash posts" value={data.cash.posting} formula="From the engine setting and the CASH_SETTLED posting rules (Setup > Posting rules)." /></td></tr>
+            <tr><th scope="row">Last run</th><td><Text name="Last run of the books" value={when(data.lastRun)} formula="The latest live run of any of the client's books (accounting.runs)." /></td></tr>
+            <tr><th scope="row">Runs waiting</th><td><Text name="Runs waiting" value={data.queued} formula="Runs of the client's books queued or working now (ops.job_runs, accounting.process)." /></td></tr>
+          </tbody>
+        </table>
+      </Section>
+      {data.canManage && (
+        <Section title={data.on ? 'Turn it off, or change how cash posts' : 'Turn it on'}>
+          <EngineForm on={data.on} from={data.cash.from} onSaved={onChanged} />
+        </Section>
+      )}
+      <Section title="What it runs">
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Work</th><th>What it does</th><th>Now</th></tr></thead>
+            <tbody>
+              {data.work.map((row) => (
+                <tr key={row.work}>
+                  <td><Text name="Engine work" value={row.work} formula={ENGINE} /></td>
+                  <td><Text name={`${row.work}, what it does`} value={row.what} formula={ENGINE} /></td>
+                  <td><Text name={`${row.work}, now`} value={row.state} formula={`Running while the engine is on, stopped while it is off. ${ENGINE}`} /></td>
+                </tr>
+              ))}
+              {data.jobs.map((job) => (
+                <tr key={`${job.jobType}:${job.name}`}>
+                  <td><Text name="Accounting schedule" value={job.name} formula="One of the client's accounting schedules (Admin > Jobs)." /></td>
+                  <td><Text name={`${job.name}, schedule`} value={`${job.jobType}, ${job.schedule}`} formula="The job type and its cron schedule (ops.job_schedules)." /></td>
+                  <td><Text name={`${job.name}, now`} value={job.next ? `${job.state}, next ${when(job.next)}` : job.state} formula="Runs while the engine is on; Paused does nothing while it is off; Turned off is off on Admin > Jobs." /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <Section title={`History (${data.history.length})`}>
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Set</th><th>By</th><th>Engine</th><th>Cash waits for the bank</th><th>Reason</th></tr></thead>
+            <tbody>
+              {data.history.length === 0 && <tr><td colSpan={5} className="resp-note">Never set: the engine has been on since the client's books began.</td></tr>}
+              {data.history.map((row, index) => (
+                <tr key={`${row.setAt}:${index}`}>
+                  <td><Text name="Set" value={when(row.setAt)} formula="When the setting was made: it is in force from then (Known)." /></td>
+                  <td><Text name="Set by" value={row.setBy || '—'} formula="Who made the setting." /></td>
+                  <td><Text name="Engine" value={row.state} formula="On or off from then." /></td>
+                  <td><Text name="Cash waits for the bank" value={row.cashWaitsForBankFrom ? `From ${row.cashWaitsForBankFrom}` : 'No'} formula="The day from which a cash flow's cash waited for the bank under this setting." /></td>
+                  <td><Text name="Reason" value={row.note} formula="The reason given." /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+function EngineForm({ on, from, onSaved }: { on: boolean; from: string | null; onSaved: () => Promise<void> }) {
+  const [turnOn, setTurnOn] = useState(on);
+  const [waits, setWaits] = useState(Boolean(from));
+  const [day, setDay] = useState(from || today());
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    const result = await setAccountingEngine({ on: turnOn, note: note.trim(), cashWaitsForBankFrom: turnOn && waits ? day : null });
+    setBusy(false);
+    const done = result.data as { cancelled?: number; queued?: number } | null;
+    setMessage(result.error || (turnOn
+      ? `Saved. The engine is on${done?.queued ? ' and a run of every book is queued' : ''}.`
+      : `Saved. The engine is off${done?.cancelled ? `; ${done.cancelled} queued run${done.cancelled === 1 ? ' was' : 's were'} cancelled` : ''}.`));
+    if (!result.error) {
+      setNote('');
+      await onSaved();
+    }
+  }
+
+  return (
+    <form className="acct-form" onSubmit={(event) => void save(event)}>
+      <label className="sup-field">
+        <span>Engine</span>
+        <select className="text-input" value={turnOn ? 'on' : 'off'} onChange={(event) => setTurnOn(event.target.value === 'on')}>
+          <option value="on">On</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      <label className="sup-field">
+        <span>Cash waits for the bank</span>
+        <select className="text-input" value={waits ? 'yes' : 'no'} disabled={!turnOn} onChange={(event) => setWaits(event.target.value === 'yes')}>
+          <option value="no">No: cash posts on the cash flow</option>
+          <option value="yes">Yes, from a day</option>
+        </select>
+      </label>
+      {turnOn && waits && (
+        <label className="sup-field">
+          <span>From</span>
+          <input className="text-input" type="date" value={day} onChange={(event) => setDay(event.target.value)} />
+        </label>
+      )}
+      <label className="sup-field acct-wide">
+        <span>Reason</span>
+        <input className="text-input" value={note} maxLength={500} placeholder="Why it changes" onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <button type="submit" className="btn btn-primary" disabled={busy || !note.trim() || (turnOn === on && (turnOn ? (waits ? day : null) === from : true))}>Save engine setting</button>
+      <p className="resp-note acct-wide">
+        {turnOn
+          ? waits
+            ? `Cash flows dated ${day} or later post their cash to Cash awaiting bank until a cash rec pair is approved. Open days are restated at the next run; locked days get a prior-day adjustment.`
+            : 'Cash posts to Cash on the cash flow, and approved cash rec pairs post nothing.'
+          : 'Off stops the watch and the daily runs for this client and refuses runs, postings, locks and closes. Queued runs are cancelled. Figures already posted stay.'}
+      </p>
+      {message && <p className="resp-note acct-wide" role="status">{message}</p>}
+    </form>
+  );
+}
+
+/** The band every Accounting screen shows while the client's engine is off, with the way to Setup > Engine. */
+export function EngineOffBanner({ text, onOpen }: { text: string; onOpen: () => void }) {
+  return (
+    <div role="status" className="acct-engine-off">
+      <strong>Accounting engine off.</strong>
+      <Text name="Accounting engine off" value={text} formula="From the client's engine setting in force at the Known date (accounting.engine_settings)." />
+      <button type="button" className="btn btn-sm" onClick={onOpen}>Open Setup &gt; Engine</button>
+    </div>
   );
 }

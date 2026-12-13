@@ -517,6 +517,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: setup',
   },
   {
+    // The Setup item's Engine tab: whether the client's accounting engine is on, and whether cash waits for the bank.
+    name: 'accounting engine',
+    question: 'In Accounting, is the accounting engine on for the client that keeps Halyard Senior Credit Fund II, and does cash wait for the bank before it posts to Cash?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: setup',
+  },
+  {
     // A standalone surface: a fund with a NAV statement is covered, and the period now closing is read from fundRecClose.
     name: 'fund reconciliation',
     question: 'Where is the close for Halyard Senior Credit Fund II? Does the NAV tie to the administrator pack, and what breaks are still open?',

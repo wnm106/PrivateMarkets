@@ -62,14 +62,15 @@ export function postAmounts(
   for (const rule of rules) {
     const value = amounts[rule.amountKey];
     if (value == null || cents(value) === 0) continue;
-    const account = resolver.account(rule.role, basis, event.bookId);
+    const role = event.roleSwap?.[rule.role] || rule.role;
+    const account = resolver.account(role, basis, event.bookId);
     if (!account) {
-      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `No account is mapped for ${rule.role} on ${basis}.` });
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `No account is mapped for ${role} on ${basis}.` });
       return { lines: [], flags };
     }
     lines.push({
       account: account.code,
-      role: rule.role,
+      role,
       amount: money(rule.side === 'DEBIT' ? value : -value),
       positionId: event.positionId,
       lotId,

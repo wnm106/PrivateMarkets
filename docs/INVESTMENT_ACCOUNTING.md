@@ -78,6 +78,8 @@ Journals          balanced daily entries on our chart of accounts, every dimensi
 
 ## What we account for, and what we only report on
 
+A client's engine can be turned off as a whole, and its cash can be made to wait for the bank before it reaches Cash: see [CASH_POSTING.md](CASH_POSTING.md). Coverage below still says which books, bases and positions the engine keeps while it is on.
+
 Not every client will use this engine. A client that does may keep books here for some investments and only report on others, whose figures keep coming from an administrator, an agent, a custodian or the client's own system.
 
 **The switch.** Accounting is a tool a tenant admin switches on for a client (`tenancy.client_feature_choices`, kind `tool`). For a client without it nothing changes: no Accounting page, no accounting jobs, no accounting tools for the assistant, and positions show the figures their sources supply, as today.

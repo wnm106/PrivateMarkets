@@ -13,6 +13,7 @@ import {
   loadAccountingFacility,
   loadAccountingPosition,
   loadAccountingSetup,
+  loadAccountingEngine,
   loadBookNavStatement,
   loadAccountingWorkflows,
   loadFunds,
@@ -51,11 +52,11 @@ import { Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionView
 import { Derived } from '@/components/detail/DerivedValue';
 import { FacilityPanel } from './FacilityViews';
 import { FACILITY_LEDGER_PART_KEYS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
-import { SetupPanel } from './SetupViews';
+import { EngineOffBanner, SetupPanel } from './SetupViews';
 import { BookPanel, CoverageForm } from './BookViews';
 import { BookOverviewTab } from './OverviewViews';
 import { LOT_TAB_KEYS, lotTabs, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
-import { SETUP_TAB_KEYS, setupTabs, type SetupTabKey } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
+import { engineOffBanner, SETUP_TAB_KEYS, setupTabs, type SetupTabKey } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import { lotLabel } from '@tapestrai/graphql/src/lib/accounting/tax-lots';
 import {
   FACILITY_TAB_KEYS,
@@ -289,6 +290,13 @@ export function AccountingWorkspace() {
     void loadSetup();
   }, [loadSetup]);
 
+  // The client's engine as known at the Known date: while it is off, every Accounting screen says so.
+  const [engineBanner, setEngineBanner] = useState<string | null>(null);
+  const loadEngine = useCallback(async () => {
+    setEngineBanner(engineOffBanner(await loadAccountingEngine(knowledgeDate || null).catch(() => null)));
+  }, [knowledgeDate]);
+  useEffect(() => { void loadEngine(); }, [loadEngine]);
+
   const loadWorkflows = useCallback(async () => {
     if (!workflow) return;
     const result = await loadAccountingWorkflows(dates, rollWindow || undefined);
@@ -303,8 +311,8 @@ export function AccountingWorkspace() {
   }, [Boolean(workflow), dates, rollWindow]);
 
   const refresh = useCallback(async () => {
-    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows()]);
-  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows]);
+    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows(), loadEngine()]);
+  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows, loadEngine]);
 
   const choose = (id: string | null, open?: AccountingTabKey) => {
     setBookId(id);
@@ -318,7 +326,9 @@ export function AccountingWorkspace() {
     writeUrl({ workflow: null, book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: open && open !== 'overview' ? open : null });
     setTabState(open || 'overview');
   };
-  const chooseSetup = () => {
+  const chooseSetup = (openTab?: SetupTabKey) => {
+    const nextTab = openTab || setupTab;
+    if (openTab) setSetupTabState(openTab);
     setSetupOpen(true);
     setBookId(null);
     setPositionId(null);
@@ -326,7 +336,7 @@ export function AccountingWorkspace() {
     setLotId(null);
     setAccount(null);
     setWorkflow(null);
-    writeUrl({ workflow: null, setup: '1', book: null, basis: null, position: null, facility: null, lot: null, account: null, tab: setupTab === 'accounts' ? null : setupTab });
+    writeUrl({ workflow: null, setup: '1', book: null, basis: null, position: null, facility: null, lot: null, account: null, tab: nextTab === 'accounts' ? null : nextTab });
   };
   const chooseLot = (book: string, position: string, lot: string | null, fromBasis?: string | null) => {
     if (book !== bookId) setBookId(book);
@@ -658,6 +668,7 @@ export function AccountingWorkspace() {
       </div>
       </div>
 
+      {engineBanner && <EngineOffBanner text={engineBanner} onOpen={() => chooseSetup('engine')} />}
       {listError && <div role="alert" className="resp-note resp-error">{listError}</div>}
 
       <div className="resp-split acct-split">
@@ -673,7 +684,7 @@ export function AccountingWorkspace() {
             </li>
             <li role="treeitem" aria-selected={setupOpen}>
               <div className={`resp-node${setupOpen ? ' is-selected' : ''}`}>
-                <button type="button" className="resp-pick" aria-current={setupOpen ? 'true' : undefined} onClick={chooseSetup}>
+                <button type="button" className="resp-pick" aria-current={setupOpen ? 'true' : undefined} onClick={() => chooseSetup()}>
                   <span className="resp-node-name">Setup</span>
                   <span className="resp-scope">Chart and policies</span>
                 </button>

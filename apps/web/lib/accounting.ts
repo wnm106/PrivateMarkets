@@ -13,7 +13,7 @@ import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav
 import type { BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
-import type { AccountingSetupView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
+import type { AccountingSetupView, EngineView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import type { WorkflowsView } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { Holding, WorkflowPlan } from '@tapestrai/graphql/src/lib/accounting/workflows';
 
@@ -37,6 +37,7 @@ const FACILITY = `query AccountingFacility($securityId: ID!, $basis: String, $fr
 /** The top bar's dates: As Of ends the period read, Known says which version of the books is read. */
 export interface AccountingDates { asOfDate: string; knowledgeDate: string }
 const SETUP = `query AccountingSetup { accountingSetup }`;
+const ENGINE = `query AccountingEngine($knowledge: String) { accountingEngine(knowledge: $knowledge) }`;
 const FUNDS = `query AccountingFunds { funds(pagination: { first: 500 }) { edges { node { id entityCode entityName } } } }`;
 
 const RESULT = `ok data errors { message code }`;
@@ -148,6 +149,12 @@ export async function loadAccountingFacility(securityId: string, basis: string |
 export async function loadAccountingSetup(): Promise<{ view: AccountingSetupView | null; tabs: SetupTabs | null; error: string }> {
   const result = await graphqlQuery<{ accountingSetup: { view: AccountingSetupView; tabs: SetupTabs } | null }>(SETUP, {}, 'network-only');
   return { view: result.data?.accountingSetup?.view || null, tabs: result.data?.accountingSetup?.tabs || null, error: problem(result.error) };
+}
+
+/** The client's accounting engine as known at the Known date: shown as a banner on every Accounting screen while it is off. */
+export async function loadAccountingEngine(knowledge: string | null): Promise<EngineView | null> {
+  const result = await graphqlQuery<{ accountingEngine: EngineView | null }>(ENGINE, { knowledge }, 'network-only');
+  return result.data?.accountingEngine || null;
 }
 
 interface EntityResult { entity: { id: string } | null; errors: Array<{ message: string }> }
@@ -264,6 +271,13 @@ export const postFundAccrual = (bookId: string, kind: 'MANAGEMENT_FEE' | 'CARRY'
 /** Cancels a capital event with a reason. */
 export const cancelCapitalEvent = (bookId: string, key: string, reason: string) => change(CAPITAL_CANCEL, 'cancelCapitalEvent', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
+
+const SET_ENGINE = `mutation SetAccountingEngine($on: Boolean!, $note: String!, $cashWaitsForBankFrom: Date) {
+  setAccountingEngine(on: $on, note: $note, cashWaitsForBankFrom: $cashWaitsForBankFrom) { ${RESULT} }
+}`;
+/** Turns the client's accounting engine on or off, with a reason, and sets from which day cash waits for the bank. */
+export const setAccountingEngine = (variables: { on: boolean; note: string; cashWaitsForBankFrom: string | null }) =>
+  change(SET_ENGINE, 'setAccountingEngine', variables);
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */
 export const setAccountingPolicy = (variables: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null }) =>

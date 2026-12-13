@@ -8,7 +8,7 @@ import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type 
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadAccountingEngine, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -148,6 +148,8 @@ export const accountingResolvers = {
       loadHoldings(context.supabase, { bookId: args.bookId || null, securityIds: args.securityId ? [args.securityId] : null }, todayOf(args)),
     accountingWorkflowPreview: async (_: unknown, args: { kind: string; input: unknown } & Dates, context: Context) =>
       planWorkflow(context.supabase, workflowInput(args.kind, args.input), new Date().toISOString().slice(0, 10)),
+    accountingEngine: async (_: unknown, args: { knowledge?: string | null }, context: Context) =>
+      loadAccountingEngine(context.supabase, args.knowledge || null),
     accountingSetup: async (_: unknown, __: unknown, context: Context) => {
       const view = await loadAccountingSetup(context.supabase);
       return { view, tabs: setupTabs(view) };
@@ -209,8 +211,14 @@ export const accountingResolvers = {
       p_book_id: args.bookId, p_basis_code: args.basis, p_mode: args.mode, p_starts_on: args.startsOn,
       p_position_id: args.positionId || null, p_note: args.note || null,
     }),
-    runAccounting: (_: unknown, args: { bookId: string; basis?: string | null }, context: Context) =>
-      change(context, 'accounting_request_run', { p_book_id: args.bookId, p_basis_code: args.basis || null }),
+    runAccounting: async (_: unknown, args: { bookId: string; basis?: string | null }, context: Context) => {
+      // A run asked for while the client's engine is off would only be skipped: say so now.
+      const engine = await loadAccountingEngine(context.supabase).catch(() => null);
+      if (engine && !engine.on) return { ok: false, data: null, errors: [{ field: null, message: 'The accounting engine is off for this client. Turn it on at Accounting > Setup > Engine to run the books.', code: '55000' }] };
+      return change(context, 'accounting_request_run', { p_book_id: args.bookId, p_basis_code: args.basis || null });
+    },
+    setAccountingEngine: (_: unknown, args: { on: boolean; note: string; cashWaitsForBankFrom?: string | null }, context: Context) =>
+      change(context, 'accounting_set_engine', { p_on: args.on, p_note: args.note, p_cash_waits_for_bank_from: args.cashWaitsForBankFrom || null, p_client_id: null }),
     lockAccountingDay: (_: unknown, args: { bookId: string; basis: string; through: string; note?: string | null }, context: Context) =>
       change(context, 'accounting_lock_day', { p_book_id: args.bookId, p_basis_code: args.basis, p_through: args.through, p_note: args.note || null }),
     // The figures a close certifies are read here, from the month's own books, never taken from the page.
