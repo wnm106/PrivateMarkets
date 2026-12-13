@@ -157,6 +157,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Operations',
   },
   {
+    // Match rules sit beside the cash reconciliation on the Operations hub: rules waiting for a controller, with their backtest.
+    name: 'operations match rules',
+    question: 'In operations, which cash match rules are waiting for approval on Halyard Senior Credit Fund II, how many breaks would each have cleared in past periods, and did any make a wrong pair?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
     // A credit facility opens on no surface of its own: read_surface lists the Operations hub under alsoOn.
     name: 'operations facility',
     question: 'How much headroom is left in the borrowing base on the Funding I senior secured revolver, and is any concentration limit breached?',
@@ -305,6 +313,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
     name: 'accounting fund statements',
     question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The book's statements are laid out in the NAV chart's lines, each with the accounts under it.
+    name: 'accounting statement lines',
+    question: 'In Accounting, on the statement of operations of Halyard Senior Credit Fund II, which accounts add into the management fee line, and is any account on no statement line?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting',
@@ -512,6 +528,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The Setup item, read with a book's id: the chart of accounts, posting rules and lot relief policy.
     name: 'accounting setup',
     question: 'In Accounting, which lot relief method does Halyard Senior Credit Fund II use on GAAP, and which account does accreted discount post to?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: setup',
+  },
+  {
+    // The Setup item's Engine tab: whether the client's accounting engine is on, and whether cash waits for the bank.
+    name: 'accounting engine',
+    question: 'In Accounting, is the accounting engine on for the client that keeps Halyard Senior Credit Fund II, and does cash wait for the bank before it posts to Cash?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: setup',

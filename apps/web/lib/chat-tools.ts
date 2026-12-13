@@ -11,6 +11,7 @@ import { registerOverrideTools } from '@tapestrai/mcp-server/src/tools/override-
 import { registerDQTools } from '@tapestrai/mcp-server/src/tools/dq-tools';
 import { registerDQRuleTools } from '@tapestrai/mcp-server/src/tools/dq-rule-tools';
 import { registerDqReviewerTools } from '@tapestrai/mcp-server/src/tools/dq-reviewer-tools';
+import { registerCashRuleTools } from '@tapestrai/mcp-server/src/tools/cash-rule-tools';
 import { registerWorkflowTools } from '@tapestrai/mcp-server/src/tools/workflow-tools';
 import { registerImportMapTools } from '@tapestrai/mcp-server/src/tools/import-map-tools';
 import { registerPositionFileTools } from '@tapestrai/mcp-server/src/tools/position-file-tools';
@@ -36,6 +37,7 @@ registerOverrideTools(toolRegistry);
 registerDQTools(toolRegistry);
 registerDQRuleTools(toolRegistry);
 registerDqReviewerTools(toolRegistry);
+registerCashRuleTools(toolRegistry);
 registerWorkflowTools(toolRegistry);
 registerImportMapTools(toolRegistry);
 registerPositionFileTools(toolRegistry);

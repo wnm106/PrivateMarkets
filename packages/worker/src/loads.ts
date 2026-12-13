@@ -50,7 +50,8 @@ export function loadPromoteHandler(supabase: SupabaseClient): JobHandler {
     const batchId = typeof run.payload.batchId === 'string' ? run.payload.batchId : '';
     if (!batchId) throw new JobError('The job does not say which batch to promote.');
     const overrideReason = typeof run.payload.overrideReason === 'string' ? run.payload.overrideReason : null;
-    const batch = await promoteBatch(batchId, run.clientId!, { userId, overrideReason }, supabase);
+    const closeAbsentAnyway = typeof run.payload.closeAbsentAnyway === 'string' ? run.payload.closeAbsentAnyway : null;
+    const batch = await promoteBatch(batchId, run.clientId!, { userId, overrideReason, closeAbsentAnyway }, supabase);
     return { batchId: batch.id, status: batch.status };
   };
 }

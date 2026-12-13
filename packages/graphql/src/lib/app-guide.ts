@@ -102,7 +102,10 @@ export const BASICS_GUIDE: PageGuide = {
     {
       title: 'Ask the assistant',
       steps: [
-        'Open the assistant with the button at the top right.',
+        'Open the assistant with the button at the top right. It opens beside the page, under the top bar, and the tag beside Assistant names the page it reads. Choose the tag to see what it reads there.',
+        'Before you ask, it says what it can see on the page and lists Suggested questions. Choose one to ask it.',
+        'To bring one value or row to the conversation, right-click the value and choose Ask Assistant at the top of its sources. On a page with its own Ask Assistant button (Compliance, in a test\'s working), choose that. The row shows above the message box as Selected:, the page tags its row In chat, and your questions are about it until you choose × beside it or leave the page.',
+        'Under an answer, buttons such as Open rule open a page, and Show in grid scrolls the page to the row. The questions under the latest answer ask it next with one click.',
         'To make the conversation the main thing on screen, choose Widen the assistant (the arrows in its header). It takes two thirds of the width and the page keeps the rest. Choose Narrow the assistant to put it back. Your choice is kept for next time.',
         'It already sees the page you are on, every tab of it, and your dates, so you can ask about what is on screen without copying anything.',
         'Ask how to do something on any page and it answers from this guide.',
@@ -656,8 +659,19 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       { title: 'Undo a load', steps: ['Open the file under Files and choose Undo. The load is reverted.'] },
+      {
+        title: 'Check what a load closes because the file leaves it out',
+        steps: [
+          'Stage and check the file. Under Not in this file, open The records to see each record the map is complete for that the file leaves out, and what closing it changes.',
+          'A record that is still held: choose Keep open, say why, and choose Keep open again. Close it after all puts it back.',
+          'If a check held the closures, the rows in the file still load. To close the missing records too, type a Reason to close them anyway before you promote.',
+          'After a promote, type a Reason to close them now and choose Close held records as of the date. Revert this batch takes the closures back with everything else.',
+        ],
+      },
     ],
-    terms: [{ term: 'Staged', meaning: 'Checked and held, not yet written to live records. Write straight to live records skips staging; the load can still be reverted.' }],
+    terms: [
+      { term: 'Not in this file', meaning: 'Records the import map is complete for, under a fund or facility the file names, that the file leaves out. Closed as of the file\'s As Of when the batch is promoted.' },
+      { term: 'Staged', meaning: 'Checked and held, not yet written to live records. Write straight to live records skips staging; the load can still be reverted.' }],
     tips: ['Keep very large files to a few thousand rows per load.'],
   },
   {
@@ -689,6 +703,15 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See which files were read with an earlier version',
         steps: ['Open the Files tab. A file read with an earlier version is marked earlier. Choose the file name to open it on Load data.'],
+      },
+      {
+        title: 'Make a load close records its file leaves out',
+        steps: [
+          'Choose the map, then the Completeness tab. A shared map needs Make a copy for this client first.',
+          'For the record type, pick Each FUND in the file (or the parent the file is complete for) under A file is complete for. When a record is left out says what closing it changes.',
+          'Set the limits under Hold the closures for a person when, type why the map is changing, and choose Save.',
+          'Later loads list what they close under Not in this file on Load data. Latest loads on this tab counts what each load closed, kept open or held.',
+        ],
       },      {
         title: 'See how a borrower\'s financial file is read',
         steps: [
@@ -1180,6 +1203,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { title: 'Review a borrower\'s quarter from all its files', steps: ['Start the Financial review workflow on the borrower with the quarter end.', 'On Choose the borrower\'s files, tick every file the borrower sent (or upload them), put them in load order with Earlier and Later, and choose Use these files.', 'On Check how each file was read, open a file\'s extraction map to change how it is read, then choose Read the files again. Choose Confirm the reading when each file reads as it should.', 'On Check the staged files, correct any failing value in each file\'s tab, then approve all the files to make them live.', 'When the run ends, open the Narrative tab on the borrower\'s deal: Borrower financial review opens with how complete the quarter\'s load is, then the quarter, the covenants and what is left to do.'] },
       { title: 'Score a borrower\'s new quarter', steps: ['Load the borrower\'s statements or compliance certificate with the Borrower financials workflow, or choose Recalculate on a covenant\'s Test tab. Each statement period then gets its covenant limits from the covenant level in force on its quarter end, so you do not type them. A restated certificate changes them; a quarter before the first test gets none.', 'Choose the statement period type beside the Compliance title and open Results. A quarter is scored once its quarter end has passed.'] },
       { title: 'Limit one group, or the largest groups', steps: ['On Results, select the row of a rule whose limits are set by group or by rank for the entity.', 'Under Limits by in the working, a rule set by group asks for the group name with its limits (choose Add); a rule set by rank asks for the From and To ranks (choose Add band). Save or Remove changes one already set. A rule with one limit has no such editor; set it in the grid.'] },
+      { title: 'Ask the assistant about one test', steps: ['On Results, select the row to open its working, then choose Ask Assistant. The assistant opens with the test as Selected: and the row is tagged In chat.', 'Show in grid under an answer scrolls back to the row.'] },
       { title: 'Open a rule\'s definition', steps: ['On Results, choose Rule ↗ beside the rule\'s name, or Open rule in the test\'s working. On Rules, choose the rule\'s name.'] },
       { title: 'Add or change a rule', steps: ['Open the Rules tab and choose New rule, or choose a rule\'s name to open and edit it.'] },
     ],
@@ -1628,6 +1652,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose Download CSV for the statement shown, or Download all four. Each file carries the fund, the statement, the period, the basis and whether the period is closed, with amounts as plain numbers.',
           'Choose Download Excel pack for one workbook with a sheet per statement and amounts as numbers. Choose Print or save as PDF for the four statements a page each; pick Save as PDF in the print dialog.',
           'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
+          'The first three are laid out in the same lines as the NAV statement (the NAV chart). Each line shows the accounts that add into it, beneath it; totals are worked out from the lines, and right-click shows how. An account on no line is listed at the foot, outside the totals: its line is set in Setup, Chart of accounts, Statement line.',
           'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
         ],
       },
@@ -1910,9 +1935,18 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Look at the chart of accounts and set a policy',
         steps: [
           'Choose Setup in the tree.',
-          'Chart of accounts lists each account under its heading with its type, the statement it reports on and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
+          'Chart of accounts lists each account under its heading with its type, the statement it reports on, its Statement line (the NAV chart line it adds into on the Statements tab) and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
           'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change or Trade recognition), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
           'Run the books for the change to restate open days. Methods describes every choice.',
+        ],
+      },
+      {
+        title: 'Turn the accounting engine on or off, and make cash wait for the bank',
+        steps: [
+          'Choose Setup in the tree and choose the Engine tab. It says whether the engine is On or Off for the client, since when and why, how cash posts, what it runs and the history of every change.',
+          'Under Turn it off, or change how cash posts (Turn it on while it is off), choose Engine On or Off and give a Reason.',
+          'To post cash only once the bank confirms it, choose Cash waits for the bank Yes, from a day, and the From day. Cash flows dated that day or later post their cash to Cash awaiting bank; approving a pair on the cash reconciliation moves it to Cash on the bank\'s date, with any difference to Bank and cash differences.',
+          'Choose Save engine setting. Off cancels queued runs and stops the watch and the daily run; every Accounting screen then says the engine is off, with Open Setup > Engine. On queues a run of every book.',
         ],
       },
       {
@@ -2041,6 +2075,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       'Changing coverage, running the books and locking days need the accounting.manage permission and write access to the fund.',
       'Booking or rolling back a workflow needs the accounting.manage permission and write access to every fund it touches. Booking works the plan out again from what is on file, so check the Preview first.',
       'Setting a policy needs the accounting.manage permission. The page sets a policy for every book or one book.',
+      'Turning the accounting engine on or off needs the accounting.manage permission. While it is off nothing posts for the client: runs, manual journals, workflow bookings, capital events, locks, closes and GL batches are refused, and figures already posted stay as they were.',
       'The engine keeps the Cash and GAAP ledgers. On GAAP, interest accrues daily on each lot\'s face from the facility\'s terms, discount and premium amortize to maturity, and marks post unrealized. The general ledger feed and month close come next (docs/INVESTMENT_ACCOUNTING.md).',
       'A floating rate with no fixing or curve on file accrues nothing. Set the Fixing (%) on the facility\'s contract.',
       'PIK election: Cash pays the rate in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate (%) in kind out of the rate; Mandatory pays the PIK rate (%) in kind on top.',

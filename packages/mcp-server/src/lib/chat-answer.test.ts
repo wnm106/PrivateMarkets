@@ -111,3 +111,40 @@ describe('parseChatAnswer', () => {
 \`\`\``)).toContain('[Map columns](/workflows/runs/r1)');
   });
 });
+
+describe('answer buttons, next questions and status pills', () => {
+  const block = (body: unknown) => `\`\`\`answer\n${JSON.stringify(body)}\n\`\`\``;
+
+  it('keeps buttons that open a page or show a row, and drops ones with nowhere to go', () => {
+    const answer = parseChatAnswer(block({
+      lead: 'Two sectors are in warning.',
+      actions: [
+        { label: 'Show in grid', show: 'f1|r2|Consumer brands' },
+        { label: 'Open rule', href: '/compliance/SECTOR_SHARE' },
+        { label: 'Elsewhere', href: 'https://example.com' },
+        { label: 'Fourth', href: '/x' },
+      ],
+    }));
+    expect(answer?.actions).toEqual([
+      { label: 'Show in grid', show: 'f1|r2|Consumer brands' },
+      { label: 'Open rule', href: '/compliance/SECTOR_SHARE' },
+    ]);
+  });
+
+  it('keeps up to three distinct next questions', () => {
+    const answer = parseChatAnswer(block({ lead: 'Done.', followUps: ['A?', 'A?', 'B?', 'C?', 'D?', ''] }));
+    expect(answer?.followUps).toEqual(['A?', 'B?', 'C?']);
+  });
+
+  it('reads status words as pills, and a status the model set wins', async () => {
+    const { statusFor } = await import('./chat-answer');
+    expect(statusFor('Status', 'Warning')).toBe('warn');
+    expect(statusFor('Result', 'Within limit')).toBe('ok');
+    expect(statusFor('Result', 'Above maximum')).toBe('stop');
+    expect(statusFor('Status', 'Queued')).toBe('info');
+    expect(statusFor('Sector', 'Consumer brands')).toBeNull();
+    expect(statusFor('Sector', { text: 'Consumer brands', status: 'stop' })).toBe('stop');
+    const answer = parseChatAnswer(block({ lead: 'x', tables: [{ columns: ['Rule', 'Status'], rows: [['A', { text: 'Late', status: 'warn' }]] }] }));
+    expect(answer?.tables[0].rows[0][1]).toEqual({ text: 'Late', status: 'warn' });
+  });
+});

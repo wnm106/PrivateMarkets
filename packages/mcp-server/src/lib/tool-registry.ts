@@ -12,7 +12,7 @@ import { ToolContext, getContextProfile, isCategoryAllowed } from './context-pro
  * every caller and, built from a service key, would see every tenant.
  */
 /** Tools named like this only read, unless they say otherwise. The same prefixes workflows use. */
-const READ_NAME = /^(get_|list_|search_|find_|preview_|analyze_|compare_|validate_|parse_|query_data$)/;
+const READ_NAME = /^(get_|list_|search_|find_|preview_|analyze_|compare_|validate_|parse_|backtest_|query_data$)/;
 
 export class ToolRegistry {
   private tools: Map<string, ToolDefinition> = new Map();

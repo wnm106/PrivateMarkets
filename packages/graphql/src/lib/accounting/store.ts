@@ -14,6 +14,7 @@ import { loadFxQuotes } from '../fx-quotes';
 import type { FxQuote } from './fx';
 import type { NonAccrualPeriod, PositionTermRecords } from './accruals';
 import type { CashFlowFact, MarkFact, OpeningFact } from './cash-events';
+import type { CashMatchFact } from './cash-settled';
 import type { CommitmentRecords } from './commitments';
 import { dayBefore } from './days';
 
@@ -22,6 +23,7 @@ const CODES = [
   'FUNDED_PAR_AMOUNT', 'POSITION_COST', 'COST_BASIS', 'POSITION_CURRENCY',
   'MARKET_VALUE', 'ACCRUED_CASH_INTEREST_AMOUNT', 'POSITION_COUPON', 'IS_NON_ACCRUAL', 'MATURITY_DATE', 'UNFUNDED_COMMITMENT_AMOUNT', 'POSITION_AAL_PIECE',
   'FUND_BASE_CURRENCY',
+  'MATCH_STATUS', 'BANK_TXN_DATE', 'BANK_TXN_AMOUNT',
   ...FACILITY_TERM_ATTRIBUTES, 'FACDRAW_DATE', 'FACDRAW_KIND', 'FACDRAW_AMOUNT', 'FACDRAW_STATUS',
 ] as const;
 
@@ -79,6 +81,65 @@ export interface BookFacts {
   borrowingOpenings: Array<{ facilityId: string; bookId: string; date: string; amount: number; basis: string }>;
   /** The positions pledged to each facility, by facility id. */
   pledged: Record<string, string[]>;
+  /** Approved cash rec pairs on the book's cash flows, as of the run's day and Known (docs/CASH_POSTING.md). */
+  cashMatches?: CashMatchFact[];
+}
+
+/** A cash rec pair names its bank transaction and its cash flows by these links (20261105190000_cash_reconciliation). */
+const MATCH_FLOW_LINK = 'MATCH_CASHFLOW';
+const MATCH_BANK_LINK = 'MATCH_BANK_TXN';
+const APPROVED = 'APPROVED';
+
+/**
+ * The approved pairs that take any of the book's cash flows: each one's bank transaction (date and amount) and
+ * every cash flow it pairs, as of a day and Known. A pair approved later than Known, or unmatched (Rejected)
+ * by the day, is not there.
+ */
+export async function loadCashMatches(
+  supabase: SupabaseClient,
+  bookId: string,
+  flowIds: string[],
+  defs: Map<string, Def>,
+  today: string,
+  knowledge: string,
+  currency: string,
+): Promise<CashMatchFact[]> {
+  if (!flowIds.length || !defs.get('MATCH_STATUS')) return [];
+  const toFlows = await links(supabase, MATCH_FLOW_LINK, 'child_entity_id', flowIds, today, knowledge);
+  const matchIds = [...new Set(toFlows.map((row) => row.parent_entity_id))];
+  if (!matchIds.length) return [];
+  const [matchRows, allFlows, banks] = await Promise.all([
+    loadEntityStates(supabase, matchIds),
+    links(supabase, MATCH_FLOW_LINK, 'parent_entity_id', matchIds, today, knowledge),
+    links(supabase, MATCH_BANK_LINK, 'parent_entity_id', matchIds, today, knowledge),
+  ]);
+  const bankOf = new Map(banks.map((row) => [row.parent_entity_id, row.child_entity_id]));
+  const bankIds = [...new Set(bankOf.values())];
+  const [values, bankRows] = await Promise.all([
+    valuesFor(supabase, [...matchIds, ...bankIds], defs, today, knowledge),
+    loadEntityStates(supabase, bankIds),
+  ]);
+  const bankCode = new Map(bankRows.map((row) => [row.id, row.entity_code]));
+  const value = (id: string, code: string) => read(values, id, defs.get(code));
+  const out: CashMatchFact[] = [];
+  for (const row of matchRows) {
+    if (row.is_active === false) continue;
+    if (text(value(row.id, 'MATCH_STATUS')).toUpperCase() !== APPROVED) continue;
+    const bankTxnId = bankOf.get(row.id);
+    if (!bankTxnId) continue;
+    out.push({
+      id: row.id,
+      code: row.entity_code,
+      bookId,
+      bankTxnId,
+      bankCode: bankCode.get(bankTxnId) || row.entity_code,
+      bankDate: text(value(bankTxnId, 'BANK_TXN_DATE')).slice(0, 10),
+      bankAmount: numeric(value(bankTxnId, 'BANK_TXN_AMOUNT')) ?? Number.NaN,
+      flowIds: allFlows.filter((link) => link.parent_entity_id === row.id).map((link) => link.child_entity_id),
+      currency,
+    });
+  }
+  return out;
 }
 
 /** Month ends from a day to another, and the last day: the dates marks are read at. */
@@ -402,10 +463,13 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
     ? (await loadFxQuotes(supabase, today, knowledge)).map((quote) => ({ base: quote.base, quote: quote.quote, date: quote.date, rate: quote.rate, id: quote.id }))
     : [];
 
+  const cashMatches = await loadCashMatches(supabase, bookId, flows.map((flow) => flow.id), defs, today, knowledge, bookCurrency);
+
   return {
     bookCurrency,
     currencies,
     fxQuotes,
+    cashMatches,
     book: { id: book.id, code: book.entity_code, name: book.entity_name, clientId: book.client_id ?? null },
     positions,
     flows,

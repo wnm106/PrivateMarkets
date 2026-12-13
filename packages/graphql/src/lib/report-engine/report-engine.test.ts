@@ -682,7 +682,7 @@ describe('the company tear sheet', () => {
   });
 
   it('follows its Record cell: each figure reads a query row by number for the record named on Live settings', async () => {
-    const F = (query: string, field: string, n: number) => `TAPESTRY.FIELD("${query}","${field}",${n},'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`;
+    const F = (query: string, field: string, n: number) => `TAPESTRY.ROWFIELD("${query}","${field}",${n},'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`;
     const tear = wb.sheets[0];
     const at = (sheet: typeof tear, r: number, c: number) => sheet.cells.find((x) => x.r === r && x.c === c)!;
     // The record the workbook reads, and the template whose queries it names, where the formulas point.
@@ -698,21 +698,21 @@ describe('the company tear sheet', () => {
     const first = facility[0].r;
     expect(at(tear, first + 2, 6).f).toBe(`IFERROR((E${first + 2}/D${first + 2}),"")`);
     expect(at(tear, first + 6, 4).f).toBe(`SUBTOTAL(9,D${first}:D${first + 5})`);
-    expect(at(tear, first + 7, 1).f).toMatch(/^IF\(IFERROR\(TAPESTRY\.COUNT\("tranches",.*\)>6,"Showing 6 of "/);
+    expect(at(tear, first + 7, 1).f).toMatch(/^IF\(IFERROR\(TAPESTRY\.ROWCOUNT\("tranches",.*\)>6,"Showing 6 of "/);
     // Cards and the Statement read the record's rows directly.
     const card = (label: string) => {
       const head = tear.cells.find((c) => c.style === 'kpiLabel' && c.v === label)!;
       return tear.cells.find((c) => c.style === 'kpiValue' && c.c === head.c && c.r === head.r + 1)!;
     };
-    expect(card('LTM revenue').f).toBe(`SUM(TAPESTRY.ROWS("ltm","STATEMENT_REVENUE",'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11))`);
+    expect(card('LTM revenue').f).toBe(`SUM(TAPESTRY.ALLROWS("ltm","STATEMENT_REVENUE",'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11))`);
     expect(card('Net leverage').f).toBe(F('financials', 'STATEMENT_COV_NET_LEVERAGE', 1));
     expect(tear.cells.find((x) => x.style === 'cell' && x.v === 'Project Example')!.f).toBe(F('deal', 'entity_name', 1));
     // Quarters run oldest first, so the latest quarter is the query's first row, at the bottom.
     const fin = wb.sheets[1];
     const quarters = fin.cells.filter((x) => x.c === 2 && x.f?.includes('"STATEMENT_REVENUE"') && x.style === 'cell').slice(0, 8);
     expect(quarters.map((x) => x.f)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((n) => F('financials', 'STATEMENT_REVENUE', n)));
-    expect(at(fin, quarters[0].r, 1).f).toMatch(/^IF\(TAPESTRY\.FIELD\("financials","STATEMENT_END",8,.*"Q"&INT\(\(MONTH\(/);
-    expect(at(fin, 1, 1).f).toMatch(/^"Quarterly results to "&IF\(MAX\(TAPESTRY\.ROWS\("financials","STATEMENT_END"/);
+    expect(at(fin, quarters[0].r, 1).f).toMatch(/^IF\(TAPESTRY\.ROWFIELD\("financials","STATEMENT_END",8,.*"Q"&INT\(\(MONTH\(/);
+    expect(at(fin, 1, 1).f).toMatch(/^"Quarterly results to "&IF\(MAX\(TAPESTRY\.ALLROWS\("financials","STATEMENT_END"/);
     // A table with its own filter, or with groups, keeps the run's records and says so.
     const notes = wb.sheets.flatMap((x) => x.cells).filter((x) => x.style === 'note' && String(x.v).includes('does not follow the Record cell'));
     expect(notes.length).toBe(2);
@@ -720,9 +720,9 @@ describe('the company tear sheet', () => {
     // In the file, each function is stored under the name Excel saves it as.
     const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
     const sheet1 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet1.xml')!.async('string');
-    expect(sheet1).toContain('_xldudf_TAPESTRY_FIELD(&quot;tranches&quot;');
-    expect(sheet1).toContain('SUM(_xldudf_TAPESTRY_ROWS(');
-    expect(sheet1).not.toMatch(/TAPESTRY\.(FIELD|ROWS|COUNT)/);
+    expect(sheet1).toContain('_xldudf_TAPESTRY_ROWFIELD(&quot;tranches&quot;');
+    expect(sheet1).toContain('SUM(_xldudf_TAPESTRY_ALLROWS(');
+    expect(sheet1).not.toMatch(/TAPESTRY\.(ROWFIELD|ALLROWS|ROWCOUNT)/);
   });
 
   it('without followRecord, reads record figures with =TAP and writes gross profit, EBITDA, cushions and totals as live Excel formulas over them', async () => {
@@ -772,6 +772,18 @@ describe('the company tear sheet', () => {
     // The As of cell every =TAP reads has not moved.
     expect(settings.getCell('A4').value).toBe('As of');
     expect(readReportStamp([['Template id', 'not an id']])).toBeNull();
+  });
+
+  it('reads a record by its code in =TAP, so two positions with one name do not leave the cell #N/A', () => {
+    const twins = [0, 1].map((i) => ({ entity_id: `twin-${i}`, entity_code: `POS-TWIN-${i}`, entity_name: 'Project X: Fund A', 'fund.entity_id': 'f-1', 'fund.entity_name': 'Fund A', 'sec.entity_id': 's-1', 'sec.entity_name': 'Term loan', FUNDED_PAR_AMOUNT: 1_000_000 * (i + 1), UNFUNDED_COMMITMENT_AMOUNT: 0, MARKET_VALUE: 990_000 * (i + 1) }));
+    const book = renderDocument(def, { ...data, results: { ...data.results, positions: twins } }, ts, HOUSE_THEME).workbook!;
+    const taps = book.sheets[2].cells.filter((c) => c.style === 'cell' && c.c === 2).map((c) => c.f);
+    expect(taps).toEqual([`TAPESTRY.TAP("FUNDED_PAR_AMOUNT","POS-TWIN-1",'Live settings'!$B$4)`, `TAPESTRY.TAP("FUNDED_PAR_AMOUNT","POS-TWIN-0",'Live settings'!$B$4)`]);
+  });
+
+  it('leaves proposed (hypothetical) positions out of our positions', () => {
+    const q = def.queries.find((x) => x.key === 'positions')!;
+    expect(q.filters).toEqual([{ field: 'POSITION_IS_HYPOTHETICAL', op: 'neq', value: true }]);
   });
 
   it('without followRecord, keeps every figure live: cards, statement lines and shares are formulas over the cells they come from', () => {

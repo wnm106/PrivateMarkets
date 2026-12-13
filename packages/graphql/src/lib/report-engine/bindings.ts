@@ -44,6 +44,8 @@ export type Binding =
       label: string;
       entityId: string | null;
       entityName: string;
+      /** The record's code, when the query returned it. Codes are unique within a client; names need not be. */
+      entityCode?: string | null;
       attribute: string;
       attributeName: string;
       value: unknown;
@@ -76,6 +78,7 @@ export class Binder {
       label: attributeName,
       entityId,
       entityName: String((alias ? row[`${alias}.entity_name`] : row.entity_name) ?? ''),
+      entityCode: ((alias ? row[`${alias}.entity_code`] : row.entity_code) as string | undefined) || null,
       attribute,
       attributeName,
       value: row[field] ?? null,

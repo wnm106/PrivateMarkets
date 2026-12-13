@@ -725,6 +725,8 @@ export interface RecDriftRow {
 
 export interface RecStatementLine {
   id: string;
+  /** The NAV chart line (attribute code). */
+  code?: string;
   label: string;
   role: string;
   indent: number;
@@ -2108,7 +2110,7 @@ export function buildReview(input: RecInput): RecReview {
         });
       }
       return {
-        id: line.id, label: line.label, role: line.role, indent: line.indent, unit: line.unit ?? 'AMOUNT',
+        id: line.id, code: line.code, label: line.label, role: line.role, indent: line.indent, unit: line.unit ?? 'AMOUNT',
         current, internal, variance, varianceFlagged, prior: line.prior, change,
         changePct: change != null && prior ? (change / Math.abs(prior)) * 100 : null,
         flagged, currentSources, internalSources, priorSources,

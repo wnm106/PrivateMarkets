@@ -78,24 +78,24 @@ function answer<T>(result: Answer): T {
 }
 
 /**
- * =TAPESTRY.ROWS(query, field, record, as_of, template, [across]): every row's field, spilled.
- * @customfunction ROWS
+ * =TAPESTRY.ALLROWS(query, field, record, as_of, template, [across]): every row's field, spilled.
+ * @customfunction ALLROWS
  */
 async function rowsFunction(query: unknown, field: unknown, record: unknown, asOf: unknown, template: unknown, across?: unknown): Promise<Array<Array<number | string | boolean>>> {
   return answer((await tapRows.rows(query, field, record, asOf, template, across)) as MatrixResult);
 }
 
 /**
- * =TAPESTRY.FIELD(query, field, n, record, as_of, template): the nth row's field.
- * @customfunction FIELD
+ * =TAPESTRY.ROWFIELD(query, field, n, record, as_of, template): the nth row's field.
+ * @customfunction ROWFIELD
  */
 async function fieldFunction(query: unknown, field: unknown, n: unknown, record: unknown, asOf: unknown, template: unknown): Promise<number | string | boolean> {
   return answer(await tapRows.field(query, field, n, record, asOf, template));
 }
 
 /**
- * =TAPESTRY.COUNT(query, record, as_of, template): how many rows.
- * @customfunction COUNT
+ * =TAPESTRY.ROWCOUNT(query, record, as_of, template): how many rows.
+ * @customfunction ROWCOUNT
  */
 async function countFunction(query: unknown, record: unknown, asOf: unknown, template: unknown): Promise<number | string | boolean> {
   return answer(await tapRows.count(query, record, asOf, template));
@@ -104,9 +104,9 @@ async function countFunction(query: unknown, record: unknown, asOf: unknown, tem
 try {
   if (typeof CustomFunctions !== 'undefined') {
     CustomFunctions.associate(FUNCTION_ID, tapFunction);
-    CustomFunctions.associate('ROWS', rowsFunction);
-    CustomFunctions.associate('FIELD', fieldFunction);
-    CustomFunctions.associate('COUNT', countFunction);
+    CustomFunctions.associate('ALLROWS', rowsFunction);
+    CustomFunctions.associate('ROWFIELD', fieldFunction);
+    CustomFunctions.associate('ROWCOUNT', countFunction);
   }
 } catch (error) {
   console.error('TAP could not be registered:', error);

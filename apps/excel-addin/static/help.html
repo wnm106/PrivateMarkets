@@ -21,9 +21,9 @@
       <h2>Tables that follow a record</h2>
       <p>A report workbook that follows its record reads the record named in <strong>Record</strong> on its Live settings sheet. Type another record's name or code there and every figure and table reads that record.</p>
       <ul>
-        <li><code>=TAPESTRY.FIELD(query, field, n, record, as_of, template)</code>: the nth row of a report template's query for the record. Blank past the last row.</li>
-        <li><code>=TAPESTRY.ROWS(query, field, record, as_of, template, [across])</code>: every row's field, spilled down, or across with TRUE.</li>
-        <li><code>=TAPESTRY.COUNT(query, record, as_of, template)</code>: how many rows the query has.</li>
+        <li><code>=TAPESTRY.ROWFIELD(query, field, n, record, as_of, template)</code>: the nth row of a report template's query for the record. Blank past the last row.</li>
+        <li><code>=TAPESTRY.ALLROWS(query, field, record, as_of, template, [across])</code>: every row's field, spilled down, or across with TRUE.</li>
+        <li><code>=TAPESTRY.ROWCOUNT(query, record, as_of, template)</code>: how many rows the query has.</li>
       </ul>
       <p><strong>template</strong> is the Template id cell on Live settings; <strong>query</strong> is one of that template's queries, such as <code>"tranches"</code>.</p>
       <h2>Overriding a value</h2>

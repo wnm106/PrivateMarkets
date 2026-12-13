@@ -57,7 +57,7 @@ describe('load.promote', () => {
     promoteBatch.mockResolvedValue({ id: 'b1', status: 'PROMOTED' });
     const result = await loadPromoteHandler(db.client)(run('load.promote', { batchId: 'b1', overrideReason: 'checked by hand' }));
     expect((db.calls[0] as any).args.p_permissions).toEqual(['load.promote']);
-    expect(promoteBatch).toHaveBeenCalledWith('b1', 'c1', { userId: 'u1', overrideReason: 'checked by hand' }, db.client);
+    expect(promoteBatch).toHaveBeenCalledWith('b1', 'c1', { userId: 'u1', overrideReason: 'checked by hand', closeAbsentAnyway: null }, db.client);
     expect(result).toEqual({ batchId: 'b1', status: 'PROMOTED' });
   });
 });

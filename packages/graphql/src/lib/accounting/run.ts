@@ -16,8 +16,10 @@ import { positionCommitment, type PositionCommitment } from './commitments';
 import { splitAtLock, type PostedLine } from './days';
 import { FxRates, type FxQuote } from './fx';
 import { computeLedger } from './ledger';
+import { settledEvents, settlementFromDetail } from './cash-settled';
 import type { InterestTrueUp } from './true-up';
-import { BORROWING_OPENING_TYPE, ENGINE_EVENT_TYPES, OPENING_EVENT_TYPE } from './standard-setup';
+import { BORROWING_OPENING_TYPE, CASH_SETTLED_TYPE, ENGINE_EVENT_TYPES, OPENING_EVENT_TYPE } from './standard-setup';
+import type { StatementLineDef } from './statement-lines';
 import { carrySources, carryTargets, loadBookFacts, type BookFacts } from './store';
 import type {
   Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, Carry, CommitmentSegment, CoverageMode, EventType, FaceMove, JournalEntry, LedgerFlag, Lot, LotRelief,
@@ -32,6 +34,8 @@ export interface Setup {
   rules: PostingRule[];
   policies: PolicyRow[];
   roles: Array<{ code: string; label: string }>;
+  /** The NAV chart the fund's statements are laid out in (accounting.setup_for). */
+  statementLines?: StatementLineDef[];
 }
 
 export interface CoverageRow {
@@ -52,6 +56,15 @@ export interface RunInputs {
   coverage: CoverageRow[];
   events: AccountingEvent[];
   posted: PostedLine[];
+  /** From this day a cash flow's cash waits for the bank (the client's engine setting as known then); none: it posts on the cash flow. */
+  cashWaitsForBankFrom?: string | null;
+}
+
+/** The client's engine setting as known at an instant (accounting.engine_settings, docs/CASH_POSTING.md). */
+export interface EngineState {
+  on: boolean;
+  cashWaitsForBankFrom: string | null;
+  setAt: string | null;
 }
 
 /** Events in the shape accounting_record_events takes. */
@@ -75,7 +88,7 @@ export interface RecordedEvent {
  * are worked out from what is on file, so a run as known at an earlier instant works them out again
  * from the values as known then rather than reading them back.
  */
-export const COMPLETE_SOURCE_KINDS = ['POSITION_CASHFLOW', 'OPENING_BALANCE', 'POSITION_MARK', 'FACILITY_DRAW', 'BORROWING_OPENING'];
+export const COMPLETE_SOURCE_KINDS = ['POSITION_CASHFLOW', 'OPENING_BALANCE', 'POSITION_MARK', 'FACILITY_DRAW', 'BORROWING_OPENING', 'CASH_MATCH'];
 
 /** The book's own coverage on a basis, and the positions taken out of it. */
 export function coverageOn(coverage: readonly CoverageRow[], basis: string): { book: CoverageRow | null; reportingOnly: Set<string> } {
@@ -85,7 +98,7 @@ export function coverageOn(coverage: readonly CoverageRow[], basis: string): { b
   return { book, reportingOnly };
 }
 
-export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Partial<Pick<BookFacts, 'marks' | 'facilityMoves' | 'borrowingOpenings' | 'bookCurrency'>>, eventTypes: readonly EventType[]): { events: RecordedEvent[]; skipped: SkippedFlow[] } {
+export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Partial<Pick<BookFacts, 'marks' | 'facilityMoves' | 'borrowingOpenings' | 'bookCurrency' | 'cashMatches'>>, eventTypes: readonly EventType[]): { events: RecordedEvent[]; skipped: SkippedFlow[] } {
   const fromFlows = eventsFromCashFlows(facts.flows, eventTypes);
   const fromFacilities = facilityEvents(facts.facilityMoves || [], eventTypes);
   const known = new Set(eventTypes.map((type) => type.code));
@@ -98,6 +111,8 @@ export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Pa
     // What the book owes its facilities, where the setup keeps borrowings.
     ...(known.has(BORROWING_OPENING_TYPE) ? borrowingOpenings((facts.borrowingOpenings || []).map((item) => ({ ...item, currency: facts.bookCurrency })), BORROWING_OPENING_TYPE) : []),
     ...fromFacilities.events,
+    // Approved cash rec pairs, where the setup has the event type for them.
+    ...(known.has(CASH_SETTLED_TYPE) ? settledEvents(facts.cashMatches || [], facts.flows, CASH_SETTLED_TYPE).events : []),
   ];
   const all = [...openingEvents(facts.openings, OPENING_EVENT_TYPE), ...extras, ...fromFlows.events];
   return {
@@ -115,6 +130,7 @@ export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Pa
         ...(event.accruedInterest != null ? { accruedInterest: event.accruedInterest } : {}),
         ...(event.carryFrom ? { carryFrom: event.carryFrom } : {}),
         ...(event.carryShare != null ? { carryShare: event.carryShare } : {}),
+        ...(event.settlement ? { settlement: event.settlement } : {}),
       },
       sourceKind: event.source.kind,
       sourceId: event.source.id,
@@ -192,6 +208,7 @@ export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null,
     currencies: new Map(Object.entries(accrual?.currencies || {})),
     fx: accrual?.fxQuotes?.length ? new FxRates(accrual.fxQuotes, accrual.bookCurrency || 'USD') : null,
     carries: carries || undefined,
+    cashWaitsForBankFrom: inputs.cashWaitsForBankFrom ?? null,
   });
   const posted = inputs.posted.map((line) => ({ ...line, amount: Number(line.amount) }));
   const split = splitAtLock(result.entries, posted, inputs.lockedThrough, inputs.bookId, inputs.basis);
@@ -249,6 +266,7 @@ export function asInputEvent(event: RecordedEvent, bookId: string): AccountingEv
     accruedInterest: typeof event.detail.accruedInterest === 'number' ? event.detail.accruedInterest : null,
     ...(typeof event.detail.carryFrom === 'string' ? { carryFrom: event.detail.carryFrom } : {}),
     ...(typeof event.detail.carryShare === 'number' ? { carryShare: event.detail.carryShare } : {}),
+    ...(event.detail.settlement ? { settlement: settlementFromDetail(event.detail) } : {}),
     source: { kind: event.sourceKind, id: event.sourceId, label: event.sourceLabel },
   };
 }
@@ -258,15 +276,19 @@ export function asInputEvent(event: RecordedEvent, bookId: string): AccountingEv
  * from what is on file, by key.
  */
 export function withCarryFields(events: readonly AccountingEvent[], recorded: readonly RecordedEvent[]): AccountingEvent[] {
-  const byKey = new Map(recorded.filter((event) => event.detail.carryFrom || event.detail.carryShare != null).map((event) => [event.key, event]));
+  const byKey = new Map(recorded.filter((event) => event.detail.carryFrom || event.detail.carryShare != null || event.detail.settlement).map((event) => [event.key, event]));
   if (!byKey.size) return [...events];
   return events.map((event) => {
     const from = byKey.get(event.id);
     if (!from) return event;
     return {
       ...event,
-      carryFrom: typeof from.detail.carryFrom === 'string' ? from.detail.carryFrom : null,
-      carryShare: typeof from.detail.carryShare === 'number' ? from.detail.carryShare : null,
+      ...(from.detail.carryFrom || from.detail.carryShare != null ? {
+        carryFrom: typeof from.detail.carryFrom === 'string' ? from.detail.carryFrom : null,
+        carryShare: typeof from.detail.carryShare === 'number' ? from.detail.carryShare : null,
+      } : {}),
+      // A cash rec pair's bank and expected cash.
+      ...(from.detail.settlement ? { settlement: settlementFromDetail(from.detail) } : {}),
     };
   });
 }
@@ -421,6 +443,8 @@ export async function runBook(
   const first = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
   const { book } = coverageOn(first.coverage, basis);
   if (!book || book.mode === 'REPORTING_ONLY') return { bookId, basis, runId: null, skipped: 'Reported on only: the engine does not keep this book.' };
+  const engine = await engineState(supabase, first.clientId, null);
+  if (!engine.on) return { bookId, basis, runId: null, skipped: ENGINE_OFF };
 
   const facts = await loadBookFacts(supabase, bookId, book.startsOn, today);
   const { events, skipped } = eventsToRecord(facts, first.setup.eventTypes);
@@ -429,7 +453,7 @@ export async function runBook(
   });
 
   const read = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
-  const inputs = await withRecordElections(supabase, { ...read, events: withCarryFields(read.events, events) }, facts, today, new Date().toISOString());
+  const inputs = await withRecordElections(supabase, { ...read, events: withCarryFields(read.events, events), cashWaitsForBankFrom: engine.cashWaitsForBankFrom }, facts, today, new Date().toISOString());
   const run = computeFromFacts(inputs, facts, today, await externalCarries(supabase, bookId, basis, facts, today, null));
   const runId = await rpc<string>(supabase, 'accounting_write_run', {
     p_book_id: bookId,
@@ -462,10 +486,12 @@ async function runKnownBook(
   });
   const { book } = coverageOn(inputs.coverage, basis);
   if (!book || book.mode === 'REPORTING_ONLY') return { bookId, basis, runId: null, skipped: 'The engine did not keep this book on this basis at that time.' };
+  const engine = await engineState(supabase, inputs.clientId, known);
+  if (!engine.on) return { bookId, basis, runId: null, skipped: 'The accounting engine was off for this client at that time.' };
 
   const facts = await loadBookFacts(supabase, bookId, book.startsOn, through, known);
   const { events, skipped } = eventsToRecord(facts, inputs.setup.eventTypes);
-  const elected = await withRecordElections(supabase, inputs, facts, through, known);
+  const elected = await withRecordElections(supabase, { ...inputs, cashWaitsForBankFrom: engine.cashWaitsForBankFrom }, facts, through, known);
   const run = computeFromFacts({ ...elected, events: [...elected.events, ...events.map((event) => asInputEvent(event, bookId))] }, facts, through,
     await externalCarries(supabase, bookId, basis, facts, through, known));
   const runId = await rpc<string>(supabase, 'accounting_write_known_run', {
@@ -477,6 +503,15 @@ async function runKnownBook(
     p_run: runPayload(run, [...facts.notTaken, ...skipped]),
   });
   return { bookId, basis, runId, events: run.eventCount, entries: run.entries.length, adjustments: run.adjustments, flags: run.flags.length };
+}
+
+/** Why a run did nothing for a client whose engine is off. */
+export const ENGINE_OFF = 'The accounting engine is off for this client: its books are not run.';
+
+/** The client's engine setting as known at an instant, or now. */
+export async function engineState(supabase: SupabaseClient, clientId: string, knowledge: string | null): Promise<EngineState> {
+  const state = await rpc<Partial<EngineState> | null>(supabase, 'accounting_engine_state', { p_client_id: clientId, p_knowledge: knowledge });
+  return { on: state?.on !== false, cashWaitsForBankFrom: state?.cashWaitsForBankFrom || null, setAt: state?.setAt || null };
 }
 
 /** Every book and basis the engine keeps for a client, or one book's bases. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capGroupRows, GROUP_CAP, limitSourceOf, testCapacity, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
+import { capGroupRows, complianceAssist, GROUP_CAP, limitSourceOf, testCapacity, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
 
 const board: TargetBoard = {
   types: [{ domainCode: 'FUND', domainName: 'Fund', ruleCount: 2, targetedCount: 1 }],
@@ -47,6 +47,13 @@ describe('testRows', () => {
     const story = resultsTabData(board, { asOfDate: '2026-12-04', results });
     expect(story.entityType).toBe('Fund');
     expect(story.tests[0]).toMatchObject({ entity: 'Fund One', rule: 'Issuer cap', status: 'Warning', group: 'Issuer: Birch', target: 5, capacity: 500_000 });
+  });
+
+  it('opens the assistant with the same counts and asks about the first warning', () => {
+    const assist = complianceAssist(resultsTabData(board, { asOfDate: '2026-12-04', results }));
+    expect(assist?.summary).toBe('I can see the results on this page: 1 entity, 0 breaches and 1 warning as of 12/4/2026.');
+    expect(assist?.suggestions).toEqual(['Which tests are closest to their limit?', 'Why is Fund One in warning on issuer cap?', 'What changed since the last run?']);
+    expect(complianceAssist(null)).toBeNull();
   });
 });
 

@@ -33,6 +33,7 @@
     "accounting.gl_batches": "client",
     "accounting.period_closes": "client",
     "accounting.event_types": "client",
+    "accounting.engine_settings": "client",
     "accounting.events": "client",
     "accounting.face_moves": "client",
     "accounting.journal_entries": "client",
@@ -66,6 +67,8 @@
     "entity_instances.feed_maps": "client",
     "entity_instances.import_instances": "client",
     "entity_instances.intersection_instances": "client",
+    "entity_instances.load_absence_policies": "client",
+    "entity_instances.load_batch_absences": "client",
     "entity_instances.load_batches": "client",
     "entity_instances.load_sessions": "client",
     "entity_instances.master_entities": "client",
@@ -245,6 +248,7 @@
     "public.chat_conversations": "platform",
     "public.chat_message_attachments": "platform",
     "public.chat_messages": "platform",
+    "tenancy.oauth_connection_approvals": "platform",
     "tenancy.profiles": "platform"
   },
   "notes": {

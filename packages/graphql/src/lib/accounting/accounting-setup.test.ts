@@ -6,17 +6,17 @@ import { RELIEF_METHODS } from './lots';
 import { POLICY_KEYS } from './policies';
 import { EVENT_EFFECTS } from './types';
 import {
-  STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES,
+  STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES, STANDARD_STATEMENT_LINES,
 } from './standard-setup';
 
 const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accounting_standard.sql'), 'utf8');
 // The newest migration that sets the allowed amount keys.
-const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261209100000_accounting_borrowings.sql'), 'utf8');
+const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
 // The newest migration that sets the policy setter.
 // The policy setter as it stands now.
 const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261213140000_accounting_elections.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
-const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
 const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
 
@@ -55,6 +55,17 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
       .toEqual(STANDARD_ACCOUNTS);
     expect(rows('account_map').map(([, basis, book, role, account]) => ({ basis: nullable(basis), bookId: nullable(book), role, account })))
       .toEqual(STANDARD_ACCOUNT_MAP);
+  });
+
+  it('statement lines: every leaf account in the shared chart reports on one NAV chart line', () => {
+    const update = seed.slice(seed.indexOf('UPDATE accounting.accounts a'));
+    const pairs = Object.fromEntries([...update.slice(0, update.indexOf(';')).matchAll(/\('([^']+)', '([A-Z_]+)'\)/g)].map((match) => [match[1], match[2]]));
+    expect(pairs).toEqual(STANDARD_STATEMENT_LINES);
+    // Every leaf account any INSERT INTO accounting.accounts in the seed adds (the chart, the fund book's, the affiliated).
+    const leaves = [...seed.matchAll(/^\s*\(NULL, '(\d+)', '(?:[^']|'')*', '(?:ASSET|LIABILITY|EQUITY|INCOME|EXPENSE)', (?:NULL|'\d+'), (?:TRUE|FALSE), (TRUE|FALSE)/gm)]
+      .filter((match) => match[2] === 'FALSE').map((match) => match[1]);
+    expect(leaves.length).toBeGreaterThan(40);
+    expect(leaves.filter((code) => !STANDARD_STATEMENT_LINES[code])).toEqual([]);
   });
 
   it('posting rules', () => {
