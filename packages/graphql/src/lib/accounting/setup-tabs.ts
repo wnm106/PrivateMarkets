@@ -49,9 +49,9 @@ export interface AccountingSetupView {
 export const SETUP_TAB_INFO = {
   accounts: {
     label: 'Chart of accounts',
-    purpose: "The chart the books post to, in its own order: headings and the accounts under them, each account's type and the statement it reports on, whether it is a control account kept by position, and the roles the engine posts to it.",
+    purpose: "The chart the books post to, in its own order: headings and the accounts under them, each account's type, the statement it reports on and its line on the fund's statements (the NAV chart line), whether it is a control account kept by position, and the roles the engine posts to it.",
     howToRead:
-      'A heading groups the accounts under it and takes no postings; the trial balance adds them up under it. A control account is kept position by position, so its balance is the sum of the positions in it. The engine never posts to an account by number: each posting rule names a role, and the map sends the role to an account, for every basis unless a basis or book maps it elsewhere.',
+      'A heading groups the accounts under it and takes no postings; the trial balance adds them up under it. Statement line is the NAV chart line the account adds into on Accounting > Statements, the same lines the NAV statement and the administrator use; an account on no line is listed apart there, outside the totals. A control account is kept position by position, so its balance is the sum of the positions in it. The engine never posts to an account by number: each posting rule names a role, and the map sends the role to an account, for every basis unless a basis or book maps it elsewhere.',
   },
   rules: {
     label: 'Posting rules',
@@ -126,6 +126,8 @@ export function setupTabs(view: AccountingSetupView | null) {
   const resolver = new AccountResolver(setup.accountMap, setup.accounts);
   const unmapped = setup.roles.filter((role) => !bases.some((basis) => resolver.account(role.code, basis.code, ''))).map((role) => role.label);
   const rows = chartRows(setup.accounts);
+  const chartLine = new Map((setup.statementLines || []).map((line) => [line.code, line.name]));
+  const lineLabel = (code: string | null | undefined) => (code ? `${chartLine.get(code) || code} (${code})` : null);
   const accounts = {
     accounts: rows.map((account) => ({
       account: account.code,
@@ -134,12 +136,16 @@ export function setupTabs(view: AccountingSetupView | null) {
       heading: Boolean(account.isHeader),
       type: TYPE_LABELS[account.type] || account.type,
       statement: STATEMENT_LABELS[STATEMENT_OF[account.type]] || null,
+      /** The NAV chart line the account reports on in the fund's statements; null on a heading or an account on no line. */
+      statementLine: account.isHeader ? null : lineLabel(account.statementLine),
       control: account.isControl,
       roles: (rolesOf.get(account.code) || []).map((item) => `${item.label}${item.basis ? ` (${item.basis})` : ''}${item.book ? ` for ${item.book}` : ''}`),
     })),
     counts: {
       accounts: rows.filter((row) => !row.isHeader).length,
       headings: rows.filter((row) => row.isHeader).length,
+      chartLines: chartLine.size,
+      onNoStatementLine: chartLine.size ? rows.filter((row) => !row.isHeader && !row.statementLine).length : 0,
       control: rows.filter((row) => row.isControl).length,
     },
     rolesNotMapped: unmapped,

@@ -1648,6 +1648,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose Download CSV for the statement shown, or Download all four. Each file carries the fund, the statement, the period, the basis and whether the period is closed, with amounts as plain numbers.',
           'Choose Download Excel pack for one workbook with a sheet per statement and amounts as numbers. Choose Print or save as PDF for the four statements a page each; pick Save as PDF in the print dialog.',
           'For a month end, set From to the first day of the month and As Of to its last. To read the statements as they were closed, set Known in the top bar to the time the close was certified (right-click Closed by on the Close tab).',
+          'The first three are laid out in the same lines as the NAV statement (the NAV chart). Each line shows the accounts that add into it, beneath it; totals are worked out from the lines, and right-click shows how. An account on no line is listed at the foot, outside the totals: its line is set in Setup, Chart of accounts, Statement line.',
           'These are the investment book\'s statements: management fees, fund expenses and investor capital are not booked here, so net assets are not the fund\'s NAV.',
         ],
       },
@@ -1930,7 +1931,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Look at the chart of accounts and set a policy',
         steps: [
           'Choose Setup in the tree.',
-          'Chart of accounts lists each account under its heading with its type, the statement it reports on and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
+          'Chart of accounts lists each account under its heading with its type, the statement it reports on, its Statement line (the NAV chart line it adds into on the Statements tab) and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
           'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change or Trade recognition), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
           'Run the books for the change to restate open days. Methods describes every choice.',
         ],

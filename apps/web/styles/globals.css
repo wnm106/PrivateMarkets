@@ -16233,6 +16233,22 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-statement tr.is-total td { font-weight: 600; border-top: 1px solid var(--ink-3); }
 .acct-statement-actions { align-items: center; margin-bottom: 10px; }
 .acct-nav-statement .acct-nav-flag { margin-left: 8px; }
+/* Every NAV statement table shares one column grid (NavStatementCols): fixed number columns, the
+   line column takes the rest, so the columns line up from one statement to the next. Figures are
+   12px with tighter side padding so the seven columns fit the panel at 1440 wide; a panel 1100px or wider gives them more room. */
+.acct-nav-statement { table-layout: fixed; min-width: 760px; }
+.acct-nav-statement .acct-nav-col-amount { width: 112px; }
+.acct-nav-statement .acct-nav-col-diff { width: 92px; }
+.acct-nav-statement .acct-nav-col-change { width: 112px; }
+.acct-nav-statement .acct-nav-col-pct { width: 68px; }
+.acct-tablewrap:has(> .acct-nav-statement) { container-type: inline-size; }
+@container (min-width: 1100px) {
+  .acct-nav-statement .acct-nav-col-amount, .acct-nav-statement .acct-nav-col-change { width: 140px; }
+  .acct-nav-statement .acct-nav-col-diff { width: 116px; }
+  .acct-nav-statement .acct-nav-col-pct { width: 80px; }
+}
+.acct-nav-statement td.num, .acct-nav-statement th.num { padding-inline: 6px; font-size: 12px; min-width: 0; }
+.acct-nav-statement td:first-child { overflow-wrap: anywhere; }
 /* The month-end close on a book's Close tab: the note for a step over the table of months. */
 .acct-cap-flag { border-left: 3px solid var(--warn, #b45309); padding-left: 10px; }
 .acct-table tr.acct-cap-cancelled td { color: var(--text-muted); }

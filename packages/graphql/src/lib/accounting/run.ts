@@ -19,6 +19,7 @@ import { computeLedger } from './ledger';
 import { settledEvents, settlementFromDetail } from './cash-settled';
 import type { InterestTrueUp } from './true-up';
 import { BORROWING_OPENING_TYPE, CASH_SETTLED_TYPE, ENGINE_EVENT_TYPES, OPENING_EVENT_TYPE } from './standard-setup';
+import type { StatementLineDef } from './statement-lines';
 import { carrySources, carryTargets, loadBookFacts, type BookFacts } from './store';
 import type {
   Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, Carry, CommitmentSegment, CoverageMode, EventType, FaceMove, JournalEntry, LedgerFlag, Lot, LotRelief,
@@ -33,6 +34,8 @@ export interface Setup {
   rules: PostingRule[];
   policies: PolicyRow[];
   roles: Array<{ code: string; label: string }>;
+  /** The NAV chart the fund's statements are laid out in (accounting.setup_for). */
+  statementLines?: StatementLineDef[];
 }
 
 export interface CoverageRow {
