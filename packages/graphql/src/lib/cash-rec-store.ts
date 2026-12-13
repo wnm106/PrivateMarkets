@@ -110,13 +110,20 @@ function ruleFrom(facts: Facts, entity: Named, level: 'FUND' | 'CLIENT'): CashRu
   };
 }
 
-/** The client's own rules (RULE_LEVEL CLIENT) that apply to a fund: every fund, or the funds the spec names. */
-async function clientRuleEntities(supabase: SupabaseClient, clientId: string | null): Promise<Named[]> {
+/** The client's cash match rule records (the client rules, whatever their state). */
+export async function clientRuleEntities(supabase: SupabaseClient, clientId: string | null): Promise<Named[]> {
   if (!clientId) return [];
   const { data, error } = await supabase.from('master_entities').select('id, entity_code, entity_name, is_active')
     .eq('domain_code', 'CASH_MATCH_RULE').eq('client_id', clientId).limit(500);
   if (error) throw new Error(error.message);
   return ((data || []) as Array<Named & { is_active?: boolean }>).filter((row) => row.is_active !== false);
+}
+
+/** The active funds the caller can read, for the rule finder to pick those with a bank account. */
+export async function readableFundIds(supabase: SupabaseClient, limit = 400): Promise<string[]> {
+  const { data, error } = await supabase.from('master_entities').select('id, is_active').eq('domain_code', 'FUND').limit(limit);
+  if (error) throw new Error(error.message);
+  return ((data || []) as Array<{ id: string; is_active?: boolean }>).filter((row) => row.is_active !== false).map((row) => row.id);
 }
 
 async function activeEntities(supabase: SupabaseClient, ids: string[]): Promise<Named[]> {

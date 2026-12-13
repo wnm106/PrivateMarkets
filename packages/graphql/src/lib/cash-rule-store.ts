@@ -17,7 +17,7 @@ import {
   MAX_RULE_ITEMS, buildCashRec,
   type CashRule, type CashRulePending, type CashRuleSpec, type CashRuleState,
 } from './cash-rec';
-import { loadCashRecInput } from './cash-rec-store';
+import { clientRuleEntities, loadCashRecInput, readableFundIds } from './cash-rec-store';
 import { backtestCashRule, describeRule, evidenceSummary, planCashBreaks, type BacktestResult, type BreakPlan, type CandidateRule, type FinderPeriod } from './cash-rule-finder';
 import { certificationAt } from './certification-store';
 import { asOfDate, knowledgeInstant, links, read, valuesFor, type Def } from './fund-surface';
@@ -59,9 +59,7 @@ async function certifiedAt(supabase: SupabaseClient, fundId: string, periodEnd: 
 async function finderFunds(supabase: SupabaseClient, fundIds: string[] | null | undefined, asOf: string, knowledge: string): Promise<string[]> {
   const named = [...new Set((fundIds || []).map(String).filter(Boolean))];
   if (named.length) return named.slice(0, MAX_FINDER_FUNDS);
-  const { data, error } = await supabase.from('master_entities').select('id, is_active').eq('domain_code', 'FUND').limit(400);
-  if (error) throw new Error(error.message);
-  const funds = ((data || []) as Array<{ id: string; is_active?: boolean }>).filter((row) => row.is_active !== false).map((row) => row.id);
+  const funds = await readableFundIds(supabase);
   const accounts = await links(supabase, 'FUND_BANK_ACCOUNT', 'parent_entity_id', funds, asOf, knowledge);
   return [...new Set(accounts.map((row) => row.parent_entity_id))].slice(0, MAX_FINDER_FUNDS);
 }
@@ -180,13 +178,22 @@ export function stateOfRule(rule: CashRule): CashRuleState {
  * The fund's rules and the client's, every state, for the agent and the Match rules tab. Rejected and
  * retired proposals of the client are listed too, with why, so the agent does not propose them again.
  */
-export async function listCashRules(supabase: SupabaseClient, fundId: string, asOfInput: unknown, knowledgeInput: unknown): Promise<{ fund: string; periodEnd: string; rules: RuleListing[]; retired: Array<{ id: string; name: string; describe: string; why: string | null }> }> {
+export async function listCashRules(supabase: SupabaseClient, fundId: string, asOfInput: unknown, knowledgeInput: unknown): Promise<{
+  fund: string; periodEnd: string; rules: RuleListing[]; retired: Array<{ id: string; name: string; describe: string; why: string | null }>;
+  /** Who is reading: whether they may approve, and their id, so a page can say when they proposed a rule themselves. */
+  viewer: { id: string; canApprove: boolean };
+}> {
   const input = await loadCashRecInput(supabase, fundId, null, asOfInput, knowledgeInput);
   const rec = buildCashRec(input);
-  const retired = await retiredClientRules(supabase, input.clientId, asOfDate(asOfInput), knowledgeInstant(knowledgeInput));
+  const [retired, id, canApprove] = await Promise.all([
+    retiredClientRules(supabase, input.clientId, asOfDate(asOfInput), knowledgeInstant(knowledgeInput)),
+    callerId(supabase),
+    input.clientId ? holds(supabase, input.clientId, 'accounting.approve').catch(() => false) : Promise.resolve(false),
+  ]);
   return {
     fund: rec.fundName,
     periodEnd: rec.periodEnd,
+    viewer: { id, canApprove },
     rules: rec.rules.map((rule) => ({
       id: rule.id,
       name: rule.name,
@@ -207,9 +214,7 @@ export async function listCashRules(supabase: SupabaseClient, fundId: string, as
 
 async function retiredClientRules(supabase: SupabaseClient, clientId: string, asOf: string, knowledge: string) {
   if (!clientId) return [];
-  const { data, error } = await supabase.from('master_entities').select('id, entity_name').eq('domain_code', 'CASH_MATCH_RULE').eq('client_id', clientId).limit(500);
-  if (error) throw new Error(error.message);
-  const rows = (data || []) as Array<{ id: string; entity_name: string }>;
+  const rows = await clientRuleEntities(supabase, clientId);
   const defs = await defsFor(supabase, ['RULE_STATE', 'RULE_SPEC', 'RULE_DECISION_NOTE']);
   const values = await valuesFor(supabase, rows.map((row) => row.id), defs, asOf, knowledge);
   return rows.filter((row) => (read(values, row.id, defs.get('RULE_STATE'))?.golden_value ?? '').toUpperCase() === 'RETIRED').slice(0, 30).map((row) => {

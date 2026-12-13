@@ -5068,6 +5068,14 @@ type Query {
   borrowerFinancials(borrowerId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Positional cash flows matched to the fund's bank transactions, with the tie-out."""
   cashRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The cash match rules one fund runs, in order: state (Proposed, Shadow, On, Off, Retired), the rule in plain words, a pending change, this period's counts, and rules turned down with why."""
+  cashRules(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Where cash goes unmatched across funds' last few periods, grouped by what the lines share, each group with a draft rule where one fits. Earlier periods are read as certified."""
+  cashBreakPlan(fundIds: [ID!], periods: Int, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Replay a candidate cash match rule over funds' last few periods and score it against what people approved and unmatched."""
+  backtestCashRule(rule: JSON!, fundIds: [ID!], periods: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Whether the client's cash rule finder is set up, and its latest runs."""
+  cashRuleFinder: JSON!
   """Job types the worker can run."""
   jobTypes: [JobType!]!
   """Schedules for the caller's clients. Tenant admins also see platform schedules."""
@@ -5691,13 +5699,21 @@ type Mutation {
   """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
   submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
   "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
-  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, asOfDate: Date): JSON!
+  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, bankTxnIds: [ID!], asOfDate: Date): JSON!
   "Undo an approved cash pair from the As Of date."
   unmatchCash(fundId: ID!, periodEnd: Date!, matchId: ID!, asOfDate: Date): JSON!
   "Post a reconciling entry to the position book or the bank side of a fund's cash reconciliation."
   postCashAdjustment(fundId: ID!, periodEnd: Date!, amount: Float!, side: String!, reason: String!, asOfDate: Date): JSON!
   "Save a fund's cash match rules: every rule in the order it runs, with whether it is on."
   saveCashRules(fundId: ID!, periodEnd: Date!, rules: JSON!, asOfDate: Date): JSON!
+  "Propose a new client cash match rule, or a change to one of the fund's rules. Backtested here and kept as Proposed (or as the rule's pending change) until a controller who did not propose it approves."
+  proposeCashRule(fundId: ID!, ruleId: ID, rule: JSON!, backtestFundIds: [ID!], periods: Int, reason: String, asOfDate: Date): JSON!
+  "Decide a cash match rule: APPROVE (to Shadow, or a pending change), REJECT, TURN_ON (from Shadow or Off), TURN_OFF or RETIRE. Approving needs accounting.approve and someone other than the proposer."
+  decideCashRule(fundId: ID!, ruleId: ID!, action: String!, note: String, firstPeriod: Date, asOfDate: Date): JSON!
+  "Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client."
+  setUpCashRuleFinder: JSON!
+  "Start a Cash rule review on the funds named, or every fund with a bank account."
+  askCashRuleFinder(fundIds: [ID!], periods: Int, focus: String): JSON!
 
   # Job schedules and runs
   saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!

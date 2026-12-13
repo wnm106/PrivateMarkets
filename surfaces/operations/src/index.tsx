@@ -10,12 +10,14 @@ import { buildTabs } from './lib/publish';
 import { DUE_TAB, TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
 import { buildTree, Ctx, dueToday, facilityView, parseScope, recFundOf, scopeKey, type Scope } from './lib/view';
 import { loadCashRec, type CashRec } from './lib/cash-rec';
+import { loadCashRules, type FinderStatus, type RuleBook } from './lib/cash-rules';
 import { fmtDay, fmtUsd, label } from './lib/format';
 import { ScopeTree } from './components/Tree';
 import { CashRecTab, CashTab, FinancingTab, FundingTab, InvestorsTab, PaymentsTab, PositionsTab } from './components/HubTabs';
 import { CalendarTab, CashLadderTab } from './components/PlanningTabs';
 import { BorrowingBaseTab, CertificatesTab, ConcentrationTab, CovenantsTab, DrawsTab, EligibilityTab } from './components/FacilityTabs';
 import { DueTodayTab } from './components/DueTodayTab';
+import { CashRulesTab } from './components/CashRulesTab';
 import { Derived, Spinner } from './components/common';
 import { recordHref } from './lib/routes';
 
@@ -98,10 +100,22 @@ function Operations() {
     setRecError(r.error);
     if (r.rec) setCashRec(r.rec);
   }, [host, recFund]);
-  useEffect(() => { setCashRec(null); void loadRec(); }, [recFund, host.asOfDate, host.knowledgeDate]);
-  const recSaved = useCallback(async () => { await loadRec(); void load(); }, [loadRec, load]);
+  // The fund's match rules and the client's rule finder, read with the reconciliation so both tabs publish.
+  const [cashRules, setCashRules] = useState<{ fundId: string; book: RuleBook; finder: FinderStatus | null } | null>(null);
+  const [rulesError, setRulesError] = useState<string | null>(null);
+  const rulesRun = useRef(0);
+  const loadRules = useCallback(async () => {
+    const ticket = ++rulesRun.current;
+    if (!recFund) { setCashRules(null); setRulesError(null); return; }
+    const r = await loadCashRules(host, recFund);
+    if (ticket !== rulesRun.current) return;
+    setRulesError(r.error);
+    if (r.book) setCashRules({ fundId: recFund, book: r.book, finder: r.finder });
+  }, [host, recFund]);
+  useEffect(() => { setCashRec(null); setCashRules(null); void loadRec(); void loadRules(); }, [recFund, host.asOfDate, host.knowledgeDate]);
+  const recSaved = useCallback(async () => { await Promise.all([loadRec(), loadRules()]); void load(); }, [loadRec, loadRules, load]);
 
-  const published = useMemo(() => buildTabs({ book, scope, cashRec }), [book, scope, cashRec]);
+  const published = useMemo(() => buildTabs({ book, scope, cashRec, cashRules }), [book, scope, cashRec, cashRules]);
   host.usePublishTabs(published);
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
@@ -155,6 +169,9 @@ function Operations() {
             {tab === 'investors' && <InvestorsTab ctx={ctx} scope={scope} />}
             {tab === 'financing' && <FinancingTab ctx={ctx} scope={scope} onOpen={(id) => { setItem(`facility:${id}`); setTabParam(null); }} />}
             {tab === 'payments' && <PaymentsTab ctx={ctx} scope={scope} />}
+            {tab === 'cashRules' && (recFund
+              ? <CashRulesTab rec={cashRec && cashRec.fundId === recFund ? cashRec : null} book={cashRules && cashRules.fundId === recFund ? cashRules.book : null} finder={cashRules?.finder ?? null} error={rulesError || recError} editable={editable} onSaved={recSaved} onRetry={() => { void loadRec(); void loadRules(); }} />
+              : <div className="x-empty">Match rules belong to a fund. Choose a fund or one of its bank accounts in the tree, or choose a fund under Cash reconciliation.</div>)}
             {tab === 'cashRec' && <CashRecTab ctx={ctx} scope={scope} recFund={recFund} rec={cashRec} recError={recError} editable={editable} onSelectFund={(id) => setItem(`fund:${id}`)} onSaved={recSaved} onRetry={() => void loadRec()} />}
             {facility && tab === 'borrowingBase' && <BorrowingBaseTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
             {facility && tab === 'eligibility' && <EligibilityTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}

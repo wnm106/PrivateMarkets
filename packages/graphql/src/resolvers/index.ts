@@ -45,6 +45,7 @@ import { accountingResolvers } from './accounting';
 import { onboardingResolvers } from './onboarding';
 import { agentResolvers } from './agents';
 import { dqReviewerResolvers } from './dq-reviewer';
+import { cashRuleResolvers } from './cash-rules';
 import { covenantResolvers } from './covenants';
 import { excelResolvers } from './excel';
 import { viewResolvers } from './views';
@@ -115,6 +116,7 @@ export const resolvers = {
     ...onboardingResolvers.Query,
     ...agentResolvers.Query,
     ...dqReviewerResolvers.Query,
+    ...cashRuleResolvers.Query,
     ...covenantResolvers.Query,
     ...agentUsageResolvers.Query,
     ...excelResolvers.Query,
@@ -178,6 +180,7 @@ export const resolvers = {
     ...onboardingResolvers.Mutation,
     ...agentResolvers.Mutation,
     ...dqReviewerResolvers.Mutation,
+    ...cashRuleResolvers.Mutation,
     ...covenantResolvers.Mutation,
     ...excelResolvers.Mutation,
     ...viewResolvers.Mutation,

@@ -30,6 +30,8 @@ import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store'
 import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
 import { Ctx as OperationsCtx, parseScope as parseOperationsScope, recFundOf } from '../../../../surfaces/operations/src/lib/view';
 import type { CashRec as OperationsCashRec } from '../../../../surfaces/operations/src/lib/cash-rec';
+import type { RuleBook as OperationsRuleBook } from '../../../../surfaces/operations/src/lib/cash-rules';
+import { listCashRules } from '@tapestrai/graphql/src/lib/cash-rule-store';
 import { loadCashRec } from '@tapestrai/graphql/src/lib/cash-rec-store';
 import type { OperationsBook } from '../../../../surfaces/operations/src/lib/data';
 import { manifest as operationsManifest } from '../../../../surfaces/operations/src/manifest';
@@ -204,10 +206,14 @@ registerReadableSurface(operationsManifest.code, {
     const ctx = new OperationsCtx(book);
     const hubScope = scope.kind === 'facility' ? { kind: 'fund' as const, id: ctx.facility.get(scope.id)?.fundId ?? '' } : scope;
     const recFund = recFundOf(ctx, hubScope);
-    const cashRec = recFund
-      ? (await loadCashRec(supabase, recFund, null, book.asOfDate, knowledgeDate ?? null).catch(() => null)) as unknown as OperationsCashRec | null
-      : null;
-    return buildOperationsTabs({ book, scope, cashRec });
+    const [cashRec, rules] = recFund
+      ? await Promise.all([
+        loadCashRec(supabase, recFund, null, book.asOfDate, knowledgeDate ?? null).catch(() => null) as Promise<unknown> as Promise<OperationsCashRec | null>,
+        // The Match rules tab: the fund's rules as the page reads them. The rule finder's runs are the page's alone.
+        listCashRules(supabase, recFund, book.asOfDate, knowledgeDate ?? null).catch(() => null) as Promise<unknown> as Promise<OperationsRuleBook | null>,
+      ])
+      : [null, null];
+    return buildOperationsTabs({ book, scope, cashRec, cashRules: recFund && rules ? { fundId: recFund, book: rules, finder: null } : null });
   },
 });
 

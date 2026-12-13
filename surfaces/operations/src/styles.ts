@@ -77,6 +77,29 @@ export const OPS_CSS = `
 .operations .x-cr .da-fact strong .x-derived, .operations .x-cr .da-fact strong .x-bound,
 .operations .x-cr .cr-pfoot b .x-derived, .operations .x-cr .cr-pickfig b .x-derived, .operations .x-cr .cr-pickfig b .x-bound { display: inline; font: inherit; letter-spacing: inherit; text-transform: none; color: inherit; }
 .operations .x-cr .cr-adjust .x-derived { display: block; border-bottom: 0; }
+.operations .x-cr .cr-lower { grid-template-columns: minmax(0, 1fr); }
+.operations .x-cr .x-shadow { display: block; margin-top: 3px; font-size: 12px; color: #0b5d73; white-space: normal; }
+.operations .x-cr .x-explained { color: #8a5a00; }
+
+/* ---- the Match rules tab ---- */
+.operations .x-rules { margin-top: 12px; }
+.operations .x-rulecards { display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 12px; padding: 12px; }
+.operations .x-rulecard { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.operations .x-rulecard header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.operations .x-rulecard p { margin: 0; }
+.operations .x-evfacts { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }
+.operations .x-evfacts .x-derived { font-weight: 600; color: var(--ink-1, inherit); }
+.operations .x-evnotes { font-size: 12px; color: var(--ink-3); }
+.operations .x-ruleacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.operations td.x-ruleacts { justify-content: flex-end; }
+.operations .x-rulenote { flex: 1 1 180px; min-width: 140px; font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
+.operations .x-oncheck { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
+.operations .x-retired td, .operations .x-retired th { color: var(--ink-3); }
+.operations .x-formgrid .x-check { flex-direction: row; align-items: center; gap: 6px; }
+.operations .x-trial { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
+.operations .x-trial .x-note { margin: 0; }
+.operations .x-finder { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.operations .x-finder .x-acts { padding: 0; }
 .operations .x-sec > .x-list, .operations .x-sec > .x-empty { margin: 0; padding: 10px 12px; }
 .operations .x-frame { max-height: min(520px, calc(100vh - 320px)); overflow: auto; margin-top: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .operations .x-table { font-variant-numeric: tabular-nums; }
