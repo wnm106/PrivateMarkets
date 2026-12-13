@@ -245,6 +245,7 @@
     "public.chat_conversations": "platform",
     "public.chat_message_attachments": "platform",
     "public.chat_messages": "platform",
+    "tenancy.oauth_connection_approvals": "platform",
     "tenancy.profiles": "platform"
   },
   "notes": {

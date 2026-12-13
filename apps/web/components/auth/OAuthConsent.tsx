@@ -66,7 +66,19 @@ export function OAuthConsent() {
   const answer = async (id: string, approve: boolean) => {
     setWorking(true);
     setError(null);
-    const oauth = supabaseBrowserClient().auth.oauth;
+    const supabase = supabaseBrowserClient();
+    const oauth = supabase.auth.oauth;
+    if (approve) {
+      // The connection signs in as a new session that keeps no record of how this
+      // one signed in. The database notes it now, so the client's sign-in rules
+      // (a second factor, single sign-on) are judged on it later.
+      const { error: recordFailure } = await supabase.schema('tenancy').rpc('record_oauth_approval', { p_authorization_id: id });
+      if (recordFailure) {
+        setWorking(false);
+        setError(recordFailure.message || 'The approval could not be recorded. Try again.');
+        return;
+      }
+    }
     const { data, error: failure } = approve
       ? await oauth.approveAuthorization(id, { skipBrowserRedirect: true })
       : await oauth.denyAuthorization(id, { skipBrowserRedirect: true });
