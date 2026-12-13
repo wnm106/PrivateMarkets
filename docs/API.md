@@ -821,9 +821,16 @@ Two things to know:
 
 - Supabase does not bind a token to one resource (RFC 8707), so the endpoint
   accepts any valid user access token for the project, as `/api/chat` does.
-- Whether a token issued this way carries the second-factor mark of the session
-  that approved it has not been tested. If it does not, people in a client that
-  requires an authenticator code are refused with a message saying so.
+- A token issued this way belongs to a new session that records only that it
+  came from the OAuth server (`aal1`, amr `oauth_provider/authorization_code`),
+  not the password, single sign-on or authenticator code behind it. So the
+  approval page calls `tenancy.record_oauth_approval` just before it approves:
+  the database copies how the approving session signed in (its `aal`, `amr` and
+  provider, read from its own token) into `tenancy.oauth_connection_approvals`.
+  `tenancy.current_sign_in_decision` judges a connection's session by the
+  person's latest approval for that app made in the ten minutes before the
+  session began. A connection with no such record is refused and the person
+  connects again. Migration `20270260100000_oauth_connection_approvals`.
 
 ### Conversation history
 
