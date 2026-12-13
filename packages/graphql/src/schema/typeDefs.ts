@@ -4976,7 +4976,7 @@ type Query {
 
   """Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once."""
   tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!
-  """Rows of report template queries for the Excel table functions (TAPESTRY.ROWS, TAPESTRY.FIELD, TAPESTRY.COUNT)."""
+  """Rows of report template queries for the Excel table functions (TAPESTRY.ALLROWS, TAPESTRY.ROWFIELD, TAPESTRY.ROWCOUNT)."""
   tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!
 
   """Other names stored for one record, such as a project name for a borrower."""

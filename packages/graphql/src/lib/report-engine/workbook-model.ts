@@ -158,7 +158,8 @@ export function buildWorkbook(
     // A field printed as words or a quarter stays as printed: =TAP would bring back its raw code or date.
     if (def.tap && excelKeepsValue(format) && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
       const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
-      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityName)},${AS_OF_REF})`;
+      // By code when the query returned one: two records can share a name (a fund's booked and proposed positions), and =TAP refuses a name that matches both.
+      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityCode || b.entityName)},${AS_OF_REF})`;
       tapped++;
     }
     return out;

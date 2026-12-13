@@ -263,10 +263,12 @@ A report workbook whose template sets `followRecord` (the Company tear sheet doe
 Three functions do it. Each reads one query of the report template: the curated path the report itself reads (company to deals to facilities, company to reported quarters), named by its key.
 
 ```
-=TAPESTRY.FIELD(query, field, n, record, as_of, template)     the nth row's field; "" past the last row
-=TAPESTRY.ROWS(query, field, record, as_of, template, [across])  every row's field, as an array: spills down, or across with TRUE
-=TAPESTRY.COUNT(query, record, as_of, template)               how many rows the query matched
+=TAPESTRY.ROWFIELD(query, field, n, record, as_of, template)     the nth row's field; "" past the last row
+=TAPESTRY.ALLROWS(query, field, record, as_of, template, [across])  every row's field, as an array: spills down, or across with TRUE
+=TAPESTRY.ROWCOUNT(query, record, as_of, template)               how many rows the query matched
 ```
+
+The names are not FIELD, ROWS and COUNT: a custom function may not share a name with a built-in Excel function, and Excel refuses to register the add-in's functions when one does.
 
 | Argument | Is |
 | --- | --- |
@@ -279,9 +281,9 @@ Three functions do it. Each reads one query of the report template: the curated 
 - **Values.** Numbers as numbers and dates as Excel dates (unlike =TAP, which gives dates as text). A coded value the template prints as words, such as a strategy, comes as those words. Quarters are worked out in the cell: `"Q"&INT((MONTH(x)+2)/3)&" "&YEAR(x)`.
 - **One read per query.** Every cell that names the same query, record and date shares one `tapRows` request, so a table of sixty cells is one read. The server returns at most 500 rows of a query.
 - **Tables keep room.** A plain table keeps `reserve` rows (the template's, else the query's `limit`, else 10). A record with fewer rows leaves the rest blank, and totals sit below the kept rows, so they never move. A record with more rows than that shows a note under the table: raise `reserve` in the template. In a table ordered oldest first (quarters), the latest row is at the bottom and the blanks are at the top, so "the last four quarters" stays the last four rows.
-- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPESTRY.ROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
+- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPESTRY.ALLROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
 - **What does not follow.** A table with groups or subtotals, its own filter or limit, or an order other than its query's keeps the run's records as =TAP cells, with a note saying so. In the tear sheet that is the covenant tests and Our positions by security. Run for another record rebuilds those too.
-- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRY_FIELD(…)` and so on, as for =TAP, and the pane writes them again on open (`reenteredTableFormula`).
+- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRY_ROWFIELD(…)` and so on, as for =TAP, and the pane writes them again on open (`reenteredTableFormula`).
 - **Each person's own access.** Reads run as the signed-in person, in the client they signed in to (`resolveTapRows` in `packages/graphql/src/lib/tap-rows.ts`).
 
 ## Deploying

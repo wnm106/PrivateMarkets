@@ -101,14 +101,14 @@ describe('TAP cells Excel read before the add-in loaded', () => {
 
 describe('table functions read from a file', () => {
   it('writes the stored name back as TAPESTRY.X, without the implicit @', () => {
-    expect(reenteredTableFormula(`=_xldudf_TAPESTRY_FIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`))
-      .toBe(`=TAPESTRY.FIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`);
-    expect(reenteredTableFormula('=@TAPESTRY.COUNT("tranches",B5,B4,B11)')).toBe('=TAPESTRY.COUNT("tranches",B5,B4,B11)');
+    expect(reenteredTableFormula(`=_xldudf_TAPESTRY_ROWFIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`))
+      .toBe(`=TAPESTRY.ROWFIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`);
+    expect(reenteredTableFormula('=@TAPESTRY.ROWCOUNT("tranches",B5,B4,B11)')).toBe('=TAPESTRY.ROWCOUNT("tranches",B5,B4,B11)');
     expect(reenteredTableFormula('=SUM(A1:A4)')).toBeNull();
   });
 
   it('is picked up with TAP cells that need writing again', () => {
-    const found = tapCellsToReenter([['=_xldudf_TAPESTRY_COUNT("q",B5,B4,B11)', '=TAPESTRY.COUNT("q",B5,B4,B11)']], [['#NAME?', 3]], false);
-    expect(found).toEqual([{ row: 0, column: 0, formula: '=TAPESTRY.COUNT("q",B5,B4,B11)' }]);
+    const found = tapCellsToReenter([['=_xldudf_TAPESTRY_ROWCOUNT("q",B5,B4,B11)', '=TAPESTRY.ROWCOUNT("q",B5,B4,B11)']], [['#NAME?', 3]], false);
+    expect(found).toEqual([{ row: 0, column: 0, formula: '=TAPESTRY.ROWCOUNT("q",B5,B4,B11)' }]);
   });
 });

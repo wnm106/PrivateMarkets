@@ -27,13 +27,13 @@ export function tapCellsToReenter(
 }
 
 /**
- * A table function (TAPESTRY.ROWS, FIELD, COUNT) as Excel read it from a file written
+ * A table function (TAPESTRY.ALLROWS, ROWFIELD, ROWCOUNT) as Excel read it from a file written
  * outside Excel: the stored _xldudf_ name back to TAPESTRY.X, and no implicit "@" before it.
  * Null when the formula calls none of them.
  */
 export function reenteredTableFormula(formula: string): string | null {
-  if (!/(_xldudf_TAPESTRY_|TAPESTRY\.)(ROWS|FIELD|COUNT)\s*\(/i.test(formula)) return null;
+  if (!/(_xldudf_TAPESTRY_|TAPESTRY\.)(ALLROWS|ROWFIELD|ROWCOUNT)\s*\(/i.test(formula)) return null;
   return formula
-    .replace(/_xldudf_TAPESTRY_(ROWS|FIELD|COUNT)\b/gi, (_, name: string) => `TAPESTRY.${name.toUpperCase()}`)
-    .replace(/@\s*(?=TAPESTRY\.(ROWS|FIELD|COUNT)\b)/gi, '');
+    .replace(/_xldudf_TAPESTRY_(ALLROWS|ROWFIELD|ROWCOUNT)\b/gi, (_, name: string) => `TAPESTRY.${name.toUpperCase()}`)
+    .replace(/@\s*(?=TAPESTRY\.(ALLROWS|ROWFIELD|ROWCOUNT)\b)/gi, '');
 }
