@@ -569,6 +569,7 @@ function NavStatementPart({ read, bookId, tabs }: { read: NavStatementRead | nul
         <Section key={sheet.kind} title={`${sheet.title} · ${read.periodLabel}`}>
           <div className="acct-tablewrap">
             <table className="acct-table acct-statement acct-nav-statement">
+              <NavStatementCols />
               <thead><tr><th>{fund}</th><th className="num">Fund admin</th><th className="num">Internal</th><th className="num">Variance</th><th className="num">Prior</th><th className="num">Change</th><th className="num">%</th></tr></thead>
               <tbody>
                 {sheet.lines.map((line) => <NavStatementRow key={line.id} line={line} fund={fund} kind={sheet.kind} />)}
@@ -578,6 +579,25 @@ function NavStatementPart({ read, bookId, tabs }: { read: NavStatementRead | nul
         </Section>
       ))}
     </>
+  );
+}
+
+/**
+ * One column grid for every NAV statement table, so Fund admin, Internal, Variance and the rest
+ * sit at the same place down the page. The table lays out from these widths (table-layout:
+ * fixed), not from each table's own figures; the line column takes what is left.
+ */
+function NavStatementCols() {
+  return (
+    <colgroup>
+      <col className="acct-nav-col-line" />
+      <col className="acct-nav-col-amount" />
+      <col className="acct-nav-col-amount" />
+      <col className="acct-nav-col-diff" />
+      <col className="acct-nav-col-amount" />
+      <col className="acct-nav-col-change" />
+      <col className="acct-nav-col-pct" />
+    </colgroup>
   );
 }
 
