@@ -12,6 +12,16 @@ import {
   type ValueEvent,
 } from './load-batch-store';
 import type { ColumnAssignment } from './suggest';
+import {
+  listBatchAbsences,
+  recheckAbsences,
+  saveAbsenceOutcome,
+  writeAbsences,
+  type LoadAbsencePlan,
+  type StoredAbsence,
+  type StoredAbsenceSummary,
+} from './absence-store';
+import { writeJournal } from './load-batch-store';
 import type { EntityResolution, EntityResolutionDecision, FeedLoadResult } from './types';
 import { coerceAttributeValue } from './values';
 import {
@@ -99,6 +109,17 @@ export interface BatchDetail extends BatchSummary {
   quality: BatchQuality | null;
   /** Why the batch cannot be promoted as it stands. Empty when it can. */
   blockedBy: string[];
+  /** Records in the map's scope that the file leaves out (docs/LOAD_ABSENCE.md). Null when the map has no scope. */
+  absence: BatchAbsence | null;
+}
+
+export interface BatchAbsence {
+  /** Why closing them waits for a person. Empty: they close when the batch is promoted (or closed when it was). */
+  held: string[];
+  warnings: string[];
+  partitions: StoredAbsenceSummary['partitions'];
+  reopened: number;
+  records: StoredAbsence[];
 }
 
 export type StageOutcome =
@@ -276,6 +297,19 @@ export async function getBatch(id: string, clientId: string, client?: SupabaseCl
     values: counted.values,
     quality,
     blockedBy: row.status === 'STAGED' ? promoteBlockers(row.status, quality) : [],
+    absence: await batchAbsence(db, row),
+  };
+}
+
+async function batchAbsence(db: SupabaseClient, row: any): Promise<BatchAbsence | null> {
+  const summary = row.absence as StoredAbsenceSummary | null | undefined;
+  if (!summary) return null;
+  return {
+    held: summary.held || [],
+    warnings: summary.warnings || [],
+    partitions: summary.partitions || [],
+    reopened: summary.reopened || 0,
+    records: await listBatchAbsences(db, row.id),
   };
 }
 
@@ -317,11 +351,13 @@ export async function stageImportInstance(
 
   const records: RecordEvent[] = [];
   const values: ValueEvent[] = [];
+  let absence: LoadAbsencePlan | null = null;
   const plan = await previewImportInstance(importInstanceId, clientId, mappings, asOf, db, {
     decisions: input.decisions,
     recorder: {
       record: (event) => { records.push(event); },
       value: (event) => { values.push(event); },
+      absence: (event) => { absence = event; },
     },
   });
   if (plan.resolutions.length > 0) return { kind: 'needs_resolution', resolutions: plan.resolutions };
@@ -386,6 +422,9 @@ export async function stageImportInstance(
       }];
     });
     await insertChunks(db, 'load_batch_values', valueRows);
+    // Records the file leaves out: proposed now, closed (or held) when the batch is promoted.
+    const planned = absence as LoadAbsencePlan | null;
+    if (planned) await saveAbsenceOutcome(db, batchId, clientId, planned, () => 'PLANNED');
     // A large batch is checked straight away: let the planner see its rows first.
     if (recordRows.length + valueRows.length >= STATISTICS_AFTER_ROWS) await refreshStatistics(db);
   } catch (error) {
@@ -555,12 +594,17 @@ async function cellEdits(db: SupabaseClient, batchId: string): Promise<CellEdit[
 export async function promoteBatch(
   id: string,
   clientId: string,
-  input: { userId?: string | null; overrideReason?: string | null } = {},
+  input: { userId?: string | null; overrideReason?: string | null; closeAbsentAnyway?: string | null } = {},
   client?: SupabaseClient,
 ): Promise<BatchDetail> {
   const db = useClient(client);
   const batch = await readBatch(db, id, clientId);
   if (batch.origin !== 'STAGED') throw new Error('This load was not staged, so there is nothing to promote.');
+  // Records a person kept open while the batch was staged stay open, with their reason.
+  const keep: Record<string, string | null> = {};
+  for (const row of batch.absence ? await listBatchAbsences(db, id) : []) {
+    if (row.state === 'KEPT') keep[row.entityId] = row.reason;
+  }
   if (!batch.import_instance_id) throw new Error('The file this batch was staged from has been removed.');
   const quality = batch.status === 'STAGED' ? await batchQuality(id, clientId, db, { unchangedRecords: unchangedOnPlan(batch.plan) }) : null;
   const blockers = promoteBlockers(batch.status, quality, input.overrideReason);
@@ -585,7 +629,7 @@ export async function promoteBatch(
       String(batch.as_of_date).slice(0, 10),
       db,
       (batch.decisions as EntityResolutionDecision[] | null) || undefined,
-      { id, cellEdits: edits, userId: input.userId },
+      { id, cellEdits: edits, userId: input.userId, absence: { keep, closeAnyway: input.closeAbsentAnyway || null } },
     );
     if (loaded.status === 'NEEDS_RESOLUTION') {
       // Nothing was written: the data changed since staging and a record now matches more than one.
@@ -638,4 +682,81 @@ export async function discardBatch(id: string, clientId: string, client?: Supaba
   if (saved.error) fail(saved.error, 'The batch could not be discarded');
   await clearStagedRowsOf(db, id, clientId);
   return getBatch(id, clientId, db);
+}
+
+/**
+ * Keep a record the file leaves out open, or let it close again, on a staged batch.
+ * A reason is required to keep one open: it stays on the batch.
+ */
+export async function setAbsenceKept(
+  batchId: string,
+  absenceId: string,
+  clientId: string,
+  input: { keep: boolean; reason?: string | null; userId?: string | null },
+  client?: SupabaseClient,
+): Promise<BatchDetail> {
+  const db = useClient(client);
+  const batch = await readBatch(db, batchId, clientId);
+  if (batch.status !== 'STAGED') throw new Error('Only a staged batch can change which records it closes.');
+  const reason = input.reason?.trim() || null;
+  if (input.keep && !reason) throw new Error('Say why the record is still held, so the batch keeps the reason.');
+  const saved = await db.schema('entity_instances').from('load_batch_absences').update({
+    state: input.keep ? 'KEPT' : 'PLANNED',
+    reason: input.keep ? reason : null,
+    decided_by: input.userId || null,
+    decided_at: new Date().toISOString(),
+  }).eq('id', absenceId).eq('batch_id', batchId).in('state', ['PLANNED', 'KEPT']).select('id');
+  if (saved.error) fail(saved.error, 'The record could not be changed');
+  if (!saved.data || saved.data.length === 0) throw new Error('That record is not on this batch.');
+  return getBatch(batchId, clientId, db);
+}
+
+/**
+ * Close the records a guardrail held on a promoted batch, as of the batch's As Of and known
+ * from now. What each closes is worked out again from the data as it stands: a record a later
+ * file named, or one closed since, is left as it is. The closures join the batch, so reverting
+ * it takes them back too.
+ */
+export async function applyHeldAbsences(
+  batchId: string,
+  clientId: string,
+  input: { reason: string; userId?: string | null },
+  client?: SupabaseClient,
+): Promise<BatchDetail> {
+  const db = useClient(client);
+  const batch = await readBatch(db, batchId, clientId);
+  if (batch.status !== 'PROMOTED') throw new Error('Only closures held on a promoted batch can be applied.');
+  const reason = input.reason?.trim();
+  if (!reason) throw new Error('Say why the closures can go ahead even though a check held them.');
+  const summary = batch.absence as StoredAbsenceSummary | null;
+  if (!summary?.sourceId || !batch.map_code) throw new Error('This batch has no closures to apply.');
+  const held = (await listBatchAbsences(db, batchId)).filter((row) => row.state === 'HELD');
+  if (held.length === 0) throw new Error('This batch has no held closures.');
+  const partitions = new Map<string, string>();
+  for (const row of held) if (row.partitionEntityId) partitions.set(row.partitionEntityId, row.partitionCode || row.partitionEntityId);
+  const records = await recheckAbsences(db, clientId, batch.map_code, summary, held, partitions);
+  const source = await db.schema('entity_instances').from('source_registry').select('precedence_rank').eq('id', summary.sourceId).maybeSingle();
+  const written = await writeAbsences(db, records, {
+    clientId,
+    sourceId: summary.sourceId,
+    precedenceRank: Number(source.data?.precedence_rank ?? 100),
+    asOf: summary.asOf,
+    batchId,
+    actorId: input.userId || null,
+    mapCode: batch.map_code,
+  });
+  if (written.journal.length > 0) await writeJournal(db, batchId, written.journal);
+  if (written.errors.length > 0) throw new Error(written.errors.slice(0, 3).join(' '));
+  const closed = new Set(records.map((record) => record.entityId));
+  const now = new Date().toISOString();
+  for (const row of held) {
+    const saved = await db.schema('entity_instances').from('load_batch_absences').update({
+      state: closed.has(row.entityId) ? 'APPLIED' : 'KEPT',
+      reason: closed.has(row.entityId) ? reason : 'Nothing left to close when the held closures were applied: a later file named it, or it was closed since.',
+      decided_by: input.userId || null,
+      decided_at: now,
+    }).eq('id', row.id);
+    if (saved.error) fail(saved.error, 'The closures were written but not marked on the batch');
+  }
+  return getBatch(batchId, clientId, db);
 }

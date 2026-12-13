@@ -1,6 +1,7 @@
 import type { MatchSuggestion } from '../../../graphql/src/lib/entity-resolution/resolve';
 
 import type { ValueFormat } from '@tapestrai/graphql/src/lib/attribute-values';
+import type { AbsenceScope } from './absence';
 export type FeedColumnRole = 'identity' | 'name' | 'alias' | 'attribute' | 'parent_key';
 
 export interface FeedAttributeColumn {
@@ -77,6 +78,11 @@ export interface FeedMap {
    * with any value that could be read both ways reported for review.
    */
   valueFormat?: ValueFormat;
+  /**
+   * What this map's files are complete for (docs/LOAD_ABSENCE.md). Left out, the loader reads the
+   * saved map's absence_scope; a map with neither is complete for nothing.
+   */
+  absence?: AbsenceScope;
 }
 
 /**
@@ -240,4 +246,9 @@ export interface FeedLoadResult {
   resolutions: EntityResolution[];
   /** Values and rows matched on an alias, an identifier or a scored name rather than exactly, capped at 500. */
   matched?: LoadMatchNote[];
+  /**
+   * Records in the map's scope that the file leaves out. closed: closed by this load (or, on a dry
+   * run, that it would close); held: left open because a guardrail tripped; kept: a person kept open.
+   */
+  absence?: { absent: number; closed: number; kept: number; held: number; reopened: number; guardrails: string[] };
 }

@@ -5,6 +5,8 @@ import { preferOwnMap, templateFromAssignments, visibleToClient } from './load-m
 import { kindLabel, parseReusableMap, storeAssignment, type ReusableMap } from './reusable-map';
 import type { ColumnAssignment, DistinctValue } from './suggest';
 import { compareColumns, type ColumnChange } from './map-compare';
+import { choosePolicy, limitsOf, readScope, type AbsencePolicy, type AbsenceScope } from './absence';
+import { listAbsencePolicies, readAbsenceScope } from './absence-store';
 
 export { columnState, compareColumns, differingColumns, type ColumnChange, type ColumnState } from './map-compare';
 
@@ -76,6 +78,30 @@ export interface ImportMapDetail extends ImportMapSummary {
   /** The values each column held in the latest file loaded with this map, most frequent first. */
   latestValues: Record<string, DistinctValue[]>;
   latestFile: { id: string; fileName: string } | null;
+  /** What this map's files are complete for, and what that did (docs/LOAD_ABSENCE.md). */
+  completeness: MapCompleteness;
+}
+
+export interface MapCompleteness {
+  scope: AbsenceScope | null;
+  /** The limits that apply, the map's own or the defaults. */
+  limits: { maxShare: number; maxCount: number; maxRowDrop: number };
+  /** Each record type the map loads and the parent types it names, which can partition it. */
+  recordTypes: { domainCode: string; parentTypes: string[]; policy: AbsencePolicy | null }[];
+  /** The latest loads of this map that checked for records left out. */
+  loads: {
+    batchId: string;
+    fileName: string;
+    asOfDate: string;
+    status: string;
+    at: string | null;
+    absent: number;
+    closed: number;
+    kept: number;
+    held: number;
+    reverted: number;
+    guardrails: string[];
+  }[];
 }
 
 interface MapRow {
@@ -298,7 +324,100 @@ export async function getImportMap(clientId: string, mapCode: string, client?: S
     versions: history.reverse(),
     latestValues,
     latestFile: latest ? { id: latest.id, fileName: latest.file_name } : null,
+    completeness: await completenessOf(db, clientId, row),
   };
+}
+
+/** Record types a map loads, each with the parent types its columns name. */
+export function recordTypesOf(columns: ColumnAssignment[]): { domainCode: string; parentTypes: string[] }[] {
+  const types = new Map<string, Set<string>>();
+  for (const column of columns) {
+    if (column.role === 'ignore' || !column.domainCode) continue;
+    if (column.role === 'identity' && !types.has(column.domainCode)) types.set(column.domainCode, new Set());
+    if (column.role === 'parent' && column.parentDomainCode) {
+      const parents = types.get(column.domainCode) || new Set<string>();
+      parents.add(column.parentDomainCode);
+      types.set(column.domainCode, parents);
+    }
+  }
+  return [...types].map(([domainCode, parents]) => ({ domainCode, parentTypes: [...parents].sort() }));
+}
+
+async function completenessOf(db: SupabaseClient, clientId: string, row: MapRow): Promise<MapCompleteness> {
+  const scope = await readAbsenceScope(db, clientId, row.map_code);
+  const policies = await listAbsencePolicies(db, clientId);
+  const recordTypes = recordTypesOf(columnsOf(row)).map((type) => ({ ...type, policy: choosePolicy(policies, clientId, type.domainCode) }));
+  const loads: MapCompleteness['loads'] = [];
+  const batches = await db.schema('entity_instances').from('load_batches')
+    .select('id, file_name, as_of_date, status, promoted_at, staged_at, absence')
+    .eq('client_id', clientId).eq('map_code', row.map_code).not('absence', 'is', null)
+    .neq('status', 'DISCARDED')
+    .order('staged_at', { ascending: false }).limit(12);
+  if (!batches.error) {
+    const rows = (batches.data || []) as any[];
+    const states = rows.length
+      ? await db.schema('entity_instances').from('load_batch_absences').select('batch_id, state').in('batch_id', rows.map((item) => item.id))
+      : { data: [], error: null };
+    const tally = new Map<string, Record<string, number>>();
+    for (const item of (states.data || []) as { batch_id: string; state: string }[]) {
+      const counts = tally.get(item.batch_id) || {};
+      counts[item.state] = (counts[item.state] || 0) + 1;
+      tally.set(item.batch_id, counts);
+    }
+    for (const item of rows) {
+      const counts = tally.get(item.id) || {};
+      loads.push({
+        batchId: item.id,
+        fileName: item.file_name,
+        asOfDate: String(item.as_of_date).slice(0, 10),
+        status: item.status,
+        at: item.promoted_at || item.staged_at || null,
+        absent: Number(item.absence?.absent ?? Object.values(counts).reduce((sum, value) => sum + value, 0)),
+        closed: (counts.APPLIED || 0) + (item.status === 'STAGED' ? counts.PLANNED || 0 : 0),
+        kept: counts.KEPT || 0,
+        held: counts.HELD || 0,
+        reverted: counts.REVERTED || 0,
+        guardrails: Array.isArray(item.absence?.held) ? item.absence.held : [],
+      });
+    }
+  }
+  return { scope, limits: limitsOf(scope || { domains: [] }), recordTypes, loads };
+}
+
+/**
+ * Say what a client's own map's files are complete for, or that they are complete for nothing
+ * (scope null). Each record type must be one the map loads, partitioned by a parent type it
+ * names. A new version of the map, with who and why.
+ */
+export async function saveImportMapScope(
+  clientId: string,
+  mapCode: string,
+  scope: AbsenceScope | null,
+  who: { actorId: string | null; reason: string },
+  client?: SupabaseClient,
+): Promise<ImportMapDetail> {
+  const db = useClient(client);
+  if (!who.reason.trim()) throw new Error('Say why the map is changing.');
+  const row = ownRow(await mapRow(db, clientId, mapCode), mapCode);
+  const checked = scope ? readScope(scope) : null;
+  if (scope && !checked) throw new Error('Choose a record type and the parent it is complete for.');
+  if (checked) {
+    const types = recordTypesOf(columnsOf(row));
+    for (const item of checked.domains) {
+      const type = types.find((candidate) => candidate.domainCode === item.domainCode);
+      if (!type) throw new Error(`This map does not load ${item.domainCode}.`);
+      if (!type.parentTypes.includes(item.partitionDomain)) throw new Error(`This map has no ${item.partitionDomain} column for ${item.domainCode}, so a file cannot say which ${item.partitionDomain} it is complete for.`);
+    }
+  }
+  const updated = await db.schema('entity_instances').from('feed_maps').update({
+    absence_scope: checked,
+    changed_by: who.actorId,
+    change_reason: who.reason.trim(),
+    change_token: randomUUID(),
+    updated_at: new Date().toISOString(),
+  }).eq('id', row.id);
+  if (updated.error) throw new Error(updated.error.message);
+  return (await getImportMap(clientId, mapCode, db))!;
 }
 
 /** Columns ready to store: the person's choices, with no samples, marked as saved. */
@@ -391,7 +510,9 @@ export async function copySharedImportMap(clientId: string, mapCode: string, who
   const row = await mapRow(db, clientId, mapCode);
   if (!row) throw new Error(`Map ${mapCode} was not found.`);
   if (row.client_id !== null) return (await getImportMap(clientId, mapCode, db))!;
+  const scope = await readAbsenceScope(db, clientId, mapCode);
   const inserted = await db.schema('entity_instances').from('feed_maps').insert({
+    ...(scope ? { absence_scope: scope } : {}),
     client_id: clientId,
     map_code: row.map_code,
     map_name: row.map_name,

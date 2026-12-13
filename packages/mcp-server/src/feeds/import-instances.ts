@@ -703,7 +703,7 @@ export async function processImportInstance(
   asOfDate?: string,
   client?: SupabaseClient,
   decisions?: EntityResolutionDecision[],
-  batch?: { id: string; cellEdits?: CellEdit[]; userId?: string | null },
+  batch?: { id: string; cellEdits?: CellEdit[]; userId?: string | null; absence?: { keep?: Record<string, string | null>; closeAnyway?: string | null } },
   options: {
     actorId?: string | null;
     /**
@@ -803,6 +803,8 @@ export async function processImportInstance(
         recorder,
         batchId: batchId || undefined,
         actorId,
+        // Filling one field from an earlier file says nothing about which records it holds.
+        absence: options.fillOnly ? { skip: true } : batch?.absence,
       });
     } finally {
       // Whatever was changed in place is written down even when the load stops part way.

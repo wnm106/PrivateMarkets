@@ -11293,6 +11293,43 @@ details > summary.run-card-told-title {
   font-weight: 600;
 }
 
+/* Records a complete load leaves out (components/feeds/AbsentRecords.tsx, docs/LOAD_ABSENCE.md). */
+.load-absent {
+  display: grid;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.load-absent > h4 {
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  background: var(--surface-2, #f4f6fa);
+  border-left: 3px solid var(--accent, #2f6fed);
+  border-radius: 4px;
+}
+
+.load-absent-held {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 14px;
+  color: #7a2e0e;
+  background: #fff6ed;
+  border: 1px solid #f9dbaf;
+  border-radius: 6px;
+}
+
+.load-absent-held ul {
+  margin: 0 0 0 18px;
+}
+
+.load-absent-state {
+  font-weight: 600;
+}
+
 .load-card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -16472,6 +16509,9 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .imap-error { margin: 8px 16px; font-size: 13px; color: #b42318; }
 .imap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 16px 12px; padding: 10px 12px; border: 1px solid var(--da-line); border-left: 3px solid var(--accent-2); border-radius: 6px; background: var(--accent-light); }
 .imap-bar p { flex: 1 1 320px; margin: 0; font-size: 13px; }
+.imap-subhead { margin: 16px 16px 8px; padding: 6px 10px; font-size: 13px; font-weight: 700; color: var(--da-ink, inherit); background: var(--accent-light); border-left: 3px solid var(--accent-2); border-radius: 4px; }
+.imap-limits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 12px 16px; font-size: 13px; }
+.imap-limits input { width: 64px; margin: 0 4px; }
 .imap-reason { flex: 1 1 240px; min-width: 200px; font-size: 13px; padding: 5px 8px; border: 1px solid var(--da-line); border-radius: 6px; }
 .imap-frame { margin: 0 16px; max-height: 62vh; overflow: auto; border: 1px solid var(--da-line); border-radius: 6px; }
 .imap-table { width: 100%; border-collapse: collapse; font-size: 13px; table-layout: fixed; }
