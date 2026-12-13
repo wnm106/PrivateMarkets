@@ -255,7 +255,7 @@ export interface ReportDefinition {
   /** Workbooks: write each figure read from a record as =TAP(attribute, record, as of), so the add-in can refresh it. */
   tap?: boolean;
   /**
-   * Workbooks with tap: every figure read from a query row is written as =TAPESTRY.FIELD over
+   * Workbooks with tap: every figure read from a query row is written as =TAPESTRY.ROWFIELD over
    * the Record cell on Live settings, so typing another record there runs the workbook for it.
    * Tables keep room for `reserve` rows (or the query's limit) and blank the rows a record lacks.
    */
