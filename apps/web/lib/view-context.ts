@@ -22,10 +22,23 @@ interface StackEntry {
   focus: ViewFocus | null;
 }
 
+/**
+ * What the assistant's empty state says about the page: one line on what the page
+ * shows, and questions worth asking about it. Built from the same figures the page draws.
+ */
+export interface PageAssist {
+  /** One sentence on what is on the page, such as "20 entities, 36 breaches and 49 warnings as of 12/12/2026". */
+  summary?: string;
+  /** Up to four questions about what the page shows. */
+  suggestions?: string[];
+}
+
 interface ViewContextState {
   focus: ViewFocus | null;
   /** Live data from the active page, or from the panel open on that page. */
   pageData: Record<string, unknown> | null;
+  /** The page's summary and suggested questions for the assistant, when it publishes them. */
+  assist: PageAssist | null;
   version: number;
 }
 
@@ -49,7 +62,8 @@ let nextId = 1;
 let stack: StackEntry[] = [];
 let pageStack: Array<{ id: number; data: Record<string, unknown> | null }> = [];
 let tabStack: Array<{ id: number; key: string; entry: TabPayload | null }> = [];
-let state: ViewContextState = { focus: null, pageData: null, version: 0 };
+let assistStack: Array<{ id: number; assist: PageAssist | null }> = [];
+let state: ViewContextState = { focus: null, pageData: null, assist: null, version: 0 };
 const listeners = new Set<Listener>();
 
 /** The page's own data plus every published tab, keyed by tab. */
@@ -108,7 +122,8 @@ function emit() {
   const focus = [...stack].reverse().find((entry) => entry.focus)?.focus ?? null;
   const base = [...pageStack].reverse().find((entry) => entry.data)?.data ?? null;
   const pageData = combinePageData(base, tabStack);
-  state = { focus, pageData, version: state.version + 1 };
+  const assist = [...assistStack].reverse().find((entry) => entry.assist)?.assist ?? null;
+  state = { focus, pageData, assist, version: state.version + 1 };
   for (const listener of listeners) listener(state);
 }
 
@@ -184,6 +199,39 @@ export function usePublishPageData(data: Record<string, unknown> | null) {
 
   useEffect(() => () => {
     if (idRef.current) removePage(idRef.current);
+  }, []);
+}
+
+function publishAssist(id: number, assist: PageAssist | null) {
+  const existing = assistStack.find((entry) => entry.id === id);
+  if (existing) existing.assist = assist;
+  else assistStack.push({ id, assist });
+  emit();
+}
+
+function removeAssist(id: number) {
+  assistStack = assistStack.filter((entry) => entry.id !== id);
+  emit();
+}
+
+/**
+ * Publishes the line the assistant opens with on this page and the questions it
+ * suggests. Derive both from the figures the page draws, at the page's As Of and
+ * Knowledge dates. A panel opened on the page wins while it is mounted.
+ */
+export function usePublishAssist(assist: PageAssist | null) {
+  const idRef = useRef(0);
+  const serialized = JSON.stringify(assist ?? null);
+  const assistRef = useRef(assist);
+  assistRef.current = assist;
+
+  useEffect(() => {
+    if (!idRef.current) idRef.current = nextId++;
+    publishAssist(idRef.current, assistRef.current);
+  }, [serialized]);
+
+  useEffect(() => () => {
+    if (idRef.current) removeAssist(idRef.current);
   }, []);
 }
 

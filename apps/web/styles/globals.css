@@ -4977,37 +4977,43 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    /* The top bar lays itself out by this width, which shrinks when the chat docks. */
+    /* The top bar lays itself out by this width: the page and the docked assistant together. */
     container: shell-main / inline-size;
   }
 
-  /* Assistant — docks to the right edge at a fixed width. A right-click
-     slides sources over the conversation, inside this same panel. */
+  /* Under the top bar: the page, and the assistant docked beside it. */
+  .app-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    display: flex;
+    align-items: stretch;
+  }
+
+  /* Assistant — a column of the layout under the top bar, with the page's own
+     surface and a hairline between them. A right-click slides sources over the
+     conversation, inside this same panel. */
   .chat-popout {
     flex: 0 0 auto;
     align-self: stretch;
-    position: sticky;
-    top: 0;
+    position: relative;
     z-index: 20;
     min-height: 0;
-    max-height: 100vh;
     width: 0;
     max-width: 100vw;
     background: var(--surface);
-    border-left: 0 solid var(--chat-blue);
-    box-shadow: -12px 0 40px rgba(10, 22, 40, 0);
+    border-left: 0 solid var(--line);
     display: flex;
     flex-direction: column;
-    transition: width 0.28s ease, border-left-width 0.28s ease, box-shadow 0.28s ease;
+    transition: width 0.28s ease;
     overflow: hidden;
   }
 
   .chat-popout.open {
-    width: clamp(320px, 30vw, 640px);
+    width: clamp(340px, 27vw, 560px);
     /* Stay on screen beside the sidebar, so the right side of the chat is not clipped. */
     max-width: calc(100vw - 268px);
-    border-left-width: 4px;
-    box-shadow: -12px 0 40px rgba(10, 22, 40, 0.08);
+    border-left-width: 1px;
   }
 
   /* Widened: the assistant takes two thirds of the space beside the sidebar and
@@ -5077,10 +5083,25 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 10px 11px;
-    background: var(--chat-blue);
-    color: var(--chat-blue-ink);
+    gap: 8px;
+    padding: 10px 16px;
+    background: var(--surface);
+    color: var(--ink);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .chat-inspect-copy {
+    flex: 1 1 auto;
+  }
+
+  /* Brings the right-clicked value to the conversation as "Selected:". */
+  .chat-icon-btn.chat-inspect-ask {
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--brand-sky);
+    border-color: color-mix(in srgb, var(--brand-sky) 40%, var(--surface));
+    white-space: nowrap;
   }
 
   .chat-inspect-copy {
@@ -5091,7 +5112,7 @@
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0;
-    opacity: 0.9;
+    color: var(--ink-3);
   }
 
   .chat-inspect-back {
@@ -5104,14 +5125,14 @@
     font: inherit;
     font-size: 12px;
     font-weight: 600;
-    opacity: 0.9;
+    color: var(--brand-sky);
     cursor: pointer;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .chat-inspect-back:hover { opacity: 1; text-decoration: underline; }
+  .chat-inspect-back:hover { text-decoration: underline; }
 
   .derived-inspect { padding: 12px 14px; font-size: 13px; color: var(--ink); }
   .derived-inspect-formula { margin: 0 0 10px; color: var(--ink-2); line-height: 1.45; }
@@ -5145,7 +5166,7 @@
   .chat-inspect-sub {
     margin-top: 2px;
     font-size: 12px;
-    opacity: 0.9;
+    color: var(--ink-3);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -5193,103 +5214,65 @@
     color: var(--ink-3);
   }
 
+  /* Header: the panel's name and the page it reads, light like the page's own headers. */
   .chat-header {
-    background: var(--chat-blue);
-    color: var(--chat-blue-ink);
-    padding: 10px 11px;
+    background: var(--surface);
+    color: var(--ink);
+    padding: 10px 16px;
+    min-height: 50px;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
     flex-shrink: 0;
+    border-bottom: 1px solid var(--line);
   }
 
   .chat-header-title {
     display: flex;
     align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .chat-header-copy {
+    gap: 8px;
     min-width: 0;
   }
 
   .chat-header-name {
-    font-size: 14px;
+    flex-shrink: 0;
+    font-size: 15px;
     font-weight: 600;
     line-height: 1.2;
   }
 
-  /* What the assistant is looking at: the activity, the page as a badge, then the section. */
-  .chat-header-sub {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    margin-top: 4px;
-    font-size: 12px;
-    font-weight: 400;
-    line-height: 1.3;
-    white-space: nowrap;
-  }
-
-  .chat-header-verb {
-    flex-shrink: 0;
-    opacity: 0.9;
-  }
-
-  .chat-header-rest {
+  /* The page the assistant reads. With page data, it opens what the assistant reads. */
+  .chat-page-tag {
     flex: 0 1 auto;
     min-width: 0;
-    opacity: 0.9;
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--brand-sky) 40%, var(--surface));
+    background: color-mix(in srgb, var(--brand-sky) 10%, var(--surface));
+    color: var(--brand-sky);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .chat-context-badge {
-    flex: 0 1 auto;
-    min-width: 0;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
-    font-weight: 500;
-  }
-
-  .chat-context-badge svg {
-    flex-shrink: 0;
-  }
-
-  /* With page data to show, the badge is the button that opens it. */
-  .chat-context-badge.is-toggle {
-    border: none;
-    color: inherit;
-    font: inherit;
-    font-weight: 500;
+  .chat-page-tag.is-toggle {
     cursor: pointer;
     transition: background 0.15s;
   }
 
-  .chat-context-badge.is-toggle:hover {
-    background: rgba(255, 255, 255, 0.26);
+  .chat-page-tag.is-toggle:hover,
+  .chat-page-tag.is-toggle[aria-expanded='true'] {
+    background: color-mix(in srgb, var(--brand-sky) 18%, var(--surface));
   }
 
-  .chat-context-badge.is-toggle[aria-expanded='true'] {
-    background: rgba(255, 255, 255, 0.34);
-  }
-
-  .chat-context-badge.is-toggle:focus-visible {
-    outline: 2px solid #fff;
-    outline-offset: 1px;
-  }
-
-  .chat-context-badge-text {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  .chat-page-tag.is-toggle:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
   }
 
   .chat-header-actions {
@@ -5298,7 +5281,7 @@
     flex-shrink: 0;
   }
 
-  /* Header controls read as buttons at rest, not only on hover. */
+  /* Header controls: outlined square buttons, like the page's toolbar buttons. */
   .chat-icon-btn {
     display: inline-flex;
     align-items: center;
@@ -5306,99 +5289,160 @@
     min-width: 30px;
     height: 30px;
     padding: 0 6px;
-    background: rgba(255, 255, 255, 0.12);
-    border: none;
-    color: inherit;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--ink-2);
     cursor: pointer;
     border-radius: var(--radius);
     font-size: 14px;
     line-height: 1;
-    transition: background 0.15s;
+    transition: background 0.15s, border-color 0.15s;
   }
 
   .chat-icon-btn:hover {
-    background: rgba(255, 255, 255, 0.26);
+    background: var(--bg-alt);
+    border-color: var(--line-strong);
+  }
+
+  .chat-icon-btn[aria-pressed='true'] {
+    background: var(--bg-alt);
   }
 
   .chat-icon-btn:focus-visible {
-    outline: 2px solid #fff;
-    outline-offset: 1px;
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  /* On a wide screen the top bar's assistant button sits right above and closes the panel. */
+  .chat-close-btn {
+    display: none;
   }
 
   .chat-messages {
     flex: 1;
     overflow-y: auto;
-    padding: 11px;
+    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 14px;
   }
 
+  /* Empty state: what the assistant can see on this page, and questions to start with. */
   .chat-empty {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    height: 100%;
-    text-align: center;
-    color: var(--ink-3);
-    gap: 10px;
+    align-items: stretch;
+    min-height: 100%;
+    color: var(--ink-2);
+    gap: 8px;
   }
 
-  .chat-empty-icon {
-    color: var(--ink-4);
+  .chat-empty-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--ink);
   }
 
-  .chat-empty p {
+  .chat-empty-summary {
+    margin: 0;
     font-size: 13px;
     line-height: 1.55;
-    max-width: 300px;
+    color: var(--ink-2);
+  }
+
+  .chat-suggest {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+
+  .chat-suggest-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+  }
+
+  .chat-suggest-item {
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+
+  .chat-suggest-item:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--brand-sky) 50%, var(--surface));
+    background: color-mix(in srgb, var(--brand-sky) 5%, var(--surface));
+  }
+
+  .chat-suggest-item:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  .chat-empty-tip {
+    margin: 10px 0 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--ink-3);
+  }
+
+  .chat-empty-tip b {
+    color: var(--ink-2);
+  }
+
+  .chat-empty-history {
+    margin: auto auto 0;
+    padding: 12px 0 0;
+    border: 0;
+    background: none;
+    color: var(--brand-sky);
+    font: inherit;
+    font-size: 12px;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
   }
 
   .chat-row {
     display: flex;
-    gap: 10px;
     animation: chatSlideIn 0.2s ease;
   }
 
   .chat-row.user {
-    flex-direction: row-reverse;
-  }
-
-  .chat-row-avatar {
-    width: 30px;
-    height: 30px;
-    display: grid;
-    place-items: center;
-    border-radius: 50%;
-    background: var(--bg);
-    border: 1px solid var(--line);
-    color: var(--brand-navy);
-    flex-shrink: 0;
+    justify-content: flex-end;
   }
 
   .chat-row-body {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    max-width: 78%;
+    gap: 8px;
+    width: 100%;
     min-width: 0;
   }
 
   .chat-row.user .chat-row-body {
     align-items: flex-end;
+    width: auto;
+    max-width: 88%;
   }
 
-  .chat-row.model.has-answer .chat-row-body {
-    max-width: calc(100% - 40px);
-  }
-
+  /* The assistant writes on the panel itself, like the page's text; the person's
+     question sits in a light box on the right. */
   .chat-bubble {
     position: relative;
-    background: var(--bg-alt);
     color: var(--ink);
-    padding: 10px 10px;
-    border-radius: var(--radius-lg);
     font-size: 13px;
     line-height: 1.55;
     word-break: break-word;
@@ -5423,8 +5467,16 @@
   }
 
   .chat-row.user .chat-bubble {
-    background: var(--chat-blue);
-    color: var(--chat-blue-ink);
+    padding: 10px 12px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .chat-row.model .chat-copy {
+    top: -4px;
+    right: 0;
   }
 
   .chat-row.has-answer .chat-bubble {
@@ -5569,26 +5621,159 @@
     border: 1px solid #e2e8f0;
   }
 
+  /* An answer's table: a boxed list like the page's grids, its figures bold. */
+  .chat-answer .md-table-scroll {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    overflow-x: auto;
+  }
+
   .chat-answer-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
-    background: #fff;
+    font-size: 13px;
+    background: var(--surface);
   }
 
   .chat-answer-table th,
   .chat-answer-table td {
-    padding: 6px 8px;
-    border-bottom: 1px solid #e2e8f0;
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--line);
     text-align: left;
     white-space: nowrap;
   }
 
+  .chat-answer-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .chat-answer-table td:first-child {
+    color: var(--brand-sky);
+    white-space: normal;
+  }
+
+  .chat-answer-table td.num {
+    font-weight: 600;
+  }
+
+  /* The selected row, tagged "In chat" on the page. */
+  .chat-answer-table tr.is-selected td {
+    background: color-mix(in srgb, var(--brand-sky) 8%, var(--surface));
+  }
+
   .chat-answer-table th {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     color: var(--ink-3);
-    background: #f8fafc;
+    background: var(--bg);
+  }
+
+  .chat-answer-table td.has-pill {
+    text-align: right;
+  }
+
+  /* A status drawn as a pill, in the page's status colors. */
+  .chat-pill {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: var(--bg-alt);
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+  }
+
+  .chat-pill.is-ok { background: var(--badge-ok-bg); border-color: #bbf7d0; color: var(--badge-ok-fg); }
+  .chat-pill.is-warn { background: #fdf1d8; border-color: #f0d49a; color: #92400e; }
+  .chat-pill.is-stop { background: #fbe3e1; border-color: #efb7b2; color: #8f1d1d; }
+
+  /* Buttons under an answer: open the rule, show the row in the page's grid. */
+  .chat-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .chat-action {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.3;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+
+  .chat-action:hover {
+    background: var(--bg-alt);
+    border-color: var(--ink-4);
+  }
+
+  .chat-action:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  /* Questions to ask next, under the latest answer. */
+  .chat-followups {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+
+  .chat-followup {
+    padding: 5px 11px;
+    border: 1px solid color-mix(in srgb, var(--brand-sky) 45%, var(--surface));
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--brand-sky);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.35;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  .chat-followup:hover {
+    background: color-mix(in srgb, var(--brand-sky) 8%, var(--surface));
+  }
+
+  .chat-followup:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+
+  /* "In chat" on the page row the assistant is answering about. */
+  .chat-in-tag {
+    display: inline-block;
+    align-self: flex-start;
+    width: max-content;
+    margin-left: 6px;
+    padding: 0 7px;
+    border-radius: 999px;
+    border: 1px solid color-mix(in srgb, var(--brand-sky) 40%, var(--surface));
+    background: var(--surface);
+    color: var(--brand-sky);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 18px;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+
+  .ag-row:has(.chat-in-tag) {
+    background: color-mix(in srgb, var(--brand-sky) 7%, var(--surface));
   }
 
   .chat-answer-table td.num,
@@ -5903,9 +6088,17 @@
   }
   .markdown-content a.md-link[data-internal] { cursor: pointer; }
 
+  /* The time shows when the pointer is on the message. */
   .chat-timestamp {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--ink-4);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+
+  .chat-row:hover .chat-timestamp,
+  .chat-row:focus-within .chat-timestamp {
+    opacity: 1;
   }
 
   .chat-typing {
@@ -6038,57 +6231,130 @@
   .chat-composer {
     position: relative;
     flex-shrink: 0;
+    border-top: 1px solid var(--line);
+    background: var(--surface);
   }
 
-  .chat-input-area {
-    padding: 8px;
-    border-top: 1px solid var(--line);
+  /* "Selected:" the row the question is about, picked with Ask Assistant. */
+  .chat-selected {
     display: flex;
-    gap: 8px;
+    padding: 10px 16px 0;
+  }
+
+  .chat-selected-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 3px 4px 3px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
     background: var(--bg);
+    font-size: 12px;
+    line-height: 18px;
+  }
+
+  .chat-selected-kind {
     flex-shrink: 0;
+    color: var(--ink-3);
+  }
+
+  .chat-selected-name {
+    min-width: 0;
+    font-weight: 600;
+    color: var(--ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .chat-selected-chip button {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--ink-3);
+    cursor: pointer;
+  }
+
+  .chat-selected-chip button:hover { background: var(--bg-alt); color: var(--ink); }
+
+  .chat-input-area {
+    padding: 10px 16px 14px;
+    flex-shrink: 0;
+  }
+
+  /* One box holds the attach button, the text and the send button. */
+  .chat-input-box {
+    display: flex;
+    align-items: flex-end;
+    gap: 4px;
+    padding: 5px 5px 5px 6px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+
+  .chat-input-box:focus-within {
+    border-color: var(--brand-sky);
+    box-shadow: var(--focus-ring);
   }
 
   .chat-textarea {
     flex: 1;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    padding: 10px 8px;
+    min-width: 0;
+    min-height: 32px;
+    max-height: 160px;
+    background: transparent;
+    border: 0;
+    padding: 7px 4px;
     font-size: 13px;
+    line-height: 18px;
     font-family: inherit;
+    color: var(--ink);
     resize: none;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    field-sizing: content;
   }
 
   .chat-textarea:focus {
     outline: none;
-    border-color: var(--chat-blue);
-    box-shadow: var(--chat-focus-ring);
+    border-color: transparent;
+    box-shadow: none;
+  }
+
+  .chat-textarea::placeholder {
+    color: var(--ink-3);
   }
 
   .chat-send {
-    width: 44px;
-    height: 44px;
-    background: var(--accent);
+    width: 32px;
+    height: 32px;
+    background: var(--brand-sky);
     color: #fff;
     border: none;
     border-radius: var(--radius);
-    font-size: 17px;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
-    transition: opacity 0.15s, box-shadow 0.15s;
+    transition: background 0.15s;
   }
 
   .chat-send:hover:not(:disabled) {
-    box-shadow: 0 4px 14px rgba(0, 51, 78, 0.3);
+    background: var(--brand-navy);
   }
 
   .chat-send:disabled {
-    opacity: 0.45;
+    background: var(--bg-alt);
+    color: var(--ink-4);
     cursor: not-allowed;
   }
 
@@ -6503,19 +6769,20 @@
   .chat-staged-item button:hover { background: var(--bg-alt); color: var(--ink); }
 
   .chat-attach-btn {
-    width: 40px;
-    height: 44px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
     background: transparent;
-    border: 1px solid var(--line);
+    border: 0;
     border-radius: var(--radius);
     cursor: pointer;
-    font-size: 16px;
     flex-shrink: 0;
-    color: var(--ink-2);
-    transition: border-color 0.15s, background 0.15s;
+    color: var(--ink-3);
+    transition: background 0.15s, color 0.15s;
   }
 
-  .chat-attach-btn:hover:not(:disabled) { border-color: var(--chat-blue); background: var(--surface); }
+  .chat-attach-btn:hover:not(:disabled) { background: var(--bg-alt); color: var(--ink); }
   .chat-attach-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .chat-inline-error {
@@ -6702,6 +6969,11 @@
 
     .chat-width-btn {
       display: none;
+    }
+
+    /* The panel covers the top bar here, so it carries its own close button. */
+    .chat-close-btn {
+      display: inline-flex;
     }
   }
 

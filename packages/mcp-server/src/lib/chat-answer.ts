@@ -68,6 +68,16 @@ export interface ChatQuestion {
   multiple?: boolean;
 }
 
+/**
+ * A button under the answer. href opens a page or record; show asks the open page to
+ * scroll to one of its rows, named by the key the page gave when the row was picked.
+ */
+export interface ChatAction {
+  label: string;
+  href?: string;
+  show?: string;
+}
+
 export interface ChatAnswer {
   prose: string;
   lead: string;
@@ -82,9 +92,15 @@ export interface ChatAnswer {
    * first, then the entries of questions. At most MAX_QUESTIONS.
    */
   questions: ChatQuestion[];
+  /** Up to three buttons: open the rule, show the row in the page's grid. */
+  actions: ChatAction[];
+  /** Up to three short questions the person may ask next, shown as chips. */
+  followUps: string[];
 }
 
 const MAX_QUESTIONS = 4;
+const MAX_ACTIONS = 3;
+const MAX_FOLLOW_UPS = 3;
 
 const CLOSED_FENCE = /```answer\s*([\s\S]*?)```/i;
 const OPEN_FENCE = /```answer\s*([\s\S]*)$/i;
@@ -115,6 +131,9 @@ function cell(value: unknown): string | number | null {
 
 export type ChatTone = 'up' | 'down' | 'flat';
 
+/** A status cell drawn as a pill: within limit, warning, breach, or neutral information. */
+export type ChatStatus = 'ok' | 'warn' | 'stop' | 'info';
+
 /**
  * A cell the model marked: a tone when the sign and the story do not agree, or
  * an href when the cell names a page, run, file or record the user can open.
@@ -123,10 +142,39 @@ export interface TonedCell {
   text: string | number | null;
   tone?: ChatTone;
   href?: string;
+  status?: ChatStatus;
 }
 
 export function isTonedCell(value: unknown): value is TonedCell {
-  return !!value && typeof value === 'object' && !Array.isArray(value) && 'text' in value && ('tone' in value || 'href' in value);
+  return !!value && typeof value === 'object' && !Array.isArray(value) && 'text' in value && ('tone' in value || 'href' in value || 'status' in value);
+}
+
+function statusName(value: unknown): ChatStatus | null {
+  return value === 'ok' || value === 'warn' || value === 'stop' || value === 'info' ? value : null;
+}
+
+const STATUS_WORDS: Array<[RegExp, ChatStatus]> = [
+  [/^(hard breach|breach(ed)?|above maximum|below minimum|fail(ed)?|exception|blocked|overdue|rejected|error|not met|default(ed)?)$/i, 'stop'],
+  [/^(warning|soft breach|at risk|late|watch|pending|needs review|near limit)$/i, 'warn'],
+  [/^(within limit|pass(ed)?|ok|met|resolved|done|complete(d)?|on track|approved|clean|matched)$/i, 'ok'],
+  [/^(not scored|no data|no result|n\/a|not applied|disabled|draft|open)$/i, 'info'],
+];
+
+/**
+ * The pill a cell is drawn as, or null for plain text. A status the model set wins;
+ * otherwise a cell in a Status column, or one that reads as a known status word.
+ */
+export function statusFor(header: string, value: unknown): ChatStatus | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const marked = statusName((value as { status?: unknown }).status);
+    if (marked) return marked;
+  }
+  const shown = isTonedCell(value) ? value.text : value;
+  if (typeof shown !== 'string') return null;
+  const word = shown.trim();
+  if (!word || word.length > 24) return null;
+  for (const [pattern, status] of STATUS_WORDS) if (pattern.test(word)) return status;
+  return /^(status|state|outcome)$/i.test(header.trim()) ? 'info' : null;
 }
 
 /** An href the chat may open: an app path or entity:DOMAIN/<id>. Anything else is dropped. */
@@ -185,12 +233,15 @@ export function toneFor(header: string, value: unknown): ChatTone | null {
 
 function storedCell(value: unknown): string | number | null | TonedCell {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown; href?: unknown };
+    const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown; href?: unknown; status?: unknown };
     const tone = toneName(bag.tone);
     const href = answerHref(bag.href);
+    const status = statusName(bag.status);
     const inner = bag.text ?? bag.value ?? bag.v;
     const text = cell(inner);
-    if (tone || (href && text != null)) return { text, ...(tone ? { tone } : {}), ...(href && text != null ? { href } : {}) };
+    if (tone || (status && text != null) || (href && text != null)) {
+      return { text, ...(tone ? { tone } : {}), ...(status && text != null ? { status } : {}), ...(href && text != null ? { href } : {}) };
+    }
     return text;
   }
   // A markdown link in a cell survives the cut to 200 characters whole.
@@ -318,6 +369,24 @@ function questionOf(value: unknown): ChatQuestion | null {
   // Need at least 2 choices to show chips; fewer falls back to free-text prompt.
   if (choices.length < 2) return { prompt };
   return { prompt, choices, ...(multiple ? { multiple: true } : {}) };
+}
+
+function actionsOf(value: unknown): ChatAction[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_ACTIONS).flatMap((item) => {
+    const label = text(item?.label, 40);
+    if (!label) return [];
+    const href = answerHref(item?.href);
+    const show = text(item?.show, 200);
+    if (!href && !show) return [];
+    return [{ label, ...(href ? { href } : {}), ...(show && !href ? { show } : {}) }];
+  });
+}
+
+function followUpsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const labels = value.map((item) => text(item, 120)).filter((item) => item.length > 0);
+  return [...new Set(labels)].slice(0, MAX_FOLLOW_UPS);
 }
 
 /** question and questions together, in order, each prompt once. */
@@ -533,6 +602,8 @@ export function parseChatAnswer(source: string): ChatAnswer | null {
     tables: parsedTables,
     question: parsedQuestion,
     questions: parsedQuestions,
+    actions: actionsOf((parsed as any).actions),
+    followUps: followUpsOf((parsed as any).followUps),
   };
 }
 
@@ -543,6 +614,12 @@ The answer block is the entire reply. Do not write a heading, paragraph, or bull
 Questions. When you need the user to choose one option before you can continue — a severity level, a scope, a yes/no decision — set "question" in the answer block instead of embedding a list of options in prose. The screen renders the question as a labelled group of clickable chips; clicking one sends that option as a user message. question.prompt is the question (one sentence). question.choices is 2–6 short labels (one to four words each). When more than one answer can be true at once, such as several readers, roles, funds or fields, set question.multiple to true: the screen shows checkboxes and a Send button, allows up to 8 choices, and the user's picks come back as one message with the labels joined by commas. Leave multiple out when only one answer can hold, such as a severity or a yes or no. Do not ask a question in the lead or in prose when you can express it as a "question" block.
 
 Several questions. When you need more than one answer before you can continue, such as what the team decides and when they decide it, set "questions" to a list of up to 4 questions, each shaped like question. The screen shows each as a card the user answers, and one Send button returns every answer in one message, one line per question: "<prompt> <answer>". A question with choices shows chips (or checkboxes when multiple is true) and a box to type another answer; a question without choices shows a box to type in. Never write a question, or a list of options, in the lead: every question you ask goes in question or questions.
+
+Status. A Status column, or any cell that is a status such as Within limit, Warning or Breach, is drawn as a colored pill. Write the status word as the page shows it. To set the color yourself, set the cell to { "text": "Warning", "status": "warn" }; status is "ok", "warn", "stop" or "info".
+
+The selected row. When the page data has "selected", the person brought that row to the chat with Ask Assistant: "this", "it" and "this row" mean it. Answer about it first, and in a table set its row first.
+
+Buttons and next questions. "actions" is up to 3 buttons under the answer, each { "label": "Open rule", "href": "/compliance/<code>" } to open a page or record, or { "label": "Show in grid", "show": "<key>" } to scroll the page to a row, where <key> is the key of the selected row or a key the page data gives. Use only an href or key the data gave you. "followUps" is up to 3 short questions the person is likely to ask next about what you just showed, each under ten words, written as they would ask it. Leave both out when nothing fits.
 
 Visuals. Color the direction of a move. On a Change, variance, or growth column, write the signed figure ("+3.0%", "-$6.5M"). The screen paints an increase green and a decrease red. When a lower number is the good outcome, such as debt, leverage, or a cost, set the cell to { "text": "-4.4%", "tone": "up" } or "down" so the color follows the story rather than the sign. tone is "up", "down", or "flat".
 

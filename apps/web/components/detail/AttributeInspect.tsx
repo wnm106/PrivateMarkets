@@ -8,12 +8,22 @@ import {
   graphqlMutation,
   graphqlQuery,
 } from '@/lib/graphql';
-import { useTemporalStore } from '@/lib/store';
+import { useTemporalStore, type ChatSelection } from '@/lib/store';
 import type { SourceKey } from '@/lib/data';
 import { AttributeSourcePanel } from './AttributeSourcePanel';
 import { CashFlowArray, type CashFlowLine } from './CashFlowArray';
 import { CopyTapFormula } from './CopyTapFormula';
 import { fieldFromLineage, type FieldData, type LineageField } from './attribute-source';
+
+/**
+ * The page row a right-clicked value sits in. Ask Assistant brings this row to the
+ * chat, and the page tags the row with the same key "In chat".
+ */
+export interface InspectRow {
+  key: string;
+  label: string;
+  facts?: Record<string, unknown>;
+}
 
 export interface AttributeInspectTarget {
   entityId: string;
@@ -30,6 +40,8 @@ export interface AttributeInspectTarget {
   asOfDate?: string;
   /** Knowledge cutoff to open, when the figure was read at a cutoff other than the page's. */
   knowledgeDate?: string;
+  /** The row the value sits in, for Ask Assistant. Left out, the record and attribute stand for it. */
+  row?: InspectRow;
   onChanged?: () => void;
 }
 
@@ -57,6 +69,8 @@ export interface DerivedInspectTarget {
   solve?: 'XIRR' | 'MOIC';
   /** Reads the records or cash flows behind the figure when they were not loaded with it. */
   load?: () => Promise<{ rows?: DerivedInspectRow[]; more?: number; cashFlows?: CashFlowLine[] }>;
+  /** The row the figure sits in, for Ask Assistant. Left out, the figure stands for it. */
+  row?: InspectRow;
 }
 
 /** What the assistant's sources panel is showing. Add a kind here when another action should fill it. */
@@ -77,13 +91,15 @@ interface DetailDrawerApi {
   back: () => void;
   /** Close the panel and everything in it. */
   close: () => void;
+  /** Put the views away and leave the conversation open under them. */
+  release: () => void;
 }
 
 const DetailDrawerContext = createContext<DetailDrawerApi | null>(null);
 
 export function useDetailDrawer(): DetailDrawerApi {
   const api = useContext(DetailDrawerContext);
-  if (!api) return { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined };
+  if (!api) return { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined, release: () => undefined };
   return api;
 }
 
@@ -125,18 +141,47 @@ export function AttributeInspectProvider({ children }: { children: React.ReactNo
       setStack([]);
     }, 420);
   }, [setChatOpen]);
+  const release = useCallback(() => {
+    if (closeTimer.current != null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setStack([]);
+  }, []);
   const back = useCallback(() => {
     if (stack.length > 1) setStack((current) => current.slice(0, -1));
     else close();
   }, [stack.length, close]);
   const view = stack.length ? stack[stack.length - 1] : null;
   const under = stack.length > 1 ? stack[stack.length - 2] : null;
-  const api = useMemo(() => ({ view, under, open, push, back, close }), [view, under, open, push, back, close]);
+  const api = useMemo(() => ({ view, under, open, push, back, close, release }), [view, under, open, push, back, close, release]);
   return (
     <DetailDrawerContext.Provider value={api}>
       {children}
     </DetailDrawerContext.Provider>
   );
+}
+
+/** What Ask Assistant brings to the chat for a view: its row when the page named one. */
+export function selectionForView(view: DetailDrawerView): ChatSelection {
+  if (view.kind === 'attribute') {
+    const { target } = view;
+    return target.row
+      ? { key: target.row.key, label: target.row.label, facts: { ...target.row.facts, value: target.value, attribute: target.attributeName } }
+      : {
+          key: `${target.entityId}:${target.attributeCode}`,
+          label: [target.attributeName, target.entityName].filter(Boolean).join(' · '),
+          facts: { entity: target.entityName, entityId: target.entityId, attribute: target.attributeName, attributeCode: target.attributeCode, value: target.value },
+        };
+  }
+  const { derivation } = view;
+  return derivation.row
+    ? { key: derivation.row.key, label: derivation.row.label, facts: { ...derivation.row.facts, figure: derivation.title, value: derivation.value } }
+    : {
+        key: `derived:${derivation.title}`,
+        label: [derivation.title, derivation.value].filter(Boolean).join(' · '),
+        facts: { figure: derivation.title, value: derivation.value, workedOut: derivation.formula },
+      };
 }
 
 function viewTitle(view: DetailDrawerView | null): string {
@@ -146,7 +191,8 @@ function viewTitle(view: DetailDrawerView | null): string {
 
 /** Details for a right-clicked value. Fills the assistant dock on its own. */
 export function AttributeInspectPanel() {
-  const { view, under, back, push } = useDetailDrawer();
+  const { view, under, back, push, release } = useDetailDrawer();
+  const askAbout = useTemporalStore((state) => state.askAbout);
   const pageAsOf = useTemporalStore((state) => state.asOfDate);
   const pageKnowledge = useTemporalStore((state) => state.knowledgeDate);
 
@@ -197,6 +243,19 @@ export function AttributeInspectPanel() {
               asOfDate={view.target.asOfDate || pageAsOf}
               knowledgeDate={view.target.knowledgeDate || pageKnowledge}
             />
+          )}
+          {view && (
+            <button
+              type="button"
+              className="chat-icon-btn chat-inspect-ask"
+              onClick={() => {
+                askAbout(selectionForView(view));
+                release();
+              }}
+              title="Ask the assistant about this"
+            >
+              Ask Assistant
+            </button>
           )}
           <button type="button" className="chat-icon-btn" onClick={back} aria-label={under ? `Close, back to ${underTitle}` : 'Close sources'}>
             ✕

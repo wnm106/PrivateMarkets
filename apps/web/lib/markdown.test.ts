@@ -124,3 +124,19 @@ describe('followInternalLink', () => {
     assert.match(html, /<td><a href="[^"]*\/f1" data-internal="1" class="md-link">Acme &lt;b&gt;<\/a><\/td>/);
   });
 });
+
+describe('answer pills and buttons', () => {
+  const block = (body: unknown) => `\`\`\`answer\n${JSON.stringify(body)}\n\`\`\``;
+
+  it('draws a status cell as a pill', () => {
+    const html = markdownToHtml(block({ lead: 'x', tables: [{ columns: ['Sector', 'Share', 'Status'], rows: [['Consumer brands', '24.43%', 'Warning']] }] }));
+    assert.match(html, /<td class="has-pill"><span class="chat-pill is-warn">Warning<\/span><\/td>/);
+    assert.doesNotMatch(html, /chat-pill[^"]*">Consumer brands/);
+  });
+
+  it('renders a link button and a show-row button, escaped', () => {
+    const html = markdownToHtml(block({ lead: 'x', actions: [{ label: 'Open rule', href: '/compliance/SECTOR' }, { label: 'Show in grid', show: 'a"b' }] }));
+    assert.match(html, /<a class="chat-action" href="\/compliance\/SECTOR" data-internal="1">Open rule<\/a>/);
+    assert.match(html, /<button type="button" class="chat-action" data-show-row="a&quot;b">Show in grid<\/button>/);
+  });
+});
