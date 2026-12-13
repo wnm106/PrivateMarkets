@@ -265,7 +265,11 @@ export function buildTabs(input: {
     const rules = input.cashRules && input.cashRules.fundId === recFund ? input.cashRules : null;
     out.cashRules = tab('cashRules', rules ? { asOf: ctx.asOf, inView: ctx.scopeLabel(hubScope), ...cashRulesData(rules.book, rec, rules.finder) } : null);
   } else {
-    out.cashRules = tab('cashRules', { asOf: ctx.asOf, note: 'Match rules belong to a fund. Choose a fund or one of its bank accounts in the tree to see its rules.' });
+    const v = cashRecView(ctx, hubScope);
+    out.cashRules = tab('cashRules', {
+      asOf: ctx.asOf, inView: ctx.scopeLabel(hubScope), note: 'Match rules belong to a fund. Choose a fund or one of its bank accounts in the tree to see its rules.',
+      funds: v.rows.map((r) => ({ fund: r.fund, periodEnd: r.rec.periodEnd || null, proposedPairs: r.rec.proposed, openBankTransactions: r.rec.openTxns, openCashFlows: r.rec.openFlows })),
+    });
   }
   const facilities = input.scope.kind === 'facility' ? [input.scope.id] : ctx.facilities(input.scope).map((f) => f.id);
   for (const key of FACILITY_TABS) {

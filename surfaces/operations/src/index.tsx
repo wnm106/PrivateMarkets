@@ -17,7 +17,7 @@ import { CashRecTab, CashTab, FinancingTab, FundingTab, InvestorsTab, PaymentsTa
 import { CalendarTab, CashLadderTab } from './components/PlanningTabs';
 import { BorrowingBaseTab, CertificatesTab, ConcentrationTab, CovenantsTab, DrawsTab, EligibilityTab } from './components/FacilityTabs';
 import { DueTodayTab } from './components/DueTodayTab';
-import { CashRulesTab } from './components/CashRulesTab';
+import { CashRulesTab, FirmRulesList } from './components/CashRulesTab';
 import { Derived, Spinner } from './components/common';
 import { recordHref } from './lib/routes';
 
@@ -171,7 +171,7 @@ function Operations() {
             {tab === 'payments' && <PaymentsTab ctx={ctx} scope={scope} />}
             {tab === 'cashRules' && (recFund
               ? <CashRulesTab rec={cashRec && cashRec.fundId === recFund ? cashRec : null} book={cashRules && cashRules.fundId === recFund ? cashRules.book : null} finder={cashRules?.finder ?? null} error={rulesError || recError} editable={editable} onSaved={recSaved} onRetry={() => { void loadRec(); void loadRules(); }} />
-              : <div className="x-empty">Match rules belong to a fund. Choose a fund or one of its bank accounts in the tree, or choose a fund under Cash reconciliation.</div>)}
+              : <FirmRulesList ctx={ctx} scope={scope} onSelectFund={(id) => setItem(`fund:${id}`)} />)}
             {tab === 'cashRec' && <CashRecTab ctx={ctx} scope={scope} recFund={recFund} rec={cashRec} recError={recError} editable={editable} onSelectFund={(id) => setItem(`fund:${id}`)} onSaved={recSaved} onRetry={() => void loadRec()} />}
             {facility && tab === 'borrowingBase' && <BorrowingBaseTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
             {facility && tab === 'eligibility' && <EligibilityTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}

@@ -17,9 +17,13 @@ import {
 } from '../lib/cash-rules';
 import { fmtDay } from '../lib/format';
 import { recordHref } from '../lib/routes';
+import { cashRecView, type Ctx, type Scope } from '../lib/view';
 import { bind, Bound, Derived, Facts, Section, Spinner, type Derivation } from './common';
 
 const PERIODS = 4;
+
+/** A number typed into the Try a rule form: what it sets in the rule. */
+const fieldHow = (name: string, value: string, meaning: string): Derivation => ({ title: name, value: value || 'Blank', formula: meaning });
 
 const ruleBind = (rule: { id: string; name: string }, code: string, name: string) => bind(rule.id, 'CASH_MATCH_RULE', code, name, rule.name)!;
 
@@ -58,6 +62,34 @@ function EvidenceTable({ name, evidence }: { name: string; evidence: RuleEvidenc
         {t.explainedCount > 0 && <span>Explained {fig('explained differences', cents(t.explainedTotal), 'Differences the rule explains, booked as bank adjustments with its reason when the pairs are approved.', () => '')}</span>}
       </div>
       {(evidence.verdict?.notes ?? []).length > 0 && <ul className="x-list x-evnotes">{evidence.verdict!.notes.map((note) => <li key={note}>{note}</li>)}</ul>}
+    </>
+  );
+}
+
+/** With the whole firm selected: each fund that reconciles cash, to choose and open its rules. */
+export function FirmRulesList({ ctx, scope, onSelectFund }: { ctx: Ctx; scope: Scope; onSelectFund: (fundId: string) => void }) {
+  const v = cashRecView(ctx, scope);
+  if (!v.rows.length) return <p className="x-empty">No fund in view has a bank account to reconcile, so there are no match rules to show.</p>;
+  const how = (fund: string, what: string, value: string, periodEnd: string): Derivation => ({ title: `${fund}: ${what}`, value, formula: `From the fund’s cash reconciliation for the period ending ${fmtDay(periodEnd)}. Choose the fund to see its rules and what each did.` });
+  return (
+    <>
+      <p className="x-note">Match rules belong to a fund. Choose a fund to see its rules, the rules waiting for a decision and the rule finder.</p>
+      <div className="x-frame">
+        <table className="da-grid fit x-table">
+          <thead><tr><th>Fund</th><th>Period end</th><th className="num">Proposed pairs</th><th className="num">Open bank items</th><th className="num">Open cash flows</th></tr></thead>
+          <tbody>
+            {v.rows.map((r) => (
+              <tr key={r.rec.fundId}>
+                <td><button type="button" className="x-linkbtn" onClick={() => onSelectFund(r.rec.fundId)} title="Open this fund’s match rules">{r.fund}</button></td>
+                <td>{fmtDay(r.rec.periodEnd)}</td>
+                <td className="num"><Derived name={`${r.fund} proposed pairs`} how={() => how(r.fund, 'proposed pairs', String(r.rec.proposed), r.rec.periodEnd)}>{r.rec.proposed}</Derived></td>
+                <td className="num"><Derived name={`${r.fund} open bank items`} how={() => how(r.fund, 'open bank transactions', String(r.rec.openTxns), r.rec.periodEnd)}>{r.rec.openTxns}</Derived></td>
+                <td className="num"><Derived name={`${r.fund} open cash flows`} how={() => how(r.fund, 'open cash flows', String(r.rec.openFlows), r.rec.periodEnd)}>{r.rec.openFlows}</Derived></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
 }
@@ -165,9 +197,9 @@ export function CashRulesTab({ rec, book, finder, error, editable, onSaved, onRe
                 return (
                   <tr key={rule.id}>
                     <th scope="row" className="date">{index + 1}</th>
-                    <td className="x-name">
-                      <span>{own?.persisted ? <a href={host.href(recordHref('CASH_MATCH_RULE', rule.id))}>{rule.name}</a> : rule.name}{rule.level === 'CLIENT' ? ' · client' : ''}</span>
-                      <small>{own?.persisted && rule.kind === 'CUSTOM' ? <Bound target={ruleBind(rule, 'RULE_SPEC', 'Rule Spec')} value={ruleWords(rule)}>{ruleWords(rule)}</Bound> : ruleWords(rule)}{own && !own.persisted ? ' Standard rule: saved on the fund the first time the rules change.' : ''}{rule.firstPeriod ? ` From the period ending ${fmtDay(rule.firstPeriod)}.` : ''}</small>
+                    <td>
+                      <span className="x-name"><span>{own?.persisted ? <a href={host.href(recordHref('CASH_MATCH_RULE', rule.id))}>{rule.name}</a> : rule.name}{rule.level === 'CLIENT' ? ' · client' : ''}</span>
+                      <small>{own?.persisted && rule.kind === 'CUSTOM' ? <Bound target={ruleBind(rule, 'RULE_SPEC', 'Rule Spec')} value={ruleWords(rule)}>{ruleWords(rule)}</Bound> : ruleWords(rule)}{own && !own.persisted ? ' Standard rule: saved on the fund the first time the rules change.' : ''}{rule.firstPeriod ? ` From the period ending ${fmtDay(rule.firstPeriod)}.` : ''}</small></span>
                     </td>
                     <td>{own?.persisted ? <Bound target={ruleBind(rule, rule.level === 'CLIENT' ? 'RULE_STATE' : 'RULE_ENABLED', rule.level === 'CLIENT' ? 'Rule State' : 'Rule Enabled')} value={STATE_LABEL[rule.state]}>{stateChip}</Bound> : stateChip}</td>
                     <td className="num"><Derived name={`${rule.name} proposed`} how={() => statHow(rule, 'proposed', s.proposed, 'Pairs the rule proposes this period that no one has approved.')}>{s.proposed}</Derived></td>
@@ -175,7 +207,7 @@ export function CashRulesTab({ rec, book, finder, error, editable, onSaved, onRe
                     <td className="num"><Derived name={`${rule.name} would pair`} how={() => statHow(rule, 'would pair in shadow', s.shadow, 'Pairs the rule would make if it were on, among what is still open. Only a rule in Shadow has any.')}>{s.shadow}</Derived></td>
                     <td className="num"><Derived name={`${rule.name} stood down`} how={() => statHow(rule, 'stood down', s.ambiguous, 'Times the rule found two equally good candidates and paired neither. A pairing key makes it surer.')}>{s.ambiguous}</Derived></td>
                     <td className={`num${s.unmatched ? ' x-dn' : ''}`}><Derived name={`${rule.name} unmatched`} how={() => statHow(rule, 'unmatched by people', s.unmatched, 'Pairs the rule made this period that a person approved and later unmatched.')}>{s.unmatched}</Derived></td>
-                    <td className="act x-ruleacts">
+                    <td className="act"><div className="x-ruleacts">
                       {fundRule && (
                         <>
                           <button type="button" className="btn btn-sm" disabled={locked || at <= 0} aria-label={`Move ${rule.name} up`} onClick={() => void act('move', () => saveCashRules(host, rec, moveRule(fundRules, rule.id, -1)))}>↑</button>
@@ -191,14 +223,14 @@ export function CashRulesTab({ rec, book, finder, error, editable, onSaved, onRe
                           <button type="button" className="btn btn-sm" disabled={locked} onClick={() => void decide(rule, 'RETIRE')}>Retire</button>
                         </>
                       )}
-                    </td>
+                    </div></td>
                   </tr>
                 );
               })}
               {book.retired.map((rule) => (
                 <tr key={rule.id} className="x-retired">
                   <th scope="row" className="date">–</th>
-                  <td className="x-name"><span><a href={host.href(recordHref('CASH_MATCH_RULE', rule.id))}>{rule.name}</a></span><small>{rule.describe}</small></td>
+                  <td><span className="x-name"><span><a href={host.href(recordHref('CASH_MATCH_RULE', rule.id))}>{rule.name}</a></span><small>{rule.describe}</small></span></td>
                   <td><Bound target={ruleBind(rule, 'RULE_STATE', 'Rule State')} value="Retired"><span className="da-st na">Retired</span></Bound></td>
                   <td colSpan={6}><Bound target={ruleBind(rule, 'RULE_DECISION_NOTE', 'Decision Note')} value={rule.why ?? ''}>{rule.why || 'No reason recorded.'}</Bound></td>
                 </tr>
@@ -217,12 +249,12 @@ export function CashRulesTab({ rec, book, finder, error, editable, onSaved, onRe
             <label>Cash flow type<input value={draft.flowType} placeholder="Interest, Principal" onChange={(e) => set('flowType')(e.target.value)} /></label>
             <label>Shape<select value={draft.shape} onChange={(e) => set('shape')(e.target.value)}>{Object.entries(SHAPE_LABEL).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>
             <label>Pairing key<select value={draft.key} onChange={(e) => set('key')(e.target.value)}>{Object.entries(KEY_LABEL).map(([key, text]) => <option key={key} value={key}>{text}</option>)}</select></label>
-            <label>Business days apart<input inputMode="numeric" value={draft.dateDays} onChange={(e) => set('dateDays')(e.target.value)} /></label>
-            <label>Most items<input inputMode="numeric" value={draft.maxItems} onChange={(e) => set('maxItems')(e.target.value)} /></label>
-            <label>Tolerance ($)<input inputMode="decimal" value={draft.amountTolerance} onChange={(e) => set('amountTolerance')(e.target.value)} /></label>
-            <label>Tolerance (%)<input inputMode="decimal" value={draft.amountPct} placeholder="None" onChange={(e) => set('amountPct')(e.target.value)} /></label>
+            <label>Business days apart<Derived name="Business days apart" how={() => fieldHow('Business days apart', draft.dateDays, 'How many business days the bank date may differ from the cash flow date. 0 is the same day.')}><input inputMode="numeric" value={draft.dateDays} onChange={(e) => set('dateDays')(e.target.value)} /></Derived></label>
+            <label>Most items<Derived name="Most items" how={() => fieldHow('Most items', draft.maxItems, 'The most cash flows one bank line may pay (several cash flows) or bank lines one cash flow may be settled in (split).')}><input inputMode="numeric" value={draft.maxItems} onChange={(e) => set('maxItems')(e.target.value)} /></Derived></label>
+            <label>Tolerance ($)<Derived name="Tolerance ($)" how={() => fieldHow('Tolerance ($)', draft.amountTolerance, 'Dollars the bank amount and the cash flows may differ by. One cent is exact.')}><input inputMode="decimal" value={draft.amountTolerance} onChange={(e) => set('amountTolerance')(e.target.value)} /></Derived></label>
+            <label>Tolerance (%)<Derived name="Tolerance (%)" how={() => fieldHow('Tolerance (%)', draft.amountPct, 'Percent the amounts may differ by, on top of the dollar tolerance. Leave it blank when a reason explains the difference.')}><input inputMode="decimal" value={draft.amountPct} placeholder="None" onChange={(e) => set('amountPct')(e.target.value)} /></Derived></label>
             <label>Difference reason<input value={draft.reason} placeholder="Withholding tax" onChange={(e) => set('reason')(e.target.value)} /></label>
-            <label>Difference up to (%)<input inputMode="decimal" value={draft.maxPct} placeholder="15" onChange={(e) => set('maxPct')(e.target.value)} /></label>
+            <label>Difference up to (%)<Derived name="Difference up to (%)" how={() => fieldHow('Difference up to (%)', draft.maxPct, 'The largest share of the cash flow the reason may explain, such as 15 for withholding tax.')}><input inputMode="decimal" value={draft.maxPct} placeholder="15" onChange={(e) => set('maxPct')(e.target.value)} /></Derived></label>
             <label className="x-check"><input type="checkbox" checked={draft.bankAfterOnly} onChange={(e) => set('bankAfterOnly')(e.target.checked)} />Bank never before the cash flow</label>
             <label className="x-check"><input type="checkbox" checked={draft.first} onChange={(e) => set('first')(e.target.checked)} />Check before the rules in place</label>
           </div>

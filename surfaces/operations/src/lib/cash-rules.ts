@@ -64,8 +64,8 @@ export const EMPTY_DRAFT: RuleDraft = {
 
 export const STATE_LABEL: Record<CashRuleState, string> = { PROPOSED: 'Proposed', SHADOW: 'Shadow', ON: 'On', OFF: 'Off', RETIRED: 'Retired' };
 export const STATE_TONE: Record<CashRuleState, string> = { PROPOSED: 'near', SHADOW: 'na', ON: 'ok', OFF: 'na', RETIRED: 'na' };
-export const SHAPE_LABEL: Record<RuleDraft['shape'], string> = { ONE: 'One bank line, one cash flow', MANY_FLOWS: 'One bank line, several cash flows', SAME_POSITION: 'Several cash flows of one position', SPLIT: 'One cash flow, several bank lines' };
-export const KEY_LABEL: Record<RuleDraft['key'], string> = { NONE: 'No key', REFERENCE: 'Bank reference names the position', IDENTIFIER_IN_DESCRIPTION: 'Description names the loan or security' };
+export const SHAPE_LABEL: Record<RuleDraft['shape'], string> = { ONE: 'One to one', MANY_FLOWS: 'One line, many flows', SAME_POSITION: 'Flows of one position', SPLIT: 'One flow, many lines' };
+export const KEY_LABEL: Record<RuleDraft['key'], string> = { NONE: 'No key', REFERENCE: 'Reference names it', IDENTIFIER_IN_DESCRIPTION: 'Description names it' };
 
 const list = (text: string) => text.split(/[,;\n]/).map((part) => part.trim()).filter(Boolean);
 const num = (text: string) => (text.trim() === '' ? undefined : Number(text));

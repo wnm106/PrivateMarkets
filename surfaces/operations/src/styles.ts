@@ -91,11 +91,14 @@ export const OPS_CSS = `
 .operations .x-evfacts .x-derived { font-weight: 600; color: var(--ink-1, inherit); }
 .operations .x-evnotes { font-size: 12px; color: var(--ink-3); }
 .operations .x-ruleacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.operations td.x-ruleacts { justify-content: flex-end; }
+.operations td.act .x-ruleacts { justify-content: flex-end; flex-wrap: nowrap; }
+.operations td.act .x-rulenote { flex: 0 1 150px; min-width: 120px; }
 .operations .x-rulenote { flex: 1 1 180px; min-width: 140px; font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
 .operations .x-oncheck { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .operations .x-retired td, .operations .x-retired th { color: var(--ink-3); }
 .operations .x-formgrid .x-check { flex-direction: row; align-items: center; gap: 6px; }
+.operations .x-ruleform .x-formgrid .x-derived { display: block; border-bottom: 0; }
+.operations .x-ruleform .x-derived input, .operations .x-ruleform select { width: 100%; box-sizing: border-box; }
 .operations .x-trial { display: flex; flex-direction: column; gap: 8px; padding: 0 12px 12px; }
 .operations .x-trial .x-note { margin: 0; }
 .operations .x-finder { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
