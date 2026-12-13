@@ -176,11 +176,6 @@ export function ReconciliationHome() {
 
   return (
     <div className="view-fade da">
-      <div className="da-crumbs">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <strong>Record reviews</strong>
-      </div>
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Review</span>
