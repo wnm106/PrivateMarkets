@@ -2,6 +2,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import type { Metadata } from 'next';
 import { RECORD_CUBE_HTML } from '@/components/welcome/record-cube-html';
+import { PlatformSurfaces } from '@/components/welcome/PlatformSurfaces';
 
 export const metadata: Metadata = {
   title: 'tapestr.ai - One source of truth for private markets data',
@@ -265,6 +266,9 @@ export default function WelcomePage() {
           />
         </div>
       </section>
+
+      {/* Eleven surfaces, one platform */}
+      <PlatformSurfaces />
 
       {/* How it works */}
       <section id="how" className="bg-bg scroll-mt-20">

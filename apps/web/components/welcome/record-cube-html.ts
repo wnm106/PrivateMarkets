@@ -3,6 +3,7 @@
  * Self-contained HTML rendered in a sandboxed iframe through srcDoc, so it needs no
  * public route and keeps its own styles and script away from the page.
  * Pinned to its dark theme, on a transparent background, to sit on the dark band.
+ * The view is locked at the front angle: it cannot be dragged or turned.
  */
 export const RECORD_CUBE_HTML = `<!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -16,9 +17,8 @@ export const RECORD_CUBE_HTML = `<!DOCTYPE html>
 :root[data-theme="dark"]{--bg:#0a1230;--ink:#eef2ff;--mute:#a9b3cc;--plate:#111b42;--plate-b:#22305f;--tile:#18254f;--tile-b:#2c3b70;--tint:#1f3470;--navy:#c9d3ff;--tag:#1b2858}
 html,body{height:100%;margin:0}
 body{background:transparent;color:var(--ink);font:15px/1.3 "Avenir Next","Century Gothic","Segoe UI",system-ui,sans-serif;overflow:hidden}
-#stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;perspective:1800px;perspective-origin:50% 35%;box-sizing:border-box;cursor:grab;
- --tilt:64deg;--spin:0deg;--cw:70px;--ch:50px;--g:9px;--pad:14px;--G:150px;--Sw:300px;--Sh:200px;--rw:22px;--fc:12px;--fr:12px;--ft:12px;--sl:0px;--sr:0px}
-#stage.drag{cursor:grabbing}
+#stage{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;perspective:1800px;perspective-origin:50% 35%;box-sizing:border-box;
+ --tilt:56deg;--spin:0deg;--cw:70px;--ch:50px;--g:9px;--pad:14px;--G:150px;--Sw:300px;--Sh:200px;--rw:22px;--fc:12px;--fr:12px;--ft:12px;--sl:0px;--sr:0px}
 #scene{position:relative;width:var(--Sw);height:var(--Sh);margin-left:calc(var(--sl) - var(--sr));transform-style:preserve-3d;transform:rotateX(var(--tilt)) rotateZ(var(--spin))}
 .layer{position:absolute;inset:0;transform-style:preserve-3d;transform:translateZ(var(--z));border-radius:calc(var(--ch)*.4);background:var(--plate);border:1px solid var(--plate-b);transition:opacity .4s}
 .layer.dim{opacity:.2}
@@ -107,23 +107,10 @@ function render(){
  layers.forEach(function(l,i){l.classList.toggle('dim',focus>=0&&focus!==i)});
  tags.forEach(function(b,i){b.setAttribute('aria-pressed',focus===i?'true':'false')});
 }
-var cur={t:64,s:0},justDragged=false;
+// The view is locked at the front angle: no drag, no view buttons
+var cur={t:56,s:0};
 function apply(){stage.style.setProperty('--tilt',cur.t+'deg');stage.style.setProperty('--spin',cur.s+'deg')}
-var down=null;
-stage.addEventListener('pointerdown',function(e){if(e.target.closest('.tag'))return;down={x:e.clientX,y:e.clientY,moved:false}});
-window.addEventListener('pointermove',function(e){
- if(!down)return;var dx=e.clientX-down.x,dy=e.clientY-down.y;
- if(!down.moved&&Math.abs(dx)+Math.abs(dy)<6)return;
- if(!down.moved){down.moved=true;stage.classList.add('drag');touched=true}
- down.x=e.clientX;down.y=e.clientY;
- cur.s+=dx*0.4;cur.t=Math.max(15,Math.min(165,cur.t+dy*0.3));apply();
-});
-window.addEventListener('pointerup',function(){
- if(down&&down.moved){justDragged=true;setTimeout(function(){justDragged=false},0)}
- down=null;stage.classList.remove('drag');
-});
 scene.addEventListener('click',function(e){
- if(justDragged)return;
  var b=e.target.closest('button');if(!b)return;touched=true;
  if(b.dataset.t!==undefined){var n=+b.dataset.t;focus=focus===n?-1:n}
  else{sel={c:+b.dataset.c,r:+b.dataset.r}}
