@@ -181,9 +181,12 @@ export function computeRun(inputs: RunInputs, accrual: RunAccrual | null = null,
   const basis = inputs.setup.bases.find((item) => item.code === inputs.basis);
   if (!basis) throw new Error(`There is no basis ${inputs.basis}.`);
   const { book, reportingOnly } = coverageOn(inputs.coverage, inputs.basis);
+  // A journal booked for a later day (a reversal on the first of next month) waits for its day.
+  const manual = new Set(inputs.setup.eventTypes.filter((type) => type.effect === 'MANUAL').map((type) => type.code));
   const events = inputs.events
     .map((event) => ({ ...event, amount: Number(event.amount), face: event.face == null ? null : Number(event.face) }))
-    .filter((event) => !reportingOnly.has(event.positionId));
+    .filter((event) => !reportingOnly.has(event.positionId))
+    .filter((event) => !(accrual && manual.has(event.typeCode) && event.effectiveDate > accrual.through));
   const result = computeLedger({
     basis,
     bookId: inputs.bookId,

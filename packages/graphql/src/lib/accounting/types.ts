@@ -79,8 +79,8 @@ export interface AccountingEvent {
   /** Face moved, when the source gives it. Without it a buy or sale is taken at par, and that is flagged. */
   face: number | null;
   currency: string;
-  /** For a manual journal: its lines as roles and signed amounts (debit positive). */
-  lines?: Array<{ role: string; amount: number }>;
+  /** For a manual journal: its lines as roles and signed amounts (debit positive), each kept to one basis or (none) every basis, with a memo. */
+  lines?: Array<{ role: string; amount: number; basis?: string | null; memo?: string | null; position?: string | null; subledger?: boolean | null }>;
   /** For a sale relieved by specific lots. */
   lotIds?: string[];
   /** The settle date came with the trade; without it a bond trade settles the security's settlement cycle after the trade date. */
