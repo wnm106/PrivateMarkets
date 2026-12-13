@@ -149,6 +149,7 @@ export const STANDARD_ACCOUNTS: Account[] = [
  */
 export const STANDARD_STATEMENT_LINES: Record<string, string> = {
   '1000': 'NAV_BS_CASH',
+  '1010': 'NAV_BS_CASH',
   '1100': 'NAV_BS_RECEIVABLE',
   '1105': 'NAV_BS_RECEIVABLE',
   '1120': 'NAV_BS_RECEIVABLE',
@@ -197,6 +198,7 @@ export const STANDARD_STATEMENT_LINES: Record<string, string> = {
   '5310': 'NAV_OP_PROFESSIONAL',
   '5400': 'NAV_OP_INCENTIVE_FEE',
   '5500': 'NAV_OP_OTHER',
+  '5600': 'NAV_OP_OTHER',
 };
 
 export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [

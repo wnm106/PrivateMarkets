@@ -522,6 +522,7 @@ UPDATE accounting.accounts a
 SET statement_line = s.line
 FROM (VALUES
     ('1000', 'NAV_BS_CASH'),
+    ('1010', 'NAV_BS_CASH'),
     ('1100', 'NAV_BS_RECEIVABLE'),
     ('1105', 'NAV_BS_RECEIVABLE'),
     ('1120', 'NAV_BS_RECEIVABLE'),
@@ -569,6 +570,7 @@ FROM (VALUES
     ('5300', 'NAV_OP_PROFESSIONAL'),
     ('5310', 'NAV_OP_PROFESSIONAL'),
     ('5400', 'NAV_OP_INCENTIVE_FEE'),
-    ('5500', 'NAV_OP_OTHER')
+    ('5500', 'NAV_OP_OTHER'),
+    ('5600', 'NAV_OP_OTHER')
 ) AS s(code, line)
 WHERE a.client_id IS NULL AND a.code = s.code;
