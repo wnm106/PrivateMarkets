@@ -11,12 +11,12 @@ import {
 
 const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accounting_standard.sql'), 'utf8');
 // The newest migration that sets the allowed amount keys.
-const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261209100000_accounting_borrowings.sql'), 'utf8');
+const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
 // The newest migration that sets the policy setter.
 // The policy setter as it stands now.
 const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261213140000_accounting_elections.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
-const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
 const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
 

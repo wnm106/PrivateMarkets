@@ -17,7 +17,7 @@ import { facilityTabs, positionTabs, type AccountingFacilityView, type Accountin
 import type { RollforwardData } from './rollforward';
 import type { Setup } from './run';
 import type { PolicyRow } from './types';
-import { setupTabs, type AccountingSetupView } from './setup-tabs';
+import { setupTabs, type AccountingSetupView, type EngineView } from './setup-tabs';
 import type { AccountingPeriods } from './period-close';
 import type { PriorPeriodRead } from './prior-period';
 import type { ManualJournalsRead } from './manual-journals';
@@ -261,10 +261,26 @@ export async function loadBookNavStatement(supabase: SupabaseClient, bookId: str
 }
 
 /** The caller's client's chart, posting rules and policies (accounting_setup). */
+/**
+ * The client's accounting engine: on or off, from which day cash waits for the bank, its history and its
+ * jobs, as known at an instant (accounting_engine). A database without the setting reads as on.
+ */
+export async function loadAccountingEngine(supabase: SupabaseClient, knowledge: string | null = null): Promise<EngineView | null> {
+  const { data, error } = await supabase.rpc('accounting_engine', { p_client_id: null, p_knowledge: knowledge });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') return null;
+    throw Object.assign(new Error(error.message), { code: error.code });
+  }
+  return data as EngineView;
+}
+
 export async function loadAccountingSetup(supabase: SupabaseClient): Promise<AccountingSetupView> {
-  const { data, error } = await supabase.rpc('accounting_setup', { p_client_id: null });
+  const [{ data, error }, engine] = await Promise.all([
+    supabase.rpc('accounting_setup', { p_client_id: null }),
+    loadAccountingEngine(supabase),
+  ]);
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
-  const view = data as AccountingSetupView;
+  const view = { ...(data as AccountingSetupView), engine };
   // Each book's own elections, beside the client's policies, named.
   const books = view.books || [];
   const policies = await withElections(supabase, view.setup.policies, { books: books.map((book) => book.bookId) },

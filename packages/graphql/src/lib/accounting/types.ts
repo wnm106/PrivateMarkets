@@ -6,7 +6,7 @@
 
 /** What an event does to a position. Each event type names one; posting rules turn its amounts into lines. */
 export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUAL' | 'VALUE' | 'ACCRUED' | 'COMMITMENT_INCREASE' | 'COMMITMENT_DECREASE'
-  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN';
+  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN' | 'CASH_SETTLED';
 
 /**
  * VALUE is a mark: the position's fair value on a day, posted as the change in unrealized.
@@ -28,7 +28,7 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * amortization, unrealized); the in side, which names the out event, opens lots with the same, from the
  * same trade dates. Each basis carries its own figures, so the books need no price.
  */
-export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN'];
+export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN', 'CASH_SETTLED'];
 
 export type CoverageMode = 'REPORTING_ONLY' | 'SHADOW' | 'BOOK_OF_RECORD';
 
@@ -90,7 +90,21 @@ export interface AccountingEvent {
   /** A carry in: the carry out event it takes its lots from, and the share of them (1 when absent). */
   carryFrom?: string | null;
   carryShare?: number | null;
+  /**
+   * An approved cash rec pair (CASH_SETTLED): what the bank paid and what the cash flows in the pair expected,
+   * each signed as cash into the book, the earliest of the flows' dates, and each flow's position and cash.
+   */
+  settlement?: CashSettlement | null;
+  /** Roles this event posts to in place of the rules' own: a cash flow's Cash waits for the bank (docs/CASH_POSTING.md). */
+  roleSwap?: Readonly<Record<string, string>> | null;
   source: { kind: string; id: string | null; label?: string | null };
+}
+
+export interface CashSettlement {
+  bank: number;
+  expected: number;
+  earliestFlow: string;
+  flows: Array<{ id: string; positionId: string; amount: number; date: string }>;
 }
 
 export interface PostingRule {
@@ -203,7 +217,7 @@ export interface LedgerFlag {
     | 'DRAW_OVER_COMMITMENT' | 'COMMITMENT_BELOW_FUNDED' | 'UNDRAWN_DIFFERS' | 'NO_FEE_RATE'
     | 'NO_FX_RATE' | 'FX_RATE_STALE' | 'FEE_DEFERRED'
     | 'BORROWING_NO_RATE' | 'BORROWING_NO_TERMS' | 'BORROWING_OVER_COMMITMENT' | 'BORROWING_BELOW_ZERO' | 'BORROWING_PAST_MATURITY'
-    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED';
+    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED' | 'BANK_WAIT_SPLIT';
   message: string;
 }
 

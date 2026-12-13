@@ -16,6 +16,8 @@ const NEEDED: Array<{ file: string; probe: string }> = [
   { file: '20261213130000_accounting_watch.sql', probe: `SELECT 1 FROM information_schema.tables WHERE table_schema = 'accounting' AND table_name = 'watch_paths'` },
   { file: '20261213140000_accounting_elections.sql', probe: `SELECT 1 FROM information_schema.tables WHERE table_schema = 'accounting' AND table_name = 'policy_keys'` },
   // Not needed by the seed, but by the tests of the books as known then: the answer when there is nothing to show.
+  // The cash rec pair's event type (effect CASH_SETTLED, amounts BANK, EXPECTED and DIFFERENCE).
+  { file: '20270240100000_accounting_engine_switch.sql', probe: `SELECT 1 FROM information_schema.tables WHERE table_schema = 'accounting' AND table_name = 'engine_settings'` },
   { file: '20261213150000_accounting_known_run_none.sql', probe: `SELECT 1 FROM pg_proc WHERE proname = 'accounting_request_known_run' AND prosrc LIKE '%NONE%'` },
 ];
 

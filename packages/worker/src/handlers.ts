@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { runBook, runCoveredBooks } from '@tapestrai/graphql/src/lib/accounting/run';
+import { ENGINE_OFF, engineState, runBook, runCoveredBooks } from '@tapestrai/graphql/src/lib/accounting/run';
 import { jobScopeProblem, jobType } from '@tapestrai/graphql/src/lib/job-types';
 import { mapFileLoader } from './feed-loader';
 import { notifyDeliverHandler } from './notify';
@@ -279,6 +279,9 @@ export function accountingProcessHandler(supabase: SupabaseClient): JobHandler {
   return async (run) => {
     if (!run.clientId) throw new JobError('Running the books is for one client.');
     const pick = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+    // A client whose accounting engine is off has no books to run (docs/CASH_POSTING.md): say so and do nothing.
+    const engine = await engineState(supabase, run.clientId, null);
+    if (!engine.on) return { books: [], ran: 0, skipped: ENGINE_OFF };
     const books = await runCoveredBooks(supabase, run.clientId, { bookId: pick(run.payload.bookId), basis: pick(run.payload.basis) }, { jobRunId: run.id });
     if (pick(run.payload.bookId) && !books.length) throw new JobError('That book is not accounted for by this client on that basis.');
     return { books, ran: books.filter((book) => book.runId).length };

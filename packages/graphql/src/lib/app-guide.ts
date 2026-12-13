@@ -1936,6 +1936,15 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Turn the accounting engine on or off, and make cash wait for the bank',
+        steps: [
+          'Choose Setup in the tree and choose the Engine tab. It says whether the engine is On or Off for the client, since when and why, how cash posts, what it runs and the history of every change.',
+          'Under Turn it off, or change how cash posts (Turn it on while it is off), choose Engine On or Off and give a Reason.',
+          'To post cash only once the bank confirms it, choose Cash waits for the bank Yes, from a day, and the From day. Cash flows dated that day or later post their cash to Cash awaiting bank; approving a pair on the cash reconciliation moves it to Cash on the bank\'s date, with any difference to Bank and cash differences.',
+          'Choose Save engine setting. Off cancels queued runs and stops the watch and the daily run; every Accounting screen then says the engine is off, with Open Setup > Engine. On queues a run of every book.',
+        ],
+      },
+      {
         title: 'See every position and its share of the P&L',
         steps: [
           'Choose the book in the tree and choose the Positions tab.',
@@ -2061,6 +2070,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       'Changing coverage, running the books and locking days need the accounting.manage permission and write access to the fund.',
       'Booking or rolling back a workflow needs the accounting.manage permission and write access to every fund it touches. Booking works the plan out again from what is on file, so check the Preview first.',
       'Setting a policy needs the accounting.manage permission. The page sets a policy for every book or one book.',
+      'Turning the accounting engine on or off needs the accounting.manage permission. While it is off nothing posts for the client: runs, manual journals, workflow bookings, capital events, locks, closes and GL batches are refused, and figures already posted stay as they were.',
       'The engine keeps the Cash and GAAP ledgers. On GAAP, interest accrues daily on each lot\'s face from the facility\'s terms, discount and premium amortize to maturity, and marks post unrealized. The general ledger feed and month close come next (docs/INVESTMENT_ACCOUNTING.md).',
       'A floating rate with no fixing or curve on file accrues nothing. Set the Fixing (%) on the facility\'s contract.',
       'PIK election: Cash pays the rate in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate (%) in kind out of the rate; Mandatory pays the PIK rate (%) in kind on top.',

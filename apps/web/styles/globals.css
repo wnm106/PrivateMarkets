@@ -16237,6 +16237,12 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-cap-flag { border-left: 3px solid var(--warn, #b45309); padding-left: 10px; }
 .acct-table tr.acct-cap-cancelled td { color: var(--text-muted); }
 .acct-fb-parts { max-width: 720px; }
+/* The accounting engine is off for the client (Setup > Engine, docs/CASH_POSTING.md): a band on every Accounting screen. */
+.acct-engine-off { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 12px; padding: 10px 14px; border-left: 4px solid var(--warn, #b45309); background: rgba(251, 191, 36, 0.14); font-size: 13px; line-height: 1.45; }
+.acct-engine-off strong { color: var(--warn, #b45309); }
+.acct-engine-state { display: inline-block; padding: 2px 10px; border-radius: 10px; font-weight: 600; font-size: 13px; }
+.acct-engine-state.is-on { background: rgba(22, 163, 74, 0.14); color: rgb(21, 128, 61); }
+.acct-engine-state.is-off { background: rgba(251, 191, 36, 0.2); color: var(--warn, #b45309); }
 .acct-fb-parts select.text-input { min-width: 200px; }
 .acct-fb-proof { max-width: 720px; }
 .acct-fb-load, .acct-fb-file { display: grid; gap: 10px; }

@@ -5129,6 +5129,8 @@ type Query {
   accountingFacility(securityId: ID!, basis: String, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The caller's client's accounting setup: the chart of accounts, posting rules and policies (lot relief, amortization, trade recognition), with the tabs the Accounting page's Setup shows."""
   accountingSetup: JSON
+  """The client's accounting engine: on or off, from which day cash waits for the bank, its history and its accounting jobs, as known at knowledge (now when none)."""
+  accountingEngine(knowledge: String): JSON
   """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
   """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
@@ -5796,6 +5798,8 @@ type Mutation {
   deleteResponsibility(id: ID!): MutationResult!
   """Sets whether a book (or one position in it) is accounted for on a basis, and from which day. Needs accounting.manage."""
   setAccountingCoverage(bookId: ID!, basis: String!, mode: String!, startsOn: Date!, positionId: ID, note: String): AccountingResult!
+  """Turns the accounting engine on or off for the caller's client, with a reason. Off stops the client's watch and daily runs and refuses runs, postings, locks and closes; on queues a run of every book. cashWaitsForBankFrom: from that day a cash flow's cash waits in Cash awaiting bank until a cash rec pair is approved; leave it out to post cash on the cash flow. Needs accounting.manage."""
+  setAccountingEngine(on: Boolean!, note: String!, cashWaitsForBankFrom: Date): AccountingResult!
   """Queues a run of a book's ledger, every basis it keeps or one. Needs accounting.manage."""
   runAccounting(bookId: ID!, basis: String): AccountingResult!
   """Locks a book's basis through a day: its computed journals are posted and never change. Needs accounting.manage."""
