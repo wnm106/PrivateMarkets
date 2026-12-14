@@ -74,6 +74,7 @@ export const BASICS_GUIDE: PageGuide = {
         'Set As Of at the top of the page to the date the data should be true for.',
         'Leave Known blank to use everything known today, or set it to see only what had been recorded by then, before later corrections.',
         'The status pill changes from Live to Historical while either date is in the past. The reset button returns As Of to today.',
+        'A date you type in As Of or Known applies when you press Enter or click away, not while you type; Escape puts the last date back. A day chosen in the calendar applies at once.',
         'Every screen and every assistant answer use these dates until you change them.',
       ],
     },
