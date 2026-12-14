@@ -16,6 +16,9 @@ import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
 import type { AccountingSetupView, EngineView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import type { WorkflowsView } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { Holding, WorkflowPlan } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import type { JournalDeskView, journalDeskTabs } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
+import { supabaseBrowserClient } from '@/lib/supabase-browser';
+import { storageFileName } from '@/lib/support';
 
 export type AccountingTabs = ReturnType<typeof accountingTabs>;
 export type PositionTabs = ReturnType<typeof positionTabs>;
@@ -206,8 +209,8 @@ export const runAccounting = (bookId: string, basis: string | null) => change(RU
 /** One step of a month's close: SUBMIT, RETURN, CLOSE or REOPEN. */
 export const closeAccountingPeriod = (bookId: string, basis: string, periodEnd: string, action: 'SUBMIT' | 'RETURN' | 'CLOSE' | 'REOPEN', note: string | null) =>
   change(CLOSE_PERIOD, 'closeAccountingPeriod', { bookId, basis, periodEnd, action, note });
-const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID) {
-  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId) { ${RESULT} }
+const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID, $options: JSON) {
+  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId, options: $options) { ${RESULT} }
 }`;
 const MANUAL_DECIDE = `mutation($bookId: ID!, $key: String!, $approve: Boolean!, $note: String) {
   decideManualJournal(bookId: $bookId, key: $key, approve: $approve, note: $note) { ${RESULT} }
@@ -337,3 +340,69 @@ export async function loadWorkflowHoldings(filter: { bookId?: string | null; sec
   const result = await graphqlQuery<{ accountingWorkflowHoldings: Holding[] | null }>(WORKFLOW_HOLDINGS, { bookId: filter.bookId || null, securityId: filter.securityId || null, asOfDate }, 'network-only');
   return { holdings: result.data?.accountingWorkflowHoldings || [], error: problem(result.error) };
 }
+
+// Journals (docs/JOURNALS.md): every posting a person makes by hand, across the books.
+export type JournalTabs = ReturnType<typeof journalDeskTabs>;
+export type { JournalDeskView };
+const JOURNALS = `query AccountingJournals($asOfDate: Date, $knowledgeDate: DateTime) { accountingJournals(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+export async function loadAccountingJournals(dates: AccountingDates): Promise<{ view: JournalDeskView | null; tabs: JournalTabs | null; error: string }> {
+  const result = await graphqlQuery<{ accountingJournals: { view: JournalDeskView; tabs: JournalTabs } | null }>(JOURNALS, dates, 'network-only');
+  return { view: result.data?.accountingJournals?.view || null, tabs: result.data?.accountingJournals?.tabs || null, error: problem(result.error) };
+}
+export type JournalLineInput = { account: string; amount: number; memo?: string; position?: string; subledger?: boolean };
+export interface JournalOptions { basis?: string | null; reversesOn?: string | null; reversalOf?: string | null; draftId?: string | null; templateKey?: string | null; adjustment?: boolean; currency?: string | null }
+/** Books a journal from Accounting > Journals, with its options (basis, reversal day, the draft it came from). */
+export const postJournal = (bookId: string, date: string, description: string, lines: JournalLineInput[], options: JournalOptions) =>
+  change(MANUAL_POST, 'postManualJournal', { bookId, date, description, lines, positionId: null, options: Object.fromEntries(Object.entries(options).filter(([, value]) => value !== null && value !== undefined && value !== '')) });
+const POST_MANY = `mutation($bookId: ID!, $journals: JSON!, $file: JSON) { postManualJournals(bookId: $bookId, journals: $journals, file: $file) { ${RESULT} } }`;
+export const postJournals = (bookId: string, journals: unknown[], file: { name: string }) => change(POST_MANY, 'postManualJournals', { bookId, journals, file });
+const REVERSE = `mutation($bookId: ID!, $key: String!, $date: Date!, $reason: String!) { reverseManualJournal(bookId: $bookId, key: $key, date: $date, reason: $reason) { ${RESULT} } }`;
+export const reverseJournal = (bookId: string, key: string, date: string, reason: string) => change(REVERSE, 'reverseManualJournal', { bookId, key, date, reason });
+const SAVE_JOURNAL_DRAFT = `mutation($id: ID, $bookId: ID!, $date: Date, $description: String, $lines: JSON!, $options: JSON) { saveJournalDraft(id: $id, bookId: $bookId, date: $date, description: $description, lines: $lines, options: $options) { ${RESULT} } }`;
+export const saveJournalDraft = (input: { id: string | null; bookId: string; date: string | null; description: string; lines: unknown[]; options: Record<string, unknown> }) => change(SAVE_JOURNAL_DRAFT, 'saveJournalDraft', input);
+const DISCARD_JOURNAL_DRAFT = `mutation($id: ID!) { discardJournalDraft(id: $id) { ${RESULT} } }`;
+export const discardJournalDraft = (id: string) => change(DISCARD_JOURNAL_DRAFT, 'discardJournalDraft', { id });
+const SAVE_TEMPLATE = `mutation($clientId: ID!, $bookId: ID, $name: String!, $description: String, $lines: JSON!, $options: JSON) { saveJournalTemplate(clientId: $clientId, bookId: $bookId, name: $name, description: $description, lines: $lines, options: $options) { ${RESULT} } }`;
+export const saveJournalTemplate = (input: { clientId: string; bookId: string | null; name: string; description: string; lines: unknown[]; options: Record<string, unknown> }) => change(SAVE_TEMPLATE, 'saveJournalTemplate', input);
+const RETIRE_TEMPLATE = `mutation($id: ID!) { retireJournalTemplate(id: $id) { ${RESULT} } }`;
+export const retireJournalTemplate = (id: string) => change(RETIRE_TEMPLATE, 'retireJournalTemplate', { id });
+const ADD_DOCUMENT = `mutation($bookId: ID!, $key: String, $draftId: ID, $storagePath: String!, $fileName: String!, $contentType: String, $sizeBytes: Float) {
+  addJournalDocument(bookId: $bookId, key: $key, draftId: $draftId, storagePath: $storagePath, fileName: $fileName, contentType: $contentType, sizeBytes: $sizeBytes) { ${RESULT} }
+}`;
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+/** Uploads supporting documents to the book's folder and records each against a journal or a draft. Returns the names that failed, with why. */
+export async function attachJournalDocuments(target: { clientId: string; bookId: string; key?: string | null; draftId?: string | null }, files: File[]): Promise<string[]> {
+  const failed: string[] = [];
+  const storage = supabaseBrowserClient().storage.from('accounting-support');
+  for (const file of files) {
+    if (file.size > MAX_DOCUMENT_BYTES) { failed.push(`${file.name} (larger than 20 MB)`); continue; }
+    const path = `${target.clientId}/${target.bookId}/${crypto.randomUUID().slice(0, 8)}-${storageFileName(file.name)}`;
+    const uploaded = await storage.upload(path, file, { contentType: file.type || undefined, upsert: false });
+    if (uploaded.error) { failed.push(`${file.name} (${uploaded.error.message})`); continue; }
+    const recorded = await change(ADD_DOCUMENT, 'addJournalDocument', {
+      bookId: target.bookId, key: target.key || null, draftId: target.draftId || null, storagePath: path, fileName: file.name, contentType: file.type || null, sizeBytes: file.size,
+    });
+    if (recorded.error) failed.push(`${file.name} (${recorded.error})`);
+  }
+  return failed;
+}
+/** A link to open a journal's document, good for a minute. */
+export async function journalDocumentLink(storagePath: string): Promise<string | null> {
+  const { data } = await supabaseBrowserClient().storage.from('accounting-support').createSignedUrl(storagePath, 60);
+  return data?.signedUrl || null;
+}
+const APPROVAL_OVER = `mutation($clientId: ID!, $amount: Float) { setJournalApprovalOver(clientId: $clientId, amount: $amount) { ${RESULT} } }`;
+export const setJournalApprovalOver = (clientId: string, amount: number | null) => change(APPROVAL_OVER, 'setJournalApprovalOver', { clientId, amount });
+const SET_SCHEDULE = `mutation($bookId: ID!, $name: String!, $kind: String!, $debitAccount: String!, $creditAccount: String!, $amount: Float!, $frequency: String!, $startsOn: Date!, $endsOn: Date, $options: JSON) {
+  setJournalSchedule(bookId: $bookId, name: $name, kind: $kind, debitAccount: $debitAccount, creditAccount: $creditAccount, amount: $amount, frequency: $frequency, startsOn: $startsOn, endsOn: $endsOn, options: $options) { ${RESULT} }
+}`;
+export const setJournalSchedule = (input: { bookId: string; name: string; kind: 'FIXED' | 'AMORTIZE'; debitAccount: string; creditAccount: string; amount: number; frequency: 'MONTHLY' | 'QUARTERLY'; startsOn: string; endsOn: string | null; options: Record<string, unknown> }) =>
+  change(SET_SCHEDULE, 'setJournalSchedule', input);
+const DECIDE_SCHEDULE = `mutation($id: ID!, $approve: Boolean!, $note: String) { decideJournalSchedule(id: $id, approve: $approve, note: $note) { ${RESULT} } }`;
+export const decideJournalSchedule = (id: string, approve: boolean, note: string | null) => change(DECIDE_SCHEDULE, 'decideJournalSchedule', { id, approve, note });
+const END_SCHEDULE = `mutation($id: ID!, $endsOn: Date!, $reason: String!) { endJournalSchedule(id: $id, endsOn: $endsOn, reason: $reason) { ${RESULT} } }`;
+export const endJournalSchedule = (id: string, endsOn: string, reason: string) => change(END_SCHEDULE, 'endJournalSchedule', { id, endsOn, reason });
+const BOOK_DUE = `mutation($bookId: ID, $through: Date) { bookDueSchedules(bookId: $bookId, through: $through) { ${RESULT} } }`;
+export const bookDueSchedules = (bookId: string | null, through: string | null) => change(BOOK_DUE, 'bookDueSchedules', { bookId, through });
+const DECIDE_PENDING = `mutation($id: ID!, $action: String!, $note: String) { decidePendingPosting(id: $id, action: $action, note: $note) { ${RESULT} } }`;
+export const decidePendingPosting = (id: string, action: 'APPROVE' | 'REJECT' | 'WITHDRAW', note: string | null) => change(DECIDE_PENDING, 'decidePendingPosting', { id, action, note });

@@ -296,7 +296,7 @@ export const JOURNAL_TAB_INFO: Record<JournalItem, { label: string; purpose: str
 export function journalDeskTabs(view: JournalDeskView | null | undefined) {
   const desk = journalDesk(view);
   const strip = (row: JournalRow) => ({ ...row, documents: row.documents.map((doc) => doc.fileName), actions: undefined, own: undefined });
-  const tab = (key: JournalItem, data: unknown) => ({ ...JOURNAL_TAB_INFO[key], data: desk ? data : null });
+  const tab = (key: JournalItem, data: Record<string, unknown> | null): { label: string; purpose: string; howToRead?: string; data: Record<string, unknown> | null } => ({ ...JOURNAL_TAB_INFO[key], data: desk ? data : null });
   if (!desk) return Object.fromEntries(JOURNAL_ITEMS.map((key) => [key, tab(key, null)])) as Record<JournalItem, ReturnType<typeof tab>>;
   const inbox = desk.inbox;
   return {

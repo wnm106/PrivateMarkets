@@ -16,6 +16,8 @@ import {
   loadAccountingEngine,
   loadBookNavStatement,
   loadAccountingWorkflows,
+  loadAccountingJournals,
+  type JournalDeskView,
   loadFunds,
   previewAccountingWorkflow,
   knownNote,
@@ -34,6 +36,8 @@ import {
 } from '@/lib/accounting';
 import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
 import { RollBackTransaction, WorkflowsPanel, type PlannedWorkflow } from './WorkflowViews';
+import { JournalsPanel } from './JournalViews';
+import { JOURNAL_ITEM_LABELS, journalDeskTabs, journalItemOf, type JournalItem } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
 import {
   stepOf,
   WORKFLOW_ITEM_LABELS,
@@ -169,7 +173,15 @@ export function AccountingWorkspace() {
   const [lotId, setLotId] = useState<string | null>(searchParams.get('lot'));
   const [lotTab, setLotTabState] = useState<LotTabKey>(askedTab && (LOT_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as LotTabKey) : 'activity');
   const [account, setAccount] = useState<string | null>(searchParams.get('account'));
-  const [workflow, setWorkflow] = useState<WorkflowItem | null>(workflowOfSlug(searchParams.get('workflow')));
+  const [workflow, setWorkflowState] = useState<WorkflowItem | null>(workflowOfSlug(searchParams.get('workflow')));
+  // Journals is one item in the tree (?journals=<tab>): every posting a person makes by hand, across the books.
+  const [journals, setJournals] = useState<JournalItem | null>(journalItemOf(searchParams.get('journals')));
+  const [journalView, setJournalView] = useState<JournalDeskView | null>(null);
+  // Choosing any other item leaves Journals: every chooser sets the workflow, so that closes Journals too.
+  const setWorkflow = (next: WorkflowItem | null) => {
+    setWorkflowState(next);
+    setJournals(null);
+  };
   // The step of the workflow open: ?step=, or an old ?tab= of New or Preview.
   const [workflowStep, setWorkflowStepState] = useState<WorkflowStep>(stepOf(searchParams.get('step')) || stepOf(askedTab) || 'setup');
   const [rollContract, setRollContract] = useState<string | null>(searchParams.get('contract'));
@@ -188,6 +200,8 @@ export function AccountingWorkspace() {
       if (value) params.set(key, value);
       else params.delete(key);
     }
+    // Any other item closes Journals.
+    if ('workflow' in next && !('journals' in next)) params.delete('journals');
     // Leaving Workflows drops its step and the contract an Inbox link picked.
     if ('workflow' in next && !next.workflow) {
       params.delete('step');
@@ -310,9 +324,22 @@ export function AccountingWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(workflow), dates, rollWindow]);
 
+  const loadJournals = useCallback(async () => {
+    if (!journals) return;
+    const result = await loadAccountingJournals(dates);
+    setJournalView(result.view);
+    setDetailError(result.error);
+  }, [journals, dates]);
+  useEffect(() => {
+    setJournalView(null);
+    void loadJournals();
+    // The tab changes nothing the desk reads; only opening Journals does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(journals), dates]);
+
   const refresh = useCallback(async () => {
-    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows(), loadEngine()]);
-  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows, loadEngine]);
+    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows(), loadEngine(), loadJournals()]);
+  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows, loadEngine, loadJournals]);
 
   const choose = (id: string | null, open?: AccountingTabKey) => {
     setBookId(id);
@@ -387,6 +414,17 @@ export function AccountingWorkspace() {
     setAccount(null);
     setWorkflow(null);
     writeUrl({ workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
+  };
+  const chooseJournals = (item: JournalItem) => {
+    setWorkflowState(null);
+    setJournals(item);
+    setBookId(null);
+    setPositionId(null);
+    setFacilityId(null);
+    setSetupOpen(false);
+    setLotId(null);
+    setAccount(null);
+    writeUrl({ workflow: null, journals: item, book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, part: null });
   };
   // Workflows is one item in the tree; its tabs are Inbox, each workflow and History (?workflow=), and a
   // workflow's step is ?step=.
@@ -574,6 +612,8 @@ export function AccountingWorkspace() {
     label: 'Accounting',
     summary: loading
       ? 'Accounting'
+      : journals
+        ? `Accounting journals: ${JOURNAL_ITEM_LABELS[journals]}, read on ${to}`
       : workflow
         ? `Accounting workflows: ${WORKFLOW_ITEM_LABELS[workflow]}, read on ${to}`
       : setupOpen
@@ -586,7 +626,9 @@ export function AccountingWorkspace() {
         ? `Accounting for ${summary.bookName} on the ${chosenBasis} basis, ${from} to ${to}`
         : `${byBook.size} ${byBook.size === 1 ? 'book' : 'books'} set up in Accounting`,
     snapshot: loading ? undefined : {
-      chosen: workflow
+      chosen: journals
+        ? { journals: true, tab: JOURNAL_ITEM_LABELS[journals], asOfDate: to, knowledgeDate }
+        : workflow
         ? { workflows: true, tab: WORKFLOW_ITEM_LABELS[workflow], step: workflowStep, asOfDate: to, checked: planned?.plan.title || null }
         : setupOpen
         ? { setup: true, tab: setupTab }
@@ -598,8 +640,10 @@ export function AccountingWorkspace() {
   });
   // Every Workflows tab is published, open or not, from the one view.
   const workflowShown = useMemo(() => (workflow ? workflowTabs(workflowsView, planned?.plan || null) : null), [workflow, workflowsView, planned]);
+  const journalShown = useMemo(() => (journals ? journalDeskTabs(journalView) : null), [journals, journalView]);
   usePublishTabs(
-    workflow && workflowShown ? workflowShown
+    journals && journalShown ? journalShown
+    : workflow && workflowShown ? workflowShown
     : setupOpen ? (setupView?.tabs || setupTabs(null))
       : facilityId ? (facilityShown || facilityTabs(null))
         : lotId && positionId && bookId ? lotView
@@ -612,7 +656,15 @@ export function AccountingWorkspace() {
       <div className="crumbs">
         <Link href="/" className="crumb-link">Home</Link>
         <span className="sep">›</span>
-        {workflow ? (
+        {journals ? (
+          <>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
+            <span className="sep">›</span>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => chooseJournals('inbox')}>Journals</button>
+            <span className="sep">›</span>
+            <span className="crumb-current">{JOURNAL_ITEM_LABELS[journals]}</span>
+          </>
+        ) : workflow ? (
           <>
             <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
             <span className="sep">›</span>
@@ -673,10 +725,10 @@ export function AccountingWorkspace() {
 
       <div className="resp-split acct-split">
         <div className="resp-pane">
-          <ul className="resp-tree" role="tree" aria-label="Funds, facilities, workflows and setup">
-            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow}>
-              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow ? ' is-selected' : ''}`}>
-                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow ? 'true' : undefined} onClick={() => choose(null)}>
+          <ul className="resp-tree" role="tree" aria-label="Funds, facilities, journals, workflows and setup">
+            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow && !journals}>
+              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow && !journals ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow && !journals ? 'true' : undefined} onClick={() => choose(null)}>
                   <span className="resp-node-name">All funds</span>
                   <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
                 </button>
@@ -696,6 +748,14 @@ export function AccountingWorkspace() {
                   <span className="resp-node-name">Workflows</span>
                   <span className="resp-scope">Book, check and roll back</span>
                   {workflowsView && workflowsView.inbox.attention.length > 0 && <span className="resp-tag">{workflowsView.inbox.attention.length} to look at</span>}
+                </button>
+              </div>
+            </li>
+            <li role="treeitem" aria-selected={Boolean(journals)}>
+              <div className={`resp-node${journals ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={journals ? 'true' : undefined} onClick={() => chooseJournals('inbox')}>
+                  <span className="resp-node-name">Journals</span>
+                  <span className="resp-scope">Post to the ledger by hand</span>
                 </button>
               </div>
             </li>
@@ -788,7 +848,17 @@ export function AccountingWorkspace() {
         </div>
 
         <div ref={detailPane} className="resp-pane resp-detail" aria-live="polite">
-          {workflow ? (
+          {journals ? (
+            <>
+              {detailError ? (
+                <div role="alert" className="resp-note resp-error">{detailError}</div>
+              ) : !journalView ? (
+                <div className="resp-note">Loading…</div>
+              ) : (
+                <JournalsPanel item={journals} view={journalView} onItem={chooseJournals} onChanged={refresh} />
+              )}
+            </>
+          ) : workflow ? (
             <>
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>

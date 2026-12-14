@@ -11,6 +11,7 @@ import type { RecBind } from '@tapestrai/graphql/src/lib/fund-rec';
 import { Bound, Derived, type DerivationRow } from '@/components/detail/DerivedValue';
 import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
+import { waitsForApproval } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { GL_BATCH_ACTION_LABELS, GL_GRAIN_LABELS, glBatchCsv, glBatchFileName, parseExternalChartCsv } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
@@ -1337,6 +1338,13 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundB
     setBusy(true);
     const result = await loadAdminEntries(view.bookId, { name: file.name }, file.entries, false);
     setBusy(false);
+    // Maker-checker kept the load for a second person: nothing is written until it is approved.
+    const waits = waitsForApproval(result.data);
+    if (waits) {
+      setFile(null);
+      setCheck(null);
+      return setLoadMessage(`${file.name}: ${waits}`);
+    }
     if (result.error || !result.data?.loaded) {
       setCheck(result.data);
       return setLoadMessage(result.error || 'The file was not loaded. See what stops it below.');
@@ -1598,16 +1606,19 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     if (!activity || !activity.events.length || activity.problems.length) return setMessage('Choose a file that reads with no problem first.');
     setBusy(true);
     let recorded = 0;
+    let waiting = 0;
     let refused = '';
     for (const item of activity.events) {
       const result = await postCapitalEvent(view.bookId, { kind: item.kind, date: item.date, lines: item.lines.map((line) => ({ interest: line.interest, amount: line.amount })), detail: item.detail, key: item.key });
       if (result.error) { refused = `${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date} was refused: ${result.error}`; break; }
       recorded += 1;
+      if (waitsForApproval(result.data)) waiting += 1;
     }
     setBusy(false);
     setMessage(refused
       ? `${recorded} of ${activity.events.length} events are recorded. ${refused} Nothing after it was recorded.`
-      : `${activity.name}: ${recorded} ${recorded === 1 ? 'event is' : 'events are'} recorded.${story!.keptBy === 'OURS' ? ' The next run posts them to the ledger.' : ''}`);
+      : waiting ? `${activity.name}: ${waiting} of ${recorded} events wait for a second person to approve them in Accounting > Journals > Inbox; nothing of those is booked until then.`
+        : `${activity.name}: ${recorded} ${recorded === 1 ? 'event is' : 'events are'} recorded.${story!.keptBy === 'OURS' ? ' The next run posts them to the ledger.' : ''}`);
     if (!refused) setActivity(null);
     if (recorded) await onChanged();
   }
@@ -1617,7 +1628,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     if (form === 'FILE') return recordActivity();
     const amount = Number((f.amount || '').replace(/,/g, ''));
     const date = f.date || today();
-    let result: { error?: string | null };
+    let result: { error?: string | null; data?: unknown };
     let done = '';
     if (form === 'CLOSE') {
       if (!closing) return setMessage('Add at least one owner to the close.');
@@ -1675,7 +1686,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
       done = `${CAPITAL_FORMS[form]} is recorded.`;
     }
     setBusy(false);
-    setMessage(result.error || `${done} ${story!.keptBy === 'OURS' && !['CLASS', 'OWNER', 'COMMITMENT', 'TRANSFER'].includes(form) ? 'The next run posts it to the ledger.' : ''}`.trim());
+    setMessage(result.error || waitsForApproval(result.data) || `${done} ${story!.keptBy === 'OURS' && !['CLASS', 'OWNER', 'COMMITMENT', 'TRANSFER'].includes(form) ? 'The next run posts it to the ledger.' : ''}`.trim());
     if (!result.error) {
       setF({});
       await onChanged();
@@ -1688,7 +1699,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     setBusy(true);
     const result = await cancelCapitalEvent(view.bookId, key, reason);
     setBusy(false);
-    setEventMessage(result.error || `${label} is cancelled. Every version is kept.`);
+    setEventMessage(result.error || waitsForApproval(result.data) || `${label} is cancelled. Every version is kept.`);
     if (!result.error) await onChanged();
   }
 
@@ -1985,7 +1996,7 @@ function FeesCarry({ story, view, name, onChanged }: { story: Data<'fund'>['fees
     setBusy(true);
     const result = await postFundAccrual(view.bookId, kind, view.basis, story!.period.from, story!.period.to);
     setBusy(false);
-    setMessage(result.error || `${kind === 'CARRY' ? 'The carry accrual' : 'The management fee'} for ${period} is booked. The next run posts it.`);
+    setMessage(result.error || waitsForApproval(result.data) || `${kind === 'CARRY' ? 'The carry accrual' : 'The management fee'} for ${period} is booked. The next run posts it.`);
     if (!result.error) await onChanged();
   }
 
@@ -2423,7 +2434,7 @@ function Structure({ story, diagram, view, name, onChanged }: { story: Data<'fun
     setPickupMessage('');
     const result = await postEntityPickup(view.bookId, investeeId, view.basis, story!.period.from, story!.period.to, null);
     setBusy(false);
-    setPickupMessage(result.error || `The pickup from ${label} is booked for ${story!.period.to}. The next run posts it.`);
+    setPickupMessage(result.error || waitsForApproval(result.data) || `The pickup from ${label} is booked for ${story!.period.to}. The next run posts it.`);
     if (!result.error) await onChanged();
   }
 
@@ -2537,9 +2548,11 @@ function CloseOrder({ story, view, from, name, onChanged }: { story: Data<'fund'
     setBusy(true);
     const result = await postReadyPickups(view.bookId, view.basis, from!, story!.to);
     setBusy(false);
-    const done = result.data as { booked?: Array<{ holder: string; investee: string }>; refused?: Array<{ holder: string; investee: string; message: string }> } | null;
+    const done = result.data as { booked?: Array<{ holder: string; investee: string; waits?: boolean }>; refused?: Array<{ holder: string; investee: string; message: string }> } | null;
+    const waiting = (done?.booked || []).filter((row) => row.waits).length;
     setMessage(result.error || [
-      `Booked ${done?.booked?.length || 0} (${(done?.booked || []).map((row) => `${row.holder} from ${row.investee}`).join('; ')}). Run each holder's books to post them.`,
+      `Booked ${done?.booked?.length || 0} (${(done?.booked || []).map((row) => `${row.holder} from ${row.investee}${row.waits ? ', waiting for approval' : ''}`).join('; ')}). Run each holder's books to post them.`,
+      ...(waiting ? [`${waiting} wait for a second person to approve them in Accounting > Journals > Inbox.`] : []),
       ...(done?.refused || []).map((row) => `Not booked, ${row.holder} from ${row.investee}: ${row.message}`),
     ].join(' '));
     if (!result.error) await onChanged();

@@ -338,11 +338,11 @@ export const accountingResolvers = {
       const names = new Map((await loadEntityStates(context.supabase, read.entities.filter((row) => row.canSee !== false).map((row) => row.id))).map((row) => [row.id, row.entity_name || row.entity_code]));
       const story = closeOrderStory({ ...read, entities: read.entities.map((row) => ({ ...row, name: names.get(row.id) })) });
       if (!story || !story.readyPickups.length) return { ok: false, data: null, errors: [{ field: null, message: 'No pickup is ready: each waits for the entity held to be locked through the end day, or is already booked.', code: '22023' }] };
-      const booked: Array<{ holder: string; investee: string }> = [];
+      const booked: Array<{ holder: string; investee: string; waits?: boolean }> = [];
       const refused: Array<{ holder: string; investee: string; message: string }> = [];
       for (const item of story.readyPickups) {
         const result = await bookPickup(context, item.holderId, item.investeeId, args.basis, args.from, args.to, null);
-        if (result.ok) booked.push({ holder: item.holder, investee: item.investee });
+        if (result.ok) booked.push({ holder: item.holder, investee: item.investee, ...((result.data as { status?: string } | null)?.status === 'PROPOSED' ? { waits: true } : {}) });
         else refused.push({ holder: item.holder, investee: item.investee, message: result.errors[0]?.message || 'It was refused.' });
       }
       if (!booked.length) return { ok: false, data: null, errors: [{ field: null, message: `${refused[0].holder} from ${refused[0].investee}: ${refused[0].message}`, code: '22023' }] };
