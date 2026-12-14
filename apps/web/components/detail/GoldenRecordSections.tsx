@@ -336,7 +336,9 @@ export function GoldenRecordSections({
 
   return (
     <div>
-      <div style={{ display: 'flex', gap: '4px', borderBottom: '2px solid var(--line)', marginBottom: '16px' }}>
+      {/* Pinned with the page's menu (.da-stick), so jumps and scrolling stay under it. */}
+      <div className="da-stick">
+      <div className="rec-tabs">
         <SectionTab
           label={`Attributes (${displayEntries.length})`}
           active={tab === 'attributes'}
@@ -389,6 +391,7 @@ export function GoldenRecordSections({
           active={tab === 'activity'}
           onClick={() => setTab('activity')}
         />
+      </div>
       </div>
 
       {canManageAccess && warmed.has('access') && (
@@ -642,7 +645,9 @@ function AttributeSections({
     const update = () => {
       if (performance.now() < jumpLock.current) return;
       const edge = scroller instanceof HTMLElement ? scroller.getBoundingClientRect().top : 0;
-      const line = edge + 24;
+      // The pinned menu covers the top of the scroller; read sections from just below it.
+      const pinned = scroller instanceof HTMLElement ? parseFloat(getComputedStyle(scroller).getPropertyValue('--da-stick-h')) || 0 : 0;
+      const line = edge + pinned + 24;
       let current = nodes[0];
       for (const node of nodes) {
         if (node.getBoundingClientRect().top <= line) current = node;
