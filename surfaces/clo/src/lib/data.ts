@@ -59,6 +59,8 @@ export interface Waterfall {
 export interface Vehicle {
   id: string; code: string; name: string; currency: string | null;
   transactionId: string | null; transactionName: string | null;
+  /** The CLO's model portfolio record (a warehouse model), or null when it has none: the Model tab shows only then. */
+  modelId: string | null;
   phase: string | null; manager: string | null; trustee: string | null;
   reinvestmentEnd: string | null; nonCallEnd: string | null; maturity: string | null; nextPayment: string | null;
   yearsToReinvestmentEnd: number | null; benchmarkPct: number | null; periodsPerYear: number;

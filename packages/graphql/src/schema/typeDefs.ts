@@ -5725,6 +5725,10 @@ type Mutation {
   submitRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Moves a CLO fund to a point on its Moody's test matrix from effectiveDate: writes the point and the limits it gives (maximum WARF, minimum spread, minimum diversity) on the CLO transaction, and moves the fund's WARF, WAS and diversity targets from that date (the old ones end the day before). Returns the cell's WARF, the targets moved and any matrix rule the fund is not enrolled in. A reason is required."""
   cloChooseMatrixPoint(fundId: ID!, diversity: Float!, spreadBps: Float!, effectiveDate: Date!, reason: String!): JSON!
+  """Reshapes a CLO's model portfolio from a date, with a reason: each change resizes, reprices, sets the max price, drops or restores a target (targetId), or adds a security as a new target (securityId, name, par). reasonCode is one of the CLO_TARGET_CHANGE_REASON list (INITIAL, FILLED, PRICE_MOVED, SUBSTITUTION, RATING_CHANGE, RISK_VIEW, REBALANCE, OTHER). Written as new values: the model as it stood stays readable at an earlier Knowledge date."""
+  cloReshapeModel(fundId: ID!, changes: JSON!, effectiveDate: Date!, reason: String!, reasonCode: String): JSON!
+  """Labels a CLO's model portfolio as known now (a baseline), so the Model tab can later compare against the targets as they stand today."""
+  cloSaveModelBaseline(fundId: ID!, label: String!, asOfDate: Date!): JSON!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""

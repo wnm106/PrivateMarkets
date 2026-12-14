@@ -4,15 +4,18 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest } from '@tapestrai/surface-sd
 export const manifest: SurfaceManifest = {
   code: 'clo',
   title: 'CLO Manager',
-  description: 'Every CLO vehicle: indenture terms and tests with drill-down, collateral with the ratings the tests use, the headline quality and coverage measures, its Moody\'s matrix point, how they have drifted, the liabilities and payment-date waterfall, and the offered loans that would improve each CLO.',
+  description: 'Every CLO vehicle: while it warehouses, its model portfolio against its fills (Model, Blended and Filled, each scored on every test) with reshaping; its indenture terms and tests with drill-down, collateral with the ratings the tests use, the headline quality and coverage measures, its Moody\'s matrix point, how they have drifted, the liabilities and payment-date waterfall, and the offered loans that would improve each CLO.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '2.0.0',
+  version: '2.1.0',
   // Opened from a CLO fund's page, which the fund surface rules hand to this surface.
   listed: false,
   domains: ['FUND', 'CLO_TRANSACTION', 'CLO_NOTE_CLASS', 'CLO_ACCOUNT', 'POSITION', 'SECURITY', 'ISSUER'],
   guide: {
     summary: "Every CLO vehicle in one place: whether it passes its indenture tests and by how much, its collateral and quality measures, how they have drifted, its liabilities and payment-date waterfall, and offered loans that would improve it.",
     tasks: [
+      { title: "Compare a warehousing CLO's model with its fills", steps: ["Open the Model tab. A CLO in its warehouse or ramp-up period opens on it.", "Summary shows how far the fills have built the model, cost and price drift, and each KPI on the Model, Blended and Filled portfolios.", "Open Tests for every indenture test on each portfolio; Slipping marks a test that passes in the Model but not in Blended.", "Open Distribution and choose Split by to see where Blended is heavier or lighter than the Model."] },
+      { title: "Reshape the model", steps: ["Open the Model tab, then Targets.", "Choose a target row. In the Reshape panel change Target par, Target price, Max price or Status (Dropped takes it out of the model).", "Choose Why, set From and type a Reason, then choose Apply change. A row marked Not in model has Add to model instead."] },
+      { title: "Save or compare with a baseline", steps: ["Open the Model tab, Summary.", "Under Baselines type a name and choose Save baseline to keep the model as it stands now.", "Choose a baseline in Targets as at to read the targets as they were then, against today's fills and prices."] },
       { title: "Check a CLO's tests", steps: ["Choose the CLO.", "Open its tests. Each shows its value, the limit, the cushion left and whether it is Passing, a Warning or In breach.", "Choose a test to see what it is made of; right-click any figure for its sources."] },
       { title: "Find a loan in the collateral", steps: ["Open the holdings and type in Loan, obligor or group."] },
       { title: "See what an offered loan would do", steps: ["Open the offered loans. Each shows the tests Before and After buying it, and its gain as a share of the cushion."] },
@@ -20,6 +23,10 @@ export const manifest: SurfaceManifest = {
       { title: "See which rating a test uses for a loan", steps: ["Open the Collateral tab. The Used column shows the Moody's and S&P ratings the tests use, in bold where they differ from the facility rating.", "Right-click a rating used to see where it came from: the facility rating, else the corporate family or the other agency notched down, then a notch for a negative watch."] },
     ],
     terms: [
+      { term: "Model", meaning: "The CLO's planned portfolio while it warehouses: each target security with a target par and price, scored on its own." },
+      { term: "Blended", meaning: "What is filled plus the rest of each target bought at today's price: where the CLO lands if the plan is finished now." },
+      { term: "Filled", meaning: "What has been bought: the CLO fund's positions and its warehouse fund's." },
+      { term: "Slipping", meaning: "A test that passes in the Model but not in Blended." },
       { term: "Cushion", meaning: "How far a test is from failing." },
       { term: "WARF", meaning: "Weighted average rating factor: the collateral's average credit quality. Higher is riskier." },
       { term: "Diversity", meaning: "How many independent obligors the collateral behaves like." },

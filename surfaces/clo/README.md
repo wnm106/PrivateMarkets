@@ -89,6 +89,22 @@ Left out or changed in phase 1:
 - **A Known date before the rules were seeded reads "not scored"**: rule versions carry the moment they were written, as for the other CLO funds.
 - **Concentration denominators** are each set's own par. A rule-metadata flag to use the target par instead can come later.
 
+## Model portfolio, phases 2 and 3: Model tab and reshaping (2026-12-14)
+
+- **Model tab** (first tab, and the default for a CLO in Warehouse or Ramp-up that has a model; shown only when the CLO has one). Four views, kept in the URL as `mview`:
+  - *Summary*: Build (model par, filled toward the model, cost drift on fills, tests slipping), KPIs across Model, Blended and Filled, and Baselines.
+  - *Targets*: every target and unplanned fill, with a side panel to reshape the chosen row.
+  - *Distribution*: the three portfolios' headline figures and each bucket's share (industry, rating, maturity, price, spread), Blended less Model in points.
+  - *Tests*: every enrolled test on each portfolio, filtered to failing or slipping by default.
+- **Reshaping** (`supabase/migrations/20270370100000_clo_model_reshape.sql`): `clo_reshape_model` resizes, reprices, drops or adds targets from an effective date, with a reason code and a reason (required). A new target for a security that already has an active one is refused. `clo_save_model_baseline` labels the model as known now. Both write through `golden_master.write_value` as Manual values, so the model as it stood stays readable at an earlier Known. No approval step (decision of 2026-12-14). After the CLO's effective date the model is history and the panel is read-only.
+- **Published to the assistant**: the Model tab's data (build, portfolios, KPIs, slipping and failing tests, targets, distribution) goes through `buildTabs`, and `read_surface` loads the model when the CLO has one.
+
+Left out or changed in phases 2 and 3:
+
+- **No ribbon switch that re-scopes the other tabs to Model or Blended.** The Model tab shows the three portfolios side by side instead; the other tabs stay on the book.
+- **One change per apply** from the page; the function takes a list, so a bulk reshape can come later.
+- **The sample's targets are sized near 2.6% of model par**, so the Single Obligor Cap (2.5%) fails in Model and Blended for most names. That is the sample data, not the engine.
+
 ## Acceptance (2026-11-27, hosted, signed in, after the per-fund change)
 
 Opened as Granite Peak CLO 2023-1's page (`/funds/<id>/overview`, handed off by the fund surface). `acceptance.js` passed on all six tabs at 1440x900 and 1920x1080: every figure answers right-click, nothing is cut off, no text is below 12px, tall tables keep their header, each class is defined once, and the page never scrolls sideways.
