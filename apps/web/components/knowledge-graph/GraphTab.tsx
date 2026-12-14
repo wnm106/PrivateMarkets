@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   linkLiveAt,
+  linkShape,
+  linkShapes,
+  linkShapeSentence,
   longDate,
   pointLabel,
   previousPoint,
@@ -74,6 +77,19 @@ const PRESETS: Array<{ key: 'iso' | 'top' | 'front' | 'side'; label: string }> =
 
 interface Hover extends GraphPick { x: number; y: number }
 
+/** A small picture of a line end, as the graph draws it, for the legend. */
+function LineEnd({ kind }: { kind: 'arrow' | 'fork' | 'both' }) {
+  return (
+    <svg className="kg-end" width="34" height="14" viewBox="0 0 34 14" aria-hidden="true">
+      <line x1={kind === 'both' ? 7 : 2} y1="7" x2={kind === 'fork' ? 22 : 27} y2="7" stroke="currentColor" strokeWidth="1.4" />
+      {kind === 'fork' && <path d="M20 7 L32 1 M20 7 L32 7 M20 7 L32 13" stroke="currentColor" strokeWidth="1.4" fill="none" />}
+      {kind !== 'fork' && <path d="M26 3 L33 7 L26 11 Z" fill="currentColor" />}
+      {kind === 'both' && <path d="M8 3 L1 7 L8 11 Z" fill="currentColor" />}
+      {kind === 'both' && <><circle cx="13" cy="7" r="1.8" fill="currentColor" /><circle cx="21" cy="7" r="1.8" fill="currentColor" /></>}
+    </svg>
+  );
+}
+
 function Count({ name, value, how }: { name: string; value: number | string; how: () => Derivation }) {
   return <Derived name={name} how={how}>{typeof value === 'number' ? value.toLocaleString('en-US') : value}</Derived>;
 }
@@ -113,6 +129,14 @@ export function GraphTab({
   const domainName = (code: string) => graph.domains.find((domain) => domain.code === code)?.name ?? code;
   const sourceName = (code: string) => graph.sources.find((source) => source.code === code)?.name ?? code;
   const linkName = (code: string) => graph.linkTypes.find((type) => type.code === code)?.name ?? code;
+  const shapes = useMemo(() => linkShapes(graph.linkTypes), [graph.linkTypes]);
+  /** How a line's ends read: split on the many side, arrows both ways when declared both ways. */
+  const endsText = (edge: { code: string; parentId: string; childId: string }) => {
+    const shape = linkShape(shapes, edge.code);
+    const parent = types ? nodeById.get(edge.parentId)?.name ?? edge.parentId : domainName(nodeById.get(edge.parentId)?.domainCode ?? '');
+    const child = types ? nodeById.get(edge.childId)?.name ?? edge.childId : domainName(nodeById.get(edge.childId)?.domainCode ?? '');
+    return linkShapeSentence(shape, parent, child, shape.inverse ? linkName(shape.inverse) : undefined);
+  };
 
   const options: EngineOptions = {
     mode: view.mode, at, previous, points, diff: view.diff, colorBy: view.colorBy, sizeBy: view.sizeBy,
@@ -360,6 +384,11 @@ export function GraphTab({
                 <li key={entry.key || entry.label}><span className="kg-swatch" style={{ background: entry.color }} />{entry.label}</li>
               ))}
             </ul>
+            <ul className="kg-legend kg-ends" aria-label="Line ends">
+              <li><LineEnd kind="arrow" />Arrow: the way it runs, into the one side</li>
+              <li><LineEnd kind="fork" />Split end: the many side</li>
+              <li><LineEnd kind="both" />Arrows at both ends, dots both ways: declared both ways</li>
+            </ul>
             <p className="kg-hint">Shape follows the {types ? 'entity type group' : 'record group'}: {SHAPE_NAMES.slice(0, Math.min(SHAPE_NAMES.length, new Set(graph.domains.map((domain) => domain.groupName)).size)).join(', ').toLowerCase()}.</p>
           </section>
         </aside>
@@ -474,7 +503,7 @@ export function GraphTab({
               ) : hoverEdge ? (
                 <>
                   <b>{linkName(hoverEdge.code)}</b>
-                  <span>{nodeById.get(hoverEdge.parentId)?.name} &rarr; {nodeById.get(hoverEdge.childId)?.name}</span>
+                  <span>{nodeById.get(hoverEdge.parentId)?.name} {linkShape(shapes, hoverEdge.code).twoWay ? <>&harr;</> : <>&rarr;</>} {nodeById.get(hoverEdge.childId)?.name}</span>
                   <span>{types ? `${(hoverEdge.counts?.[stop] ?? 0).toLocaleString('en-US')} links on this date · first began ${longDate(hoverEdge.validFrom)}` : `Valid ${longDate(hoverEdge.validFrom)} to ${longDate(hoverEdge.validTo)}`}</span>
                 </>
               ) : null}
@@ -569,6 +598,7 @@ export function GraphTab({
                 <dt>Valid from</dt><dd>{longDate(selectedEdge.validFrom)}</dd>
                 <dt>Valid to</dt><dd>{longDate(selectedEdge.validTo)}</dd>
                 <dt>Recorded</dt><dd>{selectedEdge.knownFrom.slice(0, 10)}</dd>
+                <dt>Ends</dt><dd>{endsText(selectedEdge)}</dd>
               </dl>
               <p className="kg-hint">Valid dates say when the link was true. The recorded date says when the system learned of it: set Known at the top to see the graph as it was understood then.</p>
             </section>
@@ -578,13 +608,13 @@ export function GraphTab({
                 <h4>How to read the graph</h4>
                 {types ? (
                   <ul className="kg-reading">
-                    <li><b>Relationships.</b> Each shape is an entity type, not a single record, and each line a relationship type between two of them. Shape follows the group, size the records held.</li>
+                    <li><b>Relationships.</b> Each shape is an entity type, not a single record, and each line a relationship type between two of them. Shape follows the group, size the records held. A line splits into a fork at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
                     <li><b>Sources.</b> The Sources view stands each entity type on the plane of the source that supplied most of the values sampled for it, with a pillar to the other sources behind it.</li>
                     <li><b>Time.</b> The Time view puts each type at the height of the date its first link began. The slider shows the model on any stop; What changed marks relationship types that began or ended since the stop before.</li>
                   </ul>
                 ) : (
                   <ul className="kg-reading">
-                    <li><b>Relationships.</b> Each shape is a record and each line a link to another record, coloured by what the link means.</li>
+                    <li><b>Relationships.</b> Each shape is a record and each line a link to another record, coloured by what the link means. A line splits into a fork at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
                     <li><b>Sources.</b> Each record&rsquo;s values come from one or more sources; the Sources view stands each record on the plane of its main source, with a pillar to the others.</li>
                     <li><b>Time.</b> Every link has valid dates. The slider shows the graph on any stop; What changed marks links that began or ended since the stop before.</li>
                   </ul>
