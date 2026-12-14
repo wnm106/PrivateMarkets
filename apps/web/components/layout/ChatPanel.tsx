@@ -1059,6 +1059,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
             className={`chat-row ${msg.role === 'user' ? 'user' : 'model'}${structured ? ' has-answer' : ''}`}
           >
             <div className="chat-row-body">
+              {msg.role === 'user' && <span className="chat-row-who">You</span>}
               {msg.attachments && msg.attachments.length > 0 && (
                 <div className="chat-bubble-attachments">
                   {msg.attachments.map((a, ai) => (
@@ -1085,7 +1086,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               )}
               {(msg.text || !msg.attachments?.length) && (
                 <div className="chat-bubble">
-                  {msg.text.trim() && (
+                  {msg.role === 'user' && msg.text.trim() && (
                     <button
                       type="button"
                       className="btn btn-sm chat-copy"
@@ -1266,6 +1267,17 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               })}
               <div className="chat-timestamp">
                 {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {/* An answer's Copy sits on its time line, so it never covers the answer. */}
+                {msg.role === 'model' && msg.text.trim() && (
+                  <button
+                    type="button"
+                    className="btn btn-sm chat-copy"
+                    aria-label={copiedIndex === idx ? 'Copied' : 'Copy message'}
+                    onClick={() => { void copyMessage(idx, msg.text); }}
+                  >
+                    {copiedIndex === idx ? 'Copied' : 'Copy'}
+                  </button>
+                )}
               </div>
             </div>
           </div>

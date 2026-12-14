@@ -5475,22 +5475,46 @@
   }
 
   .chat-row:hover .chat-copy,
-  .chat-bubble:focus-within .chat-copy {
+  .chat-bubble:focus-within .chat-copy,
+  .chat-copy:focus-visible {
     opacity: 1;
     pointer-events: auto;
   }
 
+  /* The person's own message: a teal-tinted box on the right under "You", with a
+     line above it that starts each new question. */
+  .chat-row.user:not(:first-child) {
+    margin-top: 6px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+  }
+
+  .chat-row-who {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+
+  .chat-row.user .chat-row-body {
+    gap: 4px;
+  }
+
   .chat-row.user .chat-bubble {
     padding: 10px 12px;
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    box-shadow: var(--shadow-sm);
+    background: color-mix(in srgb, var(--brand-sky) 9%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--brand-sky) 28%, var(--surface));
+    border-radius: 12px 12px 4px 12px;
+    color: var(--ink);
+  }
+
+  .chat-row.model .chat-timestamp {
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .chat-row.model .chat-copy {
-    top: -4px;
-    right: 0;
+    position: static;
   }
 
   .chat-row.has-answer .chat-bubble {
