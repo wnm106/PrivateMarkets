@@ -645,6 +645,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Performance Overview scoped to a family (scope= picked in its tree; read_surface reads the fund's family that way):
+    // where the gain came from is each deal's share of that family's own gain, not the firm's.
+    name: 'performance family overview',
+    question: 'On the Performance overview for Meridian Direct Lending IV, which deals gave the family most of its gain, and what is its own gross and net IRR?',
+    recordName: 'Meridian Direct Lending IV',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
     name: 'security loan',
     question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',
