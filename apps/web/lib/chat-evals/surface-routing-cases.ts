@@ -61,6 +61,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Compliance tab on a deal with nothing saved yet: each fund's checks on its book as it stands (nothingSaved).
+    name: 'deal compliance nothing saved',
+    question: 'Which compliance checks are near or over their limits for the funds on Project Tessera?',
+    recordName: 'Project Tessera',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Allocation tab's booking: whether the saved allocation is booked into the funds' positions.
     name: 'deal booked positions',
     question: 'Is the allocation on Project Halyard confirmed, and how much of it is booked into the funds\' positions?',

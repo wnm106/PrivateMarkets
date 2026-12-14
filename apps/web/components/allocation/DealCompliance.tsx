@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { graphqlMutation } from '@/lib/graphql';
 import { resultsForFund } from '@/lib/deal-compliance-view';
 import { usePublishTab } from '@/lib/view-context';
-import { complianceTab, complianceView, proFormaForFund, proFormaStory, resultKey, type ProFormaSplit, CATEGORY, COMPLIANCE_TAB, SCORE, detailSections, explain, formatMeasure, reading, tally, type Board, type Bucket, type ComplianceFundRef, type FundResult, type FundRule, type SortKey, type Tally, utilisation } from '@/lib/deal-tabs/compliance';
+import { complianceTab, complianceView, NOTHING_SAVED_NOTE, proFormaForFund, proFormaStory, resultKey, type ProFormaSplit, CATEGORY, COMPLIANCE_TAB, SCORE, detailSections, explain, formatMeasure, reading, tally, type Board, type Bucket, type ComplianceFundRef, type FundResult, type FundRule, type SortKey, type Tally, utilisation } from '@/lib/deal-tabs/compliance';
 export { proFormaForFund, proFormaStory, resultKey, type ProFormaSplit };
 export { CATEGORY, COMPLIANCE_TAB, formatMeasure, reading, type ComplianceFundRef, type FundResult, type FundRule };
 import { useTemporalStore } from '@/lib/store';
@@ -153,7 +153,7 @@ export function useDealComplianceScore({
           setError(message || 'Could not score this allocation');
           return;
         }
-        setBoard({ rules: scored.rules, results: scored.results, dealResultIds: scored.dealResultIds || [] });
+        setBoard({ rules: scored.rules, results: scored.results, dealResultIds: scored.dealResultIds || [], nothingSaved: Boolean(scored.nothingSaved) });
         if (!scored.results.length && message) setError(message);
       }).catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not score this allocation');
@@ -336,6 +336,7 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
       </div>
       {error && <div className="xp-error">{error}</div>}
       {edited && <p className="da-note">{SAVED_SCORE_NOTE}</p>}
+      {view.nothingSaved && <p className="da-note">{NOTHING_SAVED_NOTE}</p>}
       <div className="dc-kpis">
         <div>
           <span>Checks run</span>
