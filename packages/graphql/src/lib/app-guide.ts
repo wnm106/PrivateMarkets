@@ -1635,7 +1635,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a position\'s story',
         steps: [
-          'Choose the position under its book in the tree. It opens on Overview; Accruals, Balances, Activity, P&L and Ledger follow, as on a facility.',
+          'Choose the fund in the tree, then the Positions tab, and choose the position; the tree stops at funds and does not list positions. It opens on Overview; Accruals, Balances, Activity, P&L and Ledger follow, as on a facility.',
           'Overview lists what changes the numbers (ours against what is on file, accruing nothing, entries not posted), then Value and P&L, Accruing at, and Key activity and trial balance. Each section links to the tab that shows it in full.',
           'Accruals shows the terms in force, every term over the period and the commitment with what is undrawn. Balances is the roll-forward of each balance with the P&L by cause and the check against what is on file.',
           'Ledger has Trial balance, Journal and Tax lots, kept to the position\'s own lines. Choose a lot to open it.',
@@ -2014,7 +2014,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose Ledger, then Tax lots, on a book or on a position. Relief and amortization in force names the methods each sale and paydown use.',
           'Each lot shows how long it has been held and its term, its face, cost, amortization, amortized cost, yield and maturity.',
-          'Choose a lot in the Tax lots table to open it; the tree stops at positions and does not list lots. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
+          'Choose a lot in the Tax lots table to open it; the tree stops at funds and lists neither positions nor lots. Activity lists everything applied to the lot since it opened, Income what it earned in the period, and Relief where it falls in the order a sale would take lots and every relief from it.',
         ],
       },
       {
