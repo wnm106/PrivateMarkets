@@ -140,4 +140,16 @@ export const CLO_CSS = `
 .clo .x-flow .x-amt { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 @media (max-width: 1100px) { .clo .x-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Moody's matrix ---- */
+.clo .x-matrix td.x-cell { padding: 4px 6px; text-align: right; }
+.clo .x-matrix td.x-cell small { display: block; font-size: 12px; }
+.clo .x-matrix td.pass { background: #eef7f1; }
+.clo .x-matrix td.fail { background: var(--surface); }
+.clo .x-matrix td.now { box-shadow: inset 0 0 0 2px #0b5d73; }
+.clo .x-matrix td.picked { box-shadow: inset 0 0 0 2px var(--amber); }
+.clo .x-cellbtn { font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+.clo .x-cellbtn:focus-visible { outline: 2px solid #0b5d73; outline-offset: 2px; }
+.clo .x-star { color: var(--amber); }
+.clo .x-chg { font-weight: 600; }
 `;

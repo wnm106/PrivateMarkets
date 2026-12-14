@@ -111,7 +111,7 @@ async function measure(db: Client, f: Fixtures, c: PerfCase): Promise<Measure> {
 }
 
 /** Which accounting functions the database has, and whether their setup rows are seeded: checked each run, never saved. */
-async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasCapital' | 'hasFeesCarry' | 'hasOwnerAllocations' | 'hasCloseOrder' | 'hasConsolidation' | 'hasBookHoldings' | 'hasGlFeed' | 'hasAdminBalances' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch' | 'hasLegsAlone'>> {
+async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccountingTransactions' | 'hasAccountingPeriods' | 'hasManualJournals' | 'hasFundBook' | 'hasStructure' | 'hasCapital' | 'hasFeesCarry' | 'hasOwnerAllocations' | 'hasCloseOrder' | 'hasConsolidation' | 'hasBookHoldings' | 'hasGlFeed' | 'hasAdminBalances' | 'hasPositionFigures' | 'hasAccountingWatch' | 'hasComplianceWatch' | 'hasLegsAlone' | 'hasListProperties' | 'hasCloMatrix'>> {
   const { rows } = await db.query(`SELECT
       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'accounting_transactions' AND pronamespace = 'public'::regnamespace) AS transactions,
       to_regprocedure('public.accounting_periods(uuid,text,integer)') IS NOT NULL AS periods,
@@ -129,7 +129,9 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
       to_regclass('accounting.measures') IS NOT NULL AND COALESCE(to_regprocedure('accounting.write_position_figures(uuid,text,uuid[])'), to_regprocedure('accounting.write_position_figures(uuid,text)')) IS NOT NULL AS figures,
       to_regclass('accounting.watch_paths') IS NOT NULL AND to_regprocedure('public.job_run_accounting_watch()') IS NOT NULL AS watch,
       to_regclass('compliance.dirty_scopes') IS NOT NULL AND to_regprocedure('public.job_run_compliance_watch()') IS NOT NULL AS cwatch,
-      to_regproc('compliance.proforma_snapshot_alone') IS NOT NULL AS legsalone`);
+      to_regproc('compliance.proforma_snapshot_alone') IS NOT NULL AS legsalone,
+      to_regproc('metadata_register.list_property') IS NOT NULL AS listprops,
+      to_regproc('compliance.clo_matrix') IS NOT NULL AS clomatrix`);
   const has = rows[0] || {};
   // Seeded rows: without them the functions have nothing to do, which is not worth measuring.
   const seeded = async (table: string) => Boolean((await db.query(`SELECT EXISTS (SELECT 1 FROM ${table}) AS ok`)).rows[0]?.ok);
@@ -151,6 +153,8 @@ async function accountingPresence(db: Client): Promise<Pick<Fixtures, 'hasAccoun
     hasAccountingWatch: Boolean(has.watch) && (await seeded('accounting.watch_paths')),
     hasComplianceWatch: Boolean(has.cwatch),
     hasLegsAlone: Boolean(has.legsalone),
+    hasListProperties: Boolean(has.listprops),
+    hasCloMatrix: Boolean(has.clomatrix),
   };
 }
 

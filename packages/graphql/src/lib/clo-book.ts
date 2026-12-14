@@ -587,3 +587,80 @@ export function quarterEnds(asOf: string, count: number): string[] {
   if (out[out.length - 1] !== asOf) out.push(asOf);
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Moody's test matrix
+// ---------------------------------------------------------------------------
+
+/** The indenture's grid as kept on the CLO transaction (CLO_MOODYS_MATRIX). */
+export interface MatrixGrid { diversity: number[]; spreadBps: number[]; warf: number[][] }
+
+export interface MatrixCell {
+  diversity: number; spreadBps: number; maxWarf: number;
+  /** True when the book meets all three: WARF at or under the cell, WAS and diversity at or over the row and column. */
+  passes: boolean;
+  /** Room on each axis: cell minus WARF, WAS minus column, diversity minus row. Negative is a shortfall. */
+  warfCushion: number | null; wasCushion: number | null; diversityCushion: number | null;
+  current: boolean; recommended: boolean;
+}
+
+export interface MatrixView {
+  grid: MatrixGrid | null;
+  problem: string | null;
+  point: { diversity: number | null; spreadBps: number | null; maxWarf: number | null; onGrid: boolean };
+  book: { warf: number | null; was: number | null; diversity: number | null };
+  cells: MatrixCell[];
+  passing: number;
+  recommended: { diversity: number; spreadBps: number; maxWarf: number; warfCushion: number } | null;
+}
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** Reads the grid kept as JSON text; returns the problem when it is not a sound grid. */
+export function parseMatrix(raw: string | null | undefined): { grid: MatrixGrid | null; problem: string | null } {
+  if (!raw || !raw.trim()) return { grid: null, problem: null };
+  let json: any;
+  try { json = JSON.parse(raw); } catch { return { grid: null, problem: 'The matrix is not valid JSON' }; }
+  const rows = json?.diversity, cols = json?.spread_bps, cells = json?.warf;
+  if (!Array.isArray(rows) || !Array.isArray(cols) || !Array.isArray(cells)) return { grid: null, problem: 'The matrix needs diversity rows, spread_bps columns and warf cells' };
+  const diversity = rows.map(Number), spreadBps = cols.map(Number);
+  if (!diversity.length || !spreadBps.length) return { grid: null, problem: 'The matrix has no rows or no columns' };
+  if (cells.length !== diversity.length || cells.some((r: unknown) => !Array.isArray(r) || r.length !== spreadBps.length)) {
+    return { grid: null, problem: `The matrix needs ${diversity.length} rows of ${spreadBps.length} cells` };
+  }
+  const warf = cells.map((r: unknown[]) => r.map(Number));
+  if ([...diversity, ...spreadBps, ...warf.flat()].some((n) => !Number.isFinite(n))) return { grid: null, problem: 'The matrix has a cell that is not a number' };
+  const ascending = (xs: number[]) => xs.every((x, i) => i === 0 || x > xs[i - 1]);
+  if (!ascending(diversity) || !ascending(spreadBps)) return { grid: null, problem: 'Diversity rows and spread columns must rise' };
+  return { grid: { diversity, spreadBps, warf }, problem: null };
+}
+
+/**
+ * Every point of the grid scored against the book's WARF, WAS and diversity (the engine's values),
+ * with the point in force marked. The recommended point is a passing point with the most WARF room,
+ * then the lowest spread and diversity it asks for.
+ */
+export function matrixView(raw: string | null | undefined, point: { diversity: number | null; spreadBps: number | null }, book: { warf: number | null; was: number | null; diversity: number | null }): MatrixView {
+  const { grid, problem } = parseMatrix(raw);
+  const cells: MatrixCell[] = [];
+  if (grid) {
+    grid.diversity.forEach((d, i) => grid.spreadBps.forEach((s, j) => {
+      const maxWarf = grid.warf[i][j];
+      const warfCushion = finite(book.warf) ? maxWarf - book.warf : null;
+      const wasCushion = finite(book.was) ? book.was - s : null;
+      const diversityCushion = finite(book.diversity) ? book.diversity - d : null;
+      const passes = warfCushion != null && wasCushion != null && diversityCushion != null && warfCushion >= 0 && wasCushion >= 0 && diversityCushion >= 0;
+      cells.push({ diversity: d, spreadBps: s, maxWarf, passes, warfCushion, wasCushion, diversityCushion, current: d === point.diversity && s === point.spreadBps, recommended: false });
+    }));
+  }
+  const best = cells.filter((c) => c.passes).sort((a, b) => b.warfCushion! - a.warfCushion! || a.spreadBps - b.spreadBps || a.diversity - b.diversity)[0];
+  if (best) best.recommended = true;
+  const current = cells.find((c) => c.current);
+  return {
+    grid, problem,
+    point: { diversity: point.diversity, spreadBps: point.spreadBps, maxWarf: current?.maxWarf ?? null, onGrid: Boolean(current) },
+    book, cells,
+    passing: cells.filter((c) => c.passes).length,
+    recommended: best ? { diversity: best.diversity, spreadBps: best.spreadBps, maxWarf: best.maxWarf, warfCushion: best.warfCushion! } : null,
+  };
+}

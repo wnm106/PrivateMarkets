@@ -3,6 +3,7 @@ import {
   cureAmount, dealPhase, quarterEnds, rankOpportunities, runWaterfall, scoreOpportunity, summariseDiversity, tagRule, toTests,
   type RuleShape, type WaterfallInput,
 } from './clo-book';
+import { matrixView, parseMatrix } from './clo-book';
 
 const shape = (ruleCode: string, category: string, lines: RuleShape['lines'], limitTermAttribute: string | null = null): RuleShape => ({ ruleCode, ruleName: ruleCode, category, lines, limitTermAttribute });
 const line = (side: string, kind: string, attributeCode: string, conditions: Array<[string, string, string]> = []) => ({
@@ -137,5 +138,38 @@ describe('scoreOpportunity', () => {
     const mk = (approved: boolean, cures: number, compositionScore: number) => ({ score: { approved, cures, newBreaches: 0, worsensFailing: 0, improvesFailing: 0, changes: [], compositionScore } });
     const ranked = rankOpportunities([mk(false, 3, 90), mk(true, 0, 50), mk(true, 1, 10), { score: null }]);
     expect(ranked.map((r) => r.score?.compositionScore ?? null)).toEqual([10, 50, 90, null]);
+  });
+});
+
+describe("Moody's matrix", () => {
+  const grid = JSON.stringify({ diversity: [30, 35], spread_bps: [340, 360, 380], warf: [[2900, 2980, 3060], [2950, 3030, 3110]] });
+
+  it('reads a sound grid and names what is wrong with a bad one', () => {
+    expect(parseMatrix(grid).grid?.warf[1][2]).toBe(3110);
+    expect(parseMatrix(null)).toEqual({ grid: null, problem: null });
+    expect(parseMatrix('{').problem).toMatch(/JSON/);
+    expect(parseMatrix(JSON.stringify({ diversity: [30], spread_bps: [340, 360], warf: [[1]] })).problem).toMatch(/1 rows of 2 cells/);
+    expect(parseMatrix(JSON.stringify({ diversity: [35, 30], spread_bps: [340], warf: [[1], [2]] })).problem).toMatch(/rise/);
+  });
+
+  it('scores each point against the book and recommends the passing point with the most WARF room', () => {
+    const view = matrixView(grid, { diversity: 30, spreadBps: 340 }, { warf: 2950, was: 370, diversity: 33 });
+    expect(view.point).toEqual({ diversity: 30, spreadBps: 340, maxWarf: 2900, onGrid: true });
+    const at = (d: number, s: number) => view.cells.find((c) => c.diversity === d && c.spreadBps === s)!;
+    // The point in force fails on WARF: 2,950 against a 2,900 cell.
+    expect(at(30, 340)).toMatchObject({ passes: false, warfCushion: -50, wasCushion: 30, diversityCushion: 3, current: true });
+    // 380 bps asks for more spread than the book has; diversity 35 more than it has.
+    expect(at(30, 380).passes).toBe(false);
+    expect(at(35, 340).passes).toBe(false);
+    expect(view.passing).toBe(1);
+    expect(view.recommended).toEqual({ diversity: 30, spreadBps: 360, maxWarf: 2980, warfCushion: 30 });
+    expect(at(30, 360).recommended).toBe(true);
+  });
+
+  it('marks a point off the grid and scores nothing without the book', () => {
+    const view = matrixView(grid, { diversity: 31, spreadBps: 340 }, { warf: null, was: 370, diversity: 33 });
+    expect(view.point.onGrid).toBe(false);
+    expect(view.passing).toBe(0);
+    expect(view.recommended).toBeNull();
   });
 });

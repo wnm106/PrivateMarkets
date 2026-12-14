@@ -5,8 +5,9 @@ One CLO at a time, opened from its fund. A fund is a CLO when it has a CLO trans
 | Tab | What it answers |
 |---|---|
 | Indenture | The open CLO's indenture terms (every `CLO_TRANSACTION` attribute, grouped by its register section), and every test the engine scores, breaches first. Select a test for its drill-down: the engine's numerator, denominator, limit and its source, the note classes it covers, and the holdings it reads. |
-| Collateral | Every holding with rating, factor, spread, price, maturity, lien and flags, with filters; and splits by Moody's industry (with each industry's diversity score), rating, maturity year and obligor. |
+| Collateral | Every holding with its facility ratings and the ratings the tests use (Used), factor, spread, price, maturity, lien and flags, with filters; and splits by Moody's industry (with each industry's diversity score), rating, maturity year and obligor. |
 | KPIs | WARF, WAS, WAL, WARR, CCC, diversity, and OC and IC for each class, each against its limit with its cushion; and the same measures across every CLO, read when the tab is first opened. |
+| Matrix | The CLO's Moody's test matrix: the point in force against the book's WARF, WAS and diversity, every point of the grid scored (passes, room on each axis, the point with the most WARF room), and **Move to a point** from a date with a reason. |
 | Drift | The open CLO scored at each of the last eight quarter ends and at the As Of date: a trend per measure with its limit line, the change (signed so positive is better), the dates in breach, and a by-date table with collateral, notes, CCC and waterfall figures. |
 | Liabilities & waterfall | The capital structure (par, share, attachment, spread, coupon, ratings, OC and IC triggers and results per class), the trustee accounts, and the next payment date's interest and principal waterfall. |
 | Opportunities | Every loan offered in the market that the open CLO does not hold, scored as a buy by the engine's pro forma and ranked by how much it improves the CLO; each can be sized with the capacity solver. |
@@ -55,6 +56,20 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 - **Opportunities are capped at 40 offered loans per CLO** (60 at most through the query), because each is a pro forma.
 - **No write-back.** Indenture terms and note figures are read-only by decision 4.
 - **Sample data only.** The CLOs are seeded samples (`cloBookSample`). `20261127120000` and `supabase/seed/clo_book.sql` were applied to the hosted project on 2026-11-27, and `20261129140000` with `supabase/seed/clo_diversity_rule.sql` on 2026-11-29 (see `docs/MIGRATIONS.md`).
+
+## Ratings used and the Moody's matrix (2026-12-14)
+
+See `docs/CLO_RATINGS.md` for the whole design.
+
+- **Ratings used.** Each security works out `CLO_MOODYS_DERIVED_RATING` and `CLO_SP_DERIVED_RATING` (calc kind RATING, `20270350110000_rating_derivation.sql`): the facility rating, else the corporate family or issuer rating, else the other agency's rating notched down, then one notch for a negative watch. The steps are data in the calc expression. `CLO_MOODYS_RATING_FACTOR`, `CLO_MOODYS_RATING_ORDINAL`, `CLO_SP_RATING_ORDINAL` and `CLO_IS_CCC` are now worked out from them through the rating scales' list properties (calc kind LIST_PROPERTY), so they can no longer be typed by hand. The Collateral tab's Used column shows them, bold where they differ from the facility rating.
+- **Matrix.** The grid is the CLO transaction's `CLO_MOODYS_MATRIX` (JSON: `diversity` rows, `spread_bps` columns, `warf` cells), dated like any value. `cloBook` returns each vehicle's `matrix` (`matrixView` in `clo-book.ts`): every point against the engine's WARF, WAS and diversity. **Move to a point** calls `cloChooseMatrixPoint`, which runs `public.clo_choose_matrix_point` as the caller (`20270350120000_clo_moodys_matrix.sql`): it writes the point and its limits on the CLO transaction as manual values from the date, and moves the fund's targets for the rules tagged `clo_matrix_axis` (WARF, WAS, DIVERSITY) from that date, ending the old ones the day before.
+- **Sample.** `supabase/seed/clo_matrix.sql` tags the three rules, gives each sample CLO a 6 by 6 grid around its current limits, and works out the ratings used for every security.
+
+Left out or changed:
+
+- **The matrix's recovery-rate modifier and interpolation between points** are not built: a point must be a cell of the grid.
+- **Recovery rates are not derived** yet (`CLO_MOODYS_RECOVERY_RATE` stays a stored value): deriving them changes the samples' WARR, so it waits for the CCC and haircut phase.
+- **Notching rules are shared**, one derivation per security, not per CLO. A CLO whose indenture notches differently needs its own rating attribute and calc.
 
 ## Model portfolio (warehouse), phase 1: data and query (2026-12-14)
 

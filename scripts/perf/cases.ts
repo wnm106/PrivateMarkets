@@ -56,6 +56,10 @@ export interface Fixtures {
   hasComplianceWatch?: boolean;
   /** Whether the database can score legs as a fund's only positions (20270300110000; checked each run). */
   hasLegsAlone?: boolean;
+  /** metadata_register.list_property exists (20270350100000). */
+  hasListProperties?: boolean;
+  /** compliance.clo_matrix exists (20270350120000). */
+  hasCloMatrix?: boolean;
 }
 
 export interface PerfCase {
@@ -253,6 +257,25 @@ export const CASES: PerfCase[] = [
           ), $2::date, $3::timestamptz, NULL, NULL)`,
     params: (f) => [f.cloFundId, f.asOf, f.knowledge],
     needs: (f) => !!f.cloFundId && !!f.hasLegsAlone,
+  },
+  {
+    name: 'list_property_scale',
+    why: "Every Moody's rating's factor read off its list as of a date and as known: what each rating calculation and the Lists Properties tab read",
+    signedIn: true,
+    sql: `SELECT count(metadata_register.list_property('MOODYS_RATING_SCALE', v.value_code, 'rating_factor', $1::date, $2::timestamptz))
+            FROM metadata_register.reference_list_values v
+            JOIN metadata_register.reference_lists l ON l.id = v.list_id
+           WHERE l.list_code = 'MOODYS_RATING_SCALE'`,
+    params: (f) => [f.asOf, f.knowledge],
+    needs: (f) => !!f.hasListProperties,
+  },
+  {
+    name: 'clo_matrix_read',
+    why: "A CLO's Moody's matrix and the point in force, read for the Matrix tab and before choosing a point",
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.clo_matrix($1::uuid, $2::date, $3::timestamptz)`,
+    params: (f) => [f.cloFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.cloFundId && !!f.hasCloMatrix,
   },
   {
     name: 'period_returns',

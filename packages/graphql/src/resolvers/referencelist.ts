@@ -1,8 +1,13 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { ok } from '../lib/db-result';
+import { loadListProperties, loadListValuePropertyHistory, saveListProperty, setListValueProperty } from '../lib/list-properties';
 
 export const referenceListResolvers = {
   Query: {
+    referenceListProperties: async (_: any, args: { listCode: string; asOfDate?: string | null; knowledgeDate?: string | null }, { supabase }: { supabase: SupabaseClient }) =>
+      loadListProperties(supabase, args),
+    listValuePropertyHistory: async (_: any, args: { valueId: string }, { supabase }: { supabase: SupabaseClient }) =>
+      loadListValuePropertyHistory(supabase, args.valueId),
     referenceLists: async (_: any, args: { domainCode?: string; isActive?: boolean }, { supabase }: { supabase: SupabaseClient }) => {
       const { data, error } = await supabase
         .from('reference_list_summary')
@@ -70,6 +75,10 @@ export const referenceListResolvers = {
   },
 
   Mutation: {
+    setListValueProperty: async (_: any, args: { valueId: string; propertyCode: string; value?: string | null; validFrom?: string | null; reason?: string | null }, { supabase }: { supabase: SupabaseClient }) =>
+      setListValueProperty(supabase, args),
+    saveListProperty: async (_: any, args: { listId: string; propertyCode: string; propertyName: string; dataType: string; description?: string | null; displayOrder?: number | null }, { supabase }: { supabase: SupabaseClient }) =>
+      saveListProperty(supabase, args),
     createReferenceList: async (_: any, args: { input: any }, { supabase }: { supabase: SupabaseClient }) => {
       const { input } = args;
       const { data, error } = await supabase

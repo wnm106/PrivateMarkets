@@ -119,6 +119,7 @@ export function CollateralTab({ v }: { v: Vehicle }) {
                   <th className="num">Price</th>
                   <th>Moody&rsquo;s</th>
                   <th>S&amp;P</th>
+                  <th title="The ratings the tests use: the facility rating, else the corporate family or the other agency notched down, then a notch for a negative watch">Used</th>
                   <th className="num">Factor</th>
                   <th className="num">Spread</th>
                   <th>Maturity</th>
@@ -142,6 +143,11 @@ export function CollateralTab({ v }: { v: Vehicle }) {
                     <td className="num"><BoundOr bind={onPosition(h, ATTR.price, 'Price')} value={h.price} shown={fmtNum(h.price, 2)} /></td>
                     <td><BoundOr bind={onSecurity(h, ATTR.moodys, 'Moody’s facility rating')} value={h.ratingMoodys} shown={h.ratingMoodys || ''} /></td>
                     <td><BoundOr bind={onSecurity(h, ATTR.sp, 'S&P facility rating')} value={h.ratingSp} shown={h.ratingSp || ''} /></td>
+                    <td>
+                      <BoundOr bind={onSecurity(h, ATTR.moodysUsed, 'Moody’s rating used')} value={h.ratingMoodysUsed} shown={h.ratingMoodysUsed || ''} className={h.ratingMoodysUsed && h.ratingMoodysUsed !== h.ratingMoodys ? 'x-chg' : undefined} />
+                      {' / '}
+                      <BoundOr bind={onSecurity(h, ATTR.spUsed, 'S&P rating used')} value={h.ratingSpUsed} shown={h.ratingSpUsed || ''} className={h.ratingSpUsed && h.ratingSpUsed !== h.ratingSp ? 'x-chg' : undefined} />
+                    </td>
                     <td className="num"><BoundOr bind={onSecurity(h, ATTR.factor, 'Moody’s rating factor')} value={h.factor} shown={fmtNum(h.factor)} /></td>
                     <td className="num"><BoundOr bind={onSecurity(h, ATTR.spread, 'Spread')} value={h.fixedRate ? null : h.spreadBps} shown={fmtBps(h.spreadBps)} /></td>
                     <td><BoundOr bind={onSecurity(h, ATTR.maturity, 'Maturity date')} value={h.maturity} shown={fmtDay(h.maturity)} /></td>

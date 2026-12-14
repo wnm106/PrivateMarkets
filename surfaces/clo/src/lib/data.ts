@@ -34,6 +34,8 @@ export interface Holding {
   par: number; price: number | null; marketValue: number | null; expectedInterest: number | null;
   loanType: string | null; lien: string | null; covLite: boolean; fixedRate: boolean; defaulted: boolean; discount: boolean;
   spreadBps: number | null; maturity: string | null; lifeYears: number | null; ratingMoodys: string | null; ratingSp: string | null;
+  /** The ratings the tests use, worked out from the facility rating, else the corporate family or the other agency notched, then watch. */
+  ratingMoodysUsed: string | null; ratingSpUsed: string | null;
   factor: number | null; ccc: boolean; recovery: number | null; outlook: string | null; currency: string | null; acquired: string | null;
   carryValue: number | null; sharePct: number | null;
 }
@@ -70,8 +72,32 @@ export interface Vehicle {
   kpis: Kpi[];
   diversity: { score: number | null; obligors: number; averagePar: number | null; industries: DiversityIndustry[]; unclassifiedPar: number; limit: number | null; status: string };
   waterfall: Waterfall;
+  matrix: MatrixView;
   summary: { tests: number; breaches: number; warnings: number; noData: number; passing: number; tightest: { label: string; cushionPct: number } | null };
   errors: string[];
+}
+
+/** One point of the Moody's test matrix scored against the book (packages/graphql/src/lib/clo-book.ts matrixView). */
+export interface MatrixCell {
+  diversity: number; spreadBps: number; maxWarf: number; passes: boolean;
+  warfCushion: number | null; wasCushion: number | null; diversityCushion: number | null;
+  current: boolean; recommended: boolean;
+}
+
+export interface MatrixView {
+  grid: { diversity: number[]; spreadBps: number[]; warf: number[][] } | null;
+  problem: string | null;
+  point: { diversity: number | null; spreadBps: number | null; maxWarf: number | null; onGrid: boolean };
+  book: { warf: number | null; was: number | null; diversity: number | null };
+  cells: MatrixCell[];
+  passing: number;
+  recommended: { diversity: number; spreadBps: number; maxWarf: number; warfCushion: number } | null;
+}
+
+export interface MatrixPointChange {
+  transactionId: string; diversity: number; spreadBps: number; warf: number; effective: string;
+  targets: Array<{ rule: string; axis: string; from: number | null; to: number }>;
+  notEnrolled: Array<{ rule: string; axis: string }>;
 }
 
 export interface Book {
@@ -129,6 +155,8 @@ export const ATTR = {
   discount: 'CLO_IS_DISCOUNT_OBLIGATION', carryValue: 'CLO_DEFAULT_CARRY_VALUE', acquired: 'CLO_ACQUISITION_DATE',
   loanType: 'CLO_LOAN_TYPE', lien: 'LIEN_PRIORITY', covLite: 'IS_COV_LITE', fixedRate: 'IS_FIXED_RATE', defaulted: 'IS_DEFAULTED',
   spread: 'SPREAD_BPS', maturity: 'MATURITY_DATE', moodys: 'CLO_MOODYS_FACILITY_RATING', sp: 'CLO_SP_FACILITY_RATING',
+  moodysUsed: 'CLO_MOODYS_DERIVED_RATING', spUsed: 'CLO_SP_DERIVED_RATING',
+  matrix: 'CLO_MOODYS_MATRIX', matrixRow: 'CLO_MOODYS_MATRIX_ROW', matrixColumn: 'CLO_MOODYS_MATRIX_COLUMN', maxWarf: 'CLO_MAX_WARF', minWas: 'CLO_MIN_WAS_BPS',
   factor: 'CLO_MOODYS_RATING_FACTOR', ccc: 'CLO_IS_CCC', recovery: 'CLO_MOODYS_RECOVERY_RATE', outlook: 'CLO_RATING_OUTLOOK',
   offerPrice: 'CLO_OFFER_PRICE', offerSize: 'CLO_OFFER_SIZE', marketStatus: 'CLO_MARKET_STATUS',
   industry: 'MOODYS_INDUSTRY_CODE', obligorGroup: 'OBLIGOR_GROUP_ID', country: 'COUNTRY_OF_DOMICILE',
@@ -208,4 +236,15 @@ export async function loadCapacity(host: SurfaceHost, fundId: string, asOfDate: 
   const c = r.data?.investmentCapacity ?? null;
   if (c?.errors?.length) return { capacity: null, error: c.errors.map((e) => e.message).join('; ') };
   return { capacity: c, error: c ? null : 'Nothing came back.' };
+}
+
+const CHOOSE_POINT = `mutation CloChooseMatrixPoint($fundId: ID!, $diversity: Float!, $spreadBps: Float!, $effectiveDate: Date!, $reason: String!) {
+  cloChooseMatrixPoint(fundId: $fundId, diversity: $diversity, spreadBps: $spreadBps, effectiveDate: $effectiveDate, reason: $reason)
+}`;
+
+/** Moves the CLO to a matrix point from a date: the point, its limits and the fund's WARF, WAS and diversity targets. */
+export async function chooseMatrixPoint(host: SurfaceHost, args: { fundId: string; diversity: number; spreadBps: number; effectiveDate: string; reason: string }): Promise<{ change: MatrixPointChange | null; error: string | null }> {
+  const r = await host.mutate<{ cloChooseMatrixPoint: MatrixPointChange }>(CHOOSE_POINT, args);
+  if (r.error) return { change: null, error: r.error.message };
+  return r.data?.cloChooseMatrixPoint ? { change: r.data.cloChooseMatrixPoint, error: null } : { change: null, error: 'Nothing came back.' };
 }

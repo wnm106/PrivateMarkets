@@ -5384,6 +5384,10 @@ type Query {
   # Reference List queries
   referenceLists(domainCode: String, isActive: Boolean): [ReferenceListSummary!]!
   referenceList(id: ID, listCode: String): ReferenceListDetail
+  """The properties a reference list's values carry (a rating's Moody's rating factor, ordinal, CCC bucket) and each value's property values in force at the As Of date, as on file at the Knowledge date: { properties: [{ id, code, name, dataType, description }], values: { valueId: { propertyCode: { value, validFrom, validTo, knownSince, reason } } } }."""
+  referenceListProperties(listCode: String!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Every dated version of one list value's properties, newest first, with when each was on file and why it changed."""
+  listValuePropertyHistory(valueId: ID!): JSON!
   normalizeValue(listCode: String!, values: [String!]!): [NormalizationResult!]!
 
   # Record experiences: editable multi-entity working screens
@@ -5649,6 +5653,10 @@ type Mutation {
   deleteReferenceListValue(id: ID!): DeleteReferenceListValueResult!
   addValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!
   removeValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!
+  """Sets one property of one list value from validFrom on (omitted: for all time). An empty value ends it from that date. What was on file before is kept for Known reads. A reason is required. Calculations that read the property (rating factor, CCC flag) are queued again."""
+  setListValueProperty(valueId: ID!, propertyCode: String!, value: String, validFrom: Date, reason: String!): JSON!
+  """Declares a property on a reference list (code: lower case; dataType: NUMBER, BOOLEAN or STRING), or renames and re-describes one already declared."""
+  saveListProperty(listId: ID!, propertyCode: String!, propertyName: String!, dataType: String!, description: String, displayOrder: Int): JSON!
   linkAttributeToList(attributeId: ID!, listCode: String!): LinkAttributeToListResult!
 
   # Reporting (dashboards & narratives)
@@ -5713,6 +5721,8 @@ type Mutation {
   recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
   """Submit a fund close's review for certification: the reviewer's sign-off, kept with who and when. Refused while a break, item, query or agent finding is left to settle."""
   submitRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Moves a CLO fund to a point on its Moody's test matrix from effectiveDate: writes the point and the limits it gives (maximum WARF, minimum spread, minimum diversity) on the CLO transaction, and moves the fund's WARF, WAS and diversity targets from that date (the old ones end the day before). Returns the cell's WARF, the targets moved and any matrix rule the fund is not enrolled in. A reason is required."""
+  cloChooseMatrixPoint(fundId: ID!, diversity: Float!, spreadBps: Float!, effectiveDate: Date!, reason: String!): JSON!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""

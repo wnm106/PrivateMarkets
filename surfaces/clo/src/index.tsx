@@ -18,6 +18,7 @@ import { KpiTab } from './components/KpiTab';
 import { DriftTab } from './components/DriftTab';
 import { LiabilitiesTab } from './components/LiabilitiesTab';
 import { OpportunitiesTab } from './components/OpportunitiesTab';
+import { MatrixTab } from './components/MatrixTab';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -118,6 +119,7 @@ function CloManager() {
   const counts: Partial<Record<TabKey, string>> = vehicle ? {
     indenture: vehicle.summary.breaches ? `${vehicle.summary.breaches} breach${vehicle.summary.breaches === 1 ? '' : 'es'}` : undefined,
     collateral: String(vehicle.collateral.count),
+    matrix: vehicle.matrix.grid ? `${vehicle.matrix.passing} pass` : undefined,
     opportunities: oppsData ? String(oppsData.opportunities.length) : undefined,
   } : {};
 
@@ -155,6 +157,7 @@ function CloManager() {
         {tab === 'indenture' && <IndentureTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} />}
         {tab === 'collateral' && <CollateralTab key={vehicle.id} v={vehicle} />}
         {tab === 'kpis' && <KpiTab asOf={book.asOfDate} v={vehicle} peers={peersData} peersLoading={peers.loading} peersError={peers.error} onRetry={() => void fetchPeers(vehicle.id)} />}
+        {tab === 'matrix' && <MatrixTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} onChanged={() => void load()} />}
         {tab === 'drift' && <DriftTab v={vehicle} drift={driftData} loading={drift.loading} error={drift.error} onRetry={() => void fetchDrift(vehicle.id)} />}
         {tab === 'liabilities' && <LiabilitiesTab v={vehicle} asOf={book.asOfDate} />}
         {tab === 'opportunities' && <OpportunitiesTab v={vehicle} asOf={book.asOfDate} data={oppsData} loading={opps.loading} error={opps.error} onRetry={() => void fetchOpps(vehicle.id)} />}
