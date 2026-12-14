@@ -90,13 +90,10 @@ function BdcSurface() {
       dividendYieldOnNavPct: q.yields.dividendOnNav, debtToEquity: book?.capital?.debtToEquity ?? null, assetCoveragePct: book?.capital?.assetCoverage ?? null,
     },
   } : null);
-  const tabs = useMemo(() => buildTabs({ book, portfolio }), [book, portfolio]);
+  // Compliance is Tools > Compliance's Results for the BDC and the funds under it (its sleeves).
+  const compliance = host.useComplianceResults({ domainCode: 'FUND', entityIds: fundId ? [fundId] : [], includeDescendants: true, entityId: fundId, enabled: Boolean(fundId) });
+  const tabs = useMemo(() => buildTabs({ book, portfolio, compliance: compliance.tab }), [book, portfolio, compliance.tab]);
   host.usePublishTabs(tabs);
-
-  const counts: Partial<Record<TabKey, string>> = {};
-  if (book) {
-    for (const f of book.flags) if (f.severity !== 'INFO') counts[f.tab] = String(Number(counts[f.tab] ?? 0) + 1);
-  }
 
   let body;
   if (!fundId) {
@@ -125,7 +122,6 @@ function BdcSurface() {
             {TABS.map((t) => (
               <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === TABS[0] ? null : t)}>
                 {TAB_INFO[t].label}
-                {counts[t] && <span className="x-count" title="Flags on this tab">{counts[t]}</span>}
               </button>
             ))}
           </div>
@@ -140,6 +136,12 @@ function BdcSurface() {
         {tab === 'liquidity' && <LiquidityTab book={book} portfolio={portfolio} />}
         {tab === 'tax' && <TaxTab book={book} />}
         {tab === 'capital' && <CapitalTab book={book} />}
+        {tab === 'compliance' && (
+          <host.ComplianceResults
+            results={compliance}
+            intro={`Every compliance rule ${fund.name} and the funds under it are scored for, RIC and BDC tests included. It is the Results grid from Tools > Compliance, at your As Of and Knowledge dates.`}
+          />
+        )}
       </>
     );
   }
