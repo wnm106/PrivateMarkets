@@ -16,6 +16,7 @@ import {
   journalDocumentLink, postJournal, postJournals, retireJournalTemplate, reverseJournal, saveJournalDraft, saveJournalTemplate, setJournalApprovalOver,
   setJournalSchedule, voidManualJournal,
 } from '@/lib/accounting';
+import { Derived } from '@/components/detail/DerivedValue';
 import { Fig, Section, Tabs, Text } from './PositionViews';
 import { mRow, tRow } from './working';
 
@@ -74,6 +75,11 @@ function Tile({ label, children, sub, tone }: { label: string; children: ReactNo
   );
 }
 
+/** An input that answers right-click with what it is for. */
+function Field({ name, value, formula, children }: { name: string; value: string | null | undefined; formula: string; children: ReactNode }) {
+  return <Derived name={name} how={() => ({ title: name, value: value || 'Not given', formula })}>{children}</Derived>;
+}
+
 function Message({ text }: { text: string }) {
   return text ? <p className="resp-note" role="status">{text}</p> : null;
 }
@@ -126,7 +132,7 @@ function JournalTable({ rows, desk, onChanged, onOpen, empty }: { rows: JournalR
           {rows.some((row) => row.actions.includes('REVERSE')) && (
             <label className="sup-field">
               <span>Reverse on</span>
-              <input className="text-input" type="date" value={reverseOn || desk.date} onChange={(event) => setReverseOn(event.target.value)} />
+              <Field name={'Reverse on'} value={reverseOn || desk.date} formula={'The day Reverse books the journal\'s lines turned round, As Of by default.'}><input className="text-input" type="date" value={reverseOn || desk.date} onChange={(event) => setReverseOn(event.target.value)} /></Field>
             </label>
           )}
         </div>
@@ -334,13 +340,13 @@ function ApprovalSettings({ desk, onChanged }: { desk: JournalDesk; onChanged: (
         <div key={row.clientId} className="acct-form">
           <p className="acct-muted acct-grow">
             Maker-checker is <Text name="Maker-checker" value={row.approvalRequired ? 'on' : 'off'} formula="Set on Accounting > Workflows. On: journals, schedules and fund postings a person enters wait for a second person who has the right to approve." />
-            {row.approvalRequired && <>; journals of <Text name="Journal approval amount" value={row.journalApprovalOver == null ? 'any amount' : `${row.journalApprovalOver.toLocaleString()} or more`} formula="A journal whose debits are over this amount waits for a second person; at or under it books at once. Blank: every journal waits." /> wait for a second person.</>}
+            {row.approvalRequired && <>; journals of <Text name="Journal approval amount" value={row.journalApprovalOver == null ? 'any amount' : `over ${row.journalApprovalOver.toLocaleString()}`} formula="A journal whose debits are over this amount waits for a second person; at or under it books at once. Blank: every journal waits." /> wait for a second person.</>}
           </p>
           {row.canChange && row.approvalRequired && (
             <>
               <label className="sup-field">
                 <span>Books without approval up to</span>
-                <input className="text-input" inputMode="decimal" placeholder="Blank: every journal waits" value={amounts[row.clientId] ?? (row.journalApprovalOver == null ? '' : String(row.journalApprovalOver))} onChange={(event) => setAmounts({ ...amounts, [row.clientId]: event.target.value })} />
+                <Field name={'Books without approval up to'} value={amounts[row.clientId] ?? (row.journalApprovalOver == null ? '' : String(row.journalApprovalOver))} formula={'A journal whose debits are at or under this amount books at once while maker-checker is on; over it, it waits for a second person. Blank: every journal waits.'}><input className="text-input" inputMode="decimal" placeholder="Blank: every journal waits" value={amounts[row.clientId] ?? (row.journalApprovalOver == null ? '' : String(row.journalApprovalOver))} onChange={(event) => setAmounts({ ...amounts, [row.clientId]: event.target.value })} /></Field>
               </label>
               <button type="button" className="btn" disabled={busy} onClick={() => void save(row.clientId)}>Save amount</button>
             </>
@@ -356,7 +362,9 @@ function ApprovalSettings({ desk, onChanged }: { desk: JournalDesk; onChanged: (
 
 function JournalForm({ desk, seed, adjust, onChanged, onDone }: { desk: JournalDesk; seed: JournalSeed | null; adjust: boolean; onChanged: () => Promise<void>; onDone: () => void }) {
   const manageable = desk.books.filter((book) => book.canManage);
-  const [bookId, setBookId] = useState(seed?.bookId && manageable.some((book) => book.bookId === seed.bookId) ? seed.bookId : manageable[0]?.bookId || '');
+  // An adjustment opens on the first book that holds positions.
+  const [bookId, setBookId] = useState(seed?.bookId && manageable.some((book) => book.bookId === seed.bookId) ? seed.bookId
+    : (adjust ? manageable.find((book) => book.positions.length) : null)?.bookId || manageable[0]?.bookId || '');
   const [date, setDate] = useState(seed?.date || desk.date);
   const [description, setDescription] = useState(seed?.description || '');
   const [basis, setBasis] = useState(seed?.basis || '');
@@ -478,7 +486,7 @@ function JournalForm({ desk, seed, adjust, onChanged, onDone }: { desk: JournalD
           </label>
           <label className="sup-field">
             <span>Date</span>
-            <input className="text-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+            <Field name={'Journal date'} value={date} formula={'The day the journal is booked on, As Of by default. A locked day is booked in the first open day as a prior-day adjustment.'}><input className="text-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></Field>
           </label>
           <label className="sup-field">
             <span>Basis</span>
@@ -489,7 +497,7 @@ function JournalForm({ desk, seed, adjust, onChanged, onDone }: { desk: JournalD
           </label>
           <label className="sup-field">
             <span>Reverses on</span>
-            <input className="text-input" type="date" value={reversesOn} min={date} onChange={(event) => setReversesOn(event.target.value)} />
+            <Field name={'Reverses on'} value={reversesOn} formula={'When set, the same lines turned round are booked on this day, after the journal\'s day.'}><input className="text-input" type="date" value={reversesOn} min={date} onChange={(event) => setReversesOn(event.target.value)} /></Field>
           </label>
         </div>
         <div className="acct-form">
@@ -529,8 +537,8 @@ function JournalForm({ desk, seed, adjust, onChanged, onDone }: { desk: JournalD
                       ) : <span className="acct-muted">Not by position</span>}
                     </td>
                   )}
-                  <td className="num"><input className="text-input acct-mj-amount" inputMode="decimal" aria-label={`Line ${index + 1} debit`} value={line.debit} onChange={(event) => setLine(index, { debit: event.target.value, credit: event.target.value ? '' : line.credit })} /></td>
-                  <td className="num"><input className="text-input acct-mj-amount" inputMode="decimal" aria-label={`Line ${index + 1} credit`} value={line.credit} onChange={(event) => setLine(index, { credit: event.target.value, debit: event.target.value ? '' : line.debit })} /></td>
+                  <td className="num"><Field name={`Line ${index + 1} debit`} value={line.debit} formula={'The debit on this line, in the book\'s currency.'}><input className="text-input acct-mj-amount" inputMode="decimal" aria-label={`Line ${index + 1} debit`} value={line.debit} onChange={(event) => setLine(index, { debit: event.target.value, credit: event.target.value ? '' : line.credit })} /></Field></td>
+                  <td className="num"><Field name={`Line ${index + 1} credit`} value={line.credit} formula={'The credit on this line, in the book\'s currency.'}><input className="text-input acct-mj-amount" inputMode="decimal" aria-label={`Line ${index + 1} credit`} value={line.credit} onChange={(event) => setLine(index, { credit: event.target.value, debit: event.target.value ? '' : line.debit })} /></Field></td>
                   <td><input className="text-input" aria-label={`Line ${index + 1} memo`} value={line.memo || ''} onChange={(event) => setLine(index, { memo: event.target.value })} /></td>
                   <td>{lines.length > 2 && <button type="button" className="acct-linkbtn" onClick={() => setLines((rows) => rows.filter((_, at) => at !== index))}>Remove</button>}</td>
                 </tr>
@@ -599,6 +607,19 @@ function UploadTab({ desk, onChanged }: { desk: JournalDesk; onChanged: () => Pr
   const [file, setFile] = useState<{ name: string; parsed: ReturnType<typeof parseJournalCsv> } | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const files = useMemo(() => {
+    const out = new Map<string, { file: string; bookId: string; book: string; journals: number; debits: number; by: string | null }>();
+    for (const row of desk.journals) {
+      const name = row.file?.split(', ')[0];
+      if (!name || row.standing === 'VOIDED' || row.standing === 'REJECTED') continue;
+      const key = `${row.bookId}:${name}`;
+      const found = out.get(key) || { file: name, bookId: row.bookId, book: row.book, journals: 0, debits: 0, by: row.enteredBy };
+      found.journals += 1;
+      found.debits = Math.round((found.debits + row.debits) * 100) / 100;
+      out.set(key, found);
+    }
+    return [...out.values()];
+  }, [desk.journals]);
   if (!manageable.length) return <p className="resp-note">You cannot book journals on any book: that needs the right to manage accounting.</p>;
   const book = desk.books.find((row) => row.bookId === bookId);
   async function read(chosen: File | undefined) {
@@ -635,6 +656,28 @@ function UploadTab({ desk, onChanged }: { desk: JournalDesk; onChanged: () => Pr
         </div>
         <p className="acct-muted">{JOURNAL_TAB_INFO.upload.howToRead}</p>
       </Section>
+      {!file && (
+        <Section title="Files booked">
+          {files.length === 0 ? <p className="resp-note">No journals have been booked from a file yet.</p> : (
+            <div className="acct-tablewrap">
+              <table className="acct-table">
+                <thead><tr><th>File</th><th>Book</th><th className="num">Journals</th><th className="num">Debits</th><th>Booked by</th></tr></thead>
+                <tbody>
+                  {files.map((row) => (
+                    <tr key={`${row.bookId}:${row.file}`}>
+                      <td><Text name={`File ${row.file}`} value={row.file} formula="The name of the file the journals were booked from." /></td>
+                      <td><Text name={`File book, ${row.file}`} value={row.book} formula="The book the file was booked on." /></td>
+                      <td className="num"><Text name={`File journals, ${row.file}`} value={row.journals} formula="The journals booked from the file and not voided or rejected." /></td>
+                      <td className="num"><Fig name={`File debits, ${row.file}`} value={row.debits} formula="The debits of the file's journals, added up." /></td>
+                      <td><Text name={`File booked by, ${row.file}`} value={row.by || '—'} formula="Who booked the file." /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
+      )}
       {file && (
         <Section title={`What ${file.name} books`}>
           {file.parsed.problems.length > 0 ? (
@@ -718,7 +761,7 @@ function ScheduleTable({ rows, desk, onChanged }: { rows: ScheduleRow[]; desk: J
           {rows.some((row) => row.actions.includes('END')) && (
             <label className="sup-field">
               <span>End after</span>
-              <input className="text-input" type="date" value={endOn || desk.date} onChange={(event) => setEndOn(event.target.value)} />
+              <Field name={'End after'} value={endOn || desk.date} formula={'The last day a period may end on: End stops every later period.'}><input className="text-input" type="date" value={endOn || desk.date} onChange={(event) => setEndOn(event.target.value)} /></Field>
             </label>
           )}
         </div>
@@ -813,12 +856,12 @@ function RecurringTab({ desk, onChanged }: { desk: JournalDesk; onChanged: () =>
               <label className="sup-field"><span>Credit</span>
                 <select className="text-input" value={form.credit} onChange={(event) => set({ credit: event.target.value })}><option value="">Choose an account</option>{choices.map((account) => <option key={account.code} value={account.code}>{account.code} {account.name}</option>)}</select>
               </label>
-              <label className="sup-field"><span>{form.kind === 'AMORTIZE' ? 'Amount to spread' : 'Amount each period'}</span><input className="text-input" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></label>
-              <label className="sup-field"><span>Stop once booked (cap)</span><input className="text-input" inputMode="decimal" value={form.cap} onChange={(event) => set({ cap: event.target.value })} placeholder="No cap" /></label>
+              <label className="sup-field"><span>{form.kind === 'AMORTIZE' ? 'Amount to spread' : 'Amount each period'}</span><Field name={'Schedule amount'} value={form.amount} formula={'Fixed: booked each period. Spread: divided evenly over the periods from Starts to Ends.'}><input className="text-input" inputMode="decimal" value={form.amount} onChange={(event) => set({ amount: event.target.value })} /></Field></label>
+              <label className="sup-field"><span>Stop once booked (cap)</span><Field name={'Schedule cap'} value={form.cap} formula={'Once this much is booked, the schedule books nothing more. Blank: no cap.'}><input className="text-input" inputMode="decimal" value={form.cap} onChange={(event) => set({ cap: event.target.value })} placeholder="No cap" /></Field></label>
             </div>
             <div className="acct-form">
-              <label className="sup-field"><span>Starts</span><input className="text-input" type="date" value={form.startsOn} onChange={(event) => set({ startsOn: event.target.value })} /></label>
-              <label className="sup-field"><span>Ends</span><input className="text-input" type="date" value={form.endsOn} onChange={(event) => set({ endsOn: event.target.value })} /></label>
+              <label className="sup-field"><span>Starts</span><Field name={'Schedule starts'} value={form.startsOn} formula={'The first period is the one this day falls in; it books on that period\'s end.'}><input className="text-input" type="date" value={form.startsOn} onChange={(event) => set({ startsOn: event.target.value })} /></Field></label>
+              <label className="sup-field"><span>Ends</span><Field name={'Schedule ends'} value={form.endsOn} formula={'No period after this day books. A spread amount needs it.'}><input className="text-input" type="date" value={form.endsOn} onChange={(event) => set({ endsOn: event.target.value })} /></Field></label>
               <label className="sup-field"><span>Basis</span>
                 <select className="text-input" value={form.basis} onChange={(event) => set({ basis: event.target.value })}><option value="">All bases</option>{(book?.bases || []).map((code) => <option key={code} value={code}>{code} only</option>)}</select>
               </label>

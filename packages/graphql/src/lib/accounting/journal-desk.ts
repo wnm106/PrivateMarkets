@@ -454,21 +454,25 @@ export function parseJournalCsv(text: string, accounts: ReadonlyArray<{ code: st
     const n = Number(cleaned.replace(/[()]/g, '') || 0);
     return negative ? -n : n;
   };
+  // A journal with a row refused is not checked for balance: the row's own problem says what to fix.
+  const refused = new Set<string>();
   rows.slice(1).forEach((row, index) => {
     const at = index + 2;
     const cell = (name: string) => (col(name) >= 0 ? (row[col(name)] || '').trim() : '');
     const ref = cell('ref');
+    const before = problems.length;
+    const check = () => { if (problems.length > before && ref) refused.add(ref); };
     const date = cell('date');
     const account = cell('account');
     const debit = amount(cell('debit'));
     const credit = amount(cell('credit'));
-    if (!ref) return problems.push(`Row ${at}: no ref.`);
-    if (!DATE.test(date)) return problems.push(`Row ${at}: the date ${date || '(blank)'} is not YYYY-MM-DD.`);
-    if (!account) return problems.push(`Row ${at}: no account.`);
-    if (chart.size && !chart.has(account)) return problems.push(`Row ${at}: account ${account} is not in the chart.`);
-    if (chart.get(account)?.isHeader || chart.get(account)?.isControl) return problems.push(`Row ${at}: ${account} takes no postings by hand.`);
-    if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0) return problems.push(`Row ${at}: debit and credit are positive numbers.`);
-    if ((debit > 0) === (credit > 0)) return problems.push(`Row ${at}: a debit or a credit, not both.`);
+    if (!ref) { problems.push(`Row ${at}: no ref.`); return check(); }
+    if (!DATE.test(date)) { problems.push(`Row ${at}: the date ${date || '(blank)'} is not YYYY-MM-DD.`); return check(); }
+    if (!account) { problems.push(`Row ${at}: no account.`); return check(); }
+    if (chart.size && !chart.has(account)) { problems.push(`Row ${at}: account ${account} is not in the chart.`); return check(); }
+    if (chart.get(account)?.isHeader || chart.get(account)?.isControl) { problems.push(`Row ${at}: ${account} takes no postings by hand.`); return check(); }
+    if (!Number.isFinite(debit) || !Number.isFinite(credit) || debit < 0 || credit < 0) { problems.push(`Row ${at}: debit and credit are positive numbers.`); return check(); }
+    if ((debit > 0) === (credit > 0)) { problems.push(`Row ${at}: a debit or a credit, not both.`); return check(); }
     const journal = byRef.get(ref) || { ref, date, description: cell('description'), lines: [], options: {} };
     if (journal.date !== date) problems.push(`Row ${at}: journal ${ref} has two dates.`);
     if (!journal.description && cell('description')) journal.description = cell('description');
@@ -479,14 +483,16 @@ export function parseJournalCsv(text: string, accounts: ReadonlyArray<{ code: st
     }
     journal.lines.push({ account, amount: money(debit - credit), ...(cell('memo') ? { memo: cell('memo') } : {}) });
     byRef.set(ref, journal);
+    check();
   });
   for (const journal of byRef.values()) {
+    if (refused.has(journal.ref)) continue;
     const total = journal.lines.reduce((sum, line) => sum + cents(line.amount), 0);
     if (!journal.description) problems.push(`Journal ${journal.ref}: no description.`);
     if (journal.lines.length < 2) problems.push(`Journal ${journal.ref}: needs at least two lines.`);
     if (total !== 0) problems.push(`Journal ${journal.ref}: does not balance by ${(total / 100).toFixed(2)}.`);
   }
-  const journals = [...byRef.values()];
+  const journals = [...byRef.values()].filter((journal) => !refused.has(journal.ref));
   return {
     journals,
     problems,
