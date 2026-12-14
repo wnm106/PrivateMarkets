@@ -365,11 +365,6 @@ export function GoldenRecordSections({
           onClick={() => setTab('relationships')}
         />
         <SectionTab
-          label="Knowledge graph"
-          active={tab === 'graph'}
-          onClick={() => setTab('graph')}
-        />
-        <SectionTab
           label="Documents"
           active={tab === 'documents'}
           onClick={() => setTab('documents')}
@@ -386,6 +381,12 @@ export function GoldenRecordSections({
             onClick={() => setTab('access')}
           />
         )}
+        {/* Tapestrai Loom sits second to last, just before Activity. */}
+        <SectionTab
+          label="Tapestrai Loom"
+          active={tab === 'graph'}
+          onClick={() => setTab('graph')}
+        />
         <SectionTab
           label={activities ? `Activity (${activities.length})` : 'Activity'}
           active={tab === 'activity'}

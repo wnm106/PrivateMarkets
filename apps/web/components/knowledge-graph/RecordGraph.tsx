@@ -6,7 +6,7 @@ import { GraphTab, initialView, type GraphView } from './GraphTab';
 import { useKnowledgeGraph } from './use-knowledge-graph';
 
 /**
- * The Knowledge graph tab on a record: the record's own links to other records, the sources behind
+ * The Tapestrai Loom tab on a record: the record's own links to other records, the sources behind
  * their values and the dates the links were true, as one graph centred on the record.
  *
  * Read only when the tab is first opened, as a costly tab is (docs/SURFACE_TABS.md): until then the

@@ -55,7 +55,7 @@ export const PAGES: PerfPage[] = [
   { path: '/s/performance', label: 'Performance surface', cases: [...SIDEBAR, ...SURFACE, 'walk_positions_of_funds'] },
   { path: '/accounting', label: 'Accounting, a book', cases: [...SIDEBAR, 'accounting_books', 'accounting_kept_positions', 'accounting_book', 'accounting_transactions'] },
   { path: '/accounting (position)', label: 'Accounting, a position', cases: [...SIDEBAR, 'accounting_books', 'accounting_kept_positions', 'accounting_activity'] },
-  { path: '/knowledge-graph', label: 'Knowledge graph', cases: [...SIDEBAR, 'knowledge_graph_links'] },
+  { path: '/knowledge-graph', label: 'Tapestrai Loom', cases: [...SIDEBAR, 'knowledge_graph_links'] },
   { path: '/views (summary)', label: 'A summary view', cases: [...SIDEBAR, 'view_summary'] },
   { path: '/reports (holdings)', label: 'Report bound to holdings', cases: [...SIDEBAR, 'report_bind_holdings'] },
 ];
