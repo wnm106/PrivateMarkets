@@ -5172,6 +5172,20 @@
     white-space: nowrap;
   }
 
+  /* Record names under the title, and in worked-out rows, open the record's full page. */
+  .chat-inspect-sub a.entity-link { font-weight: 600; }
+  button.chat-inspect-record {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 600;
+    color: var(--entity-link);
+    text-align: left;
+    cursor: pointer;
+  }
+  button.chat-inspect-record:hover { text-decoration: underline; }
+
   .chat-inspect-body {
     flex: 1 1 auto;
     min-height: 0;
