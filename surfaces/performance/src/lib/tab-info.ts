@@ -12,7 +12,7 @@ export const TAB_MOVED: Record<string, TabKey> = { positions: 'portfolio', deals
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   overview: {
     label: 'Overview',
-    purpose: 'How the firm has done over the chosen period, gross and net, where the gain came from, how concentrated it is, and what in the data could mislead a reader.',
+    purpose: 'How the firm, one fund family or one fund (picked in the tree) has done over the chosen period, gross and net; where its gain came from (by family for the firm, by deal for a family or fund); how concentrated it is; and what in the data could mislead a reader.',
   },
   portfolio: {
     label: 'Portfolio',

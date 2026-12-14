@@ -141,9 +141,8 @@ export const PERF_CSS = `
 .performance .x-tp-search { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: inherit; }
 .performance .x-tp-acts { display: flex; align-items: baseline; gap: 14px; font-size: 13px; }
 .performance .x-tp-acts .acct-muted { margin-left: auto; font-size: 12px; }
-.performance .x-tree, .performance .x-tree ul { list-style: none; margin: 0; padding: 0; }
-.performance .x-tree { max-height: 360px; overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
-.performance .x-tree ul { padding-left: 20px; }
+.performance .x-tree { list-style: none; margin: 0; padding: 6px 0 0; max-height: 360px; overflow: auto; border-top: 1px solid var(--line); }
+.performance .x-tree ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
 .performance .x-tree-row { display: flex; align-items: flex-start; gap: 2px; padding: 2px 0; }
 .performance .x-tree-row label { display: flex; flex: 1; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
 .performance .x-tree-row.is-head label { font-weight: 600; }
@@ -153,4 +152,25 @@ export const PERF_CSS = `
 .performance .x-checks-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
 .performance .x-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .performance .x-custom label { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); }
+/* ---- Overview: the tree of funds it is measured over, beside the panel (docs/NAVIGATION.md) ---- */
+.performance .x-scope-layout { display: grid; grid-template-columns: minmax(220px, 260px) minmax(0, 1fr); gap: 14px; align-items: start; }
+.performance .x-scope { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); max-height: calc(100vh - var(--da-stick-h, 0px) - 24px); overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font-size: 13px; }
+.performance .x-scope-title { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
+.performance .x-scope-find { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: inherit; }
+.performance .x-scope-tree { list-style: none; margin: 0; padding: 0; }
+.performance .x-scope-tree ul { list-style: none; margin: 0; padding: 0 0 0 22px; }
+.performance .x-scope-line { display: flex; align-items: flex-start; }
+.performance .x-scope-pad { flex: 0 0 18px; }
+.performance .x-scope-row { display: flex; flex: 1; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.performance .x-scope-row:hover { background: var(--bg-alt); }
+.performance .x-scope-row.is-on { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
+.performance .x-scope-row.is-firm { margin-bottom: 4px; flex-wrap: wrap; }
+.performance .x-scope-label { min-width: 0; overflow-wrap: anywhere; }
+.performance .x-scope-tag { font-size: 12px; font-weight: 400; color: var(--ink-2); }
+.performance .x-scope-none { padding: 6px; color: var(--ink-2); }
+.performance .x-keyed { display: flex; align-items: baseline; }
+.performance .x-keyed .x-key { flex: none; }
+.performance .x-scope-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 12px; margin-bottom: 10px; }
+.performance .x-scope-name { margin: 0; font-size: 18px; font-weight: 700; }
+@media (max-width: 1100px) { .performance .x-scope-layout { grid-template-columns: minmax(0, 1fr); } .performance .x-scope { position: static; max-height: 320px; } }
 `;

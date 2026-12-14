@@ -3,11 +3,12 @@
  * assistant is told them (publish.ts), so the two cannot disagree. Server-safe (no React).
  * Every return is a group the platform pooled; this file only ranks, shares and compares them.
  */
-import type { Group } from './data';
+import type { Fund, Group } from './data';
+import { FIRM_SCOPE, type OverviewScope } from './scope';
 import { STANDARD_PERIODS } from './adhoc';
 import { fmtRate, fmtX } from './format';
-import { attention, confidenceIssues, coverage, familyViews, FLAG_ORDER, netBasis, type FamilyView, type Issue } from './signals';
-import { byValue, ctxFor, dealTree, fundLabel, fundOfShare, investorRows, latestStatement, latestStatementDate, vehicleDeals, type Ctx, type DealNode } from './view';
+import { attention, confidenceIssues, coverage, familyViews, FLAG_ORDER, netBasis, type FamilyView, type FlagKey, type Issue } from './signals';
+import { byValue, ctxFor, dealTree, fundLabel, fundOfShare, investorRows, ownerOfShare, latestStatement, latestStatementDate, vehicleDeals, type Ctx, type DealNode } from './view';
 
 const has = (m: Group['gross']) => Boolean(m && m.legs);
 const share = (part: number | null | undefined, whole: number | null | undefined) => (part != null && whole ? part / whole : null);
@@ -22,23 +23,81 @@ export interface NetScope { ctx: Ctx | null; heldOut: string[] }
 
 // ---------- Overview ----------
 
+/** One row of the Overview's by-row figures: a fund family (firm), a vehicle (family), or the fund itself. */
+export interface ScopeRow { group: Group; label: string; fund: Fund | undefined; flags: FlagKey[]; heldOut: boolean }
 export interface GainRow { group: Group; gainShare: number | null; valueShare: number | null }
+/** A family's part of the firm's gain, with the deal that gave it the most. */
+export interface FamilyGain { row: ScopeRow; gain: number; share: number | null; topDeal: { dealId: string; name: string; gain: number; shareOfFamily: number | null } | null }
 export interface OverviewStory {
+  scope: OverviewScope;
   issues: Issue[];
   total: Group;
   net: { group: Group | null; heldOut: string[]; range: [number, number] | null; statementEnd: string | null };
+  /** Firm only: the lowest and highest gross IRR of the families, with the rows behind it. */
+  grossRange: [number, number] | null;
   coverage: ReturnType<typeof coverage>;
-  families: Array<{ view: FamilyView; spread: number | null; reportedNet: number | null }>;
-  gain: { total: number; deals: GainRow[]; others: { count: number; gain: number; value: number; gainShare: number | null; valueShare: number | null }; note: string | null };
-  periods: { rows: Array<{ view: FamilyView; cells: Array<{ key: string; group: Group | undefined; ctx: Ctx | null }>; netItd: Group | undefined }>; note: string | null };
+  rows: Array<{ row: ScopeRow; spread: number | null; reportedNet: number | null }>;
+  gain: {
+    total: number;
+    /** A family or fund: each deal's share of that scope's own gain. */
+    deals: GainRow[];
+    others: { count: number; gain: number; value: number; gainShare: number | null; valueShare: number | null };
+    /** The firm: each family's share of firm gain. Positions sit in one vehicle each, so the families add to the firm. */
+    byFamily: FamilyGain[];
+    /** Firm gain less the families' gains added up: zero unless a record is counted twice or sits outside every family. */
+    gap: number;
+    note: string | null;
+  };
+  periods: { rows: Array<{ row: ScopeRow; cells: Array<{ key: string; group: Group | undefined; ctx: Ctx | null }>; netItd: Group | undefined }>; note: string | null };
   concentration: { top: GainRow[]; others: { count: number; value: number; valueShare: number | null }; topShare: number | null; widest: { name: string; vehicles: number } | null };
   marksDown: { count: number; of: number; from: string | null; to: string } | null;
 }
 
 export const TOP_DEALS = 3;
 
-export function overviewStory(ctx: Ctx, scope: NetScope): OverviewStory {
+/** The rows a scope is broken into: families for the firm, vehicles for a family, the fund itself for one fund. */
+export function scopeRows(ctx: Ctx, scope: OverviewScope): ScopeRow[] {
   const views = familyViews(ctx);
+  if (scope.level === 'firm') return views.map((v) => ({ group: v.family, label: v.family.label, fund: v.fund, flags: v.flags, heldOut: v.heldOut }));
+  const view = views.find((v) => v.family.key === scope.familyId) ?? views[0];
+  if (!view) return [];
+  const rows = scope.vehicleId ? view.rows.filter((r) => r.key === scope.vehicleId) : view.rows;
+  return rows.map((group) => ({
+    group,
+    label: group === view.family ? view.family.label : group.key === view.family.key ? `${view.family.label} (held directly)` : ctx.fund.get(group.key)?.name ?? group.label,
+    fund: ctx.fund.get(group.key),
+    flags: view.vehicleFlags.get(group.key) ?? view.flags,
+    heldOut: view.heldOut,
+  }));
+}
+
+/** Each family's gain and the deal that gave it the most, from the vehicles' shares of each deal. Gains add; returns are not added. */
+export function gainByFamily(ctx: Ctx, rows: ScopeRow[], firmGain: number): FamilyGain[] {
+  const familyOf = new Map(ctx.book.funds.map((f) => [f.id, f.familyId || f.id]));
+  const dealGain = new Map<string, Map<string, number>>();
+  for (const share of ctx.window.groups) {
+    if (share.dimension !== 'DEAL_FUND' || !share.gross?.legs) continue;
+    const family = familyOf.get(fundOfShare(share)) ?? fundOfShare(share);
+    const deals = dealGain.get(family) ?? new Map<string, number>();
+    const dealId = ownerOfShare(share);
+    deals.set(dealId, (deals.get(dealId) ?? 0) + share.gross.gain);
+    dealGain.set(family, deals);
+  }
+  return rows.filter((r) => has(r.group.gross)).map((row) => {
+    const gain = row.group.gross!.gain;
+    const best = [...(dealGain.get(row.group.key) ?? new Map()).entries()].sort((a, b) => b[1] - a[1])[0];
+    return {
+      row,
+      gain,
+      share: share(gain, firmGain),
+      topDeal: best ? { dealId: best[0], name: ctx.deal.get(best[0])?.name || ctx.group('DEAL', best[0])?.label || 'Deal', gain: best[1], shareOfFamily: share(best[1], gain) } : null,
+    };
+  }).sort((a, b) => b.gain - a.gain);
+}
+
+export function overviewStory(ctx: Ctx, scope: NetScope, where: OverviewScope = FIRM_SCOPE): OverviewStory {
+  const firm = where.level === 'firm';
+  const rows = scopeRows(ctx, where);
   const total = ctx.window.total;
   const tree = dealTree(ctx);
   const gainTotal = total.gross?.gain ?? 0;
@@ -52,9 +111,23 @@ export function overviewStory(ctx: Ctx, scope: NetScope): OverviewStory {
   const otherValue = valueTotal - deals.reduce((s, d) => s + (d.group.gross?.closing ?? 0), 0);
   const lagging = deals.filter((d) => d.valueShare != null && d.gainShare != null).sort((a, b) => ((b.valueShare! - b.gainShare!) - (a.valueShare! - a.gainShare!)))[0];
   const lowestDpi = [...deals].sort((a, b) => (a.group.gross?.dpi ?? 9) - (b.group.gross?.dpi ?? 9))[0];
-  const gainNote = lagging && lagging.valueShare! - lagging.gainShare! > 0.05
-    ? `${lagging.group.label} is ${Math.round(lagging.valueShare! * 100)}% of value but ${Math.round(lagging.gainShare! * 100)}% of gain${lowestDpi === lagging ? ', with the lowest cash yield of the top deals' : ''}.`
-    : null;
+  const byFamily = firm ? gainByFamily(ctx, rows, gainTotal) : [];
+  const familySum = byFamily.reduce((s, f) => s + f.gain, 0);
+  const gap = firm && byFamily.length ? gainTotal - familySum : 0;
+  const familyNote = (() => {
+    if (!firm || byFamily.length < 2) return null;
+    const lead = byFamily[0];
+    const losers = byFamily.filter((f) => f.gain < 0).map((f) => f.row.label);
+    return [
+      lead.share != null ? `${lead.row.label} gave ${Math.round(lead.share * 100)}% of the firm's gain.` : '',
+      losers.length ? `${losers.join(', ')} lost money over the period.` : '',
+    ].filter(Boolean).join(' ') || null;
+  })();
+  const gainNote = firm
+    ? familyNote
+    : lagging && lagging.valueShare! - lagging.gainShare! > 0.05
+      ? `${lagging.group.label} is ${Math.round(lagging.valueShare! * 100)}% of value but ${Math.round(lagging.gainShare! * 100)}% of gain${lowestDpi === lagging ? ', with the lowest cash yield of the top deals' : ''}.`
+      : null;
 
   const byValueDeals = tree.map((d) => d.deal);
   const top = byValueDeals.slice(0, TOP_DEALS).map((group) => ({ group, gainShare: share(group.gross?.gain, gainTotal), valueShare: share(group.gross?.closing, valueTotal) }));
@@ -62,23 +135,26 @@ export function overviewStory(ctx: Ctx, scope: NetScope): OverviewStory {
   const widestNode = [...tree].sort((a, b) => b.vehicles.length - a.vehicles.length)[0];
 
   const ctxs = STANDARD_PERIODS.map((p) => ({ key: p.key, ctx: ctxFor(ctx.book, p.key) }));
-  const periodRows = views.map((view) => ({
-    view,
-    cells: ctxs.map(({ key, ctx: c }) => ({ key, ctx: c, group: c?.group('FAMILY', view.family.key) })),
-    netItd: ctxs.find((c) => c.key === 'ITD')?.ctx?.group('FAMILY', view.family.key),
+  const periodRows = rows.map((row) => ({
+    row,
+    cells: ctxs.map(({ key, ctx: c }) => ({ key, ctx: c, group: c?.group(row.group.dimension, row.group.key) })),
+    netItd: ctxs.find((c) => c.key === 'ITD')?.ctx?.group(row.group.dimension, row.group.key),
   }));
+  const rowNoun = firm ? 'family' : 'vehicle';
   const ytd = periodRows.map((r) => ({ r, g: r.cells.find((c) => c.key === 'YTD')?.group })).filter((x) => x.g?.gross?.moic != null && x.g.gross.moic < 1);
   const noItd = periodRows.filter((r) => !has(r.cells.find((c) => c.key === 'ITD')?.group?.gross ?? null) && r.cells.some((c) => has(c.group?.gross ?? null)));
   const periodNote = [
-    ytd.length ? `${ytd.map((x) => x.r.view.family.label).join(', ')} ${ytd.length === 1 ? 'is the only family' : 'are'} down YTD (${ytd.map((x) => fmtX(x.g!.gross!.moic)).join(', ')}).` : '',
-    noItd.length ? `${noItd.map((r) => r.view.family.label).join(', ')} ${noItd.length === 1 ? 'has' : 'have'} no inception figures: check ${noItd.length === 1 ? 'its' : 'their'} opening balances.` : '',
+    ytd.length ? `${ytd.map((x) => x.r.row.label).join(', ')} ${ytd.length === 1 ? (rows.length > 1 ? `is the only ${rowNoun}` : 'is') : 'are'} down YTD (${ytd.map((x) => fmtX(x.g!.gross!.moic)).join(', ')}).` : '',
+    noItd.length ? `${noItd.map((r) => r.row.label).join(', ')} ${noItd.length === 1 ? 'has' : 'have'} no inception figures: check ${noItd.length === 1 ? 'its' : 'their'} opening balances.` : '',
   ].filter(Boolean).join(' ') || null;
 
   const netCtx = scope.heldOut.length ? scope.ctx : ctx;
-  const netRates = views.filter((v) => !v.heldOut && v.family.net?.irr != null).map((v) => v.family.net!.irr!);
+  const netRates = rows.filter((r) => !r.heldOut && r.group.net?.irr != null).map((r) => r.group.net!.irr!);
+  const grossRates = rows.filter((r) => r.group.gross?.legs && r.group.gross.irr != null).map((r) => r.group.gross!.irr!);
 
   return {
-    issues: confidenceIssues(ctx),
+    scope: where,
+    issues: [...confidenceIssues(ctx), ...(firm ? doubleCounted(ctx) : [])],
     total,
     net: {
       group: netCtx ? netCtx.window.total : null,
@@ -86,16 +162,19 @@ export function overviewStory(ctx: Ctx, scope: NetScope): OverviewStory {
       range: netRates.length ? [Math.min(...netRates), Math.max(...netRates)] : null,
       statementEnd: latestStatementDate(ctx, total.accountIds),
     },
+    grossRange: firm && grossRates.length ? [Math.min(...grossRates), Math.max(...grossRates)] : null,
     coverage: coverage(ctx),
-    families: views.map((view) => ({
-      view,
-      spread: view.family.gross?.irr != null && view.family.net?.irr != null ? view.family.net.irr - view.family.gross.irr : null,
-      reportedNet: view.fund?.reportedNetIrr ?? null,
+    rows: rows.map((row) => ({
+      row,
+      spread: row.group.gross?.irr != null && row.group.net?.irr != null ? row.group.net.irr - row.group.gross.irr : null,
+      reportedNet: row.fund?.reportedNetIrr ?? null,
     })),
     gain: {
       total: gainTotal,
       deals,
       others: { count: rest.length, gain: otherGain, value: otherValue, gainShare: share(otherGain, gainTotal), valueShare: share(otherValue, valueTotal) },
+      byFamily,
+      gap: Math.abs(gap) < 1 ? 0 : gap,
       note: gainNote,
     },
     periods: { rows: periodRows, note: periodNote },
@@ -107,6 +186,26 @@ export function overviewStory(ctx: Ctx, scope: NetScope): OverviewStory {
     },
     marksDown: marksDown(ctx),
   };
+}
+
+/**
+ * A fund of the firm that is itself an investor in another fund of the firm: its capital accounts
+ * there count the same money as its own investors' accounts, so pooled net across both counts it twice.
+ */
+export function doubleCounted(ctx: Ctx): Issue[] {
+  const pairs = new Map<string, Set<string>>();
+  for (const a of ctx.book.accounts) {
+    if (!ctx.fund.has(a.investorId) || a.investorId === a.fundId) continue;
+    const set = pairs.get(a.investorId) ?? new Set<string>();
+    set.add(a.fundId);
+    pairs.set(a.investorId, set);
+  }
+  return [...pairs.entries()].map(([holder, funds]) => ({
+    key: `double-${holder}`,
+    tab: 'investors' as const,
+    title: `${fundLabel(ctx, holder)} is an investor in ${[...funds].map((id) => fundLabel(ctx, id)).join(', ')}`,
+    detail: 'Its capital accounts there repeat money its own investors put in, so the firm aggregate counts it twice. Read net by family.',
+  }));
 }
 
 /** Positions whose market value fell over the quarter to date: the QTD closing mark below its opening mark. */

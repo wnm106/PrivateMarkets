@@ -9,6 +9,7 @@ import { adhocRows, GROUP_BY, MEASURES, STANDARD_PERIODS, type AdhocSpec } from 
 import { FLAG_INFO, FLAG_ORDER, heldOutFundIds } from './signals';
 import { dealStory, fundsStory, investorStory, overviewStory, portfolioStory, vehicleStory, type NetScope } from './stories';
 import { TAB_INFO, type TabKey } from './tab-info';
+import { resolveScope, type OverviewScope } from './scope';
 
 export { TAB_INFO, TABS, type TabKey } from './tab-info';
 
@@ -25,33 +26,58 @@ function period(ctx: Ctx) {
   return { label: ctx.window.label, from: ctx.window.startDate ?? 'inception', to: ctx.window.endDate };
 }
 
-function overviewData(ctx: Ctx, scope: NetScope) {
-  const s = overviewStory(ctx, scope);
+function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
+  const s = overviewStory(ctx, scope, where);
+  const firm = where.level === 'firm';
+  const rowKey = firm ? 'family' : 'vehicle';
   return {
     period: period(ctx),
+    scope: firm
+      ? { level: 'firm', name: 'All funds', note: 'Firm aggregate: every fund pooled as one book. No investor earned its IRR; read the families for returns.' }
+      : { level: where.level, name: where.name },
     dataConfidence: s.issues.map((i) => `${i.title}. ${i.detail}`),
-    firm: {
-      gross: g(s.total),
-      net: s.net.heldOut.length && !scope.ctx ? 'withheld: a family is held out and the figure without it is not measured yet' : n(s.net.group),
-      netLeavesOut: s.net.heldOut,
-      familyNetIrrRange: s.net.range?.map(r4) ?? null,
-      netStatementsTo: s.net.statementEnd,
-    },
+    ...(firm
+      ? {
+        byFamily: {
+          grossIrrRange: s.grossRange?.map(r4) ?? null,
+          netIrrRange: s.net.range?.map(r4) ?? null,
+          netLeavesOut: s.net.heldOut,
+          netStatementsTo: s.net.statementEnd,
+        },
+        firmAggregate: { gross: g(s.total), note: 'Pooled across every fund: a size of the money at work, not a return. No firm net is quoted.' },
+      }
+      : {
+        [where.level]: {
+          gross: g(s.total),
+          net: s.net.heldOut.length && !scope.ctx ? `held out: ${s.net.heldOut.join(', ')} reads a net TVPI above 3x, so its net is not quoted until its contributions are checked` : n(s.net.group),
+          netStatementsTo: s.net.statementEnd,
+        },
+      }),
     coverage: s.coverage,
-    grossToNetByFamily: s.families.map((f) => ({
-      family: f.view.family.label,
-      grossIrr: r4(f.view.family.gross?.irr), netIrr: r4(f.view.family.net?.irr), netLessGross: r4(f.spread),
-      reportedNetIrrPct: f.reportedNet, heldOut: f.view.heldOut || undefined, flags: f.view.flags.map((k) => FLAG_INFO[k].label),
+    grossToNet: s.rows.map((f) => ({
+      [rowKey]: f.row.label,
+      grossIrr: r4(f.row.group.gross?.irr), netIrr: r4(f.row.group.net?.irr), netLessGross: r4(f.spread),
+      reportedNetIrrPct: f.reportedNet, heldOut: f.row.heldOut || undefined, flags: f.row.flags.map((k) => FLAG_INFO[k].label),
     })),
-    whereTheGainCameFrom: {
-      totalGain: usd(s.gain.total),
-      deals: s.gain.deals.map((d) => ({ deal: d.group.label, gain: usd(d.group.gross?.gain), shareOfGain: r4(d.gainShare), shareOfValue: r4(d.valueShare), gross: g(d.group) })),
-      otherDeals: { count: s.gain.others.count, gain: usd(s.gain.others.gain), shareOfGain: r4(s.gain.others.gainShare) },
-      note: s.gain.note,
-    },
-    familiesAcrossPeriods: {
+    whereTheGainCameFrom: firm
+      ? {
+        firmGain: usd(s.gain.total),
+        families: s.gain.byFamily.map((f) => ({
+          family: f.row.label, gain: usd(f.gain), shareOfFirmGain: r4(f.share),
+          topDeal: f.topDeal ? { deal: f.topDeal.name, gain: usd(f.topDeal.gain), shareOfFamilyGain: r4(f.topDeal.shareOfFamily) } : null,
+        })),
+        familiesAddToFirm: s.gain.gap === 0 ? true : { gapNotOnAFamily: usd(s.gain.gap) },
+        note: s.gain.note,
+      }
+      : {
+        [`${where.noun}Gain`]: usd(s.gain.total),
+        deals: s.gain.deals.map((d) => ({ deal: d.group.label, gain: usd(d.group.gross?.gain), shareOfGain: r4(d.gainShare), shareOfValue: r4(d.valueShare), gross: g(d.group) })),
+        otherDeals: { count: s.gain.others.count, gain: usd(s.gain.others.gain), shareOfGain: r4(s.gain.others.gainShare) },
+        note: s.gain.note,
+      },
+    acrossPeriods: {
       rows: s.periods.rows.map((row) => ({
-        family: row.view.family.label,
+        [rowKey]: row.row.label,
         grossIrr: Object.fromEntries(row.cells.map((c) => [c.key, r4(c.group?.gross?.irr)])),
         netIrrItd: r4(row.netItd?.net?.irr),
       })),
@@ -209,6 +235,11 @@ export interface BuildInput {
   adhoc: { book: Book | null; spec: AdhocSpec; stale: boolean };
   /** When the book was measured over fewer than every fund (read_surface reads one fund's family), what was measured. */
   scope?: string;
+  /**
+   * The scope picked on Overview (`scope=` in the URL) and the book measured over it. With no scope
+   * the Overview is the firm's, read from `book`. With a scope whose book has not loaded, it is null.
+   */
+  overview?: { scope: string | null; book: Book | null };
 }
 
 /**
@@ -223,12 +254,19 @@ export function buildTabs(input: BuildInput): Record<TabKey, SurfaceTabPayload> 
   const heldOut = ctx ? fundsStory(ctx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) : [];
   const scope: NetScope = { ctx: input.netBook && netWindow ? contextFor(input.netBook, netWindow) : null, heldOut };
   const scoped = input.scope ? { measuredOver: input.scope } : {};
+  const where = ctx ? resolveScope(ctx, input.overview?.scope ?? null) : null;
+  const scopedBook = where && where.level !== 'firm' ? input.overview?.book ?? null : book;
+  const scopedWindow = scopedBook?.windows.find((x) => x.key === w?.key) ?? scopedBook?.windows[0];
+  const overviewCtx = where && where.level !== 'firm' ? (scopedBook && scopedWindow ? contextFor(scopedBook, scopedWindow) : null) : ctx;
+  const overviewNet: NetScope = where && where.level !== 'firm' && overviewCtx
+    ? { ctx: null, heldOut: fundsStory(overviewCtx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) }
+    : scope;
   const fundIdOk = ctx && input.fundId && (ctx.group('FUND', input.fundId) || ctx.group('FAMILY', input.fundId)) ? input.fundId : null;
   return {
     overview: {
       ...TAB_INFO.overview,
-      howToRead: `${TERMS} A family whose net TVPI reads above 3x is held out of the firm's pooled net figures (listed in netLeavesOut) until its contributions are checked; the family net IRR range leaves it out too. Gross runs to the As Of date and net to the last LP statement, so net above gross is usually a date difference, not a result. Coverage counts measured positions against every position of the funds. Marks down QTD counts positions whose market value at the quarter's end is below its value at the start of the quarter. Non-accruals and covenant headroom are not recorded on the platform yet.`,
-      data: ctx ? { ...scoped, ...overviewData(ctx, scope) } : null,
+      howToRead: `${TERMS} scope says what the tab is measured over: the whole firm, one fund family, or one fund. For the firm there is no single return: byFamily gives the lowest and highest gross and net IRR of the families, and firmAggregate pools every fund only as a size of the money at work, not a return any investor earned. whereTheGainCameFrom then gives each family's gain and share of firm gain, with the deal that gave that family the most; gains add up, and each position sits in one vehicle, so the families add to the firm. For a family or a fund the figures are that scope's own, and each deal's share is of that scope's gain. A family whose net TVPI reads above 3x is held out of pooled net figures (netLeavesOut) until its contributions are checked; the family net IRR range leaves it out too. Gross runs to the As Of date and net to the last LP statement, so net above gross is usually a date difference, not a result. Coverage counts measured positions against every position of the funds. Marks down QTD counts positions whose market value at the quarter's end is below its value at the start of the quarter. Non-accruals and covenant headroom are not recorded on the platform yet.`,
+      data: overviewCtx && where ? { ...scoped, ...overviewData(overviewCtx, overviewNet, where) } : null,
     },
     portfolio: {
       ...TAB_INFO.portfolio,

@@ -9,9 +9,10 @@ export const manifest: SurfaceManifest = {
   version: '2.0.0',
   domains: ['FUND', 'POSITION', 'CASH_FLOW', 'DEAL', 'DEAL_TRANCHE', 'SECURITY', 'ISSUER', 'INVESTOR', 'CAPITAL_ACCOUNT'],
   guide: {
-    summary: 'Firm-wide performance in five tabs at the top: Overview, Portfolio, Funds, Investors and Explore. The period control (Inception, LTM, YTD, QTD) applies to the first four.',
+    summary: 'Firm-wide performance in five tabs at the top: Overview, Portfolio, Funds, Investors and Explore. The period control (Inception, LTM, YTD, QTD) applies to the first four. Overview is measured over what you pick in its Measure over tree: All funds (a firm aggregate, shown as ranges across families), one fund family or one fund.',
     tasks: [
-      { title: 'Check what could mislead the figures', steps: ['Open Overview. The Data confidence box lists what affects the page, such as a family held out of pooled net or net and gross running to different dates.', 'Select the tab named after an issue to see it in full.'] },
+      { title: 'Look at one fund family or one fund', steps: ['Open Overview. The Measure over tree on the left lists All funds, each fund family and, under a family, its vehicles. Type in Find a fund to narrow it.', 'Select a family or a vehicle. The tiles, Gross to net, Where the gain came from, the periods table and Concentration then show that family or fund alone; each deal\'s share is of its own gain.', 'Select All funds to go back to the firm. There the tiles give the range across families, not one blended return, and Where the gain came from lists each family\'s share of firm gain with its largest deal.'] },
+            { title: 'Check what could mislead the figures', steps: ['Open Overview. The Data confidence box lists what affects the page, such as a family held out of pooled net or net and gross running to different dates.', 'Select the tab named after an issue to see it in full.'] },
       { title: 'Compare periods', steps: ['Pick Inception, LTM, YTD or QTD at the top right.', 'For every period side by side, open Overview and read Fund families across periods, or open Explore.'] },
       { title: 'See how a deal consolidates across funds', steps: ['Open Portfolio and select a deal name.', 'Pick Tranche → fund, Fund → tranche or Matrix. The Check column says whether each fund matches its tranche.'] },
       { title: 'Group the portfolio', steps: ['Open Portfolio and pick Deal, Fund or Sector under Group by. Type in Find to narrow the rows.'] },
@@ -24,6 +25,7 @@ export const manifest: SurfaceManifest = {
       { term: 'Gross / net', meaning: 'Gross is from position cash flows and market values to the As Of date. Net is from LP capital statements, to the last statement.' },
       { term: 'Gross → net', meaning: 'Net IRR less gross IRR. Negative is the drag of fees, expenses and carry; positive usually means the two run to different dates (⚑).' },
       { term: 'MOIC / TVPI', meaning: 'Distributions plus value, over paid in.' },
+      { term: 'Firm aggregate', meaning: 'Every fund pooled as one book. It sizes the money at work; no investor earned its IRR, so Overview shows the range across families instead.' },
       { term: 'Pooled', meaning: 'Cash flows of the selected items combined as if they were one investment.' },
       { term: 'Held out', meaning: 'A family whose net TVPI reads above 3x is left out of pooled net figures until its contributions are checked (⚠).' },
       { term: 'Start + in', meaning: 'Value at the start of a period plus money paid in during it.' },
