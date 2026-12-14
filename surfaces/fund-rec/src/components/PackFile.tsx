@@ -42,7 +42,6 @@ export function PackFileViewer({ fileId, fileName, onClose }: { fileId: string; 
       .catch((caught) => { if (live) setError(caught instanceof Error ? caught.message : 'The file could not be opened.'); });
     return () => { live = false; };
     // The host object changes with the user's dates; the stored file does not depend on them.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fileId, table, from]);
 
   const href = host.href(storedFilePath(fileId));
