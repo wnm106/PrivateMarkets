@@ -2,10 +2,10 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 
-const SEGMENT_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
-
-// Stepping the month, day, or year stays local until Enter or leaving the field.
-// Choosing a day in the calendar commits when that picker closes.
+// Anything done from the keyboard (typing digits, Backspace, arrow-stepping a
+// segment) stays local until Enter or leaving the field. Escape puts the last
+// applied value back. Choosing a day in the calendar commits when that picker
+// closes, since no key was pressed in the field for it.
 export function CommittedDateInput({
   id,
   type = 'date',
@@ -23,7 +23,10 @@ export function CommittedDateInput({
 }) {
   const [draft, setDraft] = useState(value);
   const [focused, setFocused] = useState(false);
-  const stepping = useRef(false);
+  // True once a key edits the field: its changes wait for Enter or blur.
+  const typing = useRef(false);
+  // Set by Escape so the blur that follows does not apply the draft.
+  const cancelled = useRef(false);
 
   useEffect(() => {
     if (!focused) setDraft(value);
@@ -35,11 +38,17 @@ export function CommittedDateInput({
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
-      stepping.current = false;
+      event.preventDefault();
       event.currentTarget.blur();
       return;
     }
-    if (SEGMENT_KEYS.has(event.key)) stepping.current = true;
+    if (event.key === 'Escape') {
+      cancelled.current = true;
+      event.currentTarget.blur();
+      return;
+    }
+    if (event.key === 'Tab' || event.key === 'Shift' || event.metaKey || event.ctrlKey || event.altKey) return;
+    typing.current = true;
   };
 
   return (
@@ -51,17 +60,26 @@ export function CommittedDateInput({
       value={draft}
       onFocus={() => setFocused(true)}
       onPointerDown={() => {
-        stepping.current = false;
+        typing.current = false;
       }}
       onChange={(event) => {
         const next = event.target.value;
         setDraft(next);
-        if (!stepping.current) commit(next);
+        if (!typing.current) commit(next);
       }}
       onBlur={(event) => {
-        stepping.current = false;
+        const input = event.currentTarget;
+        const skip = cancelled.current || input.validity.badInput;
+        typing.current = false;
+        cancelled.current = false;
         setFocused(false);
-        commit(event.currentTarget.value);
+        // A half-typed date reads as '' with badInput set: put the applied
+        // value back rather than treating it as "cleared".
+        if (skip) {
+          setDraft(value);
+          return;
+        }
+        commit(input.value);
       }}
       onKeyDown={onKeyDown}
     />
