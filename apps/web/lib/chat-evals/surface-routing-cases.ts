@@ -46,6 +46,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
+    name: 'clo model',
+    question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The BDC surface: a fund whose structure is Public BDC opens on it. Coverage is on its Dividends tab.
     name: 'bdc',
     question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',

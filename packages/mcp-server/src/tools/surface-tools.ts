@@ -6,6 +6,7 @@ import '../../../../apps/web/lib/narrative-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
+import { loadCloModel } from '@tapestrai/graphql/src/lib/clo-model-store';
 import { loadEntities, loadEntitiesOfDomain, loadFundSurface } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
 import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } from '../../../../surfaces/performance/src/lib/publish';
@@ -25,6 +26,7 @@ import type { AssetClass as SecurityAssetClass, SecurityBook } from '../../../..
 import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
+import type { CloModel } from '../../../../surfaces/clo/src/lib/model';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
 import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store';
 import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
@@ -84,9 +86,13 @@ registerReadableSurface(cloManifest.code, {
     ]);
     // The book is the JSON the surface's cloBook query returns.
     const cloBook = book as unknown as Book;
+    const vehicle = cloBook.vehicles.find((x) => x.id === fundId) ?? null;
+    // The model portfolio, as the page warms it with the book when the CLO has one.
+    const model = vehicle?.modelId && (!requested || wants('model')) ? await loadCloModel(supabase, { fundId, ...dates }) : null;
     return buildCloTabs({
       book: cloBook,
-      vehicle: cloBook.vehicles.find((vehicle) => vehicle.id === fundId) ?? null,
+      vehicle,
+      model: model as unknown as CloModel | null,
       peers: peers ? (peers as unknown as Book).vehicles : null,
       drift: drift as unknown as Drift | null,
       opportunities: opportunities as unknown as Opportunities | null,

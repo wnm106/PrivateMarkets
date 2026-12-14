@@ -1,6 +1,6 @@
 import type { Context } from '../context';
 import { chooseMatrixPoint, loadCloBook, loadCloDrift, loadCloOpportunities } from '../lib/clo-book-store';
-import { loadCloModel } from '../lib/clo-model-store';
+import { loadCloModel, reshapeCloModel, saveCloModelBaseline, type TargetChange } from '../lib/clo-model-store';
 
 type Dates = { asOfDate?: string | null; knowledgeDate?: string | null };
 
@@ -18,5 +18,9 @@ export const cloResolvers = {
   Mutation: {
     cloChooseMatrixPoint: async (_: unknown, args: { fundId: string; diversity: number; spreadBps: number; effectiveDate: string; reason: string }, context: Context) =>
       chooseMatrixPoint(context.supabase, args),
+    cloReshapeModel: async (_: unknown, args: { fundId: string; changes: TargetChange[]; effectiveDate: string; reason: string; reasonCode?: string | null }, context: Context) =>
+      reshapeCloModel(context.supabase, args),
+    cloSaveModelBaseline: async (_: unknown, args: { fundId: string; label: string; asOfDate: string }, context: Context) =>
+      saveCloModelBaseline(context.supabase, args),
   },
 };

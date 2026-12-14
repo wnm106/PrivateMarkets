@@ -1,7 +1,7 @@
 /**
  * Database test for the CLO model portfolio: scoring a set of legs as a fund's only positions
  * (compliance.proforma_snapshot_alone, 20270300110000) and the warehouse-phase sample CLO
- * (supabase/seed/clo_model_sample.sql). Runs the CLO seeds, the sample twice (it must be
+ * (supabase/seed/clo_model_sample.sql) and reshaping it (20270370100000). Runs the CLO seeds, the sample twice (it must be
  * rerunnable), then the checks in clo-model.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/clo-model.ts

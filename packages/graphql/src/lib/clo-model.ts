@@ -107,6 +107,8 @@ export interface TargetRow {
   aboveMax: boolean;
   /** Filled par as a share of target par, percent. */
   progressPct: number | null;
+  /** The fills behind filledPar, each a position. */
+  fillList: Array<{ positionId: string; fundId: string; par: number; cost: number | null; tradeDate: string | null; unsettled: boolean; inWarehouseFund: boolean }>;
 }
 
 /** One holding in a set, as the splits read it. */
@@ -252,6 +254,7 @@ export function modelSets(
       priceDrift: current != null && targetPrice != null && remainingPar > 0 ? round2(((current - targetPrice) * remainingPar) / 100) : null,
       aboveMax: Boolean(target?.maxPrice != null && current != null && current > (target.maxPrice as number) && remainingPar > 0),
       progressPct: progress,
+      fillList: own.map((f) => ({ positionId: f.positionId, fundId: f.fundId, par: f.par, cost: f.cost, tradeDate: f.tradeDate, unsettled: f.unsettled, inWarehouseFund: f.inWarehouseFund })),
     };
   };
 
@@ -356,6 +359,14 @@ function bucketOf(dimension: SplitDimension, p: SetPosition, f: SecurityFacts | 
 }
 
 export const SPLITS: SplitDimension[] = ['industry', 'rating', 'maturity', 'price', 'spread'];
+
+/** A set's positions with the bucket each falls in on every split, so a page can list a bucket's members. */
+export function bucketedPositions(positions: SetPosition[], facts: Map<string, SecurityFacts>): Array<SetPosition & { buckets: Record<SplitDimension, string> }> {
+  return positions.map((p) => ({
+    ...p,
+    buckets: Object.fromEntries(SPLITS.map((d) => [d, bucketOf(d, p, facts.get(p.securityId)).key])) as Record<SplitDimension, string>,
+  }));
+}
 
 export function setFigures(positions: SetPosition[], facts: Map<string, SecurityFacts>): SetFigures {
   const par = sum(positions.map((p) => p.par));

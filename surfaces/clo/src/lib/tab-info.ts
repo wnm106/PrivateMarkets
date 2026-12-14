@@ -37,3 +37,8 @@ export const MATRIX_TAB = {
   label: 'Matrix',
   purpose: 'The open CLO’s Moody’s test matrix: the point the manager has elected, every point of the grid scored against today’s WARF, spread and diversity, and moving the CLO to another point from a date.',
 };
+
+export const MODEL_TAB = {
+  label: 'Model',
+  purpose: 'The open CLO’s model portfolio while it warehouses: each target against its fills, and three portfolios side by side (Model: the targets alone; Blended: the fills plus the rest of each target at today’s price; Filled: what is booked), each scored on every indenture test, with drift in KPIs and in distribution, and reshaping the model from a date.',
+};
