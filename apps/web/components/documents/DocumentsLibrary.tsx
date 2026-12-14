@@ -15,6 +15,13 @@ const DELETE_DOCUMENT = 'mutation($id: ID!) { deleteDocument(id: $id) { success 
 const REPROCESS_DOCUMENT = 'mutation($id: ID!) { reprocessDocument(id: $id) { document { id } errors { message } } }';
 const SECTIONS_QUERY = `query($id: ID!) { document(id: $id) { id sections { ${SECTION_FIELDS} } } }`;
 
+/**
+ * Each document's outline as last read, by document id and passage count, so going back to a document
+ * shows it at once. A document read again has a new passage count, so its outline is asked for afresh.
+ */
+const outlines = new Map<string, DocumentSectionRow[]>();
+const outlineKey = (document: DocumentRow) => `${document.id}:${document.chunkCount}`;
+
 type StatusFilter = 'all' | 'ready' | 'waiting' | 'failed';
 const STATUS_FILTERS: Array<{ key: StatusFilter; label: string }> = [
   { key: 'all', label: 'All' },
@@ -324,17 +331,22 @@ export function DocumentsLibrary({ documents, by, item, onGroupBy, onPick, onAsk
 
 /** One document chosen in the tree: what it is, what it is about, and its outline. */
 function DocumentCard({ document, onAsk, onReread, onDelete }: { document: DocumentRow; onAsk: () => void; onReread: () => void; onDelete: () => void }) {
-  const [sections, setSections] = useState<DocumentSectionRow[] | null>(null);
+  const key = outlineKey(document);
+  const [sections, setSections] = useState<DocumentSectionRow[] | null>(() => outlines.get(key) || null);
   useEffect(() => {
     let cancelled = false;
-    setSections(null);
-    graphqlQuery<{ document: { id: string; sections: DocumentSectionRow[] } | null }, { id: string }>(SECTIONS_QUERY, { id: document.id }, 'network-only').then(({ data }) => {
-      if (!cancelled) setSections(data?.document?.sections || []);
+    const kept = outlines.get(key);
+    setSections(kept || null);
+    if (kept) return undefined;
+    graphqlQuery<{ document: { id: string; sections: DocumentSectionRow[] } | null }, { id: string }>(SECTIONS_QUERY, { id: document.id }, 'network-only').then(({ data, error }) => {
+      const read = data?.document?.sections || [];
+      if (!error && data?.document) outlines.set(key, read);
+      if (!cancelled) setSections(read);
     });
     return () => {
       cancelled = true;
     };
-  }, [document.id, document.chunkCount]);
+  }, [document.id, key]);
 
   const filed = filedDate(document);
   const facts: Array<{ label: string; value: string; formula: string }> = [
