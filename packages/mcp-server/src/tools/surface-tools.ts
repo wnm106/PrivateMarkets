@@ -98,20 +98,22 @@ registerReadableSurface(cloManifest.code, {
 /**
  * The BDC surface, read on the server. It is the surface a business development company's fund
  * page opens on (the fund surface rules hand the fund to it). Every tab is built by the surface's
- * own builder from the same two loads the page makes (bdcBook, and the fund's positions through
- * fundSurface), so the assistant reads the same figures the page draws, at the same dates.
+ * own builder from the same loads the page makes (bdcBook, the fund's positions through
+ * fundSurface, and Tools > Compliance's Results for the fund and its sleeves), so the assistant reads the same figures the page draws, at the same dates.
  */
 registerReadableSurface(bdcManifest.code, {
   name: bdcManifest.title,
   tabs: BDC_TAB_INFO,
-  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
-    const [book, portfolio] = await Promise.all([
+  read: async (supabase, fundId, { asOfDate, knowledgeDate, run }) => {
+    const [book, portfolio, compliance] = await Promise.all([
       loadBdcBook(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null }),
       // The fund's positions, limits and cash forecast, as the surface reads them through fundSurface.
       loadFundSurface(supabase, fundId, asOfDate ?? null, knowledgeDate ?? null).catch(() => null),
+      // The Compliance tab: Tools > Compliance's Results for the fund and the funds under it, as the page builds it.
+      readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: [fundId], includeDescendants: true, entityId: fundId, asOfDate, knowledgeDate }),
     ]);
     // The book is the JSON the surface's bdcBook query returns; the portfolio is the fundSurface subset it asks for.
-    return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null });
+    return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null, compliance });
   },
 });
 

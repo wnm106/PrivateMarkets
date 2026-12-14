@@ -25,7 +25,6 @@ export const BDC_CSS = `
 .bdc .x-ribbon .da-fact strong .x-derived, .bdc .x-ribbon .da-fact strong .x-bound, .bdc .x-ribbon .da-fact strong .x-nil { font-size: inherit; }
 .bdc .da-tabs.x-tabs { margin: 12px 0 0; }
 .bdc .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
-.bdc .x-count { font-size: 12px; color: var(--ink-3); font-weight: 400; }
 .bdc .x-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
 .bdc .x-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 13px; }
 .bdc .x-error { margin: 10px 0; padding: 10px 12px; border: 1px solid #f0c2bd; border-radius: 8px; background: #fdf2f1; color: #8a1f17; font-size: 13px; }

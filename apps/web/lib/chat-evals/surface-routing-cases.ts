@@ -62,6 +62,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'BDC',
   },
   {
+    // The BDC surface's Compliance tab: Tools > Compliance's Results for the BDC and its sleeves.
+    name: 'bdc compliance',
+    question: 'Which compliance tests is Harbor Senior Income or its sleeves closest to breaching, and how much capacity is left?',
+    recordName: 'Harbor Senior Income',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
     // The BDC surface's Returns and Liquidity tabs: total return for shareholders and sources against uses.
     name: 'bdc returns liquidity',
     question: 'What total return did Meridian Credit Fund I give shareholders over the last four quarters, and can it cover its unfunded commitments?',
