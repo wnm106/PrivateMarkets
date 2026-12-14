@@ -31,6 +31,10 @@ export interface Group {
   parentKey: string | null;
   gross: Metrics | null;
   net: Metrics | null;
+  /** The last statement date net runs to, when it is before the window's end. */
+  netEndDate?: string | null;
+  /** Gross over the same dates as net. Gross to net compares net with this. */
+  grossAtNetEnd?: Metrics | null;
   positionIds: string[];
   accountIds: string[];
 }
@@ -146,7 +150,7 @@ export const ATTR = {
 } as const;
 
 const METRICS = 'irr moic dpi rvpi paidIn distributed opening closing gain legs excluded';
-const GROUP = `dimension key label entityId parentKey positionIds accountIds gross { ${METRICS} } net { ${METRICS} }`;
+const GROUP = `dimension key label entityId parentKey positionIds accountIds gross { ${METRICS} } net { ${METRICS} } netEndDate grossAtNetEnd { ${METRICS} }`;
 const BOOK = `
   asOfDate knowledgeDate sectors unmeasuredPositions
   windows { key label startDate endDate netExcluded total { ${GROUP} } groups { ${GROUP} } }

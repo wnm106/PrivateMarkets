@@ -9,7 +9,7 @@ import type { Group, Metrics, Statement } from './data';
 import { ATTR, loadLegs } from './data';
 import { fmtBps, fmtDay, fmtRate, fmtUsd, fmtX } from './format';
 import type { Ctx } from './view';
-import { latestStatement } from './view';
+import { atNetEnd, latestStatement } from './view';
 
 export type MetricKey = 'irr' | 'moic' | 'dpi' | 'rvpi' | 'paidIn' | 'distributed' | 'closing' | 'gain' | 'legs';
 export type Basis = 'gross' | 'net';
@@ -212,13 +212,21 @@ export function metricHow(ctx: Ctx, group: Group, basis: Basis, key: MetricKey):
 }
 
 export function spreadHow(ctx: Ctx, group: Group, value: number | null): Derivation {
+  const matched = atNetEnd(ctx, group);
+  const grossRow = matched
+    ? { label: `Gross IRR to ${fmtDay(group.netEndDate)}`, value: fmtRate(group.grossAtNetEnd?.irr), how: () => metricHow(matched.ctx, matched.group, 'gross', 'irr') }
+    : { label: 'Gross IRR', value: fmtRate(group.gross?.irr), how: () => metricHow(ctx, group, 'gross', 'irr') };
+  const dates = matched
+    ? ` Net runs to the last LP statement, ${fmtDay(group.netEndDate)}, so gross is measured over the same dates: each position closes with its market value on ${fmtDay(group.netEndDate)}. Gross to ${fmtDay(ctx.window.endDate)} is shown for reference and is not used here.`
+    : '';
   return {
     title: `${group.label} · Gross to net`,
     value: fmtBps(value),
-    formula: `Net IRR (capital accounts) less gross IRR (positions), ${windowWords(ctx)}. Negative is the drag of fees, expenses, carry and cash held between the assets and the investors. Net runs to the last LP statement and gross to ${fmtDay(ctx.window.endDate)}, so a positive figure usually means the two cover different dates.`,
+    formula: `Net IRR (capital accounts) less gross IRR (positions) over the same dates, ${windowWords(matched ? matched.ctx : ctx)}. Negative is the drag of fees, expenses, carry and cash held between the assets and the investors.${dates}`,
     rows: [
-      { label: 'Gross IRR', value: fmtRate(group.gross?.irr), how: () => metricHow(ctx, group, 'gross', 'irr') },
+      grossRow,
       { label: 'Net IRR', value: fmtRate(group.net?.irr), how: () => metricHow(ctx, group, 'net', 'irr') },
+      ...(matched ? [{ label: `Gross IRR to ${fmtDay(ctx.window.endDate)}`, value: fmtRate(group.gross?.irr), how: () => metricHow(ctx, group, 'gross', 'irr') }] : []),
     ],
   };
 }

@@ -201,6 +201,15 @@ export function accountLeg(statements: Statement[], window: Pick<Window, 'start'
   };
 }
 
+/** The last statement date inside the window across the accounts: the day their net runs to. */
+export function netEndDate(accounts: Array<Pick<BookAccount, 'statements'>>, window: Pick<Window, 'start' | 'end'>): string | null {
+  let last: string | null = null;
+  for (const a of accounts) for (const s of a.statements) {
+    if (s.periodEnd <= window.end && (window.start == null || s.periodEnd > window.start) && (!last || s.periodEnd > last)) last = s.periodEnd;
+  }
+  return last;
+}
+
 /** The last day of the prior period, as golden_master.performance_window_start reads it. */
 export function windowStart(token: string, end: string): string | null {
   const [y, m, d] = end.slice(0, 10).split('-').map(Number);
@@ -264,6 +273,17 @@ export interface Group {
   parentKey: string | null;
   gross: Metrics | null;
   net: Metrics | null;
+  /**
+   * The last capital account statement date the group's net runs to, when it is before the
+   * window's end. Null when net runs to the window's end, or there is no net.
+   */
+  netEndDate?: string | null;
+  /**
+   * Gross over the same dates as net: the window's start to netEndDate. Gross to net compares
+   * net with this, so fees, expenses and carry are not mixed up with months net has not reached.
+   * Null when netEndDate is null, or a position's value on that day was not read.
+   */
+  grossAtNetEnd?: Metrics | null;
   positionIds: string[];
   accountIds: string[];
 }
@@ -370,14 +390,36 @@ export function groupBook(input: {
 
   const grossOf = (ids: string[]) => (ids.length ? pool(ids.map((id) => legs.get(id)!)) : null);
   const netOf = (ids: string[]) => (ids.length ? pool(ids.map((id) => accountLegs.get(id)!)) : null);
-  const groups: Group[] = [...buckets.values()].map((b) => ({ ...b, gross: grossOf(b.positionIds), net: netOf(b.accountIds) }));
+  const positionById = new Map(positions.map((p) => [p.id, p]));
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const matchedLegs = new Map<string, Map<string, Leg>>();
+  /** Net's last statement date and gross over the same dates, when net stops before the window's end. */
+  const matched = (positionIds: string[], accountIds: string[], net: Metrics | null): Pick<Group, 'netEndDate' | 'grossAtNetEnd'> => {
+    const end = net?.legs ? netEndDate(accountIds.map((id) => accountById.get(id)!), window) : null;
+    if (!end || end >= window.end) return { netEndDate: null, grossAtNetEnd: null };
+    if (!positionIds.length || positionIds.some((id) => !(end in positionById.get(id)!.values))) return { netEndDate: end, grossAtNetEnd: null };
+    let byId = matchedLegs.get(end);
+    if (!byId) { byId = new Map(); matchedLegs.set(end, byId); }
+    const at = { ...window, end };
+    const legsAt = positionIds.map((id) => {
+      if (!byId!.has(id)) byId!.set(id, legOf(positionById.get(id)!, at));
+      return byId!.get(id)!;
+    });
+    return { netEndDate: end, grossAtNetEnd: pool(legsAt) };
+  };
+  const groups: Group[] = [...buckets.values()].map((b) => {
+    const net = netOf(b.accountIds);
+    return { ...b, gross: grossOf(b.positionIds), net, ...matched(b.positionIds, b.accountIds, net) };
+  });
+  const totalNet = netOf(accounts.map((a) => a.id));
   const total: Group = {
     dimension: 'TOTAL',
     key: 'TOTAL',
     entityId: null,
     parentKey: null,
     gross: grossOf(positions.map((p) => p.id)),
-    net: netOf(accounts.map((a) => a.id)),
+    net: totalNet,
+    ...matched(positions.map((p) => p.id), accounts.map((a) => a.id), totalNet),
     positionIds: positions.map((p) => p.id),
     accountIds: accounts.map((a) => a.id),
   };

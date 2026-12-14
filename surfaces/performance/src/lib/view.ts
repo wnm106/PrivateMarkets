@@ -84,9 +84,32 @@ export function sectorRows(ctx: Ctx): Group[] {
   return of(ctx, 'SECTOR').sort(bySize);
 }
 
-/** Gross to net: net IRR less gross IRR, when both are measured. Negative is the drag of fees, expenses and carry. */
+/**
+ * Gross as gross to net reads it: over the same dates as net. Where net stops at an earlier LP
+ * statement than the window's end, that is gross measured to the statement (null if it could not
+ * be measured); otherwise the row's own gross.
+ */
+export function grossForNet(group: Group): Metrics | null {
+  return group.netEndDate ? group.grossAtNetEnd ?? null : group.gross;
+}
+
+/**
+ * The window and row a gross-to-net gross figure is read in: the window cut at the row's last LP
+ * statement, with that gross as the row's gross, so its right-click solves the same cash flows.
+ * Null when net runs to the window's end.
+ */
+export function atNetEnd(ctx: Ctx, group: Group): { ctx: Ctx; group: Group } | null {
+  if (!group.netEndDate) return null;
+  return { ctx: { ...ctx, window: { ...ctx.window, endDate: group.netEndDate } }, group: { ...group, gross: group.grossAtNetEnd ?? null } };
+}
+
+/**
+ * Gross to net: net IRR less gross IRR over the same dates, when both are measured. Negative is
+ * the drag of fees, expenses and carry.
+ */
 export function spread(group: Group): number | null {
-  return group.gross?.irr != null && group.net?.irr != null ? group.net.irr - group.gross.irr : null;
+  const gross = grossForNet(group);
+  return gross?.irr != null && group.net?.irr != null ? group.net.irr - gross.irr : null;
 }
 
 /** The figures a row shows, for the assistant: rates and multiples rounded, amounts in dollars. */
