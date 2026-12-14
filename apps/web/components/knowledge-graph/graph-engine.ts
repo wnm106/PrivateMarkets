@@ -1,8 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  linkShape,
+  linkShapes,
   longDate,
   pointLabel,
+  type LinkShape,
   sliceGraph,
   type KgNode,
   type KnowledgeGraph,
@@ -115,6 +119,29 @@ const ARROW = (() => {
   cone.rotateX(Math.PI / 2);
   return cone;
 })();
+/**
+ * The split end of a line on its many side (a crow's foot, in 3D): five prongs from one point on the
+ * line, spread to where they meet the node, so it reads from any side. The prongs meet the node at
+ * z = 0; the point they spread from is behind them, on the line.
+ */
+const FORK = (() => {
+  const length = 15;
+  const spread = 7.5;
+  const ends = [new THREE.Vector3(0, 0, 0)];
+  for (let i = 0; i < 4; i++) ends.push(new THREE.Vector3(Math.cos((i * Math.PI) / 2) * spread, Math.sin((i * Math.PI) / 2) * spread, 0));
+  const apex = new THREE.Vector3(0, 0, -length);
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const prongs = ends.map((end) => {
+    const along = new THREE.Vector3().subVectors(end, apex);
+    const prong = new THREE.CylinderGeometry(0.85, 0.85, along.length(), 6);
+    prong.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(yAxis, along.clone().normalize()));
+    prong.translate((apex.x + end.x) / 2, (apex.y + end.y) / 2, (apex.z + end.z) / 2);
+    return prong;
+  });
+  const fork = mergeGeometries(prongs);
+  prongs.forEach((prong) => prong.dispose());
+  return fork;
+})();
 const PULSE = new THREE.SphereGeometry(2, 10, 10);
 const UNIT_SPHERE = new THREE.SphereGeometry(1, 22, 16);
 const UNIT_WIRE = new THREE.EdgesGeometry(new THREE.IcosahedronGeometry(1, 1));
@@ -142,6 +169,9 @@ export class GraphEngine {
   private readonly edgeLines: THREE.LineSegments<THREE.BufferGeometry, THREE.LineBasicMaterial>;
   private arrows!: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private pulses!: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private forks!: THREE.InstancedMesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  /** Each relationship type's ends (one or many) and whether it is declared both ways. */
+  private shapes = new Map<string, LinkShape>();
   private readonly raycaster = new THREE.Raycaster();
   private readonly resize: ResizeObserver;
 
@@ -260,6 +290,7 @@ export class GraphEngine {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3).setUsage(THREE.DynamicDrawUsage));
     this.edgeLines.geometry.dispose();
     this.edgeLines.geometry = geometry;
+    this.shapes = linkShapes(graph.linkTypes);
     this.rebuildInstanced(Math.max(1, graph.edges.length));
     this.entries.forEach((entry) => this.dropEntry(entry));
     this.entries.clear();
@@ -298,15 +329,17 @@ export class GraphEngine {
   }
 
   private rebuildInstanced(capacity: number) {
-    for (const old of [this.arrows, this.pulses]) {
+    for (const old of [this.arrows, this.pulses, this.forks]) {
       if (!old) continue;
       this.scene.remove(old);
       old.material.dispose();
       old.dispose();
     }
-    this.arrows = new THREE.InstancedMesh(ARROW, new THREE.MeshBasicMaterial({ color: 0xffffff }), capacity);
-    this.pulses = new THREE.InstancedMesh(PULSE, new THREE.MeshBasicMaterial({ color: 0xffffff }), capacity);
-    for (const mesh of [this.arrows, this.pulses]) {
+    // A line has a mark at each end and, when it is two-way, dots going each way: two of each per line.
+    this.arrows = new THREE.InstancedMesh(ARROW, new THREE.MeshBasicMaterial({ color: 0xffffff }), capacity * 2);
+    this.pulses = new THREE.InstancedMesh(PULSE, new THREE.MeshBasicMaterial({ color: 0xffffff }), capacity * 2);
+    this.forks = new THREE.InstancedMesh(FORK, new THREE.MeshBasicMaterial({ color: 0xffffff }), capacity * 2);
+    for (const mesh of [this.arrows, this.pulses, this.forks]) {
       mesh.frustumCulled = false;
       mesh.count = 0;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -650,46 +683,86 @@ export class GraphEngine {
     const point = new THREE.Vector3(), tangent = new THREE.Vector3(), look = new THREE.Object3D();
     let slot = 0;
     let arrowCount = 0;
+    let forkCount = 0;
     let pulseCount = 0;
     const up = new THREE.Vector3(0, 1, 0);
+    // A relationship declared both ways whose other half is also drawn shares one line with it, so
+    // the two read as one relationship with arrows at both ends and dots going both ways.
+    const drawn = new Map(this.view.edges.map((edge) => [`${edge.code}|${edge.parentId}|${edge.childId}`, edge.id]));
+    const laneOf = new Map<string, string>();
+    for (const edge of this.view.edges) {
+      const shape = linkShape(this.shapes, edge.code);
+      const partner = shape.inverse ? drawn.get(`${shape.inverse}|${edge.childId}|${edge.parentId}`) : undefined;
+      laneOf.set(edge.id, partner && partner < edge.id ? partner : edge.id);
+    }
     // Relationship types between the same two entity types fan out, so each can be seen and picked.
+    const pairKey = (edge: SliceEdge) => (edge.parentId < edge.childId ? `${edge.parentId}|${edge.childId}` : `${edge.childId}|${edge.parentId}`);
     const between = new Map<string, string[]>();
     for (const edge of this.view.edges) {
-      const key = edge.parentId < edge.childId ? `${edge.parentId}|${edge.childId}` : `${edge.childId}|${edge.parentId}`;
-      between.set(key, [...(between.get(key) ?? []), edge.id]);
+      const lanes = between.get(pairKey(edge)) ?? [];
+      const lane = laneOf.get(edge.id)!;
+      if (!lanes.includes(lane)) lanes.push(lane);
+      between.set(pairKey(edge), lanes);
     }
+    let a = new THREE.Vector3(), b = new THREE.Vector3();
+    const curveAt = (t: number, out: THREE.Vector3) => {
+      const k = 1 - t;
+      return out.set(
+        k * k * a.x + 2 * k * t * ctrl.x + t * t * b.x,
+        k * k * a.y + 2 * k * t * ctrl.y + t * t * b.y,
+        k * k * a.z + 2 * k * t * ctrl.z + t * t * b.z,
+      );
+    };
+    const tangentAt = (t: number, out: THREE.Vector3) => {
+      const k = 1 - t;
+      return out.set(
+        2 * k * (ctrl.x - a.x) + 2 * t * (b.x - ctrl.x),
+        2 * k * (ctrl.y - a.y) + 2 * t * (b.y - ctrl.y),
+        2 * k * (ctrl.z - a.z) + 2 * t * (b.z - ctrl.z),
+      ).normalize();
+    };
+    /** Puts a mark on the line at t, its +z pointing along the line (forward) or back toward the parent. */
+    const place = (mesh: THREE.InstancedMesh, index: number, t: number, forward: boolean, colour: THREE.Color) => {
+      curveAt(t, point);
+      tangentAt(t, tangent);
+      if (!forward) tangent.negate();
+      look.position.copy(point);
+      look.lookAt(point.clone().add(tangent));
+      matrix.compose(point, look.quaternion, one);
+      mesh.setMatrixAt(index, matrix);
+      mesh.setColorAt(index, colour);
+    };
     for (const edge of this.view.edges) {
-      const a = where.get(edge.parentId);
-      const b = where.get(edge.childId);
-      if (!a || !b || slot >= this.edgeCapacity) continue;
+      const from = where.get(edge.parentId);
+      const to = where.get(edge.childId);
+      if (!from || !to || slot >= this.edgeCapacity) continue;
+      a = from;
+      b = to;
+      const shape = linkShape(this.shapes, edge.code);
       const { color, alpha } = this.edgeColor(edge, focus);
       const blended = color.clone().lerp(BACKGROUND, 1 - alpha);
       mid.addVectors(a, b).multiplyScalar(0.5);
-      dir.subVectors(b, a);
+      // Bend each line the same way whichever end it starts from, so two halves of one relationship meet.
+      const forwards = edge.parentId < edge.childId;
+      dir.subVectors(forwards ? b : a, forwards ? a : b);
       const dist = dir.length() || 1;
       perp.crossVectors(dir, up);
       if (perp.lengthSq() < 0.001) perp.set(1, 0, 0);
       perp.normalize();
-      const group = between.get(edge.parentId < edge.childId ? `${edge.parentId}|${edge.childId}` : `${edge.childId}|${edge.parentId}`) ?? [edge.id];
+      const lane = laneOf.get(edge.id) ?? edge.id;
+      const group = between.get(pairKey(edge)) ?? [lane];
       if (edge.parentId === edge.childId) {
         // A type related to itself: out to the side and back.
-        ctrl.copy(mid).add(new THREE.Vector3(46 + group.indexOf(edge.id) * 16, 46 + group.indexOf(edge.id) * 16, 0));
+        ctrl.copy(mid).add(new THREE.Vector3(46 + group.indexOf(lane) * 16, 46 + group.indexOf(lane) * 16, 0));
       } else if (group.length > 1) {
-        const side = edge.parentId < edge.childId ? 1 : -1;
-        ctrl.copy(mid).addScaledVector(perp, side * (group.indexOf(edge.id) - (group.length - 1) / 2) * 34);
+        ctrl.copy(mid).addScaledVector(perp, (group.indexOf(lane) - (group.length - 1) / 2) * 34);
       } else {
-        ctrl.copy(mid).addScaledVector(perp, (edge.id.charCodeAt(edge.id.length - 1) % 2 === 0 ? 1 : -1) * Math.min(22, dist * 0.12));
+        ctrl.copy(mid).addScaledVector(perp, (lane.charCodeAt(lane.length - 1) % 2 === 0 ? 1 : -1) * Math.min(22, dist * 0.12));
       }
       const base = slot * SEGMENTS * 2 * 3;
       const prev = new THREE.Vector3().copy(a);
       for (let s = 1; s <= SEGMENTS; s++) {
-        const t = s / SEGMENTS;
-        const k = 1 - t;
-        point.set(
-          k * k * a.x + 2 * k * t * ctrl.x + t * t * b.x,
-          k * k * a.y + 2 * k * t * ctrl.y + t * t * b.y,
-          k * k * a.z + 2 * k * t * ctrl.z + t * t * b.z,
-        );
+        curveAt(s / SEGMENTS, point);
         const at = base + (s - 1) * 6;
         positions.setXYZ(at / 3, prev.x, prev.y, prev.z);
         positions.setXYZ(at / 3 + 1, point.x, point.y, point.z);
@@ -699,39 +772,35 @@ export class GraphEngine {
       }
       this.slots.push({ edge, a: a.clone(), b: b.clone() });
 
-      // The arrowhead, just short of the child node.
-      const tArrow = Math.max(0.55, Math.min(0.95, 1 - ((radius.get(edge.childId) ?? 10) + 3) / dist));
-      const kk = 1 - tArrow;
-      point.set(
-        kk * kk * a.x + 2 * kk * tArrow * ctrl.x + tArrow * tArrow * b.x,
-        kk * kk * a.y + 2 * kk * tArrow * ctrl.y + tArrow * tArrow * b.y,
-        kk * kk * a.z + 2 * kk * tArrow * ctrl.z + tArrow * tArrow * b.z,
-      );
-      tangent.set(
-        2 * kk * (ctrl.x - a.x) + 2 * tArrow * (b.x - ctrl.x),
-        2 * kk * (ctrl.y - a.y) + 2 * tArrow * (b.y - ctrl.y),
-        2 * kk * (ctrl.z - a.z) + 2 * tArrow * (b.z - ctrl.z),
-      ).normalize();
-      look.position.copy(point);
-      look.lookAt(point.clone().add(tangent));
-      quat.copy(look.quaternion);
-      matrix.compose(point, quat, one);
-      this.arrows.setMatrixAt(arrowCount, matrix);
-      this.arrows.setColorAt(arrowCount, blended);
-      arrowCount++;
+      // The ends. A many end splits into a fork that meets the node; a one end the line runs into gets
+      // an arrowhead just short of the node: the child always, the parent too when it is two-way.
+      const parentRadius = radius.get(edge.parentId) ?? 10;
+      const childRadius = radius.get(edge.childId) ?? 10;
+      if (shape.child === 'many') {
+        place(this.forks, forkCount++, Math.max(0.55, Math.min(0.97, 1 - (childRadius + 1) / dist)), true, blended);
+      } else {
+        place(this.arrows, arrowCount++, Math.max(0.55, Math.min(0.95, 1 - (childRadius + 3) / dist)), true, blended);
+      }
+      if (shape.parent === 'many') {
+        place(this.forks, forkCount++, Math.min(0.45, Math.max(0.03, (parentRadius + 1) / dist)), false, blended);
+      } else if (shape.twoWay) {
+        place(this.arrows, arrowCount++, Math.min(0.45, Math.max(0.05, (parentRadius + 3) / dist)), false, blended);
+      }
 
-      if (this.options.showPulses && alpha > 0.25 && edge.status !== 'ended') {
+      // When both halves of a two-way relationship are drawn, the first carries the dots for both.
+      if (this.options.showPulses && alpha > 0.25 && edge.status !== 'ended' && lane === edge.id) {
+        // Dots run from parent to child; on a two-way line a second set runs back, half a lap apart.
         const t = (time * 0.25 + slot * 0.17) % 1;
-        const j = 1 - t;
-        point.set(
-          j * j * a.x + 2 * j * t * ctrl.x + t * t * b.x,
-          j * j * a.y + 2 * j * t * ctrl.y + t * t * b.y,
-          j * j * a.z + 2 * j * t * ctrl.z + t * t * b.z,
-        );
-        matrix.compose(point, quat.identity(), one);
+        matrix.compose(curveAt(t, point), quat.identity(), one);
         this.pulses.setMatrixAt(pulseCount, matrix);
         this.pulses.setColorAt(pulseCount, color);
         pulseCount++;
+        if (shape.twoWay) {
+          matrix.compose(curveAt(1 - ((t + 0.5) % 1), point), quat.identity(), one);
+          this.pulses.setMatrixAt(pulseCount, matrix);
+          this.pulses.setColorAt(pulseCount, color);
+          pulseCount++;
+        }
       }
       slot++;
     }
@@ -739,11 +808,12 @@ export class GraphEngine {
     positions.needsUpdate = true;
     colors.needsUpdate = true;
     this.arrows.count = arrowCount;
+    this.forks.count = forkCount;
     this.pulses.count = pulseCount;
-    this.arrows.instanceMatrix.needsUpdate = true;
-    this.pulses.instanceMatrix.needsUpdate = true;
-    if (this.arrows.instanceColor) this.arrows.instanceColor.needsUpdate = true;
-    if (this.pulses.instanceColor) this.pulses.instanceColor.needsUpdate = true;
+    for (const mesh of [this.arrows, this.forks, this.pulses]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   }
 
   /** One translucent sphere around each group of records, following them as they move. */
@@ -1078,6 +1148,7 @@ export class GraphEngine {
     this.edgeLines.material.dispose();
     this.arrows.dispose();
     this.pulses.dispose();
+    this.forks.dispose();
     this.renderer.dispose();
     canvas.remove();
   }
