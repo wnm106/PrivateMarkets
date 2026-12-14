@@ -12747,6 +12747,48 @@ details > summary.run-card-told-title {
 .sg-nest-body {
   min-width: 0;
 }
+/* Collapsible nesting: the toggle that opens a row's children, and the bar's Expand all. */
+.sg-nest-toggle {
+  flex: none;
+  width: 28px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0;
+  background: none;
+  color: var(--accent, #0e7490);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+span.sg-nest-toggle {
+  cursor: default;
+}
+button.sg-nest-toggle:hover,
+button.sg-nest-toggle:focus-visible {
+  border-color: #9ccbd8;
+  background: #eef6f8;
+  outline: none;
+}
+.sg-nest-toggle small::after {
+  content: attr(data-kids);
+}
+.sg-nest-toggle small {
+  font-size: 12px;
+  color: var(--ink-2, #64748b);
+  font-variant-numeric: tabular-nums;
+}
+.sg-nest-collapsible .sg-elbow {
+  width: 28px;
+  text-align: right;
+}
+.sg-nest-all {
+  margin-left: auto;
+}
 .sg-toggle {
   width: 18px;
   border: 0;

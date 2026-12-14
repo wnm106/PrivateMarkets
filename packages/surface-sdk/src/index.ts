@@ -324,6 +324,13 @@ export interface SurfaceGridProps<T, TTotal = never> {
    * is drawn at the top level. Totals still count each row once.
    */
   parentId?: (row: T) => string | null;
+  /**
+   * With `parentId`: rows nested under another start hidden. Each row with children gets a toggle
+   * (an arrow and its count of children) and the bar above the grid an Expand all / Collapse all
+   * button. A search or column filter shows every match whatever is collapsed. Totals and group
+   * counts still count hidden rows.
+   */
+  collapseChildren?: boolean;
   /** A total row pinned under the grid; this is its first-column label. */
   totalLabel?: (rows: readonly T[]) => ReactNode;
   /** A search box above the grid. */

@@ -206,8 +206,8 @@ function FundIndex() {
   const published = useMemo(() => ({
     funds: {
       label: 'Funds',
-      purpose: 'Every fund with the same headline figures for every fund type, grouped by fund type, with group and firm totals. A child fund (a sleeve, feeder or financing vehicle) is nested under its parent.',
-      howToRead: `A fund with a parent names it in "parent" and is listed under it, in the group of the fund at the top of its family, whatever its own structure. Each fund row shows that fund's own figures; group and firm totals add every fund in them, parents and children alike. Amounts are dollars as of the As Of date. Market value and positions are over ${LIVE}. Dry powder is: ${DRY} Called is capital called as a share of commitments. Breaches are the compliance engine’s latest stored results, not rescored at the As Of date. A null figure is one the fund does not record. When the user has searched or filtered, shownOnScreen lists the funds they can see, and the group and firm rows on screen total only those.`,
+      purpose: 'Every fund with the same headline figures for every fund type, grouped by fund type, with group and firm totals. A child fund (a sleeve, feeder or financing vehicle) is nested under its parent, folded away on screen until the user opens it.',
+      howToRead: `A fund with a parent names it in "parent" and is listed under it, in the group of the fund at the top of its family, whatever its own structure. Each fund row shows that fund's own figures; group and firm totals add every fund in them, parents and children alike. Amounts are dollars as of the As Of date. Market value and positions are over ${LIVE}. Dry powder is: ${DRY} Called is capital called as a share of commitments. Breaches are the compliance engine’s latest stored results, not rescored at the As Of date. A null figure is one the fund does not record. On screen a parent's children start collapsed: the user opens one with the arrow beside its name (which shows how many funds sit under it) or all with Expand all; data here lists every fund either way, and a collapsed fund still counts in group and firm totals. A search or filter shows every matching fund, collapsed or not. When the user has searched or filtered, shownOnScreen lists the funds they can see, and the group and firm rows on screen total only those.`,
       data: !book ? null : {
         asOf: book.asOfDate,
         breachesLastScored: book.resultsAsOf,
@@ -298,6 +298,7 @@ function FundIndex() {
           totals={totalOf}
           groupBy={groupBy}
           parentId={parentOf}
+          collapseChildren
           totalLabel={totalLabel}
           search={{ placeholder: 'Search funds, descriptions and fund types', noun: ['fund', 'funds'] }}
           sort={sort}
