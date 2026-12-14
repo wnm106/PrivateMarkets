@@ -15664,7 +15664,9 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 /* Rule and group text start on the line of the figures beside them. */
 .ctst-grid .ag-cell.ctst-mid { display: flex; align-items: flex-start; }
 .ctst-grid .ag-cell.ctst-mid > * { min-width: 0; width: 100%; }
-/* A rule scored for several groups: one line, with its groups indented under it on a tree line. */
+/* A rule scored for several groups: one line, its open arrow leading the Group cell, its groups under the arrow on a tree line. */
+.ctst-grouphead { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.ctst-grouphead .ctst-caret { align-self: auto; margin-top: 6px; }
 .ctst-caret { flex: none; width: 18px; height: 18px; padding: 0; border: 1px solid #b9cfd8; border-radius: 4px; background: #fff; color: #0b5d73; font-size: 11px; line-height: 16px; cursor: pointer; align-self: center; }
 .ctst-caret:hover { background: #e6eff3; }
 .ctst-groupsum { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 7px 0; white-space: normal; overflow-wrap: anywhere; color: var(--da-muted); font-size: 12px; line-height: 1.3; }

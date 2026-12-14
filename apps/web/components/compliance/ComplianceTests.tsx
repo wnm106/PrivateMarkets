@@ -370,7 +370,7 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
     setOrphans((current) => (current.size === next.size && [...next].every((key) => current.has(key)) ? current : next));
   }, []);
   useEffect(() => {
-    gridApi.current?.refreshCells({ columns: ['rule'], force: true });
+    gridApi.current?.refreshCells({ columns: ['rule', 'group'], force: true });
   }, [orphans, ruleToggles, filtering]);
   const isOpen = (row: TestRow | undefined) => !!row && row.key === openKey;
   const toggle = (row: GridRow | undefined) => {
@@ -422,28 +422,15 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
         if (row.tier === 'group') {
           // A group line sits under its rule; it names the rule only when a filter has hidden the rule line.
           return (
-            <div className="ctst-rule ctst-branch" title={row.ruleName}>
+            <div className="ctst-rule" title={row.ruleName}>
               {actions?.orphans.has(row.key) && <small>{row.ruleName}</small>}
             </div>
           );
         }
-        const open = row.tier === 'rule' && !!actions?.isOpen(row.key);
+        // Every rule name starts at the same edge; a grouped rule's open arrow sits in the Group column.
         return (
           <div className="ctst-rule">
             <span className="ctst-rulehead">
-              {row.tier === 'rule' && (
-                <button
-                  type="button"
-                  className="ctst-caret"
-                  aria-expanded={open}
-                  disabled={actions?.filtering}
-                  aria-label={`${open ? 'Hide' : 'Show'} the groups of ${row.ruleName}`}
-                  title={open ? 'Hide the groups' : 'Show the groups'}
-                  onClick={(event) => { event.stopPropagation(); actions?.toggleRule(row.key); }}
-                >
-                  {open ? '▾' : '▸'}
-                </button>
-              )}
               <b>{row.ruleName}</b>
               {(row.group == null || row.tier === 'rule') && <InChatTag rowKey={row.key} />}
               <Link
@@ -475,24 +462,42 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
         return row.limitMode === 'RANK' && row.rank != null ? `${row.rank} - ${groupName(row.group)}` : groupName(row.group);
       },
       cellClass: 'ctst-mid',
-      cellRenderer: (params: { data?: GridRow }) => {
+      cellRenderer: (params: { data?: GridRow; context?: { get: () => WorkingActions } }) => {
         const row = params.data;
         if (!row) return null;
-        if (row.tier === 'rule' && row.rollup) {
-          const { groups, shown, hardBreaches, warnings, tightestGroup } = row.rollup;
+        if (row.tier === 'rule') {
+          const actions = params.context?.get();
+          const open = !!actions?.isOpen(row.key);
+          const sum = row.rollup;
           return (
-            <span className="ctst-groupsum">
-              <span>{shown < groups ? `Top ${shown} of ${groups} groups` : `${groups} groups`}</span>
-              {hardBreaches > 0 && <span className="ctst-sumbad">{hardBreaches} breach{hardBreaches === 1 ? '' : 'es'}</span>}
-              {warnings > 0 && <span className="ctst-sumwarn">{warnings} warning{warnings === 1 ? '' : 's'}</span>}
-              {tightestGroup && <span>Tightest: {groupName(tightestGroup)}</span>}
+            <span className="ctst-grouphead">
+              <button
+                type="button"
+                className="ctst-caret"
+                aria-expanded={open}
+                disabled={actions?.filtering}
+                aria-label={`${open ? 'Hide' : 'Show'} the groups of ${row.ruleName}`}
+                title={open ? 'Hide the groups' : 'Show the groups'}
+                onClick={(event) => { event.stopPropagation(); actions?.toggleRule(row.key); }}
+              >
+                {open ? '▾' : '▸'}
+              </button>
+              {sum && (
+                <span className="ctst-groupsum">
+                  <span>{sum.shown < sum.groups ? `Top ${sum.shown} of ${sum.groups} groups` : `${sum.groups} groups`}</span>
+                  {sum.hardBreaches > 0 && <span className="ctst-sumbad">{sum.hardBreaches} breach{sum.hardBreaches === 1 ? '' : 'es'}</span>}
+                  {sum.warnings > 0 && <span className="ctst-sumwarn">{sum.warnings} warning{sum.warnings === 1 ? '' : 's'}</span>}
+                  {sum.tightestGroup && <span>Tightest: {groupName(sum.tightestGroup)}</span>}
+                </span>
+              )}
             </span>
           );
         }
         if (row.group == null) return null;
         const label = row.limitMode === 'RANK' && row.rank != null ? `${row.rank} - ${groupName(row.group)}` : groupName(row.group);
+        // A group of a grouped rule hangs off the rule's arrow on a tree line.
         return (
-          <span className="ctst-group">
+          <span className={row.tier === 'group' ? 'ctst-group ctst-branch' : 'ctst-group'}>
             <span>{label}</span>
             <InChatTag rowKey={row.key} />
           </span>
