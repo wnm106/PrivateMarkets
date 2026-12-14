@@ -41,6 +41,7 @@ BEGIN
             (v_session_full, v_who, v_full), (v_session_curated, v_who, v_curated);
 
         -- Entered the curated client.
+        PERFORM set_config('request.jwt.claim.sub', v_who::TEXT, TRUE);
         PERFORM set_config('request.jwt.claims', jsonb_build_object(
             'sub', v_who, 'role', 'authenticated', 'aal', 'aal2', 'session_id', v_session_curated)::TEXT, TRUE);
         v_caller := tenancy.surface_caller();
@@ -67,6 +68,7 @@ BEGIN
     END LOOP;
 
     -- The admin with no session id (server code) keeps the whole catalog and shared names.
+    PERFORM set_config('request.jwt.claim.sub', v_admin::TEXT, TRUE);
     PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::TEXT, TRUE);
     IF tenancy.catalog_restricted() OR tenancy.presentation_client_id() IS NOT NULL THEN
         RAISE EXCEPTION 'Admin outside any client: expected the whole catalog and shared names';
