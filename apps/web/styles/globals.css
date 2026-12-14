@@ -16701,6 +16701,10 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-life-today { stroke: var(--ink, #1e293b); stroke-width: 1.5; }
 /* The global facility against what we hold (facility Overview band, Global tab). */
 .acct-global-band { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); font-size: 13px; line-height: 1.6; }
+.acct-alloc-legend { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 13px; }
+.acct-alloc-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.acct-alloc-swatch { width: 12px; height: 12px; border-radius: 2px; flex: none; }
+.acct-alloc-pct { font-size: 12px; font-weight: 600; }
 .acct-row-muted td, .acct-tablewrap .acct-table tbody .acct-row-muted td:first-child { color: var(--muted, #64748b); background: color-mix(in srgb, var(--line) 30%, var(--surface)); }
 .acct-share-global { fill: none; stroke: #94a3b8; stroke-width: 2; }
 .acct-share-ours { fill: none; stroke: #3c8c62; stroke-width: 2.5; }

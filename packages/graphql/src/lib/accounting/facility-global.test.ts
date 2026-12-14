@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { facilityGlobal, globalReadDays, type FacilityGlobalInput } from './facility-global';
+import { facilityGlobal, globalReadDays, parFromGlobalToHeld, type FacilityGlobalInput, type HolderParRoll } from './facility-global';
 
 const base = (over: Partial<FacilityGlobalInput> = {}): FacilityGlobalInput => ({
   facility: 'Bluewater Marine loan',
@@ -78,7 +78,60 @@ describe('facilityGlobal', () => {
 });
 
 describe('globalReadDays', () => {
-  it('reads the period ends, each month end inside and each day our face moved', () => {
-    expect(globalReadDays('2026-09-01', '2026-11-30', ['2026-10-15', '2026-08-01'])).toEqual(['2026-09-01', '2026-09-30', '2026-10-15', '2026-10-31', '2026-11-30']);
+  it('reads the day before the period, its ends, each month end inside and each day our face moved', () => {
+    expect(globalReadDays('2026-09-01', '2026-11-30', ['2026-10-15', '2026-08-01'])).toEqual(['2026-08-31', '2026-09-01', '2026-09-30', '2026-10-15', '2026-10-31', '2026-11-30']);
+  });
+});
+
+describe('parFromGlobalToHeld', () => {
+  const holder = (over: Partial<HolderParRoll>): HolderParRoll => ({ book: 'Fund I', bookId: 'b1', position: 'Bluewater', positionId: 'p1', opening: 0, broughtIn: 0, purchases: 0, pik: 0, paydowns: 0, other: 0, closing: 0, ...over });
+  const paydownGlobal = () => facilityGlobal(base({
+    holders: [
+      { book: 'Fund I', bookId: 'b1', position: 'Bluewater', positionId: 'p1', par: 36_000_000, unfunded: null },
+      { book: 'Fund II', bookId: 'b2', position: 'Bluewater', positionId: 'p2', par: 18_000_000, unfunded: null },
+    ],
+    onFile: {
+      outstanding: { value: 90_000_000, from: '2026-10-15' },
+      commitment: null,
+      role: null,
+      history: [
+        { date: '2026-08-31', outstanding: 100_000_000, commitment: null },
+        { date: '2026-09-01', outstanding: 100_000_000, commitment: null },
+        { date: '2026-11-30', outstanding: 90_000_000, commitment: null },
+      ],
+    },
+  }));
+
+  it('rolls the global outstanding, ours, each book and the share held outside, each on its own', () => {
+    const roll = parFromGlobalToHeld(paydownGlobal(), [
+      holder({ opening: 40_000_000, paydowns: -4_000_000, closing: 36_000_000 }),
+      holder({ book: 'Fund II', bookId: 'b2', positionId: 'p2', opening: 20_000_000, paydowns: -2_000_000, closing: 18_000_000 }),
+    ]);
+    expect(roll.columns.map((col) => col.key)).toEqual(['global', 'ours', 'holder:b1:p1', 'holder:b2:p2', 'outside']);
+    const row = (key: string) => roll.rows.find((item) => item.key === key)!.values;
+    expect(row('opening')).toMatchObject({ global: 100_000_000, ours: 60_000_000, 'holder:b1:p1': 40_000_000, outside: 40_000_000 });
+    expect(row('paydowns')).toMatchObject({ ours: -6_000_000, 'holder:b2:p2': -2_000_000 });
+    // The global fell 10m; ours fell 6m of it, so the other lenders' share fell 4m.
+    expect(row('globalChange')).toMatchObject({ global: -10_000_000, outside: -4_000_000 });
+    expect(row('closing')).toMatchObject({ global: 90_000_000, ours: 54_000_000, outside: 36_000_000 });
+    expect(roll.holds).toBe(true);
+    expect(row('shareOpening')).toMatchObject({ ours: 60, outside: 40, global: 100 });
+    expect(row('shareClosing')).toMatchObject({ ours: 60, 'holder:b1:p1': 40 });
+  });
+
+  it('names the one book in the Ours column, and rolls only our side when no global is on file', () => {
+    const none = facilityGlobal(base({ contract: null, onFile: { outstanding: null, commitment: null, role: null, history: [] } }));
+    const roll = parFromGlobalToHeld(none, [holder({ opening: 10, purchases: 5, closing: 15 })]);
+    expect(roll.columns.map((col) => col.label)).toEqual(['Ours · Fund I']);
+    expect(roll.rows.map((item) => item.key)).toEqual(['opening', 'purchases', 'pik', 'paydowns', 'closing', 'check']);
+    expect(roll.rows.find((item) => item.key === 'closing')!.values).toMatchObject({ ours: 15 });
+    expect(roll.openingKnown).toBe(false);
+    expect(roll.holds).toBe(true);
+  });
+
+  it('flags a holder whose movements do not explain its par', () => {
+    const roll = parFromGlobalToHeld(paydownGlobal(), [holder({ opening: 60_000_000, paydowns: -5_000_000, closing: 54_000_000 })]);
+    expect(roll.holds).toBe(false);
+    expect(roll.rows.find((item) => item.key === 'check')!.values.ours).toBe(-1_000_000);
   });
 });

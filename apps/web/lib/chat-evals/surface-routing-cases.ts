@@ -302,6 +302,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The Positions tab: par from the whole facility down to each of our books and the share held outside, over the period.
+    name: 'accounting facility positions global to held',
+    question: 'In Accounting, how did par on the Bluewater Marine loan move this quarter for the whole facility, for each of our books and for the other lenders, and did our share of it change?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
     // The facility's stories: what to resolve, the par break against the agent and its likely cause, and how the receivable rolls.
     name: 'accounting facility stories',
     question: 'In Accounting, what needs resolving on the Bluewater Marine loan facility, why does our par differ from the agent, and how did its interest receivable roll this month?',

@@ -20,7 +20,7 @@ import { TRUE_UP_LABELS, type InterestTrueUp } from './true-up';
 import type { CommitmentSegment, Lot, LotRelief, PolicyRow, SegmentAdjustment } from './types';
 import { FACILITY_OVERVIEW_INFO, facilityOverviewData, POSITION_OVERVIEW_INFO, positionOverviewData } from './overview';
 import { facilityStories } from './facility-stories';
-import { facilityGlobal, type GlobalOnFile } from './facility-global';
+import { facilityGlobal, parFromGlobalToHeld, type GlobalOnFile } from './facility-global';
 
 export interface SegmentRow {
   bookId: string;
@@ -299,9 +299,9 @@ export const FACILITY_TAB_INFO = {
   positions: {
     label: 'Positions',
     purpose:
-      "What the holders hold, how it moved and whether it ties: par, amortized cost, fair value, receivables, GAV and liabilities at the end day; every balance from opening to closing by movement with the P&L beside it and a check on each column; each balance against what is on file (the agent or administrator) with the likely cause of a par break; how par got to where it is; and the liabilities and items to clear.",
+      "From the whole facility down to what each of our books holds, how it moved and whether it ties: the global commitment and outstanding, our par and share, the share held outside by other lenders and each of our books, on one strip; par from opening to closing for the global outstanding, ours, each book and the share held outside, with each one's share of global at both ends; our books' balances (par, amortized cost, fair value, receivables, GAV) from opening to closing by movement with the P&L beside it; each balance against what is on file with the likely cause of a par break; how our par got to where it is; and the liabilities and items to clear.",
     howToRead:
-      "Each row of the roll-forward is a movement and each column a balance, so every column rolls on its own: opening plus the movements is closing, and Check is zero when it ties. Amortized cost is cost plus accretion; fair value is amortized cost plus unrealized; GAV is fair value plus interest, PIK and fee receivable. PIK capitalized moves the PIK receivable into par and cost, so it leaves GAV where it was. The P&L column ties to the P&L tab. On file is the value loaded for each holder's position at the end day; Difference is ours less on file. A par break that equals a face move (a PIK capitalized, a paydown) or the growth of a lot's face since it opened is named as the likely cause: the par on file is from before it. A credit interest receivable is interest received ahead of accrual: a liability until it is earned.",
+      "Global is the facility across every lender: Current Outstanding Amount on the facility, read at each day as known on the Knowledge date (when none is on file, the Amount on the contract in force stands in and is flagged; when neither is, only our side is shown). Ours is our books' par; held outside is global less ours, held by other lenders, so ours and outside add up to global at both ends. In the par roll our rows are our own trades, PIK capitalized and paydowns; the global outstanding moves only by what is on file for it, so its change is one line, and the share held outside moves by that change less ours. A pro-rata paydown leaves every share where it was; a step in our share with no step in global is a trade or a non-pro-rata move of ours. Check is zero when a column rolls. In the balances roll each row is a movement and each column a balance: amortized cost is cost plus accretion; fair value is amortized cost plus unrealized; GAV is fair value plus interest, PIK and fee receivable. PIK capitalized moves the PIK receivable into par and cost, so it leaves GAV where it was. The P&L column ties to the P&L tab. On file is the value loaded for each holder's position at the end day; Difference is ours less on file. A par break that equals a face move or the growth of a lot's face since it opened is named as the likely cause. A credit interest receivable is interest received ahead of accrual: a liability until it is earned.",
   },
   activity: {
     label: 'Activity',
@@ -1175,6 +1175,33 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
         .map((item) => ({ date: item.date, face: Number(item.face), what: FACE_CAUSE_LABELS[item.cause] || item.cause }))
       : stories.positions.parHistory.rows.map((row) => ({ date: row.date, face: row.face, what: row.what })),
   });
+  // Positions: par from the whole facility down to each of our books and the share held outside.
+  const parMove = (roll: PositionRoll | null, column: MoveColumn) => roll?.balances.find((row) => row.key === 'par')?.moves[column] ?? 0;
+  const parRoll = parFromGlobalToHeld(global, view.holders.map((holder) => {
+    const roll = rollOf(holder);
+    const faces = (view.rollforward.faceMoves || []).filter((item) => item.bookId === holder.bookId && item.positionId === holder.positionId);
+    const faceOf = (cause: string) => money(faces.filter((item) => item.cause === cause).reduce((acc, item) => acc + Number(item.face), 0));
+    return {
+      book: holder.bookName, bookId: holder.bookId, position: holder.positionName, positionId: holder.positionId,
+      opening: roll?.balances.find((row) => row.key === 'par')?.opening ?? 0,
+      broughtIn: parMove(roll, 'broughtIn'),
+      purchases: faceOf('PURCHASE'),
+      pik: faceOf('PIK'),
+      paydowns: parMove(roll, 'relieved'),
+      other: parMove(roll, 'other'),
+      closing: roll ? closing(roll, 'par') : 0,
+    };
+  }));
+  const allocation = {
+    source: global.source,
+    contract: global.contract?.name ?? null,
+    role: global.role?.label ?? null,
+    weAreAgent: global.weAreAgent,
+    measures: global.measures,
+    valuesFrom: global.valuesFrom,
+    holders: global.holders,
+    outside: global.outside,
+  };
   const globalHeld = {
     source: global.source,
     outstanding: global.measures.outstanding,
@@ -1196,7 +1223,7 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
     },
     global: { ...FACILITY_TAB_INFO.global, data: global },
     accruals: { ...FACILITY_TAB_INFO.accruals, data: { ...stories.accruals, byContract: accruals.byContract, terms } },
-    positions: { ...FACILITY_TAB_INFO.positions, data: { ...stories.positions, holders: balances.holders, openItems: balances.openItems, totalUnfunded: balances.totalUnfunded, fairValueRoll: rollforward } },
+    positions: { ...FACILITY_TAB_INFO.positions, data: { ...stories.positions, allocation, parRoll, holders: balances.holders, openItems: balances.openItems, totalUnfunded: balances.totalUnfunded, fairValueRoll: rollforward } },
     activity: { ...FACILITY_TAB_INFO.activity, data: transactions ? { ...stories.activity, reliefs: transactions.reliefs, transactionsLeftOut: transactions.transactionsLeftOut } : null },
     pnl: { ...FACILITY_TAB_INFO.pnl, data: ledger ? stories.pnl : null },
     ledger: { ...FACILITY_TAB_INFO.ledger, data: ledger ? { ...stories.ledger, journal: ledger.journal, trialBalance: ledger.trialBalance, lots } : null },
