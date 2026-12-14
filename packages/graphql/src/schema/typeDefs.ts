@@ -5035,6 +5035,8 @@ type Query {
   periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!
   # Returns pooled across funds, families, deals, sectors, positions and investors, for each window.
   performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!
+  # Income by accounting basis (Cash, GAAP) for the funds' positions over a window, from the ledger: P&L by line (interest, PIK, accretion, fees, realized, unrealized). No from is inception. to defaults to asOfDate, else today. knowledgeDate before now reads each book as known then.
+  performanceIncome(fundIds: [ID!]!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
   """A deal's pipeline stage at As Of, the stages it went through as known at Known, and the committee's standing."""
   dealStage(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): DealStage!

@@ -8,6 +8,8 @@ import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
 import { loadEntities, loadEntitiesOfDomain, loadFundSurface } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
+import { loadPerformanceIncome } from '@tapestrai/graphql/src/lib/performance-income';
+import type { IncomeData as PerformanceIncomeData } from '../../../../surfaces/performance/src/lib/income';
 import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } from '../../../../surfaces/performance/src/lib/publish';
 import { DEFAULT_SPEC as PERFORMANCE_DEFAULT_SPEC } from '../../../../surfaces/performance/src/lib/adhoc';
 import type { Book as PerformanceBook } from '../../../../surfaces/performance/src/lib/data';
@@ -175,6 +177,13 @@ registerReadableSurface(performanceManifest.code, {
     const book = result as unknown as PerformanceBook;
     const fund = book.funds.find((item) => item.id === fundId);
     const family = book.funds.find((item) => item.id === (fund?.familyId ?? fundId));
+    // Income by basis over the same window (inception to the As Of), from the family's books, as the page's Income tab reads it.
+    const itd = book.windows.find((window) => window.key === 'ITD') ?? book.windows[0];
+    const income = itd
+      ? await loadPerformanceIncome(supabase, { fundIds, from: itd.startDate ?? null, to: itd.endDate, knowledgeDate: knowledgeDate ?? null })
+        .then((data) => ({ data: data as unknown as PerformanceIncomeData, basis: null }))
+        .catch((error: Error) => ({ data: null, basis: null, note: `Could not read income from the ledger: ${error.message}` }))
+      : null;
     return buildPerformanceTabs({
       book,
       windowKey: 'ITD',
@@ -184,6 +193,7 @@ registerReadableSurface(performanceManifest.code, {
       // Overview is read with the fund's family picked in its tree, as the page shows it at ?scope=<family>.
       overview: { scope: family?.id ?? fundId, book },
       scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
+      income,
     });
   },
 });

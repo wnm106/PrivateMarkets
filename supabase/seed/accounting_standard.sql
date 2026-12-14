@@ -31,7 +31,8 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'FEE', 'Fee received', 'POSITION', 'INCOME', '{FEE}', FALSE),
     (NULL, 'COMMITMENT_FEE', 'Commitment fee received', 'POSITION', 'INCOME', '{COMMITMENT_FEE,UNUSED_FEE,UNDRAWN_FEE,UNFUNDED_FEE}', FALSE),
     (NULL, 'DIVIDEND', 'Dividend received', 'POSITION', 'INCOME', '{DIVIDEND}', FALSE),
-    (NULL, 'UPFRONT_FEE', 'Up-front fee received', 'POSITION', 'UPFRONT_FEE', '{UPFRONT_FEE,OID,ORIGINATION_FEE,CLOSING_FEE,ARRANGEMENT_FEE,UNDERWRITING_FEE}', FALSE),
+    (NULL, 'UPFRONT_FEE', 'Up-front fee received', 'POSITION', 'UPFRONT_FEE', '{UPFRONT_FEE,CLOSING_FEE,ARRANGEMENT_FEE,UNDERWRITING_FEE}', FALSE),
+    (NULL, 'OID', 'OID received', 'POSITION', 'UPFRONT_FEE', '{OID,ORIGINATION_FEE}', FALSE),
     (NULL, 'EXIT_FEE', 'Exit fee received', 'POSITION', 'EXIT_FEE', '{EXIT_FEE,BACK_END_FEE,BACKEND_FEE,END_OF_TERM_FEE}', FALSE),
     (NULL, 'PIK', 'PIK capitalized', 'POSITION', 'PIK', '{PIK,PIK_INTEREST}', FALSE),
     (NULL, 'LOAN_FUNDED_INTEREST', 'Loan-funded interest', 'POSITION', 'BUY', '{LOAN_FUNDED_INTEREST,LFI}', FALSE),
@@ -202,6 +203,8 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'COMMITMENT_FEE', NULL, 2, 'COMMITMENT_FEE_INCOME', 'CREDIT', 'INCOME', 'COMMITMENT_FEE_INCOME'),
     (NULL, 'UPFRONT_FEE', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'UPFRONT_FEE'),
     (NULL, 'UPFRONT_FEE', NULL, 2, 'FEE_INCOME', 'CREDIT', 'INCOME', 'UPFRONT_FEE'),
+    (NULL, 'OID', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'OID'),
+    (NULL, 'OID', NULL, 2, 'DEFERRED_FEE_INCOME', 'CREDIT', 'INCOME', 'OID'),
     (NULL, 'EXIT_FEE', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'EXIT_FEE'),
     (NULL, 'EXIT_FEE', NULL, 2, 'FEE_INCOME', 'CREDIT', 'INCOME', 'EXIT_FEE'),
     (NULL, 'LOAN_FUNDED_INTEREST', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'LOAN_FUNDED_INTEREST'),
@@ -328,7 +331,7 @@ JOIN (VALUES
     ('LOAN_FUNDED_INTEREST', 'Loan-funded interest', 12, '["LFI", "Interest funded by a draw", "Capitalized interest draw"]'),
     ('COMMITMENT_INCREASE', 'Commitment increase', 13, '["Upsize", "Incremental commitment"]'),
     ('COMMITMENT_DECREASE', 'Commitment decrease', 14, '["Commitment reduction", "Commitment termination", "Downsize"]'),
-    ('UPFRONT_FEE', 'Up-front fee', 15, '["OID", "Original issue discount", "Origination fee", "Closing fee", "Arrangement fee", "Underwriting fee"]'),
+    ('UPFRONT_FEE', 'Up-front fee', 15, '["Closing fee", "Arrangement fee", "Underwriting fee"]'),
     ('EXIT_FEE', 'Exit fee', 16, '["Back-end fee", "Backend fee", "End of term fee"]'),
     ('PURCHASED_INTEREST', 'Accrued interest bought', 17, '["Purchased interest", "Accrued interest purchased", "Interest paid on purchase"]'),
     ('SOLD_INTEREST', 'Accrued interest sold', 18, '["Sold interest", "Accrued interest sold", "Interest received on sale"]'),
@@ -340,7 +343,10 @@ JOIN (VALUES
     ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]'),
     ('INTEREST_WRITE_OFF', 'Interest written off', 25, '["Write-off of accrued interest", "Interest write-off", "Uncollectible interest"]'),
     ('INTEREST_RESERVE', 'Interest reserved', 26, '["Interest reserve", "Reserve against accrued interest"]'),
-    ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]')
+    ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]'),
+    -- OID and an origination fee are a discount to the price, kept apart from other up-front fees (event type OID).
+    ('OID', 'OID', 28, '["Original issue discount", "Original issue discount fee"]'),
+    ('ORIGINATION_FEE', 'Origination fee', 29, '["Origination fees", "Loan origination fee"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
 ON CONFLICT (list_id, value_code) DO UPDATE

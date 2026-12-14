@@ -3,8 +3,8 @@
  * page and read_surface describe the tabs from one place (docs/SURFACE_TABS.md).
  */
 
-export type TabKey = 'overview' | 'portfolio' | 'funds' | 'investors' | 'explore';
-export const TABS: TabKey[] = ['overview', 'portfolio', 'funds', 'investors', 'explore'];
+export type TabKey = 'overview' | 'portfolio' | 'funds' | 'investors' | 'income' | 'explore';
+export const TABS: TabKey[] = ['overview', 'portfolio', 'funds', 'investors', 'income', 'explore'];
 
 /** Old tab keys in links, mapped to the tab that now shows what they showed. */
 export const TAB_MOVED: Record<string, TabKey> = { positions: 'portfolio', deals: 'portfolio', adhoc: 'explore' };
@@ -25,6 +25,10 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   investors: {
     label: 'Investors',
     purpose: 'How each investor has done net in each fund, from their capital account statements, where the same fund reads differently by investor, and how fresh the statements are.',
+  },
+  income: {
+    label: 'Income',
+    purpose: 'What the books recognized as income and gain over the chosen period on each accounting basis (Cash, GAAP), by line (interest, PIK, OID and discount accretion, fees, realized, unrealized) and by deal, and where the bases differ, chiefly when a discount is recognized.',
   },
   explore: {
     label: 'Explore',

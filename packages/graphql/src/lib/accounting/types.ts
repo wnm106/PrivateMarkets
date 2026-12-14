@@ -15,8 +15,9 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * COMMITMENT_INCREASE and COMMITMENT_DECREASE change what the borrower may still draw. They post
  * nothing: an unfunded commitment is a memo balance, kept beside the books (accounting.commitment_segments).
  * UPFRONT_FEE is a fee received when a loan is made (OID, closing or origination fee). What a basis's rules
- * defer (DEFERRED_FEE_INCOME) goes into the cost of the position's lots, so it accretes over the life;
- * a basis that takes it as income (Cash) leaves the lots alone.
+ * defer (DEFERRED_FEE_INCOME) goes into the cost of the position's lots, so it accretes over the life on
+ * a basis that amortizes, and is realized when principal is repaid on one that does not (the standard
+ * OID event type defers on Cash too); a basis that takes it as income leaves the lots alone.
  * EXIT_FEE is a fee paid when principal is repaid. On a basis that amortizes, lots accrete to face plus
  * the exit fee rate on file, and a same-day sale or paydown takes the fee into its proceeds; otherwise
  * its own rules post it.

@@ -9,6 +9,7 @@ import {
 import type { AllocationAdjustment } from '../lib/allocation-engine';
 import { storeDealPerformance } from '../lib/deal-performance-store';
 import { loadPerformanceBook } from '../lib/performance-store';
+import { loadPerformanceIncome } from '../lib/performance-income';
 import { loadPeriodReturns } from '../lib/period-returns';
 import { activeCertification } from '../lib/certification-store';
 import { ALLOCATION_STAGE, CONFIRMED_STAGE, bookingSummary, isBookedStage, syncDealPositions } from '../lib/deal-bookings';
@@ -85,6 +86,16 @@ export const allocationResolvers = {
       args: { fundIds: string[]; windows?: any[] | null; filter?: any | null; asOfDate?: string | null; knowledgeDate?: string | null },
       context: Context,
     ) => loadPerformanceBook(context.supabase, args),
+    performanceIncome: async (
+      _: unknown,
+      args: { fundIds: string[]; from?: string | null; to?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+      context: Context,
+    ) => loadPerformanceIncome(context.supabase, {
+      fundIds: args.fundIds,
+      from: args.from || null,
+      to: args.to || args.asOfDate || new Date().toISOString().slice(0, 10),
+      knowledgeDate: args.knowledgeDate || null,
+    }),
     dealStage: async (
       _: unknown,
       args: { dealId: string; asOfDate?: string | null; knowledgeDate?: string | null },

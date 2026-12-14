@@ -37,7 +37,9 @@ BEGIN
     -- The shared rows: fee effects, deferred fee income and the FX accounts, their rules, and the cash flow types.
     IF (SELECT effect FROM accounting.event_types WHERE client_id IS NULL AND code = 'UPFRONT_FEE') IS DISTINCT FROM 'UPFRONT_FEE'
        OR (SELECT effect FROM accounting.event_types WHERE client_id IS NULL AND code = 'EXIT_FEE') IS DISTINCT FROM 'EXIT_FEE'
-       OR NOT (SELECT 'OID' = ANY (cashflow_types) FROM accounting.event_types WHERE client_id IS NULL AND code = 'UPFRONT_FEE') THEN
+       OR (SELECT effect FROM accounting.event_types WHERE client_id IS NULL AND code = 'OID') IS DISTINCT FROM 'UPFRONT_FEE'
+       OR NOT (SELECT 'OID' = ANY (cashflow_types) AND 'ORIGINATION_FEE' = ANY (cashflow_types) FROM accounting.event_types WHERE client_id IS NULL AND code = 'OID')
+       OR (SELECT 'OID' = ANY (cashflow_types) FROM accounting.event_types WHERE client_id IS NULL AND code = 'UPFRONT_FEE') THEN
         RAISE EXCEPTION 'fee event types not seeded';
     END IF;
     IF (SELECT account_code FROM accounting.account_map WHERE client_id IS NULL AND role_code = 'DEFERRED_FEE_INCOME') IS DISTINCT FROM '2150'
@@ -46,7 +48,9 @@ BEGIN
         RAISE EXCEPTION 'deferred fee or FX roles not mapped';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM accounting.posting_rules WHERE client_id IS NULL AND event_type = 'UPFRONT_FEE' AND basis_code = 'GAAP' AND role_code = 'DEFERRED_FEE_INCOME')
-       OR NOT EXISTS (SELECT 1 FROM accounting.posting_rules WHERE client_id IS NULL AND event_type = 'EXIT_FEE' AND basis_code IS NULL AND role_code = 'FEE_INCOME') THEN
+       OR NOT EXISTS (SELECT 1 FROM accounting.posting_rules WHERE client_id IS NULL AND event_type = 'EXIT_FEE' AND basis_code IS NULL AND role_code = 'FEE_INCOME')
+       -- OID defers on every basis: Cash takes it into cost too.
+       OR NOT EXISTS (SELECT 1 FROM accounting.posting_rules WHERE client_id IS NULL AND event_type = 'OID' AND basis_code IS NULL AND role_code = 'DEFERRED_FEE_INCOME') THEN
         RAISE EXCEPTION 'fee posting rules not seeded';
     END IF;
     IF (SELECT COUNT(*) FROM metadata_register.reference_list_values v JOIN metadata_register.reference_lists l ON l.id = v.list_id
