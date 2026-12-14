@@ -11,7 +11,7 @@ import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
 import { readAccountingJournalTabs } from './accounting/journal-store';
 import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
-import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
+import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
 import { DOCUMENTS_TAB_INFO, coversDocuments, readDocumentsTabs } from './documents-tabs';
@@ -178,6 +178,15 @@ const ADDED: Record<string, Record<string, AddedSurfaceTab>> = {};
 export function registerSurfaceTab(code: string, key: string, tab: AddedSurfaceTab): void {
   ADDED[code] = { ...ADDED[code], [key]: tab };
 }
+
+// The fund page's Compliance tab: the Compliance page's Results for the fund and the funds under it,
+// with the builder the panel (components/compliance/EntityCompliance.tsx) publishes.
+registerSurfaceTab('FUND_SURFACE', 'compliance', {
+  info: ENTITY_COMPLIANCE_TAB_INFO,
+  read: (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readEntityComplianceTab(run, {
+    domainCode: 'FUND', entityIds: [entityId], includeDescendants: true, entityId, asOfDate, knowledgeDate,
+  }),
+});
 
 /** A surface with the tabs added to it. */
 export function withAddedTabs(code: string, surface: ReadableSurface): ReadableSurface {

@@ -44,7 +44,8 @@ import type { RunQuery } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest';
 import { pipelineManifest as ocioPipelineManifest } from '../../../../surfaces/ocio/src/pipeline-manifest';
 import { ATTR as OCIO_ATTR, loadOcio, text as ocioText } from '../../../../surfaces/ocio/src/lib/data';
-import { loadRuleMeta, loadSnapshots, rulesFromSnapshot } from '../../../../surfaces/ocio/src/lib/compliance';
+import { loadRuleMeta, loadSleeveResults, rulesFromSnapshot } from '../../../../surfaces/ocio/src/lib/compliance';
+import { readEntityComplianceTab } from '@tapestrai/graphql/src/lib/compliance-tabs';
 import { buildTrees } from '../../../../surfaces/ocio/src/lib/tree';
 import { summarize } from '../../../../surfaces/ocio/src/lib/summary';
 import { parseDay } from '../../../../surfaces/ocio/src/lib/format';
@@ -123,10 +124,14 @@ registerReadableSurface(bdcManifest.code, {
 registerReadableSurface(fundHomeManifest.code, {
   name: fundHomeManifest.title,
   tabs: FUND_HOME_TAB_INFO,
-  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
-    const home = await loadFundHome(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
+  read: async (supabase, fundId, { asOfDate, knowledgeDate, run }) => {
+    const [home, compliance] = await Promise.all([
+      loadFundHome(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null }),
+      // The Compliance tab: Tools > Compliance's Results for the fund and the funds under it, as the page builds it.
+      readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: [fundId], includeDescendants: true, entityId: fundId, asOfDate, knowledgeDate }),
+    ]);
     // The book is the JSON the surface's fundHome query returns.
-    return buildFundHomeTabs({ home: home as unknown as FundHomeBook, node: null });
+    return buildFundHomeTabs({ home: home as unknown as FundHomeBook, node: null, compliance });
   },
 });
 
@@ -276,7 +281,9 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
  * Client Management (/s/ocio), read on the server. No surface rule opens a fund on it: it
  * shows a client program or mandate sleeve, a fund with a target percent basis. Its tabs are built
  * by the surface's own builder from its own loaders, run through a server host: the OCIO book, then
- * the compliance engine's snapshot of every sleeve, as the page loads them.
+ * every sleeve's stored compliance results, as the page loads them. Its Compliance tab is
+ * Tools > Compliance's Results for the client's sleeves or the sleeve, built by the platform's
+ * builder (readEntityComplianceTab), as host.useComplianceResults builds it on the page.
  */
 registerReadableSurface(ocioManifest.code, {
   name: ocioManifest.title,
@@ -294,7 +301,7 @@ registerReadableSurface(ocioManifest.code, {
     const data = loaded.data;
     const trees = buildTrees(data.taxonomy);
     const sleeves = data.funds.filter((fund) => fund.kind === 'sleeve').map((fund) => fund.id);
-    const [meta, snaps] = await Promise.all([loadRuleMeta(host), loadSnapshots(host, sleeves)]);
+    const [meta, snaps] = await Promise.all([loadRuleMeta(host), loadSleeveResults(host, sleeves)]);
     // Only sleeves that were scored get a result; the rest are not scored, as on the page.
     const rules = Object.fromEntries(sleeves.filter((id) => !snaps.errors[id]).map((id) => [id, rulesFromSnapshot(snaps.lines[id] || [], meta)]));
     const asOf = parseDay(host.asOfDate) ?? new Date();
@@ -302,7 +309,10 @@ registerReadableSurface(ocioManifest.code, {
     const open = summaries.find((summary) => summary.fund.id === fundId) || null;
     // Funding plans not yet funded, for the client's sleeves or the sleeve, as the page lists them.
     const ids = open?.fund.kind === 'client' ? data.funds.filter((fund) => fund.parentId === fundId).map((fund) => fund.id) : [fundId];
-    return buildOcioTabs({ open, summaries, data, trees, asOf, complianceLoaded: true, pending: pendingLines(data, new Set(open ? ids : [])) });
+    const compliance = open && ids.length
+      ? await readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: ids, entityId: fundId, asOfDate, knowledgeDate })
+      : null;
+    return buildOcioTabs({ open, summaries, data, trees, asOf, compliance, pending: pendingLines(data, new Set(open ? ids : [])) });
   },
 });
 

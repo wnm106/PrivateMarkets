@@ -303,7 +303,7 @@ describe('OCIO tabs for the assistant', () => {
   const keys = ['strategy', 'region', 'structure', 'pacing', 'commitments', 'compliance'];
 
   it('publishes every tab of both surfaces with null data before anything loads', () => {
-    const tabs = buildClientTabs({ open: null, summaries: [], data: null, trees: null, asOf: new Date(), complianceLoaded: false, pending: [] });
+    const tabs = buildClientTabs({ open: null, summaries: [], data: null, trees: null, asOf: new Date(), compliance: null, pending: [] });
     assert.deepEqual(Object.keys(tabs).sort(), [...keys].sort());
     for (const k of keys) {
       assert.equal(tabs[k as keyof typeof tabs].data, null);
@@ -322,7 +322,7 @@ describe('OCIO tabs for the assistant', () => {
     const data: OcioData = { funds: [client, a], holdings: [], commitments: [commitment('c1', 'a', 50_000_000, '2025-03-01')], deals: [], taxonomy: tax, stages: [] };
     const asOf = new Date(2026, 5, 30);
     const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
-    const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, pending: [] });
+    const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, compliance: null, pending: [] });
     for (const k of keys.filter((x) => x !== 'compliance')) assert.ok(tabs[k as keyof typeof tabs].data, k);
     assert.equal(tabs.compliance.data, null);
     assert.equal((tabs.strategy.data as { targetsAssigned: number }).targetsAssigned, 1);
@@ -389,7 +389,7 @@ describe('OCIO deal standing and attestations', () => {
     const summaries = data.funds.map((f) => summarize(f, data, trees, asOf, null));
     const pending = pendingLines(data, new Set(['a']));
     const openDeal = { deal: 'Deal', standings: { eligible: 1, out: 0, constrained: 0 }, awaitingAttestation: 1, allocated: 30_000_000, hold: 30_000_000, sleeves: [{ sleeve: 'a', client: 'client', standing: 'Eligible', why: [], awaiting: ['ESG questionnaire'], attestations: { 'ESG questionnaire': 'Pending' }, annualPace: 12_500_000, sharingRatio: 1, capacity: null, capacityBasis: null, allocation: 30_000_000, plan: 'DRAFT', previousPlan: null }] };
-    const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, complianceLoaded: false, pending });
+    const tabs = buildClientTabs({ open: summaries[1], summaries, data, trees, asOf, compliance: null, pending });
     const c = tabs.commitments.data as { pendingCount: number; pending: Array<{ attestations: Record<string, string> }> };
     assert.equal(c.pendingCount, 1);
     assert.equal(c.pending[0].attestations.ESG, 'Pending');

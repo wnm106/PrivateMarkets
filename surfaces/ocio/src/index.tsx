@@ -15,7 +15,7 @@ import { LENSES } from './lib/types';
 import { ATTEST, ATTR, createSleeve, loadOcio, saveAttestation, saveTargets, targetChanges, writeAttribute, type AttestKey, type NewSleeve } from './lib/data';
 import { pendingLines, type CommitmentLine } from './lib/pipeline';
 import { buildTrees, LENS_INFO, nodeLabel, walk, hasTarget } from './lib/tree';
-import { loadRuleMeta, loadSnapshots, rulesFromSnapshot, type RuleResult } from './lib/compliance';
+import { loadRuleMeta, loadSleeveResults, rulesFromSnapshot, type RuleResult } from './lib/compliance';
 import { summarize, type FundSummary } from './lib/summary';
 import { buildClientTabs, CLIENT_TAB_INFO, type ClientTabKey } from './lib/publish';
 import { parseDay, fmtUsd, fmtX, parseMeasure, MEASURES } from './lib/format';
@@ -180,7 +180,7 @@ function ClientManagement() {
   const loadCompliance = useCallback(async (d: OcioData) => {
     setRules(null);
     const sleeves = d.funds.filter((f) => f.kind === 'sleeve').map((f) => f.id);
-    const [meta, snaps] = await Promise.all([loadRuleMeta(host), loadSnapshots(host, sleeves)]);
+    const [meta, snaps] = await Promise.all([loadRuleMeta(host), loadSleeveResults(host, sleeves)]);
     // Only sleeves that were scored get a result; the rest are shown as not scored.
     setRules(Object.fromEntries(sleeves.filter((id) => !snaps.errors[id]).map((id) => [id, rulesFromSnapshot(snaps.lines[id] || [], meta)])));
     setRuleErrors(snaps.errors);
@@ -237,7 +237,14 @@ function ClientManagement() {
     },
   } : null);
 
-  const tabs = useMemo(() => buildClientTabs({ open, summaries, data, trees, asOf, complianceLoaded: rules != null, pending }), [open, summaries, data, trees, asOf, rules, pending]);
+  // The Compliance tab is Tools > Compliance's Results for the open client's sleeves or the open sleeve.
+  const complianceIds = useMemo(() => {
+    if (!open || !data) return [];
+    return open.fund.kind === 'client' ? data.funds.filter((f) => f.parentId === open.fund.id).map((f) => f.id) : [open.fund.id];
+  }, [open, data]);
+  const compliance = host.useComplianceResults({ domainCode: 'FUND', entityIds: complianceIds, entityId: open?.fund.id ?? null, enabled: complianceIds.length > 0 });
+
+  const tabs = useMemo(() => buildClientTabs({ open, summaries, data, trees, asOf, compliance: compliance.tab, pending }), [open, summaries, data, trees, asOf, compliance.tab, pending]);
   host.usePublishTabs(tabs);
 
   const patchFund = (id: string, next: Partial<Fund>) => setData((d) => (d ? { ...d, funds: d.funds.map((f) => (f.id === id ? { ...f, ...next } : f)) } : d));
@@ -439,7 +446,7 @@ function ClientManagement() {
               onOverride={(year, v) => { const overrides = { ...f.overrides }; if (v == null) delete overrides[String(year)]; else overrides[String(year)] = v; void change(f, { overrides }, `OCIO: ${year} deployment target ${v == null ? 'reset to the annual target' : `set to ${fmtUsd(v)}`}`); }} />
           )}
           {tab === 'commitments' && <CommitmentsTab fund={f} list={open.list} pending={pending} data={data} rules={open.rules} editable={editable} onJump={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onAttest={(line, key, value) => void onAttest(line, key, value)} onOpenDeal={openDealPage} />}
-          {tab === 'compliance' && <ComplianceTab fund={f} rules={open.rules} counts={open.counts} errors={scoreErrors} bandIssues={open.bandIssues} onRetry={() => void loadCompliance(data)} />}
+          {tab === 'compliance' && <ComplianceTab fund={f} compliance={compliance} bandIssues={open.bandIssues} />}
           </div>
           {sideOpen && <AssignedTargets fund={f} trees={trees} list={open.list} onOpen={(lens) => setTabParam(lens === 'strategy' ? null : lens)} onHide={() => setSideOpen(false)} />}
           </div>

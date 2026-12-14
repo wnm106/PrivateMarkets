@@ -18,6 +18,7 @@ import { count, dollars, monthYear, multiple, one, paren, pct, per100, plainMill
 import { fundHow, type How } from './fund-how';
 import { EntityNarratives } from '@/components/reporting/EntityNarratives';
 import { NARRATIVE_TAB } from '@/lib/narrative-tab';
+import { EntityCompliancePanel, useEntityCompliance } from '@/components/compliance/EntityCompliance';
 
 const TABS = [
   ['nav', 'NAV'],
@@ -28,6 +29,7 @@ const TABS = [
   ['liquidity', 'Liquidity'],
   ['investors', 'Investors'],
   ['exposure', 'Exposure'],
+  ['compliance', 'Compliance'],
   ['narrative', 'Narrative'],
 ] as const;
 
@@ -463,13 +465,18 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
   // The surface rules open the Narrative tab for a fund; before they are read, the fallback tab list shows it.
   const narrativeOn = livePages.length === 0 || livePages.some((page) => mountedPanel(page, FUND_PANEL_KEYS) === 'narrative');
 
+  // The Compliance tab is the Compliance page's Results for this fund and the funds under it.
+  const complianceOn = livePages.length === 0 || livePages.some((page) => mountedPanel(page, FUND_PANEL_KEYS) === 'compliance');
+  const compliance = useEntityCompliance({ domainCode: 'FUND', entityIds: [fundId], includeDescendants: true, entityId: fundId, enabled: complianceOn });
+
   // Built from the loaded surface only, so typing in the search box does not rebuild every tab.
   const publishedTabs = useMemo(() => {
     const openPanels = new Set(livePages.map((page) => mountedPanel(page, FUND_PANEL_KEYS)).filter((key): key is string => Boolean(key)));
-    const tabs = surface ? fundTabs(surface, openPanels) : pendingFundTabs(openPanels);
+    const tabs: Record<string, unknown> = surface ? fundTabs(surface, openPanels) : pendingFundTabs(openPanels);
+    if (complianceOn) tabs.compliance = compliance.tab;
     // The Narrative tab loads its own reports and publishes them; until it has, it is listed as loading.
-    return narrativeOn ? { ...tabs, narrative: { ...NARRATIVE_TAB, data: null } } : tabs;
-  }, [surface, livePages, narrativeOn]);
+    return (narrativeOn ? { ...tabs, narrative: { ...NARRATIVE_TAB, data: null } } : tabs) as ReturnType<typeof fundTabs>;
+  }, [surface, livePages, narrativeOn, complianceOn, compliance.tab]);
   usePublishTabs(publishedTabs);
 
   if (loading && !surface) return <div className="xp-empty">Loading fund…</div>;
@@ -1170,6 +1177,12 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
             </div>
           </section>
         </>
+      )}
+      {tab === 'compliance' && complianceOn && (
+        <EntityCompliancePanel
+          state={compliance}
+          intro={`${fund.fundName} and the funds under it, as on Tools > Compliance: each rule they are scored for, the newest result at your As Of and Knowledge dates.`}
+        />
       )}
       {narrativeOn && (
         // Mounted, hidden, from the start: the tab's reports reach the assistant whether or not it is open.
