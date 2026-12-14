@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   documentsAtDates, documentsTabs, libraryTotals,
   type AskTurn, type DocumentsGroupBy,
@@ -47,7 +47,6 @@ export function documentsHow(title: string, formula: string, documents: readonly
  * published to the assistant from documentsTabs, the builder read_surface uses too.
  */
 export function DocumentsWorkspace() {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const tab: PageTab = params.get('tab') === 'ask' ? 'ask' : 'library';
@@ -138,8 +137,11 @@ export function DocumentsWorkspace() {
     }
     if (next.link === null) query.delete('link');
     const search = query.toString();
-    router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
-  }, [params, pathname, router]);
+    // History API, not router.replace: the tab, grouping and tree item are read on this page alone, and
+    // router.replace waits for the server to render the whole page again (sign-in check, app menus)
+    // before the click shows. Passed null, Next copies its own state in and updates useSearchParams.
+    window.history.replaceState(null, '', search ? `${pathname}?${search}` : pathname);
+  }, [params, pathname]);
 
   const atDates = useMemo(() => documentsAtDates(documents || [], { asOfDate, knowledgeDate }), [documents, asOfDate, knowledgeDate]);
   const shown = atDates.shown;
