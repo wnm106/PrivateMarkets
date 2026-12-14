@@ -1571,6 +1571,9 @@ type DealComplianceScore {
   # The results that count one of this deal's positions: the rules the deal moves.
   # The other results are the fund as it stands, which the deal does not change.
   dealResultIds: [ID!]!
+  # True when nothing is saved on the deal yet: the funds the allocation offers it to
+  # are scored on their books as they stand, without the deal.
+  nothingSaved: Boolean!
   errors: [MutationError!]!
 }
 
