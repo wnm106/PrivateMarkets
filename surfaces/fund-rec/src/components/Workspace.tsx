@@ -362,7 +362,8 @@ function StatementTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
         <section className="da-sec" key={statement.kind}>
           <div className="da-sechead"><h2>{statement.title}</h2><p>{statement.kind === 'CHANGES' ? 'Fund administrator and internal sources for this period, $M.' : `Fund administrator against internal, and against the fund administrator source as of ${longDate(rec.priorPeriodEnd)}. $M.`}</p></div>
           <div className="da-gridwrap">
-            <table className="da-grid da-roll">
+            <table className="da-grid da-roll rec-stmt">
+              <StatementCols />
               <thead><tr><th>$ millions</th><th className="num">Fund admin</th><th className="num">Internal</th><th className="num">Variance</th><th className="num">Prior</th><th className="num">Change</th><th className="num">%</th></tr></thead>
               <tbody>
                 {statement.lines.map((line) => {
@@ -395,6 +396,25 @@ function StatementTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
         </section>
       ))}
     </>
+  );
+}
+
+/**
+ * One column grid for every table on the NAV statement tab, so Fund admin, Internal, Variance,
+ * Prior, Change and % sit at the same place from one statement to the next. The tables lay out
+ * from these widths (table-layout: fixed), not from their own figures; the line column takes the rest.
+ */
+function StatementCols() {
+  return (
+    <colgroup>
+      <col className="rec-stmt-line" />
+      <col className="rec-stmt-amount" />
+      <col className="rec-stmt-amount" />
+      <col className="rec-stmt-diff" />
+      <col className="rec-stmt-amount" />
+      <col className="rec-stmt-diff" />
+      <col className="rec-stmt-pct" />
+    </colgroup>
   );
 }
 

@@ -14080,6 +14080,22 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .da-grid .up { color: var(--green); }
 /* A tall table scrolls inside its own frame, so the frame is the scroll container its sticky header holds to. */
 .fund-rec .da-gridwrap { max-height: calc(100vh - 140px); overflow: auto; }
+/* Every table on the rec's NAV statement tab shares one column grid (StatementCols): fixed number
+   columns, the line column takes the rest, so the columns line up from one statement to the next.
+   A panel 1100px or wider gives the figures more room. */
+.fund-rec .da-grid.da-roll.rec-stmt { table-layout: fixed; width: 100%; min-width: 760px; }
+.fund-rec .da-grid.da-roll.rec-stmt th.num, .fund-rec .da-grid.da-roll.rec-stmt td.num { width: auto; min-width: 0; }
+.fund-rec .rec-stmt .rec-stmt-amount { width: 120px; }
+.fund-rec .rec-stmt .rec-stmt-diff { width: 108px; }
+.fund-rec .rec-stmt .rec-stmt-pct { width: 76px; }
+.fund-rec .da-gridwrap:has(> .rec-stmt) { container-type: inline-size; }
+@container (min-width: 1100px) {
+  .fund-rec .rec-stmt .rec-stmt-amount { width: 150px; }
+  .fund-rec .rec-stmt .rec-stmt-diff { width: 130px; }
+  .fund-rec .rec-stmt .rec-stmt-pct { width: 90px; }
+}
+/* The line column takes what the number columns leave, and a long line wraps instead of widening its table. */
+.fund-rec .da-grid.da-roll.rec-stmt th:first-child, .fund-rec .da-grid.da-roll.rec-stmt td:first-child { width: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .fund-rec .da-grid thead th,
 .fund-rec .da-grid.da-roll thead th { font-weight: 600; color: var(--ink-3); position: sticky; top: 0; z-index: 1; }
 .fund-rec .da-grid td.num { font-weight: 500; }
