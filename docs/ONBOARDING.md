@@ -29,11 +29,22 @@ A link is written when either end is new; a record picked on file is linked to, 
 
 ## Check and Create
 
-`onboardingPreview` plans the input (`plan.ts`, pure): each record new or on file, its code (given, or made from the type and name and numbered past codes on file), its values, the links, the fund's books, what blocks and what to note. `createOnboarding` plans it again and writes only when nothing blocks: the records, every value in one `golden_master.write_values` call (Manual source, from Values hold from), the links, then the fund's books through `accounting_set_coverage`. If a step fails, the records made are deleted, or switched off for someone who may not delete.
+`onboardingPreview` plans the input (`plan.ts`, pure): each record new, made earlier or on file, its code (given, or made from the type and name and numbered past codes on file), its values, the links, the fund's books, what blocks, what can be left to finish later and what to note. `createOnboarding` plans it again and writes only when nothing blocks (and, with gaps, only with `allowGaps`): the records, every value in one `golden_master.write_values` call (Manual source, from Values hold from), the links, then the fund's books through `accounting_set_coverage`. If a step fails, the records made are deleted, or switched off for someone who may not delete.
+
+## Save and finish later
+
+Someone often starts an onboarding without everything to hand. Two ways keep the work, both kept as an **onboarding run** (`public.onboarding_runs`, `runs.ts`, store functions in `store.ts`):
+
+- **Save draft** keeps what is filled in with nothing created (status `DRAFT`). It is not checked. Unfinished lists it; opening it fills the form back in, and Discard draft lets it go.
+- **Create with gaps.** What is missing comes in two kinds (`plan.ts`). `blocking` stops the write: a record with no name, a value of the wrong type, a code in use, a record picked that is not on file. `gaps` do not: a required field not given, a required related record not given, a link its type must have. Create goes ahead with gaps only when asked (`allowGaps`, the **Create with N to finish** button); the run is `OPEN`, and `DONE` once nothing is left.
+
+A run keeps the input with each record it made carrying `id` (`inputWithIds`). Reopening it (Unfinished, `?run=` on the page, or **Finish onboarding** on any of its records' pages) plans the same flow with those records **made earlier**: their template, values and links are read from file at the user's As Of and Known (`madeRecordsOnFile`), the form shows the values on file, and Save writes only values that differ (Manual source, from Values hold from, known from the write). A related record still missing can be picked or set up then; a link already on file is not written again. The fund's books are set up only when the fund is made.
+
+What is left is never trusted from the row: every read of an open run works its gaps out again from the records (`refreshOpenRuns`), so a field filled in on the record's own page, or by a load, closes the gap. `gaps` and `gap_count` on the row are only what was left at the last save. Rows belong to a client; anyone in it can read and continue a run, and none is deleted (a draft is discarded by status; a run that made records stays as their history).
 
 ## What the assistant reads
 
-Each tab publishes its records (how each is filled in, its template, required and up-front fields, how many More fields, the links its type must have) and its last Check, from `onboardingTabs` in `tabs.ts`. `read_surface` reads the same builder as `ONBOARDING` (New records), for a record that could be picked in a flow.
+Each flow tab publishes its records (how each is filled in, its template, required and up-front fields, how many More fields, the links its type must have) and its last Check (what stops it, what is to finish later, each record's values and what it still lacks), from `onboardingTabs` in `tabs.ts`. The Unfinished tab publishes the drafts and open runs with who started each, its age and what is left (`unfinishedStory`). `read_surface` reads the same builder as `ONBOARDING` (New records), for a record that could be picked in a flow.
 
 ## Per-client steps
 

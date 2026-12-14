@@ -6,6 +6,13 @@
  * few its flow cannot do without, and every link its entity type must have (required-parents.ts). Codes
  * must be free. A record picked from those on file must be of the right type.
  *
+ * What is missing comes in two kinds. `blocking` stops the write: a record with no name, a value of the
+ * wrong type, a code in use, a record picked that is not on file. `gaps` do not: a required field not
+ * given yet, a required related record or link not given yet. Records can be created with gaps and the
+ * same flow reopened on them later (an onboarding run, store.ts) to finish. A record the run made comes
+ * back as `id`: it is on file, and its fields are filled in here like a new record's, from its values on
+ * file, so a gap closed on the record's own page counts too.
+ *
  * Pure: store.ts reads the catalog and the records on file, and writes the plan.
  */
 import { requiredParentMessage, unmetRequiredParents, type RequiredParentRule } from '../required-parents';
@@ -121,8 +128,10 @@ export function nodeLayout(node: FlowNode, domain: CatalogDomain | undefined, ch
 // What is filled in
 
 export interface RecordInput {
-  /** A record picked from those on file. */
+  /** A record picked from those on file: linked to, not changed. */
   existingId?: string | null;
+  /** A record this onboarding made earlier: on file, and its fields are filled in here. */
+  id?: string | null;
   name?: string | null;
   code?: string | null;
   template?: string | null;
@@ -141,12 +150,23 @@ export interface OnboardingInput {
   books?: BookInput[] | null;
 }
 
-export interface OnFile { id: string; name: string; code: string; domain: string }
+export interface OnFile {
+  id: string;
+  name: string;
+  code: string;
+  domain: string;
+  /** Its template's code, for a record this onboarding made. */
+  template?: string | null;
+}
 
 export interface PlanContext {
   catalog: OnboardingCatalog;
-  /** The records picked, as on file. */
+  /** The records picked, and the records this onboarding made, as on file. */
   existing: Map<string, OnFile>;
+  /** The values on file of the records this onboarding made, by record id then field code, read at the user's As Of and Known. */
+  current?: Map<string, Record<string, string>>;
+  /** The entity types each record this onboarding made is linked to on file. */
+  linkedOnFile?: Map<string, string[]>;
   /** Codes already in use, when known: a made-up code is numbered past them, a given one refused. */
   takenCodes: Set<string>;
   today: string;
@@ -164,7 +184,9 @@ export interface PlannedRecord {
   domain: string;
   domainName: string;
   isNew: boolean;
-  /** The record on file, when picked. */
+  /** On file, made by this onboarding earlier: its fields are filled in here. */
+  edited: boolean;
+  /** The record on file, when picked or made earlier. */
   id: string | null;
   name: string;
   code: string | null;
@@ -173,9 +195,22 @@ export interface PlannedRecord {
   template: string | null;
   templateName: string | null;
   description: string | null;
+  /** The values to write: a new record's every value, an earlier record's changed ones. */
   fields: PlannedField[];
+  /** Required fields with no value yet, on file or here. */
+  missing: string[];
   /** The record it sits under in the flow. */
   under: string | null;
+}
+
+/** Something to finish later: it does not stop the records being created. */
+export interface PlanGap {
+  /** The record it is on, when there is one. */
+  ref: string | null;
+  record: string;
+  text: string;
+  /** How many things it counts: each missing field, or one related record or link. */
+  count: number;
 }
 
 export interface PlannedLink { code: string; name: string; parentRef: string; childRef: string; parentName: string; childName: string }
@@ -187,7 +222,10 @@ export interface OnboardingPlan {
   records: PlannedRecord[];
   links: PlannedLink[];
   books: Array<BookInput & { basisLabel: string; modeLabel: string }>;
+  /** Stops the write. */
   blocking: string[];
+  /** Left to finish later: the write may go ahead with them. */
+  gaps: PlanGap[];
   warnings: string[];
 }
 
@@ -217,9 +255,23 @@ export function badValue(field: CatalogField, value: string): string | null {
 export const codeFromName = (domain: string, name: string) =>
   `${domain}-${name.toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`.slice(0, 80).replace(/-+$/, '');
 
-const isBlank = (input: RecordInput | null | undefined): boolean => {
+/** Two values the same once read as their type: 5,000,000 and 5000000.00, 2031-04-07 and 2031-04-07T00:00. */
+export function sameValue(dataType: string, a: string | null | undefined, b: string | null | undefined): boolean {
+  if (a == null || b == null) return a == b;
+  const type = dataType.toUpperCase();
+  if (NUMERIC.has(type)) {
+    const x = Number(a.replace(/,/g, ''));
+    const y = Number(b.replace(/,/g, ''));
+    if (Number.isFinite(x) && Number.isFinite(y)) return x === y;
+  }
+  if (type === 'DATE') return a.slice(0, 10) === b.slice(0, 10);
+  if (type === 'BOOLEAN') return /^(true|yes)$/i.test(a) === /^(true|yes)$/i.test(b);
+  return a.trim() === b.trim();
+}
+
+export const isBlank = (input: RecordInput | null | undefined): boolean => {
   if (!input) return true;
-  if (input.existingId) return false;
+  if (input.existingId || input.id) return false;
   if (valueText(input.name) || valueText(input.code)) return false;
   if (Object.values(input.attributes || {}).some((value) => valueText(value) != null)) return false;
   return !Object.values(input.children || {}).some((rows) => (rows || []).some((row) => !isBlank(row)));
@@ -229,7 +281,10 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
   const { catalog } = context;
   const flow: FlowDefinition = catalogFlow(flowKey, catalog);
   const valuesFrom = isDay(input.valuesFrom) ? input.valuesFrom : context.today;
-  const plan: OnboardingPlan = { flow: flowKey, title: `New ${flow.label.toLowerCase()}`, valuesFrom, records: [], links: [], books: [], blocking: [], warnings: [] };
+  const plan: OnboardingPlan = { flow: flowKey, title: `New ${flow.label.toLowerCase()}`, valuesFrom, records: [], links: [], books: [], blocking: [], gaps: [], warnings: [] };
+  const gap = (ref: string | null, record: string, text: string, count = 1) => {
+    if (!plan.gaps.some((row) => row.text === text)) plan.gaps.push({ ref, record, text, count });
+  };
   if (input.valuesFrom && !isDay(input.valuesFrom)) plan.blocking.push('Give the day the values hold from as a date.');
   if (valuesFrom > context.today) plan.warnings.push(`The values hold from ${valuesFrom}, after today: until then the new records show no values.`);
 
@@ -254,8 +309,36 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
       if (!onFile) plan.blocking.push(`${where}: the record picked is not on file, or you cannot see it.`);
       else if (onFile.domain !== node.domain) plan.blocking.push(`${where}: ${onFile.name} is not ${domainName.match(/^[aeiou]/i) ? 'an' : 'a'} ${domainName}.`);
       record = {
-        ref, nodeKey: node.key, label: node.label, domain: node.domain, domainName, isNew: false, id: raw.existingId,
-        name: onFile?.name || raw.existingId, code: onFile?.code || null, codeGiven: true, template: null, templateName: null, description: null, fields: [], under: up?.ref || null,
+        ref, nodeKey: node.key, label: node.label, domain: node.domain, domainName, isNew: false, edited: false, id: raw.existingId,
+        name: onFile?.name || raw.existingId, code: onFile?.code || null, codeGiven: true, template: null, templateName: null, description: null, fields: [], missing: [], under: up?.ref || null,
+      };
+    } else if (raw.id) {
+      // Made by this onboarding earlier: fill in what it still lacks, from its values on file.
+      const onFile = context.existing.get(raw.id);
+      if (!onFile) plan.blocking.push(`${where}: the record made earlier is not on file any more, or you cannot see it.`);
+      else if (onFile.domain !== node.domain) plan.blocking.push(`${where}: ${onFile.name} is not ${domainName.match(/^[aeiou]/i) ? 'an' : 'a'} ${domainName}.`);
+      const template = templateOf(domain, onFile?.template || raw.template);
+      const layout = nodeLayout(node, domain, template?.code);
+      const current = context.current?.get(raw.id) || {};
+      const given = new Map(Object.entries(raw.attributes || {}).map(([code, value]) => [code, valueText(value)]));
+      const fields: PlannedField[] = [];
+      for (const field of template?.fields || []) {
+        const value = given.get(field.code);
+        if (value == null || sameValue(field.dataType, value, current[field.code] ?? null)) continue;
+        const bad = badValue(field, value);
+        if (bad) plan.blocking.push(`${where}: ${bad}.`);
+        fields.push({ code: field.code, name: field.name, value: field.dataType.toUpperCase() === 'DATE' ? value.slice(0, 10) : value });
+      }
+      const has = (code: string) => fields.some((row) => row.code === code) || valueText(current[code]) != null;
+      const required = [...layout.upFront, ...layout.more.flatMap((group) => group.fields)].filter((field) => field.mustFill && !has(field.code));
+      for (const field of required.filter((row) => row.dataType === 'BOOLEAN')) fields.push({ code: field.code, name: field.name, value: 'false' });
+      const missing = required.filter((field) => field.dataType !== 'BOOLEAN');
+      const name = onFile?.name || valueText(raw.name) || '';
+      if (missing.length) gap(ref, `${node.label} ${name}`.trim(), `${where}: give ${missing.map((field) => field.name).join(', ')}.`, missing.length);
+      record = {
+        ref, nodeKey: node.key, label: node.label, domain: node.domain, domainName, isNew: false, edited: true, id: raw.id,
+        name, code: onFile?.code || null, codeGiven: true, template: template?.code || null, templateName: template?.name || null,
+        description: null, fields, missing: missing.map((field) => field.name), under: up?.ref || null,
       };
     } else {
       if (node.mode === 'PICK_OR_NEW' && !domain) plan.blocking.push(`${where}: ${domainName} is not set up for this client.`);
@@ -278,11 +361,11 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
       // A required yes/no left blank is a no: an unticked box is an answer.
       for (const field of required.filter((row) => row.dataType === 'BOOLEAN')) fields.push({ code: field.code, name: field.name, value: 'false' });
       const missing = required.filter((field) => field.dataType !== 'BOOLEAN');
-      if (missing.length) plan.blocking.push(`${where}: give ${missing.map((field) => field.name).join(', ')}.`);
+      if (missing.length) gap(ref, `${node.label} ${valueText(raw.name) || ''}`.trim(), `${where}: give ${missing.map((field) => field.name).join(', ')}.`, missing.length);
       record = {
-        ref, nodeKey: node.key, label: node.label, domain: node.domain, domainName, isNew: true, id: null,
+        ref, nodeKey: node.key, label: node.label, domain: node.domain, domainName, isNew: true, edited: false, id: null,
         name: valueText(raw.name) || '', code: valueText(raw.code), codeGiven: Boolean(valueText(raw.code)), template: template?.code || null, templateName: template?.name || null,
-        description: valueText(raw.description), fields, under: up?.ref || null,
+        description: valueText(raw.description), fields, missing: missing.map((field) => field.name), under: up?.ref || null,
       };
     }
     plan.records.push(record);
@@ -298,7 +381,7 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
         if (rows.length > 1) plan.blocking.push(`${where}: give one ${child.label.toLowerCase()}.`);
         if (!rows.length) {
           if (!child.optional) {
-            plan.blocking.push(`${where}: pick the ${child.label.toLowerCase()} on file, or set up a new one.`);
+            gap(ref, `${node.label} ${record.name}`.trim(), `${where}: pick the ${child.label.toLowerCase()} on file, or set up a new one.`);
             askedFor.add(`${ref}|${child.domain}`);
           }
           continue;
@@ -335,7 +418,7 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
     record.code = code;
   }
 
-  // Links, written when either end is new.
+  // Links, written when either end is new or was made by this onboarding (one already on file is not written twice).
   const resolve = (end: LinkEnd, self: string, up: string | null): string | null => {
     if (end === 'self') return self;
     if (end === 'up') return up;
@@ -348,23 +431,27 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
     if (!parentRef || !childRef || parentRef === childRef) continue;
     const parent = byRef.get(parentRef)!;
     const child = byRef.get(childRef)!;
-    if (!parent.isNew && !child.isNew) continue;
-    if (link.whenNew && !byRef.get(self)!.isNew) continue;
+    const ours = (row: PlannedRecord) => row.isNew || row.edited;
+    if (!ours(parent) && !ours(child)) continue;
+    if (link.whenNew && !ours(byRef.get(self)!)) continue;
     const key = `${link.code}|${parentRef}|${childRef}`;
     if (seenLinks.has(key)) continue;
     seenLinks.add(key);
     plan.links.push({ code: link.code, name: catalog.relationships[link.code] || link.code, parentRef, childRef, parentName: parent.name, childName: child.name });
   }
 
-  // Every new record has the links its entity type must have.
+  // Every new record, and every one this onboarding made, has the links its entity type must have.
   const domainNames = Object.fromEntries(Object.values(catalog.domains).map((row) => [row.domain, row.name]));
-  for (const record of plan.records.filter((row) => row.isNew)) {
+  for (const record of plan.records.filter((row) => row.isNew || row.edited)) {
     const rules = catalog.domains[record.domain]?.requiredParents || [];
     if (!rules.length) continue;
-    const linked = plan.links.flatMap((link) => (link.parentRef === record.ref ? [byRef.get(link.childRef)!.domain] : link.childRef === record.ref ? [byRef.get(link.parentRef)!.domain] : []));
-    const attributes = Object.fromEntries(record.fields.map((field) => [field.code, field.value]));
+    const linked = [
+      ...plan.links.flatMap((link) => (link.parentRef === record.ref ? [byRef.get(link.childRef)!.domain] : link.childRef === record.ref ? [byRef.get(link.parentRef)!.domain] : [])),
+      ...((record.id && context.linkedOnFile?.get(record.id)) || []),
+    ];
+    const attributes = { ...((record.id && context.current?.get(record.id)) || {}), ...Object.fromEntries(record.fields.map((field) => [field.code, field.value])) };
     const unmet = unmetRequiredParents(rules, linked, attributes).filter((rule) => !askedFor.has(`${record.ref}|${rule.requiredDomainCode}`));
-    if (unmet.length) plan.blocking.push(`${record.label} ${record.name || ''}`.trim() + `: ${requiredParentMessage(record.domain, unmet, domainNames)}`);
+    if (unmet.length) gap(record.ref, `${record.label} ${record.name || ''}`.trim(), `${record.label} ${record.name || ''}`.trim() + `: ${requiredParentMessage(record.domain, unmet, domainNames)}`);
   }
 
   // The fund's books.
@@ -382,25 +469,38 @@ export function planOnboarding(flowKey: FlowKey, input: OnboardingInput, context
   }
 
   const root = plan.records[0];
-  if (root?.name) plan.title = `New ${flow.label.toLowerCase()}: ${root.name}`;
-  const picked = plan.records.filter((row) => !row.isNew);
+  if (root?.edited) plan.title = `Finish ${flow.label.toLowerCase()}${root.name ? `: ${root.name}` : ''}`;
+  else if (root?.name) plan.title = `New ${flow.label.toLowerCase()}: ${root.name}`;
+  const picked = plan.records.filter((row) => !row.isNew && !row.edited);
   if (picked.length) plan.warnings.push(`${picked.map((row) => row.name).join(', ')} ${picked.length === 1 ? 'is' : 'are'} on file: linked, not changed.`);
   plan.blocking = [...new Set(plan.blocking)];
   return plan;
 }
 
-/** The plan in a few figures: what it makes and links. */
+/** How many things are left to finish: each missing field, and each related record or link not given. */
+export const gapCount = (gaps: Array<Pick<PlanGap, 'count'>> | null | undefined) => (gaps || []).reduce((sum, row) => sum + (row.count || 1), 0);
+
+/** The plan in a few figures: what it makes, fills in and links, and what is left. */
 export function planSummary(plan: OnboardingPlan) {
   const made = plan.records.filter((row) => row.isNew);
+  const edited = plan.records.filter((row) => row.edited);
   const byType = new Map<string, number>();
   for (const row of made) byType.set(row.domainName, (byType.get(row.domainName) || 0) + 1);
+  const gaps = plan.gaps || [];
   return {
     newRecords: made.length,
     newByType: [...byType.entries()].map(([type, count]) => ({ type, count })),
-    linkedOnFile: plan.records.length - made.length,
+    /** Made by this onboarding earlier, filled in now. */
+    finishing: edited.length,
+    linkedOnFile: plan.records.length - made.length - edited.length,
     links: plan.links.length,
-    values: made.reduce((sum, row) => sum + row.fields.length, 0),
+    values: [...made, ...edited].reduce((sum, row) => sum + row.fields.length, 0),
     books: plan.books.length,
+    /** Nothing stops the write. */
     ready: plan.blocking.length === 0,
+    /** Things left to finish later. */
+    toFinish: gapCount(gaps),
+    /** Nothing stops it and nothing is left. */
+    complete: plan.blocking.length === 0 && gaps.length === 0,
   };
 }

@@ -249,7 +249,8 @@
     "public.chat_message_attachments": "platform",
     "public.chat_messages": "platform",
     "tenancy.oauth_connection_approvals": "platform",
-    "tenancy.profiles": "platform"
+    "tenancy.profiles": "platform",
+    "public.onboarding_runs": "client"
   },
   "notes": {
     "compliance.compliance_audit_log": "Open: order_entity_id and trade_entity_id may both be empty; such rows have no owner.",

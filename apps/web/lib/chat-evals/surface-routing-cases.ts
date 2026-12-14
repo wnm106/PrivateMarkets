@@ -593,6 +593,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'New records',
   },
   {
+    // The New records page, Unfinished tab: onboardings created with gaps or kept as drafts, and what each still needs.
+    name: 'onboarding unfinished',
+    question: 'Which onboardings are still unfinished, and what is left to give on the one for Osprey Cold Chain Holdings?',
+    recordName: 'Osprey Cold Chain Holdings',
+    expectSurface: true,
+    surfaceName: 'New records',
+  },
+  {
     // Compliance, Results tab: the tests and limits of one entity for each rule of its type (here a credit facility), its tests first.
     name: 'compliance results',
     question: 'In Compliance, what obligor and industry concentration limits does the Funding I senior secured revolver apply, and is either rule breached?',
