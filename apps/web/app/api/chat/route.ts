@@ -33,6 +33,7 @@ import {
   supabaseAnonKey,
   supabaseUrl,
 } from '@/lib/chat-server';
+import { chatStepLog } from '@/lib/chat-steps';
 import {
   ATTACHMENT_COLUMNS,
   CHAT_ATTACHMENT_BUCKET,
@@ -41,7 +42,7 @@ import {
 } from '@/lib/chat-attachments';
 import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
-import { invokeAgent, runWithAgentContext, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
+import { currentAgentContext, invokeAgent, runWithAgentContext, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
@@ -100,11 +101,11 @@ function asStruct(result: any): Record<string, any> {
   return { result };
 }
 
-// Keep tool output within a sane size for the model context.
-function clampResult(result: Record<string, any>, maxChars = 24000): Record<string, any> {
+// Keep tool output within a sane size for the model context. Also says how big it was.
+function clampResult(result: Record<string, any>, maxChars = 24000): { value: Record<string, any>; chars: number } {
   const s = JSON.stringify(result);
-  if (s.length <= maxChars) return result;
-  return { truncated: true, note: 'Result truncated for size', preview: s.slice(0, maxChars) };
+  if (s.length <= maxChars) return { value: result, chars: s.length };
+  return { value: { truncated: true, note: 'Result truncated for size', preview: s.slice(0, maxChars) }, chars: s.length };
 }
 
 /**
@@ -630,16 +631,34 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
 
     type ToolOutcome = { ok: boolean; value?: any; error?: string };
     let stepCount = 0;
-    /** Runs one tool call and tells a streaming panel it started and how it ended. */
+    /** Each step is kept as it starts and ends, so a turn that stops midway still shows what it ran. */
+    const steps = chatStepLog(auth.supabase, {
+      turnId: String(currentAgentContext()?.metadata?.turnId ?? '') || null,
+      conversationId: (conversation?.id ?? conversationId ?? null) as string | null,
+      clientId,
+    });
+    /**
+     * Runs one tool call, keeps the step, and tells a streaming panel it started and how it ended.
+     * The result is cut to what the model is sent here, so no full result outlives its step.
+     */
     const runTool = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
-      if (!emit) return runToolCall(name, rawArgs);
       const id = ++stepCount;
       const label = toolStepLabel(name, rawArgs);
-      emit({ type: 'tool', id, label, state: 'running' });
+      emit?.({ type: 'tool', id, label, state: 'running' });
+      await steps.start(id, name, rawArgs);
       const outcome = await runToolCall(name, rawArgs);
       const held = outcome.ok && outcome.value?.status === 'awaiting_user_confirmation';
-      emit({ type: 'tool', id, label, state: held ? 'held' : outcome.ok ? 'done' : 'error' });
-      return outcome;
+      const state = held ? 'held' : outcome.ok ? 'done' : 'error';
+      let sent: ToolOutcome = outcome;
+      let resultChars: number | null = null;
+      if (outcome.ok) {
+        const clamped = clampResult(asStruct(outcome.value));
+        resultChars = clamped.chars;
+        sent = { ok: true, value: clamped.value };
+      }
+      await steps.end(id, name, state, outcome.ok ? null : outcome.error ?? null, resultChars);
+      emit?.({ type: 'tool', id, label, state });
+      return sent;
     };
     /** The model's thought summary for one call, for a streaming panel. */
     const thoughtsFor = (round: number) => (emit ? (delta: string) => emit({ type: 'thinking', round, delta }) : undefined);
@@ -756,7 +775,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
           results.push({
             type: 'tool_result',
             tool_use_id: call.id,
-            content: JSON.stringify(outcome.ok ? clampResult(asStruct(outcome.value)) : { error: outcome.error ?? 'Tool did not run' }),
+            content: JSON.stringify(outcome.ok ? outcome.value : { error: outcome.error ?? 'Tool did not run' }),
             ...(outcome.ok ? {} : { is_error: true }),
           });
         }
@@ -819,7 +838,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
           functionResponse: {
             name,
             response: outcome?.ok
-              ? clampResult(asStruct(outcome.value))
+              ? outcome.value
               : { error: outcome?.error ?? 'Tool did not run' },
           },
         };

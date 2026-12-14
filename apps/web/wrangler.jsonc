@@ -12,6 +12,10 @@
     { "binding": "WORKER_SELF_REFERENCE", "service": "tapestrai-web" }
   ],
   "observability": { "enabled": true },
+  // Every finished request goes to the tail Worker (apps/tail-log), which keeps the ones
+  // that failed (exceeded memory or CPU, threw, 5xx) in ops.worker_failures. It is deployed
+  // before this Worker by .github/workflows/deploy-web-cloudflare.yml.
+  "tail_consumers": [{ "service": "tapestrai-tail-log" }],
   // The public address. Naming a route turns the workers.dev and preview URLs
   // off unless they are asked for, and clients still use them.
   "routes": [{ "pattern": "tapestr.ai", "custom_domain": true }],
