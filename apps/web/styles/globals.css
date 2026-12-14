@@ -13110,8 +13110,6 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 .alloc-stats strong { font-size: 20px; font-weight: 500; }
 
 .da { --line: #b6c2d0; --bg-alt: #e3eaf2; --da-muted: var(--ink-3); --da-line: var(--line); --da-serif: var(--font-ibm-plex-sans); color: var(--ink); }
-.da-crumbs { display: flex; gap: 8px; color: var(--da-muted); font-size: 13px; margin-bottom: 12px; }
-.da-crumbs a { color: var(--accent-2); }
 .da-ribbon { display: flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--da-line); border-radius: 10px; overflow: hidden; }
 .da-title { padding: 16px 22px; min-width: 260px; border-right: 1px solid var(--da-line); }
 .da-title h1 { margin: 4px 0; font-family: var(--font-ibm-plex-sans); font-weight: 600; font-size: 22px; line-height: 1.2; letter-spacing: -0.2px; }

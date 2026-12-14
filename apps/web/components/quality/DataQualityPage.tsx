@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { DataQualityDashboard, unopenedQualityTabs } from '@/components/quality/DataQualityDashboard';
 import { DqRulesList, countHow } from '@/components/quality/DqRulesList';
@@ -62,12 +61,6 @@ export function DataQualityPage() {
 
   return (
     <div className="view-fade da dq-page">
-      <div className="da-crumbs">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <strong>Data quality</strong>
-      </div>
-
       <div className="da-stick">
         <header className="da-ribbon">
           <div className="da-title">
