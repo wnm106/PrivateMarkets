@@ -241,9 +241,10 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
     [funds, board],
   );
   const notes = useMemo(() => [
-    'Pre-trade checks: each fund\'s book with this deal\'s saved allocation in, scored by the compliance engine at your As Of and Knowledge dates.',
+    nothingSaved
+      ? `Pre-trade checks. ${NOTHING_SAVED_NOTE}`
+      : 'Pre-trade checks: each fund\'s book with this deal\'s saved allocation in, scored by the compliance engine at your As Of and Knowledge dates.',
     ...(edited ? [SAVED_SCORE_NOTE] : []),
-    ...(nothingSaved ? [NOTHING_SAVED_NOTE] : []),
   ], [edited, nothingSaved]);
   const supplied = useMemo<SuppliedScore>(() => ({
     results: board ? board.results : null,
