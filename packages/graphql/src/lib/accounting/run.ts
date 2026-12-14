@@ -455,6 +455,10 @@ export async function runBook(
     p_book_id: bookId, p_events: events, p_complete_kinds: COMPLETE_SOURCE_KINDS,
   });
 
+  // Recurring journals whose period has ended are booked first, so this run posts them. A database
+  // without schedules answers with an error, which changes nothing.
+  await supabase.rpc('accounting_book_due_schedules', { p_book_id: bookId, p_through: today });
+
   const read = await rpc<RunInputs>(supabase, 'accounting_run_inputs', { p_book_id: bookId, p_basis_code: basis });
   const inputs = await withRecordElections(supabase, { ...read, events: withCarryFields(read.events, events), cashWaitsForBankFrom: engine.cashWaitsForBankFrom }, facts, today, new Date().toISOString());
   const run = computeFromFacts(inputs, facts, today, await externalCarries(supabase, bookId, basis, facts, today, null));
