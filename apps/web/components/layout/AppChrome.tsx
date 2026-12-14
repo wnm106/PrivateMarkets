@@ -41,21 +41,23 @@ export function AppChrome({
 
   const shell = (
     <div className="app-frame">
-      {/* The assistant is a flex sibling of the page content, so opening it
-          compresses the page rather than overlaying it. */}
       <div className="app-shell">
         <AppSidebar surfaceLinks={surfaceLinks} enabledToolHrefs={enabledToolHrefs} />
         <div className="app-shell-main">
           <TopBar />
           {/* Before the page, so a page that publishes its own data stays in front. */}
           <LivePage route={routeContext} />
-          <main className="main" ref={scroller}>
-            <Suspense fallback={children}>
-              <RecordWindow surfaces={recordSurfaces}>{children}</RecordWindow>
-            </Suspense>
-          </main>
+          {/* The assistant docks beside the page, under the top bar, as a column of the
+              layout: opening it compresses the page rather than overlaying it. */}
+          <div className="app-body">
+            <main className="main" ref={scroller}>
+              <Suspense fallback={children}>
+                <RecordWindow surfaces={recordSurfaces}>{children}</RecordWindow>
+              </Suspense>
+            </main>
+            <ChatPanel context={routeContext} />
+          </div>
         </div>
-        <ChatPanel context={routeContext} />
       </div>
       <TaskWatcher />
     </div>

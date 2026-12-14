@@ -56,6 +56,24 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 - **No write-back.** Indenture terms and note figures are read-only by decision 4.
 - **Sample data only.** The CLOs are seeded samples (`cloBookSample`). `20261127120000` and `supabase/seed/clo_book.sql` were applied to the hosted project on 2026-11-27, and `20261129140000` with `supabase/seed/clo_diversity_rule.sql` on 2026-11-29 (see `docs/MIGRATIONS.md`).
 
+## Model portfolio (warehouse), phase 1: data and query (2026-12-14)
+
+Design: "CLO warehouse model portfolio: design" (Claude Doc, decisions taken 2026-12-14). Phase 1 is the data, the engine change and the `cloModel` query. The surface (Filled | Blended | Model switch and a Model tab) is phase 2; reshaping from the page is phase 3.
+
+- **Records** (`supabase/migrations/20270300100000_clo_model_portfolio.sql`): `CLO_MODEL` (one live model per CLO, linked by `MODEL_FUND`), `CLO_MODEL_TARGET` (one security, `TARGET_PAR`, `TARGET_PRICE`, `TARGET_MAX_PRICE`, `TARGET_STATUS` ACTIVE or DROPPED, `TARGET_CHANGE_REASON`), `CLO_MODEL_BASELINE` (a label on a Known moment). Targets are bi-temporal values, so a reshape is a new value and the model as it stood is read at an earlier Known. A CLO's separate warehouse fund is linked by `CLO_WAREHOUSE_FUND`; its positions count as fills.
+- **Three sets**, worked out in `packages/graphql/src/lib/clo-model.ts` (pure) and loaded by `clo-model-store.ts`:
+  - *Filled*: the CLO's book, plus warehouse-fund fills as pro forma legs carrying the positions' own values.
+  - *Blended*: Filled plus a buy of each active target's remaining par (target less filled, never below zero) at today's price (`CURRENT_PRICE`, else `CLO_OFFER_PRICE`, else the target price, counted as unpriced).
+  - *Model*: the active targets alone at target par and price, scored with the book left out by `compliance.proforma_snapshot_alone` (`20270300110000_proforma_legs_alone.sql`). The legs-alone setting is transaction-local and the scenario gates (`legs_alone_ids`) honour it; with the fund's own holdings as legs it scores every rule exactly as the book (`scripts/db-tests/clo-model.ts`).
+- **Tests across sets**: every enrolled CLO rule in each set, Blended minus Model signed so positive is better, a "slipping" flag when Model passes and Blended does not. Before the closing date, coverage tests on Filled are shown as informational: the notes are the planned notes.
+- **Sample**: `supabase/seed/clo_model_sample.sql`, Cedar Point CLO 2027-1 in warehouse (42 targets, a reshape on 2026-11-16, 18 fills, four in its warehouse fund, one unplanned). Run after `clo_book.sql` and before `explicit_rule_targets.sql`.
+
+Left out or changed in phase 1:
+
+- **Planned buys are not discount obligations** (`CLO_IS_DISCOUNT_OBLIGATION` false), carry no default haircut, and **spend no cash**; on a leg `MARKET_VALUE` is its par, as for every pro forma.
+- **A Known date before the rules were seeded reads "not scored"**: rule versions carry the moment they were written, as for the other CLO funds.
+- **Concentration denominators** are each set's own par. A rule-metadata flag to use the target par instead can come later.
+
 ## Acceptance (2026-11-27, hosted, signed in, after the per-fund change)
 
 Opened as Granite Peak CLO 2023-1's page (`/funds/<id>/overview`, handed off by the fund surface). `acceptance.js` passed on all six tabs at 1440x900 and 1920x1080: every figure answers right-click, nothing is cut off, no text is below 12px, tall tables keep their header, each class is defined once, and the page never scrolls sideways.

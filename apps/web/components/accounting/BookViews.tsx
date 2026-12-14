@@ -11,6 +11,7 @@ import type { RecBind } from '@tapestrai/graphql/src/lib/fund-rec';
 import { Bound, Derived, type DerivationRow } from '@/components/detail/DerivedValue';
 import { attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { manualJournalDraft, type ManualJournalAction } from '@tapestrai/graphql/src/lib/accounting/manual-journals';
+import { waitsForApproval } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { GL_BATCH_ACTION_LABELS, GL_GRAIN_LABELS, glBatchCsv, glBatchFileName, parseExternalChartCsv } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
@@ -429,6 +430,14 @@ function StatementsTab(props: BookPanelProps & { data: Data<'statements'> }) {
   return <BookStatementsPart {...props} />;
 }
 
+/** How a book statement figure is worked out, in words. */
+function statementFormula(row: Statement['rows'][number], chosen: StatementKey, index: number): string {
+  if (row.parts) return index === 0 ? `${row.label}: worked out from the NAV chart lines listed.` : `${row.label} the day before the period, worked out the same way.`;
+  if (row.account) return chosen === 'operations' ? `What account ${row.account} moved in the period, from the trial balance on Ledger.` : `Account ${row.account}'s balance in the trial balance on Ledger.`;
+  if (row.line) return `The accounts under this NAV chart line, added up${chosen === 'operations' ? ': what they moved in the period' : ''}.`;
+  return row.kind === 'total' ? 'The lines above it, added up.' : 'From the positions on the Overview and Positions tabs.';
+}
+
 function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { data: Data<'statements'> }) {
   const name = view.bookName;
   const chosen: StatementKey = (STATEMENT_KEYS as string[]).includes(part || '') ? (part as StatementKey) : 'assetsAndLiabilities';
@@ -461,7 +470,7 @@ function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { dat
             <tbody>
               {statement.rows.map((row) => (
                 <tr key={row.key} className={`is-${row.kind}`}>
-                  <td style={{ paddingLeft: 12 + row.level * 18 }}>{row.kind === 'line' ? <Text name={`${statement.title} line, ${name}`} value={row.label} formula={row.account ? `Account ${row.account} in the chart.` : 'A line of the statement.'} /> : row.label}</td>
+                  <td style={{ paddingLeft: 12 + row.level * 18 }}>{row.kind === 'line' ? <Text name={`${statement.title} line, ${name}`} value={row.label} formula={row.account ? (row.line ? `Account ${row.account} in the chart, reporting on the NAV chart line ${row.line} (Setup > Accounts).` : `Account ${row.account} in the chart.`) : row.line ? `NAV chart line ${row.line}: the same line as on the NAV statement. ${row.parts ? 'Worked out from other lines.' : 'It adds up the accounts under it.'}` : 'A line of the statement.'} /> : row.label}</td>
                   {row.amounts.map((amount, index) => {
                     const column = statement.columns[index];
                     const what = `${row.label}, ${column.label}, ${name}`;
@@ -469,7 +478,7 @@ function BookStatementsPart({ view, data, part, onPart }: BookPanelProps & { dat
                       <td key={index} className="num">
                         {amount == null ? '' : column.percent
                           ? <Pct name={what} value={amount} formula="Fair value over net assets." rows={[mRow('Net assets', m.netAssets)]} />
-                          : <Fig strong={row.kind === 'total'} name={what} value={amount} work={row.account && index === 0 && chosen === 'assetsAndLiabilities' ? { kind: 'account', account: row.account, at: 'closing' } : undefined} formula={row.kind === 'total' ? 'The lines above it, added up.' : row.account ? (chosen === 'operations' ? `What account ${row.account} moved in the period, from the trial balance on Ledger.` : `Account ${row.account}'s balance in the trial balance on Ledger.`) : 'From the positions on the Overview and Positions tabs.'} />}
+                          : <Fig strong={row.kind === 'total'} name={what} value={amount} work={row.account && index === 0 && chosen === 'assetsAndLiabilities' ? { kind: 'account', account: row.account, at: 'closing' } : undefined} formula={statementFormula(row, chosen, index)} rows={row.parts && index === 0 ? row.parts.map((part) => mRow(part.label, part.amount)) : undefined} />}
                       </td>
                     );
                   })}
@@ -569,6 +578,7 @@ function NavStatementPart({ read, bookId, tabs }: { read: NavStatementRead | nul
         <Section key={sheet.kind} title={`${sheet.title} · ${read.periodLabel}`}>
           <div className="acct-tablewrap">
             <table className="acct-table acct-statement acct-nav-statement">
+              <NavStatementCols />
               <thead><tr><th>{fund}</th><th className="num">Fund admin</th><th className="num">Internal</th><th className="num">Variance</th><th className="num">Prior</th><th className="num">Change</th><th className="num">%</th></tr></thead>
               <tbody>
                 {sheet.lines.map((line) => <NavStatementRow key={line.id} line={line} fund={fund} kind={sheet.kind} />)}
@@ -578,6 +588,25 @@ function NavStatementPart({ read, bookId, tabs }: { read: NavStatementRead | nul
         </Section>
       ))}
     </>
+  );
+}
+
+/**
+ * One column grid for every NAV statement table, so Fund admin, Internal, Variance and the rest
+ * sit at the same place down the page. The table lays out from these widths (table-layout:
+ * fixed), not from each table's own figures; the line column takes what is left.
+ */
+function NavStatementCols() {
+  return (
+    <colgroup>
+      <col className="acct-nav-col-line" />
+      <col className="acct-nav-col-amount" />
+      <col className="acct-nav-col-amount" />
+      <col className="acct-nav-col-diff" />
+      <col className="acct-nav-col-amount" />
+      <col className="acct-nav-col-change" />
+      <col className="acct-nav-col-pct" />
+    </colgroup>
   );
 }
 
@@ -1309,6 +1338,13 @@ function FundBook({ story, view, name, onChanged }: { story: Data<'fund'>['fundB
     setBusy(true);
     const result = await loadAdminEntries(view.bookId, { name: file.name }, file.entries, false);
     setBusy(false);
+    // Maker-checker kept the load for a second person: nothing is written until it is approved.
+    const waits = waitsForApproval(result.data);
+    if (waits) {
+      setFile(null);
+      setCheck(null);
+      return setLoadMessage(`${file.name}: ${waits}`);
+    }
     if (result.error || !result.data?.loaded) {
       setCheck(result.data);
       return setLoadMessage(result.error || 'The file was not loaded. See what stops it below.');
@@ -1570,16 +1606,19 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     if (!activity || !activity.events.length || activity.problems.length) return setMessage('Choose a file that reads with no problem first.');
     setBusy(true);
     let recorded = 0;
+    let waiting = 0;
     let refused = '';
     for (const item of activity.events) {
       const result = await postCapitalEvent(view.bookId, { kind: item.kind, date: item.date, lines: item.lines.map((line) => ({ interest: line.interest, amount: line.amount })), detail: item.detail, key: item.key });
       if (result.error) { refused = `${CAPITAL_FORMS[item.kind as CapitalForm] || item.kind} on ${item.date} was refused: ${result.error}`; break; }
       recorded += 1;
+      if (waitsForApproval(result.data)) waiting += 1;
     }
     setBusy(false);
     setMessage(refused
       ? `${recorded} of ${activity.events.length} events are recorded. ${refused} Nothing after it was recorded.`
-      : `${activity.name}: ${recorded} ${recorded === 1 ? 'event is' : 'events are'} recorded.${story!.keptBy === 'OURS' ? ' The next run posts them to the ledger.' : ''}`);
+      : waiting ? `${activity.name}: ${waiting} of ${recorded} events wait for a second person to approve them in Accounting > Journals > Inbox; nothing of those is booked until then.`
+        : `${activity.name}: ${recorded} ${recorded === 1 ? 'event is' : 'events are'} recorded.${story!.keptBy === 'OURS' ? ' The next run posts them to the ledger.' : ''}`);
     if (!refused) setActivity(null);
     if (recorded) await onChanged();
   }
@@ -1589,7 +1628,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     if (form === 'FILE') return recordActivity();
     const amount = Number((f.amount || '').replace(/,/g, ''));
     const date = f.date || today();
-    let result: { error?: string | null };
+    let result: { error?: string | null; data?: unknown };
     let done = '';
     if (form === 'CLOSE') {
       if (!closing) return setMessage('Add at least one owner to the close.');
@@ -1647,7 +1686,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
       done = `${CAPITAL_FORMS[form]} is recorded.`;
     }
     setBusy(false);
-    setMessage(result.error || `${done} ${story!.keptBy === 'OURS' && !['CLASS', 'OWNER', 'COMMITMENT', 'TRANSFER'].includes(form) ? 'The next run posts it to the ledger.' : ''}`.trim());
+    setMessage(result.error || waitsForApproval(result.data) || `${done} ${story!.keptBy === 'OURS' && !['CLASS', 'OWNER', 'COMMITMENT', 'TRANSFER'].includes(form) ? 'The next run posts it to the ledger.' : ''}`.trim());
     if (!result.error) {
       setF({});
       await onChanged();
@@ -1660,7 +1699,7 @@ function Capital({ story, view, name, onChanged }: { story: Data<'fund'>['capita
     setBusy(true);
     const result = await cancelCapitalEvent(view.bookId, key, reason);
     setBusy(false);
-    setEventMessage(result.error || `${label} is cancelled. Every version is kept.`);
+    setEventMessage(result.error || waitsForApproval(result.data) || `${label} is cancelled. Every version is kept.`);
     if (!result.error) await onChanged();
   }
 
@@ -1957,7 +1996,7 @@ function FeesCarry({ story, view, name, onChanged }: { story: Data<'fund'>['fees
     setBusy(true);
     const result = await postFundAccrual(view.bookId, kind, view.basis, story!.period.from, story!.period.to);
     setBusy(false);
-    setMessage(result.error || `${kind === 'CARRY' ? 'The carry accrual' : 'The management fee'} for ${period} is booked. The next run posts it.`);
+    setMessage(result.error || waitsForApproval(result.data) || `${kind === 'CARRY' ? 'The carry accrual' : 'The management fee'} for ${period} is booked. The next run posts it.`);
     if (!result.error) await onChanged();
   }
 
@@ -2395,7 +2434,7 @@ function Structure({ story, diagram, view, name, onChanged }: { story: Data<'fun
     setPickupMessage('');
     const result = await postEntityPickup(view.bookId, investeeId, view.basis, story!.period.from, story!.period.to, null);
     setBusy(false);
-    setPickupMessage(result.error || `The pickup from ${label} is booked for ${story!.period.to}. The next run posts it.`);
+    setPickupMessage(result.error || waitsForApproval(result.data) || `The pickup from ${label} is booked for ${story!.period.to}. The next run posts it.`);
     if (!result.error) await onChanged();
   }
 
@@ -2509,9 +2548,11 @@ function CloseOrder({ story, view, from, name, onChanged }: { story: Data<'fund'
     setBusy(true);
     const result = await postReadyPickups(view.bookId, view.basis, from!, story!.to);
     setBusy(false);
-    const done = result.data as { booked?: Array<{ holder: string; investee: string }>; refused?: Array<{ holder: string; investee: string; message: string }> } | null;
+    const done = result.data as { booked?: Array<{ holder: string; investee: string; waits?: boolean }>; refused?: Array<{ holder: string; investee: string; message: string }> } | null;
+    const waiting = (done?.booked || []).filter((row) => row.waits).length;
     setMessage(result.error || [
-      `Booked ${done?.booked?.length || 0} (${(done?.booked || []).map((row) => `${row.holder} from ${row.investee}`).join('; ')}). Run each holder's books to post them.`,
+      `Booked ${done?.booked?.length || 0} (${(done?.booked || []).map((row) => `${row.holder} from ${row.investee}${row.waits ? ', waiting for approval' : ''}`).join('; ')}). Run each holder's books to post them.`,
+      ...(waiting ? [`${waiting} wait for a second person to approve them in Accounting > Journals > Inbox.`] : []),
       ...(done?.refused || []).map((row) => `Not booked, ${row.holder} from ${row.investee}: ${row.message}`),
     ].join(' '));
     if (!result.error) await onChanged();

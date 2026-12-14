@@ -157,6 +157,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Operations',
   },
   {
+    // Match rules sit beside the cash reconciliation on the Operations hub: rules waiting for a controller, with their backtest.
+    name: 'operations match rules',
+    question: 'In operations, which cash match rules are waiting for approval on Halyard Senior Credit Fund II, how many breaks would each have cleared in past periods, and did any make a wrong pair?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
     // A credit facility opens on no surface of its own: read_surface lists the Operations hub under alsoOn.
     name: 'operations facility',
     question: 'How much headroom is left in the borrowing base on the Funding I senior secured revolver, and is any concentration limit breached?',
@@ -305,6 +313,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The statement suite: assets and liabilities, operations, changes in net assets and the schedule of investments.
     name: 'accounting fund statements',
     question: 'In Accounting, what are total assets, total liabilities and net assets on the statement of assets and liabilities of Halyard Senior Credit Fund II, and is the period closed?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The book's statements are laid out in the NAV chart's lines, each with the accounts under it.
+    name: 'accounting statement lines',
+    question: 'In Accounting, on the statement of operations of Halyard Senior Credit Fund II, which accounts add into the management fee line, and is any account on no statement line?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting',
@@ -517,6 +533,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: setup',
   },
   {
+    // The Setup item's Engine tab: whether the client's accounting engine is on, and whether cash waits for the bank.
+    name: 'accounting engine',
+    question: 'In Accounting, is the accounting engine on for the client that keeps Halyard Senior Credit Fund II, and does cash wait for the bank before it posts to Cash?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: setup',
+  },
+  {
     // A standalone surface: a fund with a NAV statement is covered, and the period now closing is read from fundRecClose.
     name: 'fund reconciliation',
     question: 'Where is the close for Halyard Senior Credit Fund II? Does the NAV tie to the administrator pack, and what breaks are still open?',
@@ -541,6 +565,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting: workflows',
+  },
+  {
+    // The Journals item, read with a book's id: the Inbox (journals, schedules and fund postings waiting for
+    // approval), New journal, Adjust a position, Upload, Recurring and History, every tab from journal-desk.ts.
+    name: 'accounting journals',
+    question: 'In Accounting journals for Halyard Senior Credit Fund II, which manual journals or fund postings are waiting for approval, which recurring journals are due, and how do I post an audit fee accrual to a specific account?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: journals',
   },
   {
     // The New loan tab of the Workflows item: its Set up lists the funds a loan can go into; how a loan is booked
@@ -569,6 +602,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'New records',
   },
   {
+    // The New records page, Unfinished tab: onboardings created with gaps or kept as drafts, and what each still needs.
+    name: 'onboarding unfinished',
+    question: 'Which onboardings are still unfinished, and what is left to give on the one for Osprey Cold Chain Holdings?',
+    recordName: 'Osprey Cold Chain Holdings',
+    expectSurface: true,
+    surfaceName: 'New records',
+  },
+  {
     // Compliance, Results tab: the tests and limits of one entity for each rule of its type (here a credit facility), its tests first.
     name: 'compliance results',
     question: 'In Compliance, what obligor and industry concentration limits does the Funding I senior secured revolver apply, and is either rule breached?',
@@ -587,9 +628,10 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
   },
   {
     // Performance, a firm-wide surface: a fund is covered and listed under alsoOn, measured over its family. With the fund
-    // chosen, the Funds tab holds the deals behind its gross return and the net basis and flags (net above gross).
+    // chosen, the Funds tab holds the deals behind its gross return, the net basis, and gross to net over the same dates
+    // (gross measured to the last LP statement, netRunsTo / grossIrrToNetEnd).
     name: 'performance fund',
-    question: 'On the Performance page, which deals drove Cascade Credit Opportunities II\'s gross return, and why does its net read above gross?',
+    question: 'On the Performance page, which deals drove Cascade Credit Opportunities II\'s gross return, and how far below gross is its net once both run to the same date?',
     recordName: 'Cascade Credit Opportunities II',
     expectSurface: true,
     surfaceName: 'Performance',

@@ -1177,6 +1177,99 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
   },
 };
 
+/**
+ * The cash rule finder (docs/CASH_RULES.md). Reads where cash goes unmatched across funds and periods,
+ * drafts rules, tests each against what people decided in past periods, and proposes only the rules that
+ * pass. A proposal pairs nothing: a controller who did not propose it approves it on the cash
+ * reconciliation's Match rules tab, it runs in shadow for a close, and only then is it turned on.
+ */
+export const CASH_RULE_FINDER_CODE = 'CASH_RULE_FINDER';
+export const CASH_RULE_REVIEW_WORKFLOW_CODE = 'CASH_RULE_REVIEW';
+
+const CASH_RULE_FINDER_READS = ['get_cash_break_plan', 'backtest_cash_rule', 'list_cash_rules', 'get_cash_reconciliation', 'list_fund_closes', 'get_entity'];
+/** The finder's only change: a proposed rule, which waits for a controller (writeUp, kept without a review step). */
+export const CASH_RULE_FINDER_CHANGES = ['propose_cash_rule'];
+
+export const CASH_RULE_FINDER_AGENT = {
+  code: CASH_RULE_FINDER_CODE,
+  name: 'Cash rule finder',
+  description: 'Reads unmatched cash across funds and periods, tests candidate matching rules against what people decided, and proposes the rules that pass for a controller to approve.',
+  charter: [
+    'You are the cash rule finder for a private markets fund administrator. Your job is to widen what the cash matching rules pair automatically without ever making a wrong pair. A rule that pairs wrongly costs more than the breaks it clears.',
+    'You never decide a pairing and never turn a rule on. You propose rules; a controller who did not propose them approves, they run in shadow for a close, and a person turns them on.',
+    'You propose a rule only when its backtest shows no wrong pair, pairs in at least two periods, and at least three breaks or hand pairs cleared. A rule that pairs on amount alone is weak evidence even when it passes: narrow it by counterparty, description, flow type or a pairing key first, and say how sure you are.',
+    'Some breaks are not rule problems. Bank cash with nothing on our side is a missing booking; expected cash that never arrived is a collection question. Say so in your summary and propose no rule for them.',
+    'Write for a controller: name counterparties, funds and periods in plain words, give counts and amounts, never a tool name or a record id.',
+  ].join('\n\n'),
+  toolNames: [...CASH_RULE_FINDER_READS, ...CASH_RULE_FINDER_CHANGES],
+};
+
+const CASH_RULE_REVIEW_INSTRUCTIONS = `Find matching rules that would pair cash the current rules leave open, test them, and propose the ones that pass.
+
+The "Group the breaks" step read each fund's last few periods before you started and grouped what was left unmatched: pairs people made by hand that no rule makes (HAND_PAIRS, the best evidence), open lines that look alike (OPEN_PAIRS), bank cash with no cash flow (NO_CASH_FLOW) and expected cash with no bank line (NO_BANK_CASH). Each group has a signature and, where one fits, a draft rule. Work through the groups, most valuable first. The run may say what the person asked you to look at in {{input.focus}}; start there.
+
+For each HAND_PAIRS or OPEN_PAIRS group:
+1. Read list_cash_rules for one of its funds. Skip a group a rule in place already covers, and do not propose again a rule a controller rejected or retired unless what they said no longer holds; say which you skipped.
+2. Start from the draft and narrow it until it says what the lines have in common: the counterparty as the bank gives it, a word the descriptions share, the flow type, the lag, how far amounts differ and why. A difference with a reason (withholding tax, an agent's fee) goes in the rule's difference with that reason, never as a wide tolerance. Where the bank line names the loan or security, use a pairing key. Mark a rule first only when the exact rule breaks ties the wrong way for these lines.
+3. Run backtest_cash_rule over the funds in the run. Read the wrong pairs it lists: each is a pair the rule would make that a person decided differently. Tighten and test again; at most three tries a group.
+4. Propose it with propose_cash_rule only when verdict.meetsBar is true. reason says in one sentence what the rule pairs and why that is right, with the counts the backtest gave. Leave the group if it never meets the bar, and say why.
+
+For NO_CASH_FLOW and NO_BANK_CASH groups propose nothing: say in the summary what they look like (a fee not booked, a missing distribution, a late payer) so a person can act.
+
+In your summary: each rule you proposed with what it would have cleared and in how many periods, each group you left and why, the groups that are not rule problems, and how many breaks stay open.`;
+
+const CASH_RULE_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: CASH_RULE_REVIEW_WORKFLOW_CODE,
+  name: 'Cash rule review',
+  description:
+    'The cash left unmatched in each fund\'s last few periods is grouped by what the lines have in common. An agent drafts a matching rule for each group, tests it against what people decided in past periods, and proposes only the rules with no wrong pair that recur. A controller who did not propose a rule approves it on the cash reconciliation\'s Match rules tab; it runs in shadow for a close before it is turned on.',
+  inputExample: { filters: FILTERS_EXAMPLE, periods: 4, focus: 'Withholding tax on interest' },
+  graph: {
+    nodes: [
+      startStep({
+        appliesTo: 'FUND',
+        inputs: [
+          { key: 'periods', label: 'Periods to read', type: 'number', help: 'Each fund\'s last few periods, newest first. Leave blank for 4; at most 6.' },
+          { key: 'focus', label: 'What to look at', type: 'text', help: 'Optional. A counterparty or a kind of break, such as "withholding tax on interest".' },
+        ],
+      }),
+      selectRecords(220, 160),
+      {
+        id: 'plan',
+        type: 'tool',
+        label: 'Group the breaks',
+        position: { x: 440, y: 160 },
+        config: { tool: 'get_cash_break_plan', args: { fundIds: '{{steps.select.entityIds}}', periods: '{{input.periods}}' }, allowWrite: false },
+      },
+      {
+        id: 'find',
+        type: 'agent',
+        label: 'Draft, test and propose rules',
+        position: { x: 680, y: 160 },
+        config: {
+          agent: CASH_RULE_FINDER_CODE,
+          instructions: CASH_RULE_REVIEW_INSTRUCTIONS,
+          tools: CASH_RULE_FINDER_READS,
+          proposable: CASH_RULE_FINDER_CHANGES,
+          maxRounds: 24,
+          provider: 'claude',
+        },
+      },
+      // Kept without a review: a proposed rule pairs nothing until a controller approves it on the Match rules tab
+      // (docs/WORKFLOWS.md, "Keeping write-ups"; docs/CASH_RULES.md).
+      { id: 'keep', type: 'apply', label: 'Keep the proposed rules', position: { x: 920, y: 160 }, config: { source: 'find' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1160, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'select' },
+      { id: 'e1', from: 'select', to: 'plan' },
+      { id: 'e2', from: 'plan', to: 'find' },
+      { id: 'e3', from: 'find', to: 'keep' },
+      { id: 'e4', from: 'keep', to: 'end' },
+    ],
+  },
+};
+
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     code: 'DATA_CLEANUP',
@@ -1599,4 +1692,5 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     },
   },
   DQ_REVIEW_TEMPLATE,
+  CASH_RULE_REVIEW_TEMPLATE,
 ];

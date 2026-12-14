@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   ADD_COMPETING_SOURCE_MUTATION,
   DATA_SOURCE_QUERY,
@@ -8,12 +9,26 @@ import {
   graphqlMutation,
   graphqlQuery,
 } from '@/lib/graphql';
-import { useTemporalStore } from '@/lib/store';
+import { useTemporalStore, type ChatSelection } from '@/lib/store';
+import { domainHref } from '@/lib/domain-routes';
+import { resolveEntityRef, useEntityRef } from '@/lib/entity-reference';
+import { useRouter } from 'next/navigation';
+import { useRecordContexts } from '@/lib/record-context';
 import type { SourceKey } from '@/lib/data';
 import { AttributeSourcePanel } from './AttributeSourcePanel';
 import { CashFlowArray, type CashFlowLine } from './CashFlowArray';
 import { CopyTapFormula } from './CopyTapFormula';
 import { fieldFromLineage, type FieldData, type LineageField } from './attribute-source';
+
+/**
+ * The page row a right-clicked value sits in. Ask Assistant brings this row to the
+ * chat, and the page tags the row with the same key "In chat".
+ */
+export interface InspectRow {
+  key: string;
+  label: string;
+  facts?: Record<string, unknown>;
+}
 
 export interface AttributeInspectTarget {
   entityId: string;
@@ -30,6 +45,8 @@ export interface AttributeInspectTarget {
   asOfDate?: string;
   /** Knowledge cutoff to open, when the figure was read at a cutoff other than the page's. */
   knowledgeDate?: string;
+  /** The row the value sits in, for Ask Assistant. Left out, the record and attribute stand for it. */
+  row?: InspectRow;
   onChanged?: () => void;
 }
 
@@ -57,6 +74,8 @@ export interface DerivedInspectTarget {
   solve?: 'XIRR' | 'MOIC';
   /** Reads the records or cash flows behind the figure when they were not loaded with it. */
   load?: () => Promise<{ rows?: DerivedInspectRow[]; more?: number; cashFlows?: CashFlowLine[] }>;
+  /** The row the figure sits in, for Ask Assistant. Left out, the figure stands for it. */
+  row?: InspectRow;
 }
 
 /** What the assistant's sources panel is showing. Add a kind here when another action should fill it. */
@@ -77,13 +96,15 @@ interface DetailDrawerApi {
   back: () => void;
   /** Close the panel and everything in it. */
   close: () => void;
+  /** Put the views away and leave the conversation open under them. */
+  release: () => void;
 }
 
 const DetailDrawerContext = createContext<DetailDrawerApi | null>(null);
 
 export function useDetailDrawer(): DetailDrawerApi {
   const api = useContext(DetailDrawerContext);
-  if (!api) return { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined };
+  if (!api) return { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined, release: () => undefined };
   return api;
 }
 
@@ -125,18 +146,47 @@ export function AttributeInspectProvider({ children }: { children: React.ReactNo
       setStack([]);
     }, 420);
   }, [setChatOpen]);
+  const release = useCallback(() => {
+    if (closeTimer.current != null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+    setStack([]);
+  }, []);
   const back = useCallback(() => {
     if (stack.length > 1) setStack((current) => current.slice(0, -1));
     else close();
   }, [stack.length, close]);
   const view = stack.length ? stack[stack.length - 1] : null;
   const under = stack.length > 1 ? stack[stack.length - 2] : null;
-  const api = useMemo(() => ({ view, under, open, push, back, close }), [view, under, open, push, back, close]);
+  const api = useMemo(() => ({ view, under, open, push, back, close, release }), [view, under, open, push, back, close, release]);
   return (
     <DetailDrawerContext.Provider value={api}>
       {children}
     </DetailDrawerContext.Provider>
   );
+}
+
+/** What Ask Assistant brings to the chat for a view: its row when the page named one. */
+export function selectionForView(view: DetailDrawerView): ChatSelection {
+  if (view.kind === 'attribute') {
+    const { target } = view;
+    return target.row
+      ? { key: target.row.key, label: target.row.label, facts: { ...target.row.facts, value: target.value, attribute: target.attributeName } }
+      : {
+          key: `${target.entityId}:${target.attributeCode}`,
+          label: [target.attributeName, target.entityName].filter(Boolean).join(' · '),
+          facts: { entity: target.entityName, entityId: target.entityId, attribute: target.attributeName, attributeCode: target.attributeCode, value: target.value },
+        };
+  }
+  const { derivation } = view;
+  return derivation.row
+    ? { key: derivation.row.key, label: derivation.row.label, facts: { ...derivation.row.facts, figure: derivation.title, value: derivation.value } }
+    : {
+        key: `derived:${derivation.title}`,
+        label: [derivation.title, derivation.value].filter(Boolean).join(' · '),
+        facts: { figure: derivation.title, value: derivation.value, workedOut: derivation.formula },
+      };
 }
 
 function viewTitle(view: DetailDrawerView | null): string {
@@ -146,7 +196,8 @@ function viewTitle(view: DetailDrawerView | null): string {
 
 /** Details for a right-clicked value. Fills the assistant dock on its own. */
 export function AttributeInspectPanel() {
-  const { view, under, back, push } = useDetailDrawer();
+  const { view, under, back, push, release } = useDetailDrawer();
+  const askAbout = useTemporalStore((state) => state.askAbout);
   const pageAsOf = useTemporalStore((state) => state.asOfDate);
   const pageKnowledge = useTemporalStore((state) => state.knowledgeDate);
 
@@ -163,9 +214,7 @@ export function AttributeInspectPanel() {
   }, [view, back]);
 
   const title = viewTitle(view);
-  const subtitle = view?.kind === 'attribute'
-    ? `${view.target.entityName || 'Record'}${view.target.attributeCode ? ` · ${view.target.attributeCode}` : ''}`
-    : view?.kind === 'derived' ? view.derivation.value || '' : '';
+  const subtitle = view?.kind === 'derived' ? view.derivation.value || '' : '';
   const underTitle = viewTitle(under);
 
   return (
@@ -186,6 +235,14 @@ export function AttributeInspectPanel() {
               <div className="chat-inspect-kicker">{view?.kind === 'derived' ? 'How this is worked out' : 'Sources'}</div>
             )}
             <div className="chat-inspect-title">{title || 'Sources'}</div>
+            {view?.kind === 'attribute' && (
+              <InspectRecordLine
+                key={view.target.entityId}
+                target={view.target}
+                asOf={view.target.asOfDate || pageAsOf}
+                knownAt={view.target.knowledgeDate || pageKnowledge || null}
+              />
+            )}
             {subtitle && <div className="chat-inspect-sub">{subtitle}</div>}
           </div>
           {view?.kind === 'attribute' && (
@@ -197,6 +254,19 @@ export function AttributeInspectPanel() {
               asOfDate={view.target.asOfDate || pageAsOf}
               knowledgeDate={view.target.knowledgeDate || pageKnowledge}
             />
+          )}
+          {view && (
+            <button
+              type="button"
+              className="chat-icon-btn chat-inspect-ask"
+              onClick={() => {
+                askAbout(selectionForView(view));
+                release();
+              }}
+              title="Ask the assistant about this"
+            >
+              Ask Assistant
+            </button>
           )}
           <button type="button" className="chat-icon-btn" onClick={back} aria-label={under ? `Close, back to ${underTitle}` : 'Close sources'}>
             ✕
@@ -216,6 +286,76 @@ export function AttributeInspectPanel() {
         </div>
       </div>
     </section>
+  );
+}
+
+/** The page of a record, from its type. Null while the type is unknown. */
+function recordPageHref(entityId: string, domainCode: string | null | undefined): string | null {
+  return entityId && domainCode ? `${domainHref(domainCode)}/${entityId}` : null;
+}
+
+/**
+ * A record's name as a link to its full page. The name and type come with the target when the
+ * page knew them, and are read by id when it did not.
+ */
+function RecordLink({ entityId, entityName, domainCode, fallback = 'Record', lazy = false }: {
+  entityId: string;
+  entityName?: string | null;
+  domainCode?: string | null;
+  fallback?: string;
+  /** In a long list, read an unknown type only when the name is selected, not for every row. */
+  lazy?: boolean;
+}) {
+  const router = useRouter();
+  const known = Boolean(entityName && domainCode);
+  const ref = useEntityRef(entityId, !known && !lazy);
+  const name = entityName || ref?.entityName || fallback;
+  const href = recordPageHref(entityId, domainCode || ref?.domainCode);
+  if (!href && lazy && entityName) {
+    return (
+      <button
+        type="button"
+        className="entity-link chat-inspect-record"
+        title={`Open ${name}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          void resolveEntityRef(entityId).then((found) => {
+            const to = found ? recordPageHref(found.id, found.domainCode) : null;
+            if (to) router.push(to);
+          });
+        }}
+      >
+        {name}
+      </button>
+    );
+  }
+  if (!href) return <>{name}</>;
+  return (
+    <Link href={href} className="entity-link" title={`Open ${name}`} onClick={(event) => event.stopPropagation()}>
+      {name}
+    </Link>
+  );
+}
+
+/**
+ * Under the attribute's name: the records above the record (its parent chain), the record, and the
+ * attribute code. Each name opens that record's full page.
+ */
+function InspectRecordLine({ target, asOf, knownAt }: { target: AttributeInspectTarget; asOf: string; knownAt: string | null }) {
+  const ids = useMemo(() => [target.entityId], [target.entityId]);
+  const context = useRecordContexts(ids, asOf, knownAt).get(target.entityId);
+  const path = context?.path ?? [];
+  return (
+    <div className="chat-inspect-sub">
+      {path.map((step) => (
+        <Fragment key={step.id}>
+          <RecordLink entityId={step.id} entityName={step.entityName} domainCode={step.domainCode} />
+          {' › '}
+        </Fragment>
+      ))}
+      <RecordLink entityId={target.entityId} entityName={target.entityName} domainCode={target.domainCode || context?.domainCode} />
+      {target.attributeCode ? ` · ${target.attributeCode}` : ''}
+    </div>
   );
 }
 
@@ -262,7 +402,9 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
               return (
                 <tr key={`${row.label}-${i}`}>
                   <td>
-                    {row.label}
+                    {source?.entityId && source.entityName && row.label === source.entityName
+                      ? <RecordLink entityId={source.entityId} entityName={source.entityName} domainCode={source.domainCode} lazy />
+                      : row.label}
                     {row.sub ? <small>{row.sub}</small> : null}
                   </td>
                   <td>

@@ -37,6 +37,7 @@ Optional settings: `WORKER_CONCURRENCY` (runs side by side, default 5), `WORKER_
 | `calc.process` | Platform | `limit` (batch size, default 500), `maxRounds` (default 20) | Processed, failed, still pending |
 | `compliance.evaluate` | Platform | `ruleCodes` (leave out for every active rule), `asOfDate` (default today) | Results and breaches per rule |
 | `compliance.watch` | Platform | none (runs every minute from a platform schedule) | Rules changed, changes read, results marked stale, runs queued. See [COMPLIANCE_WATCH.md](COMPLIANCE_WATCH.md) |
+| `accounting.process`, `accounting.watch` | One client; the watch is platform | See [INVESTMENT_ACCOUNTING.md](INVESTMENT_ACCOUNTING.md) | Books run. Nothing runs for a client whose accounting engine is off: the watch leaves it out and a run returns *skipped* ([CASH_POSTING.md](CASH_POSTING.md)) |
 | `dq.scan` | One client | `domainCode` (optional) | The data quality dashboard's headline figures, and how many records began failing since the day before. Those are also recorded as a `DQ_NEW_FAILURES` event, which workflow triggers can start from |
 | `stale.scan` | One client | `olderThanDays` (default 30), `domainCode` (optional) | Count of stale values and the 25 oldest |
 | `feed.poll` | One client | `feedId` | Files seen, loaded, duplicates, needing review, failed. See [FEEDS.md](FEEDS.md) |

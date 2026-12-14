@@ -41,7 +41,7 @@ import {
 } from '@/lib/chat-attachments';
 import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
-import { bindAgentContext, invokeAgent, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
+import { invokeAgent, runWithAgentContext, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
@@ -343,7 +343,7 @@ export async function POST(request: NextRequest) {
 
 async function answer(request: NextRequest, body: any, emit?: (event: ChatProgressEvent) => void): Promise<Response> {
   // The client's own MCP servers, connected on first use this turn and closed when it ends.
-  let externalToolset: ExternalToolset | null = null;
+  let externalToolset = null as ExternalToolset | null;
   try {
     // The assistant is for signed-in users only. Nothing is read, no model is
     // called, and no tool runs for a request without a valid session.
@@ -359,7 +359,9 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
 
     const clientId = await callerClientId(auth.supabase);
-    bindAgentContext({ userId: auth.userId, clientId, feature: 'chat', activity: 'chat.turn' });
+    // The rest of the turn runs inside the caller's context, so a tool that calls a model keeps
+    // their user and client. run(), not enterWith(): Cloudflare's Worker runtime has no enterWith().
+    return await runWithAgentContext({ userId: auth.userId, clientId, feature: 'chat', activity: 'chat.turn' }, async () => {
     const audits: AgentAudit[] = [];
     /** Outside writes the model asked for this turn. Each runs only if the person presses Confirm. */
     const heldActions: HeldAction[] = [];
@@ -861,6 +863,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       toolCalls: executedCalls,
       conversationId: exhaustedConversationId,
       conversation,
+    });
     });
   } catch (error: any) {
     console.error('[Chat API] Error:', error);

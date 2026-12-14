@@ -133,3 +133,7 @@ Answered 2026-12-04.
 3. **Scope of a client's report wording:** client-wide, or narrowed to one administrator. That needs a Fund administrator field on the fund (section 2).
 4. **Alias history:** a change table, `attribute_alias_changes`. Not asked; chosen as the default because inactive rows can't show a change of wording or scope (section 5).
 5. **Shared NAV wording rules:** changed only by migration, and read-only in the app for staff too.
+
+## Completeness
+
+A tab added after this design: what a file read with the map is complete for, what a record left out means for its type, and what the latest loads closed or held. See [LOAD_ABSENCE.md](LOAD_ABSENCE.md).

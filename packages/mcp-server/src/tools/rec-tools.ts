@@ -242,11 +242,16 @@ const approveMatch: ToolDefinition = {
       ...period,
       bankTxnId: { type: 'string', description: 'The bank transaction record id.' },
       flowIds: { type: 'array', items: { type: 'string' }, description: 'The cash flow record ids paired to it.' },
+      bankTxnIds: { type: 'array', items: { type: 'string' }, description: 'For one cash flow settled in several bank transactions: the others, besides bankTxnId.' },
     },
     required: ['fundId', 'bankTxnId', 'flowIds'],
   },
   execute: async (args, supabase) =>
-    approveCashMatch(supabase, { fundId: fund(args), periodEnd: periodEnd(args), bankTxnId: String(args.bankTxnId || ''), flowIds: Array.isArray(args.flowIds) ? args.flowIds.map(String) : [] }),
+    approveCashMatch(supabase, {
+      fundId: fund(args), periodEnd: periodEnd(args), bankTxnId: String(args.bankTxnId || ''),
+      flowIds: Array.isArray(args.flowIds) ? args.flowIds.map(String) : [],
+      bankTxnIds: Array.isArray(args.bankTxnIds) ? args.bankTxnIds.map(String) : [],
+    }),
 };
 
 const postAdjustment: ToolDefinition = {

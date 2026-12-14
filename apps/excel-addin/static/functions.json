@@ -32,8 +32,8 @@
       ]
     },
     {
-      "id": "ROWS",
-      "name": "ROWS",
+      "id": "ALLROWS",
+      "name": "ALLROWS",
       "description": "Every row of a report template's query for a record: one field, spilled down (or across). The table grows and shrinks with the record.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
@@ -81,8 +81,8 @@
       ]
     },
     {
-      "id": "FIELD",
-      "name": "FIELD",
+      "id": "ROWFIELD",
+      "name": "ROWFIELD",
       "description": "One field of the nth row of a report template's query for a record. Blank when the query has fewer rows.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
@@ -129,8 +129,8 @@
       ]
     },
     {
-      "id": "COUNT",
-      "name": "COUNT",
+      "id": "ROWCOUNT",
+      "name": "ROWCOUNT",
       "description": "How many rows a report template's query has for a record.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {

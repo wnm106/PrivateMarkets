@@ -66,6 +66,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
       ],
       "select": [
         "entity_id",
+        "entity_code",
         "entity_name",
         "sp.entity_id",
         "sp.entity_name",
@@ -111,6 +112,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
       ],
       "select": [
         "entity_id",
+        "entity_code",
         "entity_name",
         "TRANCHE_RANK",
         "TRANCHE_SENIORITY",
@@ -146,6 +148,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
       ],
       "select": [
         "entity_id",
+        "entity_code",
         "entity_name",
         "STATEMENT_END",
         "STATEMENT_REVENUE",
@@ -191,6 +194,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
       ],
       "select": [
         "entity_id",
+        "entity_code",
         "STATEMENT_END",
         "STATEMENT_REVENUE",
         "STATEMENT_COGS",
@@ -208,7 +212,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
     },
     {
       "key": "positions",
-      "label": "Our positions",
+      "label": "Our booked positions",
       "start": "CONTEXT",
       "path": [
         {
@@ -240,6 +244,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
       ],
       "select": [
         "entity_id",
+        "entity_code",
         "entity_name",
         "fund.entity_id",
         "fund.entity_name",
@@ -248,6 +253,13 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
         "FUNDED_PAR_AMOUNT",
         "UNFUNDED_COMMITMENT_AMOUNT",
         "MARKET_VALUE"
+      ],
+      "filters": [
+        {
+          "field": "POSITION_IS_HYPOTHETICAL",
+          "op": "neq",
+          "value": true
+        }
       ]
     }
   ],
@@ -820,7 +832,7 @@ SELECT NULL, 'COMPANY_TEAR_SHEET', 'Company tear sheet', 'A portfolio company on
           "total": {
             "label": "All our positions"
           },
-          "empty": "We hold no positions in this company's securities."
+          "empty": "We hold no booked positions in this company's securities. Proposed allocations (hypothetical positions) are left out."
         }
       ]
     }

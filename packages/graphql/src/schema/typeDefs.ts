@@ -3764,6 +3764,10 @@ type PerformanceGroup {
   gross: PerformanceMetrics
   # LP level, from capital account statements.
   net: PerformanceMetrics
+  # The last capital account statement date net runs to, when it is before the window's end.
+  netEndDate: String
+  # Gross over the same dates as net (window start to netEndDate). Gross to net compares net with this.
+  grossAtNetEnd: PerformanceMetrics
   positionIds: [ID!]!
   accountIds: [String!]!
 }
@@ -4976,7 +4980,7 @@ type Query {
 
   """Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once."""
   tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!
-  """Rows of report template queries for the Excel table functions (TAPESTRY.ROWS, TAPESTRY.FIELD, TAPESTRY.COUNT)."""
+  """Rows of report template queries for the Excel table functions (TAPESTRY.ALLROWS, TAPESTRY.ROWFIELD, TAPESTRY.ROWCOUNT)."""
   tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!
 
   """Other names stored for one record, such as a project name for a borrower."""
@@ -5060,6 +5064,8 @@ type Query {
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
   cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline."""
+  cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""
   certification(processCode: String!, subjectEntityId: ID!, periodEnd: Date): Certification
   """Every certification of a record, reopened ones included, newest first."""
@@ -5068,6 +5074,14 @@ type Query {
   borrowerFinancials(borrowerId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Positional cash flows matched to the fund's bank transactions, with the tie-out."""
   cashRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The cash match rules one fund runs, in order: state (Proposed, Shadow, On, Off, Retired), the rule in plain words, a pending change, this period's counts, and rules turned down with why."""
+  cashRules(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Where cash goes unmatched across funds' last few periods, grouped by what the lines share, each group with a draft rule where one fits. Earlier periods are read as certified."""
+  cashBreakPlan(fundIds: [ID!], periods: Int, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Replay a candidate cash match rule over funds' last few periods and score it against what people approved and unmatched."""
+  backtestCashRule(rule: JSON!, fundIds: [ID!], periods: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Whether the client's cash rule finder is set up, and its latest runs."""
+  cashRuleFinder: JSON!
   """Job types the worker can run."""
   jobTypes: [JobType!]!
   """Schedules for the caller's clients. Tenant admins also see platform schedules."""
@@ -5121,14 +5135,24 @@ type Query {
   accountingFacility(securityId: ID!, basis: String, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The caller's client's accounting setup: the chart of accounts, posting rules and policies (lot relief, amortization, trade recognition), with the tabs the Accounting page's Setup shows."""
   accountingSetup: JSON
+  """The client's accounting engine: on or off, from which day cash waits for the bank, its history and its accounting jobs, as known at knowledge (now when none)."""
+  accountingEngine(knowledge: String): JSON
   """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
+  """Accounting > Journals on the As Of day as known at Known: every book the caller reads with its rights, bases, lock and positions; manual journals, reversals, adjustments, recurring periods and files; drafts, templates, schedules, fund postings waiting for approval, maker-checker settings; and every tab the page draws (tabs). See docs/JOURNALS.md."""
+  accountingJournals(asOfDate: Date, knowledgeDate: DateTime): JSON
   """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
   onboardingCatalog(flow: String!): JSON!
-  """Checks an onboarding, writing nothing: the records it makes, those it links to on file, the links, the fund's books, and what is missing (blocking)."""
-  onboardingPreview(flow: String!, input: JSON!): JSON!
+  """Checks an onboarding, writing nothing: the records it makes or fills in, those it links to on file, the links, the fund's books, what stops it (blocking) and what can be left to finish later (gaps). Records it made earlier (input record id) are read at asOfDate and knowledgeDate."""
+  onboardingPreview(flow: String!, input: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The client's unfinished onboardings: drafts, and runs whose records were created with gaps, each with what is left worked out again from its records at asOfDate and knowledgeDate. See docs/ONBOARDING.md, "Save and finish later"."""
+  onboardingRuns(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One onboarding run, ready to reopen: its flow, status, input (each record it made with its values on file at asOfDate and knowledgeDate), records and what is left, with the flow's catalog. Null when not on file."""
+  onboardingRun(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The open onboarding runs that made a record, for Finish onboarding on its page."""
+  onboardingRunsForRecord(entityId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """What a book's positions (or a facility's holders) carry on the As Of day, each basis's face, cost, amortization, unrealized and accrued interest from its roll-forward: what a cross transfer or restructuring picks from."""
   accountingWorkflowHoldings(bookId: ID, securityId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
@@ -5691,13 +5715,21 @@ type Mutation {
   """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
   submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
   "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
-  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, asOfDate: Date): JSON!
+  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, bankTxnIds: [ID!], asOfDate: Date): JSON!
   "Undo an approved cash pair from the As Of date."
   unmatchCash(fundId: ID!, periodEnd: Date!, matchId: ID!, asOfDate: Date): JSON!
   "Post a reconciling entry to the position book or the bank side of a fund's cash reconciliation."
   postCashAdjustment(fundId: ID!, periodEnd: Date!, amount: Float!, side: String!, reason: String!, asOfDate: Date): JSON!
   "Save a fund's cash match rules: every rule in the order it runs, with whether it is on."
   saveCashRules(fundId: ID!, periodEnd: Date!, rules: JSON!, asOfDate: Date): JSON!
+  "Propose a new client cash match rule, or a change to one of the fund's rules. Backtested here and kept as Proposed (or as the rule's pending change) until a controller who did not propose it approves."
+  proposeCashRule(fundId: ID!, ruleId: ID, rule: JSON!, backtestFundIds: [ID!], periods: Int, reason: String, asOfDate: Date): JSON!
+  "Decide a cash match rule: APPROVE (to Shadow, or a pending change), REJECT, TURN_ON (from Shadow or Off), TURN_OFF or RETIRE. Approving needs accounting.approve and someone other than the proposer."
+  decideCashRule(fundId: ID!, ruleId: ID!, action: String!, note: String, firstPeriod: Date, asOfDate: Date): JSON!
+  "Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client."
+  setUpCashRuleFinder: JSON!
+  "Start a Cash rule review on the funds named, or every fund with a bank account."
+  askCashRuleFinder(fundIds: [ID!], periods: Int, focus: String): JSON!
 
   # Job schedules and runs
   saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!
@@ -5780,6 +5812,8 @@ type Mutation {
   deleteResponsibility(id: ID!): MutationResult!
   """Sets whether a book (or one position in it) is accounted for on a basis, and from which day. Needs accounting.manage."""
   setAccountingCoverage(bookId: ID!, basis: String!, mode: String!, startsOn: Date!, positionId: ID, note: String): AccountingResult!
+  """Turns the accounting engine on or off for the caller's client, with a reason. Off stops the client's watch and daily runs and refuses runs, postings, locks and closes; on queues a run of every book. cashWaitsForBankFrom: from that day a cash flow's cash waits in Cash awaiting bank until a cash rec pair is approved; leave it out to post cash on the cash flow. Needs accounting.manage."""
+  setAccountingEngine(on: Boolean!, note: String!, cashWaitsForBankFrom: Date): AccountingResult!
   """Queues a run of a book's ledger, every basis it keeps or one. Needs accounting.manage."""
   runAccounting(bookId: ID!, basis: String): AccountingResult!
   """Locks a book's basis through a day: its computed journals are posted and never change. Needs accounting.manage."""
@@ -5787,7 +5821,30 @@ type Mutation {
   """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
   closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
   """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
-  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID): AccountingResult!
+  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID, options: JSON): AccountingResult!
+  """Books many manual journals on a book from one file, all or none. journals: [{ ref, date, description, lines, options }]. file: { name }. A refusal names the journal (Journal N (ref): ...). Needs accounting.manage."""
+  postManualJournals(bookId: ID!, journals: JSON!, file: JSON): AccountingResult!
+  """Reverses a booked manual journal on a day (its lines turned round), with a reason. A journal is reversed once. Needs accounting.manage."""
+  reverseManualJournal(bookId: ID!, key: String!, date: Date!, reason: String!): AccountingResult!
+  """Saves a journal the person has not booked yet (id to change one already saved). Needs accounting.manage."""
+  saveJournalDraft(id: ID, bookId: ID!, date: Date, description: String, lines: JSON!, options: JSON): AccountingResult!
+  discardJournalDraft(id: ID!): AccountingResult!
+  """Saves a journal template for a client, for one book (bookId) or every book; a template of the same name is replaced. Needs accounting.manage."""
+  saveJournalTemplate(clientId: ID!, bookId: ID, name: String!, description: String, lines: JSON!, options: JSON): AccountingResult!
+  retireJournalTemplate(id: ID!): AccountingResult!
+  """Records a supporting document uploaded to the accounting-support bucket (path <client>/<book>/...) against a journal (key) or a draft (draftId). Needs accounting.manage."""
+  addJournalDocument(bookId: ID!, key: String, draftId: ID, storagePath: String!, fileName: String!, contentType: String, sizeBytes: Float): AccountingResult!
+  """With maker-checker on, a manual journal whose debits are at or under amount books without a second person; null sends every journal for approval. Needs accounting.approve."""
+  setJournalApprovalOver(clientId: ID!, amount: Float): AccountingResult!
+  """Sets up a recurring journal on a book: kind FIXED (amount each period) or AMORTIZE (amount spread over the periods from startsOn to endsOn), frequency MONTHLY or QUARTERLY, booked at each period end. options: { basis, cap, currency, note }. With maker-checker on it waits for approval. Needs accounting.manage."""
+  setJournalSchedule(bookId: ID!, name: String!, kind: String!, debitAccount: String!, creditAccount: String!, amount: Float!, frequency: String!, startsOn: Date!, endsOn: Date, options: JSON): AccountingResult!
+  decideJournalSchedule(id: ID!, approve: Boolean!, note: String): AccountingResult!
+  """Ends a recurring journal after a day: periods after it are not booked. Needs accounting.manage."""
+  endJournalSchedule(id: ID!, endsOn: Date!, reason: String!): AccountingResult!
+  """Books every recurring period that has ended and is not booked yet, on one book or every book the caller manages. The daily run does the same."""
+  bookDueSchedules(bookId: ID, through: Date): AccountingResult!
+  """Approves, rejects or withdraws a fund posting (capital event, investor close, fee or carry accrual, pickup, administrator file) that maker-checker kept for a second person. action: APPROVE, REJECT or WITHDRAW. Approving books it as entered. Needs accounting.approve to approve."""
+  decidePendingPosting(id: ID!, action: String!, note: String): AccountingResult!
   """Approves (approve true) or rejects (approve false, with a note) a manual journal waiting for approval. The person who entered it cannot approve it. Needs accounting.manage."""
   decideManualJournal(bookId: ID!, key: String!, approve: Boolean!, note: String): AccountingResult!
   """Voids a manual journal, with a reason. A booked journal leaves the books at the next run; on a locked day its reversal is booked in the first open day. Needs accounting.manage."""
@@ -5832,8 +5889,12 @@ type Mutation {
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
-  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR): checks it again, then writes its new records, their values (MANUAL source), their links and the fund's books. If any step fails, what it made is removed. data: the plan and the records created."""
-  createOnboarding(flow: String!, input: JSON!): AccountingResult!
+  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR), or saves one reopened (runId): checks it again, then writes its new records, their values (MANUAL source), the changed values of records it made earlier, their links and the fund's books. With gaps (required fields, related records or links not given) it writes only with allowGaps, and the run stays open to finish later. If any step fails, the records it made are removed. data: the plan, the records created and the run."""
+  createOnboarding(flow: String!, input: JSON!, runId: ID, allowGaps: Boolean, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!
+  """Keeps a New records flow as a draft, nothing created (new, or runId to save the draft again). Anyone in the client can open it from Unfinished. data: the run."""
+  saveOnboardingDraft(flow: String!, input: JSON!, runId: ID): AccountingResult!
+  """Lets a draft onboarding go. A run that made records cannot be discarded. data: the run."""
+  discardOnboardingDraft(runId: ID!): AccountingResult!
   """Keeps a workflow as a draft with what was filled in (new, or batchId to save one of the caller's drafts again). Only its maker sees a draft. data: the batch."""
   saveAccountingWorkflowDraft(kind: String!, input: JSON!, batchId: ID): AccountingResult!
   """Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch."""

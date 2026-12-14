@@ -1,6 +1,6 @@
 import katex from 'katex';
 import { domainHref } from './domain-routes';
-import { nestTable, parseChatAnswer, toneFor, isTonedCell, type ChatAnswer, type ChatChart, type ChatQuestion, type ChatTable } from '@tapestrai/mcp-server/src/lib/chat-answer';
+import { nestTable, parseChatAnswer, statusFor, toneFor, isTonedCell, type ChatAction, type ChatAnswer, type ChatStatus, type ChatChart, type ChatQuestion, type ChatTable } from '@tapestrai/mcp-server/src/lib/chat-answer';
 
 /** Returns the structured question embedded in a model message, if any. */
 export function parseChatMessageQuestion(text: string): ChatQuestion | null {
@@ -9,6 +9,11 @@ export function parseChatMessageQuestion(text: string): ChatQuestion | null {
 }
 
 /** Every question card a model message asks, in order. */
+/** The next questions an answer suggests, shown as chips under the latest answer. */
+export function parseChatMessageFollowUps(text: string): string[] {
+  return parseChatAnswer(text)?.followUps ?? [];
+}
+
 export function parseChatMessageQuestions(text: string): ChatQuestion[] {
   return parseChatAnswer(text)?.questions ?? [];
 }
@@ -56,6 +61,14 @@ function cellBody(value: unknown, raw: unknown): string {
   return textWithLinks(text);
 }
 
+/** Written out whole so the stylesheet keeps each class. */
+const PILL_CLASS: Record<ChatStatus, string> = {
+  ok: 'chat-pill is-ok',
+  warn: 'chat-pill is-warn',
+  stop: 'chat-pill is-stop',
+  info: 'chat-pill is-info',
+};
+
 function cellHtml(value: unknown, header: string): string {
   const tone = toneFor(header, value);
   const raw = shown(value);
@@ -69,7 +82,9 @@ function cellHtml(value: unknown, header: string): string {
       else body = raw.toLocaleString(undefined, { maximumFractionDigits: 2 });
     }
   }
-  const cls = [typeof raw === 'number' ? 'num' : '', tone ? `tone-${tone}` : ''].filter(Boolean).join(' ');
+  const status = body && typeof raw !== 'number' ? statusFor(header, value) : null;
+  if (status) body = `<span class="${PILL_CLASS[status]}">${body}</span>`;
+  const cls = [typeof raw === 'number' ? 'num' : '', tone && !status ? `tone-${tone}` : '', status ? 'has-pill' : ''].filter(Boolean).join(' ');
   return `<td${cls ? ` class="${cls}"` : ''}>${body}</td>`;
 }
 
@@ -118,6 +133,18 @@ function questionHtml(q: { prompt: string; choices?: string[] }): string {
   return `<div class="chat-question chat-question-open"><p class="chat-question-prompt">${esc(q.prompt)}</p></div>`;
 }
 
+/** The buttons under an answer: a link that opens a page, or a request to show a row on the page. */
+function actionsHtml(actions: ChatAction[]): string {
+  if (!actions.length) return '';
+  const buttons = actions.map((action) => {
+    const target = action.href ? linkTarget(action.href) : null;
+    if (target?.internal) return `<a class="chat-action" href="${esc(target.href)}" data-internal="1">${esc(action.label)}</a>`;
+    if (action.show) return `<button type="button" class="chat-action" data-show-row="${esc(action.show)}">${esc(action.label)}</button>`;
+    return '';
+  }).join('');
+  return buttons ? `<div class="chat-actions">${buttons}</div>` : '';
+}
+
 function answerHtml(answer: ChatAnswer): string {
   const lead = answer.lead ? `<p class="chat-answer-lead">${textWithLinks(answer.lead)}</p>` : '';
   const kpis = answer.kpis.length
@@ -147,7 +174,7 @@ function answerHtml(answer: ChatAnswer): string {
   const tables = answer.tables.map(tableHtml).join('');
   const chart = answer.chart ? chartHtml(answer.chart) : '';
   // Question is intentionally excluded here — ChatPanel renders it outside the bubble.
-  return `<div class="chat-answer">${lead}${kpis}${meters}${chart}${tables}</div>`;
+  return `<div class="chat-answer">${lead}${kpis}${meters}${chart}${tables}${actionsHtml(answer.actions ?? [])}</div>`;
 }
 
 const CHART_COLORS = ['#0e7490', '#00334e', '#b45309', '#047857'];
@@ -212,7 +239,7 @@ export function markdownToHtml(markdown: string): string {
 function renderMarkdown(markdown: string, allowAnswer: boolean): string {
   if (allowAnswer) {
     const answer = parseChatAnswer(markdown);
-    if (answer && (answer.lead || answer.kpis.length || answer.meters.length || answer.tables.length || answer.chart || answer.question)) {
+    if (answer && (answer.lead || answer.kpis.length || answer.meters.length || answer.tables.length || answer.chart || answer.question || answer.actions.length)) {
       const rest = answer.prose ? renderMarkdown(answer.prose, false) : '';
       return answerHtml(answer) + rest;
     }

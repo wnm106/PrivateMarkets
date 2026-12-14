@@ -85,6 +85,7 @@ function detail(columns: ColumnAssignment[], extra: Partial<ImportMapDetail> = {
     ],
     latestValues: { Ccy: [{ value: 'Dollars', count: 4 }, { value: 'US$', count: 3 }, { value: 'Yen', count: 2 }, { value: 'EUR', count: 1 }] },
     latestFile: { id: 'f2', fileName: 'positions-nov.csv' },
+    completeness: { scope: null, limits: { maxShare: 0.1, maxCount: 25, maxRowDrop: 0.2 }, recordTypes: [], loads: [] },
     ...extra,
   };
 }
@@ -94,7 +95,7 @@ describe('the Import maps tabs', () => {
 
   it('publishes every tab with data null until the map has loaded', () => {
     const tabs = importMapTabs(null, null, null);
-    expect(Object.keys(tabs)).toEqual(['columns', 'values', 'files', 'history']);
+    expect(Object.keys(tabs)).toEqual(['columns', 'values', 'completeness', 'files', 'history']);
     for (const tab of Object.values(tabs)) {
       expect(tab.data).toBeNull();
       expect(tab.purpose).toBeTruthy();
@@ -132,5 +133,21 @@ describe('the Import maps tabs', () => {
     const history = importMapTabs(detail(columns), targets, lists).history.data as { versions: Array<{ by: string; changed: Array<{ column: string; before: string; after: string }> }> };
     expect(history.versions[0].changed[0]).toEqual({ column: 'Par', before: 'Position · Cost', after: 'Position · Par' });
     expect(history.versions[1].by).toBe('Saved by a load');
+  });
+
+  it('tells what the map is complete for, what a record left out means, and what the latest loads closed', () => {
+    const map = detail(columns, {
+      completeness: {
+        scope: { domains: [{ domainCode: 'POSITION', partitionDomain: 'FUND' }] },
+        limits: { maxShare: 0.1, maxCount: 25, maxRowDrop: 0.2 },
+        recordTypes: [{ domainCode: 'POSITION', parentTypes: ['FUND'], policy: { domainCode: 'POSITION', clientId: null, zeroAttributes: ['QUANTITY'], endAttributes: [], endLinks: [], status: null } }],
+        loads: [{ batchId: 'b1', fileName: 'positions-nov.csv', asOfDate: '2026-11-30', status: 'PROMOTED', at: null, absent: 3, closed: 0, kept: 0, held: 3, reverted: 0, guardrails: ['The file has 20 rows against 40.'] }],
+      },
+    });
+    const data = importMapTabs(map, targets, lists).completeness.data as any;
+    expect(data.completeFor).toEqual(['POSITION, for each FUND in the file']);
+    expect(data.recordTypes[0].whenLeftOut).toBe('QUANTITY set to zero (shared rule).');
+    expect(data.latestLoads[0]).toMatchObject({ leftOut: 3, held: 3, heldBecause: ['The file has 20 rows against 40.'] });
+    expect((importMapTabs(detail(columns), targets, lists).completeness.data as any).completeFor).toMatch(/^Nothing/);
   });
 });

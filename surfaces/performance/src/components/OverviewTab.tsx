@@ -7,7 +7,7 @@ import { countHow } from '../lib/how';
 import { STANDARD_PERIODS } from '../lib/adhoc';
 import type { OverviewStory } from '../lib/stories';
 import type { TabKey } from '../lib/tab-info';
-import type { Ctx } from '../lib/view';
+import { grossForNet, type Ctx } from '../lib/view';
 import { BoundOr, Derived, Empty, Loading } from './common';
 import { ScopeTree } from './ScopeTree';
 import type { ScopeNode } from '../lib/scope';
@@ -109,14 +109,16 @@ function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; 
               label={`Gross and net IRR by ${rowNoun}`}
               rows={s.rows.map((f) => ({
                 label: f.row.label,
-                gross: f.row.group.gross?.irr ?? null,
+                // Gross over the same dates as net, so the line between the dots is the drag.
+                gross: (f.row.heldOut ? f.row.group.gross : grossForNet(f.row.group) ?? f.row.group.gross)?.irr ?? null,
                 net: f.row.heldOut ? null : f.row.group.net?.irr ?? null,
                 reported: f.row.group.net?.legs && !f.row.heldOut ? null : f.reportedNet,
                 right: f.row.heldOut ? (f.reportedNet != null ? 'Reported only' : 'Held out') : f.spread != null ? `${fmtBps(f.spread)}${f.spread > 0 ? ' ⚑' : ''}` : f.row.group.net?.legs ? '—' : f.reportedNet != null ? 'Reported only' : 'No net yet',
                 warn: (f.spread ?? 0) > 0,
               }))}
             />
-            {s.rows.some((f) => (f.spread ?? 0) > 0) && <p className="acct-muted">⚑ Net above gross: gross runs to {fmtDay(ctx.window.endDate)}, net to {net.statementEnd ? fmtDay(net.statementEnd) : 'the last statement'}. Align dates before reading this spread.</p>}
+            {s.rows.some((f) => !f.row.heldOut && f.row.group.netEndDate) && <p className="acct-muted">Where a {rowNoun}'s net stops at an LP statement before {fmtDay(ctx.window.endDate)}, its gross here is measured to that statement, so both cover the same months.</p>}
+            {s.rows.some((f) => (f.spread ?? 0) > 0) && <p className="acct-muted">⚑ Net above gross over the same dates: fees, expenses and carry cannot explain it. Check the LP statements against the positions.</p>}
           </Col>
           {firm ? <GainByFamily ctx={ctx} story={s} onScope={onScope} onDeal={onDeal} /> : <GainByDeal ctx={ctx} story={s} onTab={onTab} onDeal={onDeal} />}
         </div>

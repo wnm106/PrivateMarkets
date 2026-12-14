@@ -4,6 +4,7 @@
  */
 import { FLOW_KEYS, FLOWS, flowNodes, type FlowKey, type FlowNode } from './flows';
 import { catalogFlow, nodeLayout, planSummary, type OnboardingCatalog, type OnboardingPlan } from './plan';
+import { unfinishedStory, type OnboardingRun } from './runs';
 
 export interface OnboardingTabView {
   catalog: OnboardingCatalog;
@@ -11,9 +12,17 @@ export interface OnboardingTabView {
   plan: OnboardingPlan | null;
 }
 
-export const ONBOARDING_TAB_INFO: Record<string, { label: string; purpose: string; howToRead: string }> = Object.fromEntries(
-  FLOW_KEYS.map((key) => [FLOWS[key].slug, { label: FLOWS[key].label, purpose: FLOWS[key].purpose, howToRead: FLOWS[key].howToRead }]),
-);
+/** The Unfinished tab: onboardings kept to pick up again. */
+export const UNFINISHED_TAB = 'unfinished';
+
+export const ONBOARDING_TAB_INFO: Record<string, { label: string; purpose: string; howToRead: string }> = {
+  ...Object.fromEntries(FLOW_KEYS.map((key) => [FLOWS[key].slug, { label: FLOWS[key].label, purpose: FLOWS[key].purpose, howToRead: FLOWS[key].howToRead }])),
+  [UNFINISHED_TAB]: {
+    label: 'Unfinished',
+    purpose: 'Which onboardings are waiting to be finished: drafts saved before anything was created, and records created with gaps that the same flow reopens on.',
+    howToRead: 'A draft has made nothing yet. "Created, to finish" means its records are on file and some required fields, related records or links are still to give; toFinish counts each missing field and each missing related record or link. What is left is worked out again from the records at the As Of and Known dates, so a field filled in on the record page no longer shows. Anyone in the client can continue one.',
+  },
+};
 
 const ROWS_CAP = 40;
 
@@ -40,13 +49,16 @@ export function checkStory(plan: OnboardingPlan) {
   return {
     title: plan.title,
     ready: plan.blocking.length === 0,
+    complete: plan.blocking.length === 0 && plan.gaps.length === 0,
     missing: plan.blocking,
+    toFinishLater: plan.gaps.map((gap) => gap.text),
     notes: plan.warnings,
     summary: planSummary(plan),
     valuesFrom: plan.valuesFrom,
     records: plan.records.slice(0, ROWS_CAP).map((row) => ({
-      record: row.label, name: row.name, entityType: row.domainName, status: row.isNew ? 'New' : 'On file', code: row.code,
+      record: row.label, name: row.name, entityType: row.domainName, status: row.isNew ? 'New' : row.edited ? 'Made earlier, filling in' : 'On file', code: row.code,
       values: row.fields.map((field) => `${field.name}: ${field.value}`),
+      stillMissing: row.missing,
     })),
     links: plan.links.slice(0, ROWS_CAP).map((link) => `${link.parentName} → ${link.childName} (${link.name})`),
     books: plan.books.map((book) => `${book.basisLabel}, ${book.modeLabel}, from ${book.startsOn}`),
@@ -73,7 +85,15 @@ export function onboardingTab(key: FlowKey, view: OnboardingTabView | null) {
   };
 }
 
-/** Every tab, the open one with its last Check. */
-export function onboardingTabs(views: Partial<Record<FlowKey, OnboardingTabView | null>>) {
-  return Object.fromEntries(FLOW_KEYS.map((key) => [FLOWS[key].slug, onboardingTab(key, views[key] || null)]));
+/** The Unfinished tab, from the runs it lists; null while they load. */
+export function unfinishedTab(runs: OnboardingRun[] | null, today: string) {
+  return { ...ONBOARDING_TAB_INFO[UNFINISHED_TAB], data: runs ? unfinishedStory(runs, today) : null };
+}
+
+/** Every tab, the open one with its last Check, and Unfinished. */
+export function onboardingTabs(views: Partial<Record<FlowKey, OnboardingTabView | null>>, unfinished: { runs: OnboardingRun[] | null; today: string } = { runs: null, today: '' }) {
+  return {
+    ...Object.fromEntries(FLOW_KEYS.map((key) => [FLOWS[key].slug, onboardingTab(key, views[key] || null)])),
+    [UNFINISHED_TAB]: unfinishedTab(unfinished.runs, unfinished.today),
+  } as Record<string, ReturnType<typeof onboardingTab> | ReturnType<typeof unfinishedTab>>;
 }

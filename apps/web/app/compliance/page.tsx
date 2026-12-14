@@ -20,6 +20,7 @@ import { ComplianceTests } from '@/components/compliance/ComplianceTests';
 import type { GroupLimitInput } from '@/components/compliance/ComplianceGroupLimits';
 import { CATEGORY_LABEL } from '@/lib/compliance-dashboard';
 import {
+  complianceAssist,
   complianceTabs,
   unitWord,
   type ComplianceResults,
@@ -29,7 +30,7 @@ import {
   type TestRow,
 } from '@tapestrai/graphql/src/lib/compliance-tabs';
 import { useTemporalStore } from '@/lib/store';
-import { usePublishTabs } from '@/lib/view-context';
+import { usePublishAssist, usePublishTabs } from '@/lib/view-context';
 import { ComplianceRuleForm, ComplianceRuleFormData, buildComplianceVersionInput } from '@/components/forms/ComplianceRuleForm';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { COMPLIANCE_READ_ONLY_NOTE, useCanEditCompliance } from '@/lib/compliance-access';
@@ -190,11 +191,14 @@ export default function CompliancePage() {
   const typeBoard = board && board.domainCode === typeCode ? board : null;
   const typeRules = useMemo(() => rules.filter((rule) => rule.anchorDomainCode === typeCode), [rules, typeCode]);
 
-  usePublishTabs(complianceTabs({
+  const tabs = complianceTabs({
     results,
     rules: rulesLoading ? null : rules,
     board: typeBoard,
-  }));
+  });
+  usePublishTabs(tabs);
+  // The assistant's opening line and suggested questions, from the Results tab's own figures.
+  usePublishAssist(complianceAssist(tabs.results.data as Parameters<typeof complianceAssist>[0]));
 
   const ruleColumns = useMemo<ColDef<RuleBookRow>[]>(() => [
     {

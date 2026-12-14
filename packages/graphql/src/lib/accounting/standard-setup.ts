@@ -74,7 +74,12 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   { code: 'NON_ACCRUAL_REVERSAL', label: 'Accrued interest reversed on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
   { code: 'NON_ACCRUAL_PIK_REVERSAL', label: 'Accrued PIK reversed on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
   { code: 'INTEREST_ON_NON_ACCRUAL', label: 'Interest received on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  // An approved cash rec pair: the bank's cash moved from Cash awaiting bank to Cash (docs/CASH_POSTING.md).
+  { code: 'CASH_SETTLED', label: 'Cash confirmed by the bank', level: 'GLOBAL', effect: 'CASH_SETTLED', cashflowTypes: [] },
 ];
+
+/** The event type an approved cash rec pair is recorded as. */
+export const CASH_SETTLED_TYPE = 'CASH_SETTLED';
 
 /** The event type a book's opening borrowings on each facility are brought in by. */
 export const BORROWING_OPENING_TYPE = 'BORROWING_OPENING';
@@ -87,6 +92,7 @@ export const STANDARD_ROLES = [
   'INTEREST_RECEIVABLE', 'PIK_RECEIVABLE', 'UNREALIZED_APPRECIATION', 'UNREALIZED_GAIN', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_INCOME',
   'FEE_RECEIVABLE', 'COMMITMENT_FEE_INCOME', 'DEFERRED_FEE_INCOME', 'FX_REALIZED_GAIN', 'FX_UNREALIZED_GAIN',
   'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE', 'TRANSFER_CLEARING', 'INTEREST_RESERVE',
+  'CASH_AWAITING_BANK', 'CASH_DIFFERENCE',
 ] as const;
 
 /**
@@ -97,6 +103,7 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '1', name: 'Assets', type: 'ASSET', parent: null, isControl: false, isHeader: true },
   { code: '10', name: 'Cash and cash equivalents', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
   { code: '1000', name: 'Cash', type: 'ASSET', parent: '10', isControl: false, isHeader: false },
+  { code: '1010', name: 'Cash awaiting bank confirmation', type: 'ASSET', parent: '10', isControl: true, isHeader: false },
   { code: '11', name: 'Receivables', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
   { code: '1100', name: 'Interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1105', name: 'Reserve for uncollectible interest', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
@@ -133,7 +140,66 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '5000', name: 'Fund expenses', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
   { code: '5100', name: 'Interest expense on borrowings', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
   { code: '5110', name: 'Unused fees on credit facilities', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
+  { code: '5600', name: 'Bank and cash differences', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
 ];
+
+/**
+ * The NAV chart line each shared account reports on in the fund's statements (the UPDATE at the foot
+ * of supabase/seed/accounting_standard.sql; accounting-setup.test.ts checks the two agree).
+ */
+export const STANDARD_STATEMENT_LINES: Record<string, string> = {
+  '1000': 'NAV_BS_CASH',
+  '1010': 'NAV_BS_CASH',
+  '1100': 'NAV_BS_RECEIVABLE',
+  '1105': 'NAV_BS_RECEIVABLE',
+  '1120': 'NAV_BS_RECEIVABLE',
+  '1150': 'NAV_BS_RECEIVABLE',
+  '1190': 'NAV_BS_OTHER_ASSETS',
+  '1195': 'NAV_BS_OTHER_ASSETS',
+  '1200': 'NAV_BS_INVESTMENTS',
+  '1210': 'NAV_BS_INVESTMENTS',
+  '1250': 'NAV_BS_INVESTMENTS',
+  '1260': 'NAV_BS_INVESTMENTS',
+  '1300': 'NAV_BS_INVESTMENTS',
+  '1400': 'NAV_BS_SUBSCRIPTIONS_RECEIVABLE',
+  '1450': 'NAV_BS_OTHER_ASSETS',
+  '2000': 'NAV_BS_PAYABLE_PURCHASED',
+  '2100': 'NAV_BS_ACCRUED_EXPENSES',
+  '2150': 'NAV_BS_OTHER_LIABILITIES',
+  '2200': 'NAV_BS_FACILITY',
+  '2210': 'NAV_BS_INTEREST_PAYABLE',
+  '2300': 'NAV_BS_ACCRUED_FEE',
+  '2350': 'NAV_BS_ACCRUED_PERF',
+  '2400': 'NAV_BS_DISTRIBUTION_PAYABLE',
+  '2450': 'NAV_BS_OTHER_LIABILITIES',
+  '3000': 'NAV_BS_CONTRIBUTIONS',
+  '3100': 'NAV_BS_CONTRIBUTIONS',
+  '3200': 'NAV_BS_DISTRIBUTIONS',
+  '3300': 'NAV_BS_ACCUMULATED',
+  '3400': 'NAV_BS_CONTRIBUTIONS',
+  '4000': 'NAV_OP_CASH_INTEREST',
+  '4050': 'NAV_OP_CASH_INTEREST',
+  '4100': 'NAV_OP_FEE_INCOME',
+  '4110': 'NAV_OP_FEE_INCOME',
+  '4200': 'NAV_OP_CASH_INTEREST',
+  '4300': 'NAV_OP_PIK',
+  '4400': 'NAV_OP_FEE_INCOME',
+  '4500': 'NAV_OP_REALIZED',
+  '4510': 'NAV_OP_REALIZED_OTHER',
+  '4600': 'NAV_OP_UNREALIZED',
+  '4610': 'NAV_OP_UNREALIZED_OTHER',
+  '4650': 'NAV_OP_UNREALIZED',
+  '4700': 'NAV_OP_FEE_INCOME',
+  '5000': 'NAV_OP_OTHER',
+  '5100': 'NAV_OP_FACILITY_INTEREST',
+  '5110': 'NAV_OP_FACILITY_INTEREST',
+  '5200': 'NAV_OP_MGMT_FEE',
+  '5300': 'NAV_OP_PROFESSIONAL',
+  '5310': 'NAV_OP_PROFESSIONAL',
+  '5400': 'NAV_OP_INCENTIVE_FEE',
+  '5500': 'NAV_OP_OTHER',
+  '5600': 'NAV_OP_OTHER',
+};
 
 export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
   ['CASH', '1000'], ['INVESTMENT_COST', '1200'], ['OPENING_BALANCE', '3000'], ['INTEREST_INCOME', '4000'],
@@ -142,7 +208,7 @@ export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
   ['INVESTMENT_AMORTIZATION', '1210'], ['AMORTIZATION_INCOME', '4050'], ['FEE_RECEIVABLE', '1120'], ['COMMITMENT_FEE_INCOME', '4110'],
   ['DEFERRED_FEE_INCOME', '2150'], ['FX_REALIZED_GAIN', '4510'], ['FX_UNREALIZED_GAIN', '4610'],
   ['BORROWINGS', '2200'], ['BORROWING_INTEREST_PAYABLE', '2210'], ['INTEREST_EXPENSE', '5100'], ['UNUSED_FEE_EXPENSE', '5110'],
-  ['TRANSFER_CLEARING', '1190'], ['INTEREST_RESERVE', '1105'],
+  ['TRANSFER_CLEARING', '1190'], ['INTEREST_RESERVE', '1105'], ['CASH_AWAITING_BANK', '1010'], ['CASH_DIFFERENCE', '5600'],
 ].map(([role, account]) => ({ basis: null, bookId: null, role, account }));
 
 const rule = (eventType: string, lineNo: number, side: 'DEBIT' | 'CREDIT', role: string, amountKey: string, cause: string, basis: string | null = null): PostingRule =>
@@ -281,6 +347,10 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('NON_ACCRUAL_PIK_REVERSAL', 2, 'CREDIT', 'PIK_RECEIVABLE', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED', 'GAAP'),
   rule('INTEREST_ON_NON_ACCRUAL', 1, 'DEBIT', 'CASH', 'INCOME', 'INTEREST_ON_NON_ACCRUAL', 'GAAP'),
   rule('INTEREST_ON_NON_ACCRUAL', 2, 'CREDIT', 'INTEREST_INCOME', 'INCOME', 'INTEREST_ON_NON_ACCRUAL', 'GAAP'),
+  // An approved cash rec pair: what the bank paid into Cash, what its cash flows expected out of Cash awaiting bank, and the difference.
+  rule('CASH_SETTLED', 1, 'DEBIT', 'CASH', 'BANK', 'BANK_CONFIRMED'),
+  rule('CASH_SETTLED', 2, 'CREDIT', 'CASH_AWAITING_BANK', 'EXPECTED', 'BANK_CONFIRMED'),
+  rule('CASH_SETTLED', 3, 'DEBIT', 'CASH_DIFFERENCE', 'DIFFERENCE', 'BANK_DIFFERENCE'),
   rule('TRANSFER_INTEREST_OUT', 1, 'DEBIT', 'TRANSFER_CLEARING', 'AMOUNT', 'TRANSFER_OUT'),
   rule('TRANSFER_INTEREST_OUT', 2, 'CREDIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'TRANSFER_OUT'),
   rule('TRANSFER_INTEREST_IN', 1, 'DEBIT', 'INTEREST_RECEIVABLE', 'AMOUNT', 'TRANSFER_IN'),

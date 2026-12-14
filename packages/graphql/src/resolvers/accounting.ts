@@ -8,7 +8,7 @@ import { unitsDealt, capitalEventRefusal, capitalStory, shareCapitalEvent, type 
 import { loadEntityStates } from '../lib/fund-surface';
 import { closeFigures } from '../lib/accounting/period-close';
 import { facilityTabs, positionTabs } from '../lib/accounting/position-tabs';
-import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
+import { loadAccountingBook, loadAccountingBooks, loadBookHoldings, loadBookStrategies, loadAccountingFacilities, readAccountingFacility, loadAccountingPosition, loadAccountingSetup, loadAccountingEngine, loadBookNavStatement, knownBooksFor, knownFamilyFor, knownOf as knownAt, periodFor } from '../lib/accounting/read';
 import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
@@ -17,6 +17,8 @@ import {
   rollBackTransaction, rollBackWorkflow, saveWorkflowDraft, sendBackWorkflow, setWorkflowApproval,
 } from '../lib/accounting/workflow-store';
 import { WORKFLOW_KINDS, type WorkflowInput } from '../lib/accounting/workflows';
+import { bookCurrencies, loadJournalDesk } from '../lib/accounting/journal-store';
+import { journalDeskTabs } from '../lib/accounting/journal-desk';
 
 /**
  * Accounting: a client's investment ledger (docs/INVESTMENT_ACCOUNTING.md).
@@ -40,6 +42,14 @@ async function change(context: Context, fn: string, args: Record<string, unknown
   const { data, error } = await context.supabase.rpc(fn, args);
   if (error) return { ok: false, data: null, errors: [mutationError(error)] };
   return { ok: true, data: data ?? null, errors: [] };
+}
+
+/** A journal's options with the book's currency (FUND_BASE_CURRENCY on the day) when the page did not say one. */
+async function withCurrency(context: Context, bookId: string, day: string, options: Record<string, unknown> | null | undefined) {
+  const given = options && typeof options === 'object' ? options : {};
+  if (typeof given.currency === 'string' && given.currency) return given;
+  const currencies = await bookCurrencies(context.supabase, [bookId], day, new Date().toISOString());
+  return { ...given, currency: currencies[bookId] || 'USD' };
 }
 
 /** Works out and books one holder's pickup from one entity it holds for a period: the lines come from the pickup interpreter, never from the page. */
@@ -144,10 +154,16 @@ export const accountingResolvers = {
     },
     accountingWorkflows: async (_: unknown, args: Dates & { rollFrom?: string | null; rollTo?: string | null }, context: Context) =>
       loadWorkflowsView(context.supabase, todayOf(args), { from: args.rollFrom, to: args.rollTo }),
+    accountingJournals: async (_: unknown, args: Dates, context: Context) => {
+      const view = await loadJournalDesk(context.supabase, todayOf(args), args.knowledgeDate);
+      return { view, tabs: journalDeskTabs(view) };
+    },
     accountingWorkflowHoldings: async (_: unknown, args: { bookId?: string | null; securityId?: string | null } & Dates, context: Context) =>
       loadHoldings(context.supabase, { bookId: args.bookId || null, securityIds: args.securityId ? [args.securityId] : null }, todayOf(args)),
     accountingWorkflowPreview: async (_: unknown, args: { kind: string; input: unknown } & Dates, context: Context) =>
       planWorkflow(context.supabase, workflowInput(args.kind, args.input), new Date().toISOString().slice(0, 10)),
+    accountingEngine: async (_: unknown, args: { knowledge?: string | null }, context: Context) =>
+      loadAccountingEngine(context.supabase, args.knowledge || null),
     accountingSetup: async (_: unknown, __: unknown, context: Context) => {
       const view = await loadAccountingSetup(context.supabase);
       return { view, tabs: setupTabs(view) };
@@ -209,8 +225,14 @@ export const accountingResolvers = {
       p_book_id: args.bookId, p_basis_code: args.basis, p_mode: args.mode, p_starts_on: args.startsOn,
       p_position_id: args.positionId || null, p_note: args.note || null,
     }),
-    runAccounting: (_: unknown, args: { bookId: string; basis?: string | null }, context: Context) =>
-      change(context, 'accounting_request_run', { p_book_id: args.bookId, p_basis_code: args.basis || null }),
+    runAccounting: async (_: unknown, args: { bookId: string; basis?: string | null }, context: Context) => {
+      // A run asked for while the client's engine is off would only be skipped: say so now.
+      const engine = await loadAccountingEngine(context.supabase).catch(() => null);
+      if (engine && !engine.on) return { ok: false, data: null, errors: [{ field: null, message: 'The accounting engine is off for this client. Turn it on at Accounting > Setup > Engine to run the books.', code: '55000' }] };
+      return change(context, 'accounting_request_run', { p_book_id: args.bookId, p_basis_code: args.basis || null });
+    },
+    setAccountingEngine: (_: unknown, args: { on: boolean; note: string; cashWaitsForBankFrom?: string | null }, context: Context) =>
+      change(context, 'accounting_set_engine', { p_on: args.on, p_note: args.note, p_cash_waits_for_bank_from: args.cashWaitsForBankFrom || null, p_client_id: null }),
     lockAccountingDay: (_: unknown, args: { bookId: string; basis: string; through: string; note?: string | null }, context: Context) =>
       change(context, 'accounting_lock_day', { p_book_id: args.bookId, p_basis_code: args.basis, p_through: args.through, p_note: args.note || null }),
     // The figures a close certifies are read here, from the month's own books, never taken from the page.
@@ -233,8 +255,53 @@ export const accountingResolvers = {
         p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_action: action, p_note: args.note || null, p_figures: figures,
       });
     },
-    postManualJournal: (_: unknown, args: { bookId: string; date: string; description: string; lines: unknown; positionId?: string | null }, context: Context) =>
-      change(context, 'accounting_post_manual_journal', { p_book_id: args.bookId, p_date: args.date, p_description: args.description, p_lines: args.lines, p_position_id: args.positionId || null }),
+    postManualJournal: async (_: unknown, args: { bookId: string; date: string; description: string; lines: unknown; positionId?: string | null; options?: Record<string, unknown> | null }, context: Context) =>
+      change(context, 'accounting_post_manual_journal', {
+        p_book_id: args.bookId, p_date: args.date, p_description: args.description, p_lines: args.lines, p_position_id: args.positionId || null,
+        p_options: await withCurrency(context, args.bookId, args.date, args.options),
+      }),
+    postManualJournals: async (_: unknown, args: { bookId: string; journals: unknown; file?: unknown }, context: Context) => {
+      const journals = Array.isArray(args.journals) ? args.journals as Array<{ date?: string; options?: Record<string, unknown> | null }> : [];
+      const day = journals.map((journal) => journal.date).filter(Boolean).sort().pop() || new Date().toISOString().slice(0, 10);
+      const currency = (await withCurrency(context, args.bookId, String(day), null)).currency;
+      return change(context, 'accounting_post_manual_journals', {
+        p_book_id: args.bookId, p_journals: journals.map((journal) => ({ ...journal, options: { currency, ...(journal.options || {}) } })), p_file: args.file || {},
+      });
+    },
+    reverseManualJournal: (_: unknown, args: { bookId: string; key: string; date: string; reason: string }, context: Context) =>
+      change(context, 'accounting_reverse_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_date: args.date, p_reason: args.reason }),
+    saveJournalDraft: (_: unknown, args: { id?: string | null; bookId: string; date?: string | null; description?: string | null; lines: unknown; options?: unknown }, context: Context) =>
+      change(context, 'accounting_save_journal_draft', {
+        p_draft_id: args.id || null, p_book_id: args.bookId, p_date: args.date || null, p_description: args.description || '', p_lines: args.lines, p_options: args.options || {},
+      }),
+    discardJournalDraft: (_: unknown, args: { id: string }, context: Context) =>
+      change(context, 'accounting_discard_journal_draft', { p_draft_id: args.id }),
+    saveJournalTemplate: (_: unknown, args: { clientId: string; bookId?: string | null; name: string; description?: string | null; lines: unknown; options?: unknown }, context: Context) =>
+      change(context, 'accounting_save_journal_template', {
+        p_client_id: args.clientId, p_book_id: args.bookId || null, p_name: args.name, p_description: args.description || '', p_lines: args.lines, p_options: args.options || {},
+      }),
+    retireJournalTemplate: (_: unknown, args: { id: string }, context: Context) =>
+      change(context, 'accounting_retire_journal_template', { p_template_id: args.id }),
+    addJournalDocument: (_: unknown, args: { bookId: string; key?: string | null; draftId?: string | null; storagePath: string; fileName: string; contentType?: string | null; sizeBytes?: number | null }, context: Context) =>
+      change(context, 'accounting_add_journal_document', {
+        p_book_id: args.bookId, p_journal_key: args.key || null, p_draft_id: args.draftId || null, p_storage_path: args.storagePath, p_file_name: args.fileName,
+        p_content_type: args.contentType || null, p_size_bytes: args.sizeBytes == null ? null : Math.round(args.sizeBytes),
+      }),
+    setJournalApprovalOver: (_: unknown, args: { clientId: string; amount?: number | null }, context: Context) =>
+      change(context, 'accounting_set_journal_approval_over', { p_client_id: args.clientId, p_amount: args.amount ?? null }),
+    setJournalSchedule: async (_: unknown, args: { bookId: string; name: string; kind: string; debitAccount: string; creditAccount: string; amount: number; frequency: string; startsOn: string; endsOn?: string | null; options?: Record<string, unknown> | null }, context: Context) =>
+      change(context, 'accounting_set_journal_schedule', {
+        p_book_id: args.bookId, p_name: args.name, p_kind: args.kind, p_debit_account: args.debitAccount, p_credit_account: args.creditAccount, p_amount: args.amount,
+        p_frequency: args.frequency, p_starts_on: args.startsOn, p_ends_on: args.endsOn || null, p_options: await withCurrency(context, args.bookId, args.startsOn, args.options),
+      }),
+    decideJournalSchedule: (_: unknown, args: { id: string; approve: boolean; note?: string | null }, context: Context) =>
+      change(context, 'accounting_decide_journal_schedule', { p_schedule_id: args.id, p_approve: args.approve, p_note: args.note || null }),
+    endJournalSchedule: (_: unknown, args: { id: string; endsOn: string; reason: string }, context: Context) =>
+      change(context, 'accounting_end_journal_schedule', { p_schedule_id: args.id, p_ends_on: args.endsOn, p_reason: args.reason }),
+    bookDueSchedules: (_: unknown, args: { bookId?: string | null; through?: string | null }, context: Context) =>
+      change(context, 'accounting_book_due_schedules', { p_book_id: args.bookId || null, p_through: args.through || null }),
+    decidePendingPosting: (_: unknown, args: { id: string; action: string; note?: string | null }, context: Context) =>
+      change(context, 'accounting_decide_pending_posting', { p_id: args.id, p_action: String(args.action || '').toUpperCase(), p_note: args.note || null }),
     decideManualJournal: (_: unknown, args: { bookId: string; key: string; approve: boolean; note?: string | null }, context: Context) =>
       change(context, 'accounting_decide_manual_journal', { p_book_id: args.bookId, p_key: args.key, p_approve: args.approve, p_note: args.note || null }),
     voidManualJournal: (_: unknown, args: { bookId: string; key: string; reason: string }, context: Context) =>
@@ -271,11 +338,11 @@ export const accountingResolvers = {
       const names = new Map((await loadEntityStates(context.supabase, read.entities.filter((row) => row.canSee !== false).map((row) => row.id))).map((row) => [row.id, row.entity_name || row.entity_code]));
       const story = closeOrderStory({ ...read, entities: read.entities.map((row) => ({ ...row, name: names.get(row.id) })) });
       if (!story || !story.readyPickups.length) return { ok: false, data: null, errors: [{ field: null, message: 'No pickup is ready: each waits for the entity held to be locked through the end day, or is already booked.', code: '22023' }] };
-      const booked: Array<{ holder: string; investee: string }> = [];
+      const booked: Array<{ holder: string; investee: string; waits?: boolean }> = [];
       const refused: Array<{ holder: string; investee: string; message: string }> = [];
       for (const item of story.readyPickups) {
         const result = await bookPickup(context, item.holderId, item.investeeId, args.basis, args.from, args.to, null);
-        if (result.ok) booked.push({ holder: item.holder, investee: item.investee });
+        if (result.ok) booked.push({ holder: item.holder, investee: item.investee, ...((result.data as { status?: string } | null)?.status === 'PROPOSED' ? { waits: true } : {}) });
         else refused.push({ holder: item.holder, investee: item.investee, message: result.errors[0]?.message || 'It was refused.' });
       }
       if (!booked.length) return { ok: false, data: null, errors: [{ field: null, message: `${refused[0].holder} from ${refused[0].investee}: ${refused[0].message}`, code: '22023' }] };

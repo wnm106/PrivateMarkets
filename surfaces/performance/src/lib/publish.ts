@@ -57,6 +57,7 @@ function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
     grossToNet: s.rows.map((f) => ({
       [rowKey]: f.row.label,
       grossIrr: r4(f.row.group.gross?.irr), netIrr: r4(f.row.group.net?.irr), netLessGross: r4(f.spread),
+      ...(f.row.group.netEndDate ? { netRunsTo: f.row.group.netEndDate, grossIrrToNetEnd: r4(f.row.group.grossAtNetEnd?.irr) } : {}),
       reportedNetIrrPct: f.reportedNet, heldOut: f.row.heldOut || undefined, flags: f.row.flags.map((k) => FLAG_INFO[k].label),
     })),
     whereTheGainCameFrom: firm
@@ -145,11 +146,12 @@ function fundsData(ctx: Ctx, scope: NetScope, fundId: string | null) {
       gross: g(view.family),
       net: n(view.family),
       grossToNetIrr: r4(spread(view.family)),
+      ...(view.family.netEndDate ? { netRunsTo: view.family.netEndDate, grossIrrToNetEnd: r4(view.family.grossAtNetEnd?.irr) } : {}),
       netBasis: s.bases.get(`FAMILY|${view.family.key}`)?.text,
       reportedNetIrrPct: view.fund?.reportedNetIrr ?? null,
       flags: view.flags.map((k) => FLAG_INFO[k].label),
       heldOutOfPooledNet: view.heldOut || undefined,
-      vehicles: view.rows.length > 1 ? view.rows.map((r) => ({ vehicle: r.label, gross: g(r), net: n(r), grossToNetIrr: r4(spread(r)), netBasis: s.bases.get(`FUND|${r.key}`)?.text, flags: (view.vehicleFlags.get(r.key) ?? []).map((k) => FLAG_INFO[k].label) })) : [],
+      vehicles: view.rows.length > 1 ? view.rows.map((r) => ({ vehicle: r.label, gross: g(r), net: n(r), grossToNetIrr: r4(spread(r)), ...(r.netEndDate ? { netRunsTo: r.netEndDate, grossIrrToNetEnd: r4(r.grossAtNetEnd?.irr) } : {}), netBasis: s.bases.get(`FUND|${r.key}`)?.text, flags: (view.vehicleFlags.get(r.key) ?? []).map((k) => FLAG_INFO[k].label) })) : [],
     })),
     moreFamilies: list.more,
     chosenVehicle: v ? {
@@ -165,7 +167,8 @@ function fundsData(ctx: Ctx, scope: NetScope, fundId: string | null) {
       })),
       positionsOnNoDeal: { count: v.loose.count, paidIn: usd(v.loose.paidIn), distributed: usd(v.loose.distributed), value: usd(v.loose.value), gain: usd(v.loose.gain) },
       notes: v.notes,
-      feesAndExpenses: 'not recorded: the gross to net bridge shows gross and net only',
+      ...(v.group.netEndDate ? { netRunsTo: v.group.netEndDate, grossIrrToNetEnd: r4(v.group.grossAtNetEnd?.irr), grossToNetIrr: r4(spread(v.group)) } : { grossToNetIrr: r4(spread(v.group)) }),
+      feesAndExpenses: 'not split out: the gross to net bridge shows the total drag only',
     } : null,
   };
 }
@@ -275,7 +278,7 @@ export function buildTabs(input: BuildInput): Record<TabKey, SurfaceTabPayload> 
     },
     funds: {
       ...TAB_INFO.funds,
-      howToRead: `${TERMS} A family is a fund and its parallel vehicles (feeders, sleeves, SMAs); its row pools every vehicle. Gross to net is net IRR less gross IRR: negative is the drag of fees, expenses and carry; positive usually means net and gross run to different dates. Net basis is the date of the LP statements net runs to, or why there is no net. Flags: ${FLAGS} Reported net IRR is the fund's own FUND_NET_IRR attribute, in percent. With a vehicle chosen, share of fund gain is the deal's gain over the vehicle's, and weight is its value over the vehicle's.`,
+      howToRead: `${TERMS} A family is a fund and its parallel vehicles (feeders, sleeves, SMAs); its row pools every vehicle. Gross to net is net IRR less gross IRR over the same dates: where net stops at an earlier LP statement (netRunsTo), gross is measured to that date (grossIrrToNetEnd) and gross to net uses it, while grossIrr stays measured to the period end. Negative is the drag of fees, expenses and carry; positive means net is above gross over the same months, which fees cannot explain. Net basis is the date of the LP statements net runs to, or why there is no net. Flags: ${FLAGS} Reported net IRR is the fund's own FUND_NET_IRR attribute, in percent. With a vehicle chosen, share of fund gain is the deal's gain over the vehicle's, and weight is its value over the vehicle's.`,
       data: ctx ? { ...scoped, ...fundsData(ctx, scope, fundIdOk) } : null,
     },
     investors: {

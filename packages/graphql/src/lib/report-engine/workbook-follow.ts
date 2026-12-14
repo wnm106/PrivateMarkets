@@ -1,7 +1,7 @@
 /**
  * A workbook that follows its Record cell (`followRecord`, docs/EXCEL_ADDIN.md "Tables that
  * follow a record"). Each figure read from a query row is written as
- * =TAPESTRY.FIELD(query, field, n, Record, As of, Template id) instead of =TAP on one named
+ * =TAPESTRY.ROWFIELD(query, field, n, Record, As of, Template id) instead of =TAP on one named
  * record, so typing another record's name on Live settings reads that record's rows.
  * Tables keep room for more rows than this record has: a row past the record's last
  * shows blanks, so the table looks shorter, and its totals stay where they are.
@@ -91,17 +91,17 @@ export class Follow {
 
   field(query: string, field: string, n: number): string {
     const { record, asOf, template } = this.refs;
-    return `TAPESTRY.FIELD(${q(query)},${q(field)},${n},${record},${asOf},${template})`;
+    return `TAPESTRY.ROWFIELD(${q(query)},${q(field)},${n},${record},${asOf},${template})`;
   }
 
   rows(query: string, field: string): string {
     const { record, asOf, template } = this.refs;
-    return `TAPESTRY.ROWS(${q(query)},${q(field)},${record},${asOf},${template})`;
+    return `TAPESTRY.ALLROWS(${q(query)},${q(field)},${record},${asOf},${template})`;
   }
 
   count(query: string): string {
     const { record, asOf, template } = this.refs;
-    return `TAPESTRY.COUNT(${q(query)},${record},${asOf},${template})`;
+    return `TAPESTRY.ROWCOUNT(${q(query)},${record},${asOf},${template})`;
   }
 
   /** A field cell in the given format: quarters as text, others raw for the cell's number format. */

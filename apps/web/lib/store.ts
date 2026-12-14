@@ -11,6 +11,21 @@ export interface PinnedDates {
   label: string;
 }
 
+/**
+ * A row or value the person brought to the assistant, shown above the input as
+ * "Selected:" and sent with each question. A page tags the row whose key matches.
+ */
+export interface ChatSelection {
+  /** The page's own id for the row, such as a grid row id. */
+  key: string;
+  /** How the chip names it, such as "Sector share · Consumer brands". */
+  label: string;
+  /** The figures the row shows, so the assistant reads what the person sees. */
+  facts?: Record<string, unknown>;
+  /** The page it was picked on. It is let go when the person leaves that page. */
+  path?: string;
+}
+
 interface TemporalState {
   asOfDate: string;
   knowledgeDate: string;
@@ -24,6 +39,8 @@ interface TemporalState {
   chatWide: boolean;
   /** A question asked from outside the panel, waiting for the panel to send it. */
   chatDraft: string | null;
+  /** The row the person is asking about, picked with Ask Assistant. */
+  chatSelection: ChatSelection | null;
   /** How many changes the person has confirmed in the assistant. A page that shows what they change asks again. */
   changesConfirmed: number;
   /** Set while a surface reads at fixed dates (a certification). Null otherwise. */
@@ -39,6 +56,9 @@ interface TemporalState {
   /** Opens the assistant and has it send this question. */
   askAssistant: (text: string) => void;
   clearChatDraft: () => void;
+  /** Opens the assistant on a row or value: it shows as "Selected:" above the input. */
+  askAbout: (selection: ChatSelection) => void;
+  setChatSelection: (selection: ChatSelection | null) => void;
   noteChangeConfirmed: () => void;
   resetToToday: () => void;
   /**
@@ -76,6 +96,7 @@ export const useTemporalStore = create<TemporalState>((set) => ({
   chatOpen: false,
   chatWide: false,
   chatDraft: null,
+  chatSelection: null,
   changesConfirmed: 0,
   pinnedDates: null,
   setPinnedDates: (pinnedDates) => set({ pinnedDates }),
@@ -93,6 +114,11 @@ export const useTemporalStore = create<TemporalState>((set) => ({
     if (draft) set({ chatOpen: true, chatDraft: draft });
   },
   clearChatDraft: () => set({ chatDraft: null }),
+  askAbout: (selection) => set({
+    chatOpen: true,
+    chatSelection: { ...selection, path: selection.path ?? (typeof window !== 'undefined' ? window.location.pathname : undefined) },
+  }),
+  setChatSelection: (chatSelection) => set({ chatSelection }),
   noteChangeConfirmed: () => set((state) => ({ changesConfirmed: state.changesConfirmed + 1 })),
   resetToToday: () => set({ asOfDate: getToday(), knowledgeDate: currentKnowledgeDate() }),
   viewScopeVersion: 0,

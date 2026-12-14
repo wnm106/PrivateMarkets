@@ -7,9 +7,9 @@ import { errorResult, type CellResult } from './tap-client';
  * The table functions (docs/EXCEL_ADDIN.md, "Tables that follow a record"): a query of a
  * published report template, run for the record in a cell.
  *
- *   =TAPESTRY.ROWS(query, field, record, as_of, template, [across])  every row's field, spilled
- *   =TAPESTRY.FIELD(query, field, n, record, as_of, template)        the nth row's field, "" past the end
- *   =TAPESTRY.COUNT(query, record, as_of, template)                  how many rows the query matched
+ *   =TAPESTRY.ALLROWS(query, field, record, as_of, template, [across])  every row's field, spilled
+ *   =TAPESTRY.ROWFIELD(query, field, n, record, as_of, template)        the nth row's field, "" past the end
+ *   =TAPESTRY.ROWCOUNT(query, record, as_of, template)                  how many rows the query matched
  *
  * Every cell naming the same query, record and date shares one read.
  */
