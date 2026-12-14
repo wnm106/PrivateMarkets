@@ -709,7 +709,7 @@ Lot          accrual segments (face x rate x day count) and lot reliefs
 
 Every figure is one of two kinds. A ledger figure is journal lines added up by position, account and cause, and right-click lists the lines or segments behind it. A figure from the records (a mark, a coupon, the administrator's accrued interest) right-clicks to its sources.
 
-**The tree.** Funds by name under one Funds branch, each with its coverage as a tag (since 2026-12-09; before, a branch per coverage), each opening to its positions; and **Facilities**, every loan held by a book the client keeps, by name. A facility is the security its positions point at (`POSITION_SECURITY`), and its contracts are its `INTEREST_CONTRACT` records (`SECURITY_CONTRACT`).
+**The tree.** Funds by name under one Funds branch, each with its coverage as a tag (since 2026-12-09; before, a branch per coverage); the tree stops at funds (2026-12-14), and a position opens from its fund's Positions tab and other position tables; and **Facilities**, every loan held by a book the client keeps, by name. A facility is the security its positions point at (`POSITION_SECURITY`), and its contracts are its `INTEREST_CONTRACT` records (`SECURITY_CONTRACT`).
 
 **A book: Positions tab (the P&L distribution).** One row per position, for the chosen days:
 
@@ -932,7 +932,7 @@ Asked for the same day: "a full trial balance view, a structure of chart of acco
   - **Trial balance** is the chart's tree with Opening (brought forward), Debits, Credits and Closing. Headings add up the accounts under them. Totals prove the debits equal the credits and the statement of assets and liabilities equals the statement of operations. Choosing an account (`account=` in the URL) opens its ledger in a row directly under the account, with Close the ledger to fold it away: each line with a running balance from the balance brought forward. A day's accrual shows as one line for the whole book.
   - **Tax lots** is every lot of every position: face, cost, amortized, amortized cost, price, yield, maturity, holding days and term, relieved face, proceeds and gain, with the methods in force and the reliefs in the period.
 - **A position** gains amortization rows and an Amortized column on Activity. Tax lots shows each lot, the methods in force for the position, and its accrual and amortization stretches.
-- **A lot** (`lot-tabs.ts`, tested in `lot-tabs.test.ts`) is chosen from the position's Tax lots table (`lot=`); the tree stops at positions and does not list lots (2026-12-11). It has three tabs:
+- **A lot** (`lot-tabs.ts`, tested in `lot-tabs.test.ts`) is chosen from the position's Tax lots table (`lot=`); the tree stops at funds and lists neither positions nor lots (lots 2026-12-11, positions 2026-12-14). It has three tabs:
   - **Activity:** everything applied to the lot in date order (opening or purchase, PIK, each month's accretion, each sale or paydown with proceeds, gain and method), with face, cost, amortization and amortized cost after each row, checked against the lot as held.
   - **Income:** its accrual and amortization stretches in the period.
   - **Relief:** holding period and term, the sale and paydown methods in force and where the lot falls in a sale's order, and every relief taken from it.
