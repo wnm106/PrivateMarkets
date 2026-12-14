@@ -32,3 +32,8 @@ export const OPPORTUNITIES_TAB = {
   label: 'Opportunities',
   purpose: 'Loans offered in the market that the open CLO does not hold, each scored as a buy by the compliance engine, ranked by how much it would improve the CLO’s tests and composition.',
 };
+
+export const MATRIX_TAB = {
+  label: 'Matrix',
+  purpose: 'The open CLO’s Moody’s test matrix: the point the manager has elected, every point of the grid scored against today’s WARF, spread and diversity, and moving the CLO to another point from a date.',
+};

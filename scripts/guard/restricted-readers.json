@@ -7,6 +7,7 @@
   { "function": "entity_instances.move_values_with_record", "reason": "Trigger: moves a record's values to its new client's partition. Returns no value." },
   { "function": "data_quality.gate_failure", "reason": "Returns the gating rule a candidate value fails and the rule's message, not a value. Not granted to signed-in users." },
   { "function": "golden_master.preference_decision", "reason": "Returns the winning source, its tier, the winning value and the values held at the gate to the value triggers, resolve_current_preference, sync_gate_holds and explain_golden_source, which masks it. Not granted to signed-in users." },
+  { "function": "golden_master.enqueue_list_dependents", "reason": "Queues the calculations of records whose rating (or other list-valued input) is a value whose list property changed, and returns a count only, never a value. Not granted to signed-in users." },
   { "function": "golden_master.resolve_current_preference", "reason": "Stamps the golden source on a record's current values and returns nothing. Not granted to signed-in users." },
   { "function": "golden_master.stamp_sibling_preference", "reason": "Trigger: stamps the golden source on a new value's siblings. Returns no value." },
   { "function": "public.confirm_attribute_receipt", "reason": "Records that a value was received again and returns that time. Needs WRITE access to the record." },

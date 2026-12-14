@@ -4,7 +4,7 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest } from '@tapestrai/surface-sd
 export const manifest: SurfaceManifest = {
   code: 'clo',
   title: 'CLO Manager',
-  description: 'Every CLO vehicle: indenture terms and tests with drill-down, collateral, the headline quality and coverage measures, how they have drifted, the liabilities and payment-date waterfall, and the offered loans that would improve each CLO.',
+  description: 'Every CLO vehicle: indenture terms and tests with drill-down, collateral with the ratings the tests use, the headline quality and coverage measures, its Moody\'s matrix point, how they have drifted, the liabilities and payment-date waterfall, and the offered loans that would improve each CLO.',
   sdkVersion: SURFACE_SDK_VERSION,
   version: '2.0.0',
   // Opened from a CLO fund's page, which the fund surface rules hand to this surface.
@@ -16,11 +16,15 @@ export const manifest: SurfaceManifest = {
       { title: "Check a CLO's tests", steps: ["Choose the CLO.", "Open its tests. Each shows its value, the limit, the cushion left and whether it is Passing, a Warning or In breach.", "Choose a test to see what it is made of; right-click any figure for its sources."] },
       { title: "Find a loan in the collateral", steps: ["Open the holdings and type in Loan, obligor or group."] },
       { title: "See what an offered loan would do", steps: ["Open the offered loans. Each shows the tests Before and After buying it, and its gain as a share of the cushion."] },
+      { title: "Move a CLO to another Moody's matrix point", steps: ["Open the Matrix tab. Point in force shows the elected point and the book's WARF, spread and diversity against it.", "In the Matrix grid, green cells pass with today's book and the starred cell has the most WARF room. Choose a cell.", "Under Move to a point, set From and Reason, then choose Move to this point. The CLO's WARF, WAS and diversity limits change from that date; the old ones end the day before."] },
+      { title: "See which rating a test uses for a loan", steps: ["Open the Collateral tab. The Used column shows the Moody's and S&P ratings the tests use, in bold where they differ from the facility rating.", "Right-click a rating used to see where it came from: the facility rating, else the corporate family or the other agency notched down, then a notch for a negative watch."] },
     ],
     terms: [
       { term: "Cushion", meaning: "How far a test is from failing." },
       { term: "WARF", meaning: "Weighted average rating factor: the collateral's average credit quality. Higher is riskier." },
       { term: "Diversity", meaning: "How many independent obligors the collateral behaves like." },
+      { term: "Matrix point", meaning: "The diversity score, spread and maximum WARF the manager has elected from the indenture's Moody's test matrix. The WARF, WAS and diversity tests are held to it." },
+      { term: "Rating used", meaning: "The rating a test reads for a loan, worked out from the agencies' ratings by the indenture's notching rules. The rating factor and CCC flag follow it." },
     ],
   },
 };

@@ -624,8 +624,12 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'value-lists',
     title: 'Value lists',
     paths: ['/lists', '/lists/:listCode'],
-    summary: 'The standard values a field may take, such as currencies or sectors, and the synonyms that map source spellings onto them.',
-    tasks: [{ title: 'Add a value or synonym', steps: ['Open the list.', 'Choose Add value for a new standard value, or add Synonyms to a value so a source\'s spelling (such as Sr. Sec.) maps onto it.'] }],
+    summary: 'The standard values a field may take, such as currencies or sectors, the synonyms that map source spellings onto them, and the dated properties each value carries, such as a rating\'s Moody\'s rating factor.',
+    tasks: [
+      { title: 'Add a value or synonym', steps: ['Open the list.', 'Choose Add value for a new standard value, or add Synonyms to a value so a source\'s spelling (such as Sr. Sec.) maps onto it.'] },
+      { title: 'Give a list\'s values a property', steps: ['Open the list and choose the Properties tab.', 'Fill in Code, Name, Type and Description, then choose Add property. A rating scale carries rating_factor, ordinal and ccc_bucket this way.'] },
+      { title: 'Change a value\'s property from a date', steps: ['On the Properties tab, choose the cell under the property.', 'Set Value, From and Reason, then choose Save value. Calculations that read it, such as each security\'s rating factor and CCC flag, are worked out again.', 'Choose History on the value to see every dated version and when it was on file.'] },
+    ],
   },
   {
     id: 'intersections',

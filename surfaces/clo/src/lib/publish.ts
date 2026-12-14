@@ -6,13 +6,13 @@ import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { byIndustry, byMaturityYear, byObligor, byRating, holdingsInGroup, termSections, testGroups } from './view';
 import { driftSeries, improvement, opportunityColumns } from './series';
-import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, OPPORTUNITIES_TAB } from './tab-info';
+import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, OPPORTUNITIES_TAB } from './tab-info';
 
-export const TABS = ['indenture', 'collateral', 'kpis', 'drift', 'liabilities', 'opportunities'] as const;
+export const TABS = ['indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
-  indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB,
+  indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB, matrix: MATRIX_TAB,
   drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB,
 };
 
@@ -59,9 +59,19 @@ export function buildTabs(input: {
       byMoodysRating: byRating(v!).map((b) => ({ rating: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
       byMaturityYear: byMaturityYear(v!).map((b) => ({ year: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
       largestObligors: byObligor(v!).slice(0, 15).map((b) => ({ obligor: b.label, par: Math.round(b.par), pctOfPerforming: r1(b.pct) })),
-      holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, spreadBps: h.spreadBps, maturity: h.maturity, ccc: h.ccc, defaulted: h.defaulted, covLite: h.covLite })),
+      holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, moodysUsed: h.ratingMoodysUsed, spUsed: h.ratingSpUsed, factor: h.factor, spreadBps: h.spreadBps, maturity: h.maturity, ccc: h.ccc, defaulted: h.defaulted, covLite: h.covLite })),
       holdingsListed: Math.min(60, v!.holdings.length), holdingsTotal: v!.holdings.length,
-    }, 'Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par. The holdings list is the largest 60 by par.'),
+    }, 'Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par. The holdings list is the largest 60 by par. moodys and sp are the facility ratings as recorded; moodysUsed and spUsed are the ratings the tests use, worked out from the facility rating, else the corporate family rating or the other agency’s rating notched down, then one notch for a negative watch. factor is the Moody’s rating factor of the rating used.'),
+
+    matrix: base('matrix', !ready ? null : {
+      ...openClo,
+      hasMatrix: Boolean(v!.matrix.grid), problem: v!.matrix.problem,
+      pointInForce: v!.matrix.point,
+      book: { warf: r1(v!.matrix.book.warf, 0), wasBps: r1(v!.matrix.book.was, 1), diversity: r1(v!.matrix.book.diversity, 1) },
+      passingPoints: v!.matrix.passing, points: v!.matrix.cells.length,
+      mostWarfRoom: v!.matrix.recommended,
+      grid: v!.matrix.cells.map((c) => ({ diversity: c.diversity, spreadBps: c.spreadBps, maxWarf: c.maxWarf, passes: c.passes, warfRoom: r1(c.warfCushion, 0), spreadRoomBps: r1(c.wasCushion, 1), diversityRoom: r1(c.diversityCushion, 1), inForce: c.current })),
+    }, 'Each point is a minimum diversity score (row), a minimum weighted average spread in bps (column) and the maximum WARF that goes with them (cell). A point passes when the book’s WARF is at or under the cell and its WAS and diversity are at or over the row and column. Room is how far inside each is; negative is a shortfall. The book’s measures are the compliance engine’s. Moving to a point (the Move to a point section) sets the CLO’s WARF, WAS and diversity limits from a date and needs a reason.'),
 
     kpis: base('kpis', !ready ? null : {
       ...openClo,

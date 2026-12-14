@@ -29,6 +29,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's Matrix tab: the Moody's matrix point in force and every point scored against the book.
+    name: 'clo matrix',
+    question: "Which Moody's matrix point is Granite Peak CLO 2023-1 on, does it pass there, and which point gives it the most WARF room?",
+    recordName: 'Granite Peak CLO 2023-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The BDC surface: a fund whose structure is Public BDC opens on it. Coverage is on its Dividends tab.
     name: 'bdc',
     question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',

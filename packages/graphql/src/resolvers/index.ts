@@ -134,6 +134,7 @@ export const resolvers = {
   Mutation: {
     ...entityResolvers.Mutation,
     ...fundRecResolvers.Mutation,
+    ...cloResolvers.Mutation,
     ...entityAliasResolvers.Mutation,
     ...dataQualityResolvers.Mutation,
     ...lineageResolvers.Mutation,
