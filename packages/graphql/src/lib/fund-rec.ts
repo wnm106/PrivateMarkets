@@ -143,6 +143,9 @@ export interface RecPosition {
   group: string;
   mark: number | null;
   agentMark: number | null;
+  /** A mark entered by hand, when the administrator's file (or the agent's) has none or had none when it was entered. */
+  markFill?: RecFill | null;
+  agentMarkFill?: RecFill | null;
   marketValue: number | null;
   /** Source that supplied the position book (market value and opening balances). */
   bookSource?: string | null;
@@ -341,6 +344,8 @@ export interface RecInput {
     carryPct: number | null;
     catchUpPct: number | null;
     netIrr: number | null;
+    /** Fee and waterfall terms that were entered by hand on the fund. */
+    termFills?: RecFill[];
     hasFacility: boolean;
     /** The fund's credit facility terms, for the interest and fees the drawn balance should cost. */
     facility?: { id: string; name: string; commitment: number | null; spreadBps: number | null; unusedFeeBps: number | null; benchmark: string | null } | null;
@@ -787,6 +792,41 @@ export interface RecReadiness {
   required: boolean;
   detail: string;
   sources: RecBind[];
+  /** Each value the input still lacks that a person may enter by hand, on the record it belongs to. */
+  gaps?: RecGap[];
+  /** Values entered by hand for this input, in use or since replaced by a file's own. */
+  fills?: RecFill[];
+}
+
+/** One missing value of a reconciliation input: the record, the attribute, and what it is called on screen. */
+export interface RecGap {
+  entityId: string;
+  entityName: string;
+  code: string;
+  label: string;
+  dataType: string;
+  /** What the value means and the unit to type it in. */
+  hint: string;
+}
+
+/**
+ * A value a person entered by hand (Manual Entry source) to fill a gap in what was loaded. It is dated at the period
+ * end (As Of) and known from when it was saved (Known), with who saved it and why. When the file's own source later
+ * supplies the value, the file's value is used and `replacedBy` is that value.
+ */
+export interface RecFill {
+  valueId: string | null;
+  entityId: string;
+  entityName: string;
+  code: string;
+  label: string;
+  value: number | string;
+  validFrom: string | null;
+  enteredBy: string | null;
+  enteredAt: string | null;
+  reason: string | null;
+  /** The file's own value, once it arrived: the close uses it instead. Null while the entry fills the gap. */
+  replacedBy: number | null;
 }
 
 export interface RecSources {
@@ -862,6 +902,8 @@ export interface RecReview {
   rowFlags: Record<string, RecRowFlag[]>;
   marks: Array<{
     id: string; name: string; admin: number; agent: number; difference: number; effect: number; flagged: boolean;
+    /** The mark was entered by hand (Manual Entry) because the file had none. */
+    adminByHand?: boolean; agentByHand?: boolean;
     adminSources: RecBind[]; agentSources: RecBind[]; effectSources: RecBind[];
   }>;
   accruals: Array<{
@@ -2005,15 +2047,39 @@ export function buildReview(input: RecInput): RecReview {
     const fv = item.roll?.endFv ?? item.marketValue ?? 0;
     const difference = item.mark! - item.agentMark!;
     const effect = item.mark ? fv * (item.agentMark! - item.mark!) / item.mark! : 0;
-    const adminSources = binds(attrBind(item.id, item.name, 'POSITION_MARK'));
-    const agentSources = binds(attrBind(item.id, item.name, 'POSITION_AGENT_MARK'));
+    // A mark entered by hand opens on the Manual Entry source: who entered it, when and why.
+    const adminByHand = Boolean(item.markFill && item.markFill.replacedBy == null);
+    const agentByHand = Boolean(item.agentMarkFill && item.agentMarkFill.replacedBy == null);
+    const handBind = (code: string) => {
+      const bind = attrBind(item.id, item.name, code);
+      return bind ? { ...bind, sourceCode: 'MANUAL' } : null;
+    };
+    const adminSources = binds(adminByHand ? handBind('POSITION_MARK') : attrBind(item.id, item.name, 'POSITION_MARK'));
+    const agentSources = binds(agentByHand ? handBind('POSITION_AGENT_MARK') : attrBind(item.id, item.name, 'POSITION_AGENT_MARK'));
     const valueSource = item.roll ? rollBind(item, 'ROLL_END_FV') : attrBind(item.id, item.name, 'MARKET_VALUE');
     return {
       id: item.id, name: item.name, admin: item.mark!, agent: item.agentMark!, difference, effect,
       flagged: Math.abs(difference) > MARK_TOLERANCE_PTS,
+      adminByHand, agentByHand,
       adminSources, agentSources, effectSources: binds(adminSources, agentSources, valueSource),
     };
   });
+  // A file's mark that arrived after one was entered by hand: the close now uses the file's, and a difference is looked at.
+  for (const item of input.positions) {
+    for (const fill of [item.markFill, item.agentMarkFill]) {
+      const entered = typeof fill?.value === 'number' ? fill.value : Number(fill?.value);
+      if (!fill || fill.replacedBy == null || !Number.isFinite(entered) || Math.abs(fill.replacedBy - entered) < 0.005) continue;
+      const whose = fill.code === 'POSITION_MARK' ? 'administrator' : 'valuation agent';
+      const fileBind = binds(attrBind(item.id, item.name, fill.code));
+      const handBind = binds({ ...attrBind(item.id, item.name, fill.code)!, sourceCode: 'MANUAL' });
+      addItem({
+        id: `fill:${item.id}:${fill.code}`, tab: 'val', title: `${item.name} ${fill.label.toLowerCase()} entered by hand`, admin: fill.replacedBy, ours: entered, effect: 0, unit: 'POINTS', drift: false,
+        why: `${fill.enteredBy ?? 'A person'} entered ${entered.toFixed(2)} by hand while the ${whose}'s mark was missing. The ${whose} has since sent ${fill.replacedBy.toFixed(2)}, which the close now uses.`,
+        next: `Confirm the ${whose}'s ${fill.replacedBy.toFixed(2)} and withdraw the hand entry on Rec inputs, or query the difference. (Valuation analyst)`,
+        adminSources: fileBind, oursSources: handBind, effectSources: binds(fileBind, handBind),
+      });
+    }
+  }
   for (const mark of marks.filter((row) => row.flagged)) {
     addItem({
       id: `pos:${mark.id}`, tab: 'val', title: `${mark.name} mark`, admin: mark.admin, ours: mark.agent, effect: mark.effect, unit: 'POINTS', drift: false,
@@ -2312,10 +2378,20 @@ export function buildReview(input: RecInput): RecReview {
 
   /* readiness: every input the rec needs is on file -------------------- */
   const positionsWithMarks = input.positions.filter((item) => present(item.mark) && present(item.agentMark)).length;
+  // What a person may enter by hand where a file left a gap, and what has been entered.
+  const markGaps: RecGap[] = input.positions.flatMap((item) => [
+    ...(present(item.mark) ? [] : [{ entityId: item.id, entityName: item.name, code: 'POSITION_MARK', label: 'Administrator mark', dataType: 'DECIMAL', hint: 'Price as a percent of par, e.g. 98.75' }]),
+    ...(present(item.agentMark) ? [] : [{ entityId: item.id, entityName: item.name, code: 'POSITION_AGENT_MARK', label: 'Agent mark', dataType: 'DECIMAL', hint: 'Price as a percent of par, e.g. 98.75' }]),
+  ]);
+  const markFills = input.positions.flatMap((item) => [item.markFill, item.agentMarkFill].filter((fill): fill is RecFill => Boolean(fill)));
+  const byHand = (fills: RecFill[]) => {
+    const inUse = fills.filter((fill) => fill.replacedBy == null).length;
+    return inUse ? `, ${inUse} entered by hand` : '';
+  };
   const readiness: RecReadiness[] = [
     { key: 'statement', label: 'Administrator NAV statement', ok: hasStatement, required: true, detail: hasStatement ? `${lines.length} statement lines` : 'No NAV statement for this period', sources: binds(statementOf('STATEMENT_PERIOD_END'), statementOf('STATEMENT_RECEIVED_DATE')) },
     { key: 'prior', label: 'Prior certification', ok: lines.some((line) => line.prior != null), required: true, detail: lines.some((line) => line.prior != null) ? `${lines.filter((line) => line.prior != null).length} values on file at the prior period end` : 'No earlier value for these statements', sources: binds(...lines.filter((line) => line.prior != null).map((line) => priorBind(line, input.priorAsOf, input.priorKnowledge))) },
-    { key: 'marks', label: 'Administrator and agent marks', ok: input.positions.length > 0 && positionsWithMarks === input.positions.length, required: true, detail: input.positions.length ? `${positionsWithMarks} of ${input.positions.length} positions` : 'No positions in our own book for the period', sources: binds(...input.positions.flatMap((item) => [attrBind(item.id, item.name, 'POSITION_MARK'), attrBind(item.id, item.name, 'POSITION_AGENT_MARK')])) },
+    { key: 'marks', label: 'Administrator and agent marks', ok: input.positions.length > 0 && positionsWithMarks === input.positions.length, required: true, detail: input.positions.length ? `${positionsWithMarks} of ${input.positions.length} positions${byHand(markFills)}` : 'No positions in our own book for the period', sources: binds(...input.positions.flatMap((item) => [attrBind(item.id, item.name, 'POSITION_MARK'), attrBind(item.id, item.name, 'POSITION_AGENT_MARK')])), gaps: markGaps, fills: markFills },
     { key: 'roll', label: 'Position roll-forward', ok: roll.present, required: true, detail: roll.present ? `${input.positions.filter((item) => item.roll).length} positions` : 'No roll-forward loaded', sources: binds(...input.positions.filter((item) => item.roll).map((item) => rollBind(item, 'ROLL_END_FV'))) },
     { key: 'schedule', label: 'Administrator schedule of investments', ok: holdings.present, required: false, detail: holdings.present ? `${holdings.rows.filter((row) => row.admin != null).length} positions at the period end` : 'Not on file: positions are compared with the administrator in total only', sources: binds(holdings.totalSources.admin) },
     { key: 'bank', label: 'Bank cash statement', ok: present(input.evidence.bank), required: true, detail: present(input.evidence.bank) ? 'On file' : 'Not on file', sources: binds(bankSource) },
@@ -2329,7 +2405,15 @@ export function buildReview(input: RecInput): RecReview {
       const detail = !ok
         ? 'Fee or waterfall terms missing on the fund'
         : income ? `Fee rate on ${basisLabel}, incentive fee rate, hurdle and catch-up` : `Fee rate, ${basisLabel}, preferred return, carry`;
-      return { key: 'terms', label: income ? 'Fee and incentive fee terms' : 'Fee and waterfall terms', ok, required: true, detail, sources: binds(rateSource, baseSource, prefSource, carryRateSource, catchUpSource) };
+      const pct = 'A percent, e.g. 1.5 for 1.5%';
+      const gaps: RecGap[] = [
+        ...(present(fund.feeRatePct) ? [] : [{ code: 'FUND_MGMT_FEE_RATE_PCT', label: 'Management fee rate', dataType: 'DECIMAL', hint: pct }]),
+        ...(!needsBase || present(fund.commitments) ? [] : [{ code: 'FUND_TOTAL_COMMITMENTS', label: 'Total commitments', dataType: 'CURRENCY', hint: 'Dollars, e.g. 250000000' }]),
+        ...(present(fund.prefPct) ? [] : [{ code: 'FUND_PREF_RETURN_PCT', label: 'Preferred return', dataType: 'DECIMAL', hint: pct }]),
+        ...(present(fund.carryPct) ? [] : [{ code: 'FUND_CARRY_PCT', label: 'Carried interest', dataType: 'DECIMAL', hint: pct }]),
+      ].map((gap) => ({ ...gap, entityId: fund.id, entityName: fund.name }));
+      const fills = fund.termFills ?? [];
+      return { key: 'terms', label: income ? 'Fee and incentive fee terms' : 'Fee and waterfall terms', ok, required: true, detail: `${detail}${byHand(fills)}`, sources: binds(rateSource, baseSource, prefSource, carryRateSource, catchUpSource), gaps, fills };
     })(),
     {
       key: 'pack', label: 'NAV pack',

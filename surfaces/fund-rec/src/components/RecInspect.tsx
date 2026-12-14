@@ -44,7 +44,7 @@ function sourceDay(iso: string): string {
 }
 
 function sourceCaption(source: RecBind): string {
-  const who = source.sourceCode === 'FUND_ADMIN' ? 'Fund administrator' : source.sourceCode === 'INTERNAL' ? 'Internal' : source.sourceCode || '';
+  const who = source.sourceCode === 'FUND_ADMIN' ? 'Fund administrator' : source.sourceCode === 'INTERNAL' ? 'Internal' : source.sourceCode === 'MANUAL' ? 'Entered by hand' : source.sourceCode || '';
   const when = source.asOfDate ? sourceDay(source.asOfDate) : '';
   return [source.entityName, who, when].filter(Boolean).join(' · ');
 }
