@@ -78,7 +78,7 @@ export const ACCOUNTING_PART_INFO = {
   },
   trialBalance: {
     label: 'Trial balance',
-    purpose: "Every account in the chart, in its own order with its headings: the balance brought forward the day before the period, the period's debits and credits, and the closing balance, with headings adding up the accounts under them and the totals that prove the ledger balances. Choose an account for its ledger: each line posted and the running balance.",
+    purpose: "Every account in the chart, in its own order with its headings: the balance brought forward the day before the period, the period's debits and credits, and the closing balance, with headings adding up the accounts under them and the totals that prove the ledger balances. Choose an account to open its ledger under its row: each line posted and the running balance.",
     howToRead:
       'Balances are debit positive, credit negative, so assets show positive and income and liabilities negative (in brackets). Opening plus debits less credits is closing. Debits and credits are equal, and every closing balance adds to zero, when the ledger balances. Computed days not yet locked are included. Not in the chart lists accounts posted to that the chart does not hold.',
   },

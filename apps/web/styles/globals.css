@@ -16648,6 +16648,17 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-tablewrap .acct-table.acct-tb tr.acct-tb-heading td:first-child { background: color-mix(in srgb, var(--accent) 7%, var(--surface)); }
 .acct-table tr.is-chosen td, .acct-tablewrap .acct-table tr.is-chosen td:first-child { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .acct-table tr.acct-closed td { color: var(--ink-2); }
+/* A trial balance account's ledger opens in a row under the account's own row (LedgerViews AccountLedger). */
+.acct-table.acct-tb tr.acct-tb-child > td { padding: 0 0 12px 24px; text-align: left; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border-bottom: 2px solid var(--line-strong); }
+.acct-tablewrap .acct-table.acct-tb tr.acct-tb-child > td:first-child { position: static; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.acct-table .acct-tb-ledger { margin-right: 8px; padding: 0; text-align: left; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 8px; overflow: hidden; }
+.acct-tb-ledger-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); }
+.acct-tb-ledger-head h4 { margin: 0; font-size: 13px; font-weight: 700; color: var(--ink); }
+.acct-tb-ledger .acct-table thead th { position: static; }
+.acct-tablewrap .acct-tb-ledger .acct-table tbody td:first-child, .acct-tablewrap .acct-tb-ledger .acct-table thead th:first-child, .acct-tablewrap .acct-tb-ledger .acct-table tfoot th:first-child { position: static; }
+.acct-tb-ledger .acct-table tr:last-child td { border-bottom: 1px solid var(--line); }
+.acct-tb-ledger > .resp-note { margin: 6px 12px; }
+.acct-tb-ledger .acct-table td.resp-note { text-align: left; }
 /* Accounting Overview: the landing tab of a book, a position and a facility. */
 .acct-status { margin: 0; }
 .acct-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
