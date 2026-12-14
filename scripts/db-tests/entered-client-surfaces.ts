@@ -1,6 +1,6 @@
 /**
  * Database test: the client a session entered decides its surfaces. See
- * supabase/migrations/20270320100000_entered_client_sets_surfaces.sql.
+ * supabase/migrations/20270330100000_entered_client_sets_surfaces.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/entered-client-surfaces.ts
  *

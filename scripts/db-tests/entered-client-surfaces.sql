@@ -1,5 +1,5 @@
 -- The client a session entered decides its surfaces, its catalog and its names
--- (supabase/migrations/20270320100000_entered_client_sets_surfaces.sql).
+-- (supabase/migrations/20270330100000_entered_client_sets_surfaces.sql).
 -- Run by scripts/db-tests/entered-client-surfaces.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
 --
