@@ -96,16 +96,28 @@ $matrix$;
 DO $ratings$
 DECLARE
     v_queued INT := 0;
-    v_left INT;
+    v_left INT := 0;
+    v_entity UUID;
     v_out JSONB;
+    v_calcs UUID[];
 BEGIN
     v_queued := golden_master.enqueue_list_dependents('MOODYS_RATING_SCALE', DATE '1900-01-01', 'seed clo_matrix.sql')
               + golden_master.enqueue_list_dependents('SP_RATING_SCALE', DATE '1900-01-01', 'seed clo_matrix.sql');
+    -- Only the records these calculations were queued on are run, so other work waiting
+    -- in the queue is left to its own worker.
+    SELECT array_agg(d.attribute_id) INTO v_calcs
+    FROM metadata_register.calc_definitions d WHERE d.calc_kind IN ('RATING', 'LIST_PROPERTY');
+    FOR v_entity IN
+        SELECT DISTINCT i.entity_id FROM golden_master.calc_invalidations i
+        WHERE i.status = 'PENDING' AND i.calc_attribute_id = ANY(v_calcs)
     LOOP
-        v_out := golden_master.process_calc_invalidations_each(2000, NULL);
-        v_left := (v_out ->> 'pending')::INT;
-        EXIT WHEN v_left = 0 OR (v_out ->> 'processed')::INT + (v_out ->> 'failed')::INT = 0;
+        LOOP
+            v_out := golden_master.process_calc_invalidations_each(50, v_entity);
+            EXIT WHEN (v_out ->> 'pending')::INT = 0 OR (v_out ->> 'processed')::INT + (v_out ->> 'failed')::INT = 0;
+        END LOOP;
     END LOOP;
+    SELECT count(*) INTO v_left FROM golden_master.calc_invalidations i
+    WHERE i.status = 'PENDING' AND i.calc_attribute_id = ANY(v_calcs);
     RAISE NOTICE 'CLO ratings: % calculations queued, % left pending', v_queued, v_left;
 END
 $ratings$;
