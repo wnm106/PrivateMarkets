@@ -114,12 +114,15 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readAccountingJournalTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
-  // The New records page (/onboarding): New security, New deal, New fund and New investor, each tab from its one builder.
+  // The New records page (/onboarding): New security, New deal, New fund, New investor and Unfinished, each tab from its one builder.
   // Standalone: it covers a record that could be picked in a flow (an issuer, a fund, an investor); the catalog is its client's.
   ONBOARDING: {
     name: 'New records',
     tabs: ONBOARDING_TAB_INFO,
-    read: async (supabase, entityId) => onboardingTabs(await readOnboardingViews(supabase, entityId)) as unknown as Record<string, SurfaceTab>,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+      const { views, unfinished } = await readOnboardingViews(supabase, entityId, { asOf: asOfDate, known: knowledgeDate });
+      return onboardingTabs(views, unfinished) as unknown as Record<string, SurfaceTab>;
+    },
     covers: (supabase, entityId) => coversOnboarding(supabase, entityId),
   },
   // The Compliance page (/compliance): Results and Rules. Standalone: it shows a record with a target of its own on a rule.

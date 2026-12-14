@@ -5143,8 +5143,14 @@ type Query {
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
   onboardingCatalog(flow: String!): JSON!
-  """Checks an onboarding, writing nothing: the records it makes, those it links to on file, the links, the fund's books, and what is missing (blocking)."""
-  onboardingPreview(flow: String!, input: JSON!): JSON!
+  """Checks an onboarding, writing nothing: the records it makes or fills in, those it links to on file, the links, the fund's books, what stops it (blocking) and what can be left to finish later (gaps). Records it made earlier (input record id) are read at asOfDate and knowledgeDate."""
+  onboardingPreview(flow: String!, input: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The client's unfinished onboardings: drafts, and runs whose records were created with gaps, each with what is left worked out again from its records at asOfDate and knowledgeDate. See docs/ONBOARDING.md, "Save and finish later"."""
+  onboardingRuns(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One onboarding run, ready to reopen: its flow, status, input (each record it made with its values on file at asOfDate and knowledgeDate), records and what is left, with the flow's catalog. Null when not on file."""
+  onboardingRun(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The open onboarding runs that made a record, for Finish onboarding on its page."""
+  onboardingRunsForRecord(entityId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """What a book's positions (or a facility's holders) carry on the As Of day, each basis's face, cost, amortization, unrealized and accrued interest from its roll-forward: what a cross transfer or restructuring picks from."""
   accountingWorkflowHoldings(bookId: ID, securityId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
@@ -5881,8 +5887,12 @@ type Mutation {
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
-  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR): checks it again, then writes its new records, their values (MANUAL source), their links and the fund's books. If any step fails, what it made is removed. data: the plan and the records created."""
-  createOnboarding(flow: String!, input: JSON!): AccountingResult!
+  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR), or saves one reopened (runId): checks it again, then writes its new records, their values (MANUAL source), the changed values of records it made earlier, their links and the fund's books. With gaps (required fields, related records or links not given) it writes only with allowGaps, and the run stays open to finish later. If any step fails, the records it made are removed. data: the plan, the records created and the run."""
+  createOnboarding(flow: String!, input: JSON!, runId: ID, allowGaps: Boolean, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!
+  """Keeps a New records flow as a draft, nothing created (new, or runId to save the draft again). Anyone in the client can open it from Unfinished. data: the run."""
+  saveOnboardingDraft(flow: String!, input: JSON!, runId: ID): AccountingResult!
+  """Lets a draft onboarding go. A run that made records cannot be discarded. data: the run."""
+  discardOnboardingDraft(runId: ID!): AccountingResult!
   """Keeps a workflow as a draft with what was filled in (new, or batchId to save one of the caller's drafts again). Only its maker sees a draft. data: the batch."""
   saveAccountingWorkflowDraft(kind: String!, input: JSON!, batchId: ID): AccountingResult!
   """Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch."""

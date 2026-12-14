@@ -1534,11 +1534,30 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Date the new records\' values',
         steps: ['Set Values hold from beside the record\'s heading. Every value typed in holds from that day, and the links start then too. It defaults to today.'],
       },
+      {
+        title: 'Save a draft and come back to it',
+        steps: [
+          'Fill in what you have, then choose Save draft under the form. Nothing is created.',
+          'Open the Unfinished tab later. Under Drafts choose the onboarding to open it on its tab with everything you filled in.',
+          'Carry on, then Check and Create. Discard draft lets it go.',
+        ],
+      },
+      {
+        title: 'Create now and finish the missing fields later',
+        steps: [
+          'Fill in what you have and choose Check. Missing required fields, related records and links are listed under Checks as To finish later, and To finish later counts them.',
+          'Choose Create with N to finish. The records are made with what you gave, and the onboarding is kept under Unfinished, Created, to finish.',
+          'To finish, open it from Unfinished, or choose Finish onboarding on any of its records\' pages. The same flow opens on the records it made, each showing its values on file at your As Of and Known dates.',
+          'Fill in what is missing (marked *), pick or set up any related record still missing, then Check and choose Save and finish. Save, N left to finish keeps it open if something is still missing.',
+        ],
+      },
     ],
     terms: [
       { term: 'Required (*)', meaning: 'A field the record\'s template marks required, or one the flow cannot do without, such as a commitment\'s amount. A required yes/no left blank is saved as No.' },
       { term: 'More fields', meaning: 'The rest of the template\'s fields, grouped by its sections. Worked-out and read-only fields are left out.' },
       { term: 'On file / New', meaning: 'A related record is one already on file, linked to and not changed, or a new one made with the rest.' },
+      { term: 'To finish later', meaning: 'A required field left empty, or a required related record or link not given. It does not stop Create: the records are made and the onboarding waits under Unfinished until it is given. Counted again from the records each time, so a field filled in on the record\'s page counts.' },
+      { term: 'Made earlier', meaning: 'A record this onboarding created before, shown when it is reopened. Its fields are filled in here; only values that differ from those on file are written.' },
       { term: 'Client steps', meaning: 'Steps one client adds to a flow, or fields it shows up front, stored for that client. Harbor Lite\'s New fund has a Targets step: each row is an allocation target for the new fund at one level of a hierarchy (Level is the codes from the top down joined by a slash, TOTAL for the total program), the same targets Client Management edits.' },
     ],
     tips: [

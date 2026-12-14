@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { requiredParentRules } from '../required-parents';
 import { FLOWS, flowNodes, flowWithSteps, type ClientStep } from './flows';
 import { nodeLayout, planOnboarding, planSummary, type CatalogDomain, type CatalogField, type OnboardingCatalog, type OnFile, type PlanContext } from './plan';
-import { onboardingTabs } from './tabs';
+import { draftTitle, inputWithIds, inputWithValuesOnFile, madeIds, runRecords, statusAfterWrite, unfinishedStory, type OnboardingRun } from './runs';
+import { onboardingTab, onboardingTabs } from './tabs';
 
 const field = (code: string, dataType = 'STRING', required = false, section: string | null = null, order = 0): CatalogField => ({ code, name: code.toLowerCase().replace(/_/g, ' '), dataType, required, section, order, description: null });
 
@@ -77,12 +78,15 @@ describe('planOnboarding: security', () => {
 
   it("asks for a new issuer's required fields, and for the security's", () => {
     const plan = planOnboarding('SECURITY', { root: { name: 'Kestrel TL', children: { issuer: [{ name: 'Kestrel Foods', attributes: { LEI: '5493001KJTIIGC8Y1R12' } }] } } }, context('SECURITY'));
-    expect(plan.blocking).toEqual(['Security: give currency.', 'Issuer: give country.']);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.gaps.map((row) => row.text)).toEqual(['Security: give currency.', 'Issuer: give country.']);
+    expect(planSummary(plan)).toMatchObject({ ready: true, complete: false, toFinish: 2 });
   });
 
-  it('refuses a security with no issuer, which its type must have', () => {
+  it('leaves a security with no issuer, which its type must have, to finish later', () => {
     const plan = planOnboarding('SECURITY', { root: { name: 'Orphan note', attributes: { CURRENCY: 'USD' } } }, context('SECURITY'));
-    expect(plan.blocking).toEqual(['Security: pick the issuer on file, or set up a new one.']);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.gaps).toEqual([{ ref: 'security', record: 'Security Orphan note', text: 'Security: pick the issuer on file, or set up a new one.', count: 1 }]);
   });
 
   it('takes the next free code, refuses a given one in use, and checks types', () => {
@@ -146,7 +150,8 @@ describe('planOnboarding: deal', () => {
 
   it('needs the stage, the company and each tranche security', () => {
     const plan = planOnboarding('DEAL', { root: { name: 'Thin deal', children: { tranche: [{ attributes: { TRANCHE_SIZE: '1', TRANCHE_RANK: '1' } }] } } }, context('DEAL'));
-    expect(plan.blocking).toEqual([
+    expect(plan.blocking).toEqual([]);
+    expect(plan.gaps.map((row) => row.text)).toEqual([
       'Deal: give deal stage.',
       'Deal: pick the company on file, or set up a new one.',
       'Tranche 1: pick the tranche security on file, or set up a new one.',
@@ -180,10 +185,11 @@ describe('planOnboarding: fund and investor', () => {
 
   it("needs a commitment's amount and date and its fund", () => {
     const plan = planOnboarding('INVESTOR', { root: { name: 'Granite State Retirement', children: { commitment: [{ attributes: { COMMITMENT_STATUS: 'ACTIVE' } }] } } }, context('INVESTOR'));
-    expect(plan.blocking).toEqual([
+    expect(plan.gaps.map((row) => row.text)).toEqual([
       'Commitment 1: give commitment amount, commitment date.',
       'Commitment 1: pick the fund on file, or set up a new one.',
     ]);
+    expect(planSummary(plan).toFinish).toBe(3);
   });
 
   it('commits a new investor to a fund on file', () => {
@@ -243,7 +249,7 @@ describe('client steps', () => {
     ] } } }, withTargets);
     expect(plan.records.filter((row) => row.domain === 'OCIO_TARGET').map((row) => row.name)).toEqual(['Cascade Program target 1', 'Cascade Program target 2']);
     expect(plan.links.filter((link) => link.code === 'OCIO_TARGET_FUND')).toHaveLength(2);
-    expect(plan.blocking).toEqual([expect.stringMatching(/Target 2.*ocio target level/i)]);
+    expect(plan.gaps.map((row) => row.text)).toEqual([expect.stringMatching(/Target 2.*ocio target level/i)]);
   });
 });
 
@@ -251,11 +257,87 @@ describe('onboardingTabs', () => {
   it('publishes every flow, unloaded ones as null, with the check story of the one checked', () => {
     const plan = planOnboarding('SECURITY', { root: { name: 'Osprey first lien TL', attributes: { CURRENCY: 'USD' }, children: { issuer: [{ existingId: ISSUER }] } } }, context('SECURITY'));
     const tabs = onboardingTabs({ SECURITY: { catalog: catalog('SECURITY'), plan } });
-    expect(Object.keys(tabs)).toEqual(['security', 'deal', 'fund', 'investor']);
+    expect(Object.keys(tabs)).toEqual(['security', 'deal', 'fund', 'investor', 'unfinished']);
     expect(tabs.deal.data).toBeNull();
-    const data = tabs.security.data!;
+    expect(tabs.unfinished.data).toBeNull();
+    const data = (tabs.security as ReturnType<typeof onboardingTab>).data!;
     expect(data.records[0]).toMatchObject({ record: 'Security', mustFill: ['currency'], moreFields: 1, moreSections: ['Pricing'] });
     expect(data.records[1]).toMatchObject({ record: 'Issuer', how: 'One on file, or a new one', linksItMustHave: [] });
     expect(data.check).toMatchObject({ ready: true, links: ['Osprey first lien TL → Osprey Cold Chain Holdings (security issuer)'] });
+  });
+});
+
+describe('finishing an onboarding later', () => {
+  const MADE_SECURITY = '00000000-0000-0000-0000-0000000000e1';
+  const MADE_ISSUER = '00000000-0000-0000-0000-0000000000e2';
+  const made: OnFile[] = [
+    { id: MADE_SECURITY, name: 'Kestrel TL', code: 'SECURITY-KESTREL-TL', domain: 'SECURITY', template: 'SECURITY_STANDARD' },
+    { id: MADE_ISSUER, name: 'Kestrel Foods', code: 'ISSUER-KESTREL-FOODS', domain: 'ISSUER', template: 'ISSUER_STANDARD' },
+  ];
+  const finishing = (current: Record<string, Record<string, string>>, linked: Record<string, string[]> = {}): PlanContext => ({
+    ...context('SECURITY'),
+    existing: new Map([...onFile, ...made].map((row) => [row.id, row])),
+    current: new Map(Object.entries(current)),
+    linkedOnFile: new Map(Object.entries(linked)),
+  });
+
+  it('creates with gaps, then keeps the ids so the flow reopens on the records it made', () => {
+    const input = { root: { name: 'Kestrel TL', children: { issuer: [{ name: 'Kestrel Foods', attributes: { LEI: 'X' } }], nothing: [{}] } } };
+    const plan = planOnboarding('SECURITY', input, context('SECURITY'));
+    expect(plan.blocking).toEqual([]);
+    expect(statusAfterWrite(plan)).toBe('OPEN');
+    const ids = new Map([['security', MADE_SECURITY], ['security/issuer', MADE_ISSUER]]);
+    const kept = inputWithIds('SECURITY', null, input, ids);
+    expect(kept.root).toEqual({ id: MADE_SECURITY, attributes: undefined, children: { issuer: [{ id: MADE_ISSUER, attributes: { LEI: 'X' }, children: {} }] } });
+    expect(madeIds(kept.root)).toEqual([MADE_SECURITY, MADE_ISSUER]);
+    expect(runRecords(plan, [{ ref: 'security', id: MADE_SECURITY, code: 'SECURITY-KESTREL-TL', name: 'Kestrel TL' }]))
+      .toEqual([{ ref: 'security', id: MADE_SECURITY, domain: 'SECURITY', code: 'SECURITY-KESTREL-TL', name: 'Kestrel TL', label: 'Security' }]);
+  });
+
+  it('reopens on the records made: values on file count, only what changes is written, gaps close', () => {
+    const current = { [MADE_SECURITY]: { SPREAD_BPS: '450' }, [MADE_ISSUER]: { LEI: 'X' } };
+    const linked = { [MADE_SECURITY]: ['ISSUER'] };
+    const reopened = inputWithValuesOnFile({ root: { id: MADE_SECURITY, attributes: { SPREAD_BPS: '999' }, children: { issuer: [{ id: MADE_ISSUER }] } } }, new Map(Object.entries(current)));
+    expect(reopened.root.attributes).toEqual({ SPREAD_BPS: '450' });
+
+    const before = planOnboarding('SECURITY', reopened, finishing(current, linked));
+    expect(before.title).toBe('Finish security: Kestrel TL');
+    expect(before.records.map((row) => [row.label, row.edited, row.fields.length, row.missing])).toEqual([['Security', true, 0, ['currency']], ['Issuer', true, 0, ['country']]]);
+    expect(before.gaps.map((row) => row.text)).toEqual(['Security: give currency.', 'Issuer: give country.']);
+    expect(planSummary(before)).toMatchObject({ finishing: 2, newRecords: 0, linkedOnFile: 0, toFinish: 2, complete: false });
+
+    const filled = { root: { ...reopened.root, attributes: { SPREAD_BPS: '450.00', CURRENCY: 'USD' }, children: { issuer: [{ id: MADE_ISSUER, attributes: { LEI: 'X', COUNTRY: 'US' } }] } } };
+    const after = planOnboarding('SECURITY', filled, finishing(current, linked));
+    expect(after.blocking).toEqual([]);
+    expect(after.gaps).toEqual([]);
+    expect(after.records.map((row) => row.fields)).toEqual([[{ code: 'CURRENCY', name: 'currency', value: 'USD' }], [{ code: 'COUNTRY', name: 'country', value: 'US' }]]);
+    // The link between two records it made is planned; the store does not write it twice.
+    expect(after.links).toEqual([expect.objectContaining({ code: 'SECURITY_ISSUER', parentRef: 'security', childRef: 'security/issuer' })]);
+    expect(statusAfterWrite(after)).toBe('DONE');
+  });
+
+  it('links an issuer picked on reopening to the security made earlier', () => {
+    const plan = planOnboarding('SECURITY', { root: { id: MADE_SECURITY, attributes: { CURRENCY: 'USD' }, children: { issuer: [{ existingId: ISSUER }] } } }, finishing({ [MADE_SECURITY]: { CURRENCY: 'USD' } }));
+    expect(plan.blocking).toEqual([]);
+    expect(plan.gaps).toEqual([]);
+    expect(plan.records[0].fields).toEqual([]);
+    expect(plan.links).toEqual([expect.objectContaining({ code: 'SECURITY_ISSUER', childRef: 'security/issuer' })]);
+  });
+
+  it('refuses a record made earlier that is no longer on file', () => {
+    const plan = planOnboarding('SECURITY', { root: { id: '00000000-0000-0000-0000-0000000000ff' } }, finishing({}));
+    expect(plan.blocking).toEqual(['Security: the record made earlier is not on file any more, or you cannot see it.']);
+  });
+
+  it('lists drafts and open runs for the Unfinished tab', () => {
+    const run = (status: OnboardingRun['status'], gaps: OnboardingRun['gaps']): OnboardingRun => ({
+      id: status, flow: 'SECURITY', status, title: `New security: ${status}`, input: { root: {} }, records: [], gaps, toFinish: gaps.reduce((sum, row) => sum + row.count, 0),
+      rootEntityId: null, createdBy: null, createdByName: 'Bill', createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-10T10:00:00Z', completedAt: null,
+    });
+    const story = unfinishedStory([run('OPEN', [{ ref: 'security', record: 'Security', text: 'Security: give currency, maturity date.', count: 2 }]), run('DRAFT', [])], '2026-12-14');
+    expect(story).toMatchObject({ openCount: 1, draftCount: 1, fieldsToFinish: 2 });
+    expect(story.open[0]).toMatchObject({ status: 'Created, to finish', startedBy: 'Bill', ageDays: 13, toFinish: 2, left: ['Security: give currency, maturity date.'] });
+    expect(story.drafts[0]).toMatchObject({ status: 'Draft', toFinish: null });
+    expect(draftTitle('DEAL', { root: { name: ' Osprey refi ' } })).toBe('New deal: Osprey refi');
   });
 });

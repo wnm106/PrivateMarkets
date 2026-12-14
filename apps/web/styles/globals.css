@@ -17159,3 +17159,10 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .onb-facts { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; margin: 0; font-size: 13px; }
 .onb-facts dt { color: var(--ink-2); }
 .onb-facts dd { margin: 0; font-weight: 700; text-align: right; }
+/* New records: saving and finishing later (docs/ONBOARDING.md, "Save and finish later") */
+.onb-count { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 6px; border-radius: 9px; background: #fdf1d8; color: #6d4200; font-size: 12px; font-weight: 700; text-align: center; }
+.onb-link { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); font-weight: 600; text-align: left; cursor: pointer; }
+.onb-link:hover { text-decoration: underline; }
+.onb-made { max-width: 520px; grid-template-columns: auto minmax(0, 1fr); }
+.onb-made dd { text-align: left; }
+.onb-field.is-missing .text-input, .onb-field.is-missing select, .onb-field.is-missing input { border-color: #d9a441; background: #fffaf0; }

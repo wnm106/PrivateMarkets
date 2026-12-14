@@ -15,6 +15,7 @@ import { useTemporalStore } from '@/lib/store';
 import { entityViewFocus, usePublishViewContext } from '@/lib/view-context';
 import { RECORD_EXPERIENCES_QUERY, defaultExperience, type RecordExperience } from '@/lib/experience';
 import { RunWorkflowButton } from '@/components/workflows/RunWorkflowButton';
+import { FinishOnboardingButton } from '@/components/onboarding/FinishOnboardingButton';
 import { useRecordSurfaceHref } from '@/components/layout/RecordWindow';
 import type { EntityData, ConflictData, SourceContributionData, ActivityData } from '@/components/detail/types';
 import type { AttributeSectionOrder } from '@/lib/attribute-layout';
@@ -532,6 +533,7 @@ export default function DynamicEntityDetailPage() {
       {(
         <div className="xp-jump">
           <RunWorkflowButton record={{ id: entity.id, entityCode: entity.entityCode, entityName: entity.entityName, domainCode: entity.domainCode }} />
+          <FinishOnboardingButton entityId={entity.id} />
           {domain === 'funds' && recordSurface !== `/funds/${entity.id}/overview` && (
             <Link href={`/funds/${id}/overview`} className="btn btn-primary">Fund surface</Link>
           )}
