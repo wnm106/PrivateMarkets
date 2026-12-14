@@ -9,6 +9,7 @@
  * no database. See docs/INVESTMENT_ACCOUNTING.md, section 4, "Global and positional".
  */
 
+import { dayBefore } from './days';
 import { cents, money } from './money';
 
 export const FACILITY_ROLE_LABELS: Record<string, string> = {
@@ -68,6 +69,11 @@ export function facilityGlobal(input: FacilityGlobalInput) {
   const fromContract = !onFile?.outstanding && input.contract?.amount != null;
   const source: 'ON_FILE' | 'CONTRACT' | 'NONE' = onFile?.outstanding ? 'ON_FILE' : fromContract ? 'CONTRACT' : 'NONE';
   const outstanding = onFile?.outstanding ? onFile.outstanding.value : fromContract ? input.contract!.amount : null;
+  // The global outstanding the day before the period starts, for the roll from opening to closing.
+  const openingDay = dayBefore(input.from);
+  const openingOutstanding = source === 'CONTRACT' ? outstanding
+    : source === 'ON_FILE' ? [...(onFile?.history || [])].sort((a, b) => b.date.localeCompare(a.date)).find((item) => item.date <= openingDay)?.outstanding ?? null
+    : null;
   const commitment = onFile?.commitment ? onFile.commitment.value : null;
   const undrawn = commitment != null && outstanding != null ? money(commitment - outstanding) : null;
   const outside = outstanding != null ? money(outstanding - ourPar) : null;
@@ -173,6 +179,7 @@ export function facilityGlobal(input: FacilityGlobalInput) {
     role,
     weAreAgent,
     measures,
+    opening: { day: openingDay, outstanding: openingOutstanding },
     valuesFrom: {
       outstanding: onFile?.outstanding?.from ?? null,
       commitment: onFile?.commitment?.from ?? null,
@@ -191,7 +198,8 @@ export type FacilityGlobal = ReturnType<typeof facilityGlobal>;
 
 /** The days the global values are read on: the period's ends, each month end inside it and each day our par moves. */
 export function globalReadDays(from: string, to: string, moveDays: readonly string[], cap = SERIES_CAP): string[] {
-  const days = new Set<string>([from, to]);
+  // The day before the period too: the global outstanding the par roll opens on.
+  const days = new Set<string>([dayBefore(from), from, to]);
   let cursor = new Date(`${from.slice(0, 7)}-01T00:00:00Z`);
   for (let step = 0; step < 240; step += 1) {
     const end = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
@@ -201,5 +209,98 @@ export function globalReadDays(from: string, to: string, moveDays: readonly stri
   }
   for (const day of moveDays) if (day > from && day <= to) days.add(day);
   const sorted = [...days].sort();
-  return sorted.length > cap ? [sorted[0], ...sorted.slice(-(cap - 1))] : sorted;
+  return sorted.length > cap ? [sorted[0], sorted[1], ...sorted.slice(-(cap - 2))] : sorted;
 }
+
+/** One holder's par from opening to closing, by movement, as its roll has it. */
+export interface HolderParRoll {
+  book: string;
+  bookId: string;
+  position: string;
+  positionId: string;
+  opening: number;
+  broughtIn: number;
+  purchases: number;
+  pik: number;
+  paydowns: number;
+  other: number;
+  closing: number;
+}
+
+export type ParColumnKey = 'global' | 'ours' | 'outside' | `holder:${string}`;
+
+/**
+ * Par from the whole facility down to what we hold, over the period: the global outstanding, ours, each
+ * of our books when more than one holds it, and the share held outside, each a column that rolls on its
+ * own from opening to closing. Our movements are our books' own; the global outstanding moves only by
+ * what is on file for it (the agent's figure), so its change is one line, and the share held outside
+ * moves by that change less ours. Ours plus outside is the global outstanding at both ends.
+ */
+export function parFromGlobalToHeld(global: FacilityGlobal, holders: readonly HolderParRoll[]) {
+  const many = holders.length > 1;
+  // With no global on file at all, only our side can roll: the global and outside columns are left out, not drawn empty.
+  const known = global.source !== 'NONE';
+  const columns: Array<{ key: ParColumnKey; label: string; bookId?: string; positionId?: string; position?: string }> = [
+    ...(known ? [{ key: 'global' as ParColumnKey, label: global.source === 'CONTRACT' ? 'Global (contract)' : 'Global outstanding' }] : []),
+    { key: 'ours', label: many ? 'Ours' : holders.length === 1 ? `Ours · ${holders[0].book}` : 'Ours' },
+    ...(many ? holders.map((holder) => ({ key: `holder:${holder.bookId}:${holder.positionId}` as ParColumnKey, label: holder.book, bookId: holder.bookId, positionId: holder.positionId, position: holder.position })) : []),
+    ...(known ? [{ key: 'outside' as ParColumnKey, label: global.weAreAgent ? 'Other lenders (we are agent)' : 'Held outside' }] : []),
+  ];
+  const add = (pick: (holder: HolderParRoll) => number) => money(holders.reduce((acc, holder) => acc + pick(holder), 0));
+  const oursOpen = add((holder) => holder.opening);
+  const oursClose = add((holder) => holder.closing);
+  const globalOpen = global.opening.outstanding;
+  const globalClose = global.measures.outstanding;
+  const globalMove = globalOpen != null && globalClose != null ? money(globalClose - globalOpen) : null;
+  type Values = Partial<Record<ParColumnKey, number | null>>;
+  const ourMove = (key: Exclude<keyof HolderParRoll, 'book' | 'bookId' | 'position' | 'positionId'>): Values => ({
+    ours: add((holder) => holder[key]),
+    ...(many ? Object.fromEntries(holders.map((holder) => [`holder:${holder.bookId}:${holder.positionId}`, holder[key]])) : {}),
+  });
+  const balance = (key: 'opening' | 'closing', globalValue: number | null): Values => {
+    const ours = key === 'opening' ? oursOpen : oursClose;
+    return { global: globalValue, ...ourMove(key), outside: globalValue != null ? money(globalValue - ours) : null };
+  };
+  const moves: Array<{ key: string; movement: string; values: Values }> = [
+    { key: 'broughtIn', movement: 'Brought in (opening balances)', values: ourMove('broughtIn') },
+    { key: 'purchases', movement: 'Purchases and draws', values: ourMove('purchases') },
+    { key: 'pik', movement: 'PIK capitalized to par', values: ourMove('pik') },
+    { key: 'paydowns', movement: 'Paydowns and sales', values: ourMove('paydowns') },
+    { key: 'other', movement: 'Other', values: ourMove('other') },
+  ].filter((row) => ['purchases', 'pik', 'paydowns'].includes(row.key) || cents(row.values.ours || 0) !== 0);
+  const globalRow = {
+    key: 'globalChange',
+    movement: 'Change in the global outstanding on file',
+    values: { global: globalMove, outside: globalMove != null ? money(globalMove - (oursClose - oursOpen)) : null } as Values,
+  };
+  const openingRow = { key: 'opening', movement: `Opening · ${global.opening.day}`, values: balance('opening', globalOpen) };
+  const closingRow = { key: 'closing', movement: `Closing · ${global.asOf}`, values: balance('closing', globalClose) };
+  const body = known ? [...moves, globalRow] : moves;
+  const check: Values = Object.fromEntries(columns.map(({ key }) => {
+    const open = openingRow.values[key];
+    const close = closingRow.values[key];
+    if (open == null || close == null) return [key, null];
+    return [key, money(close - open - body.reduce((acc, row) => acc + (row.values[key] || 0), 0))];
+  }));
+  const share = (values: Values, globalValue: number | null): Values => Object.fromEntries(columns.map(({ key }) => [key, globalValue && values[key] != null ? pct(values[key]!, globalValue) : null]));
+  return {
+    source: global.source,
+    contract: global.contract?.name ?? null,
+    period: global.period,
+    columns,
+    rows: [
+      { ...openingRow, kind: 'balance' as const },
+      ...body.map((row) => ({ ...row, kind: 'move' as const })),
+      { ...closingRow, kind: 'balance' as const },
+      { key: 'check', movement: 'Check', values: check, kind: 'check' as const },
+      ...(known ? [
+        { key: 'shareOpening', movement: `Share of global · ${global.opening.day}`, values: share(openingRow.values, globalOpen), kind: 'share' as const },
+        { key: 'shareClosing', movement: `Share of global · ${global.asOf}`, values: share(closingRow.values, globalClose), kind: 'share' as const },
+      ] : []),
+    ],
+    holds: Object.values(check).every((value) => value == null || cents(value) === 0),
+    openingKnown: globalOpen != null,
+  };
+}
+
+export type ParFromGlobalToHeld = ReturnType<typeof parFromGlobalToHeld>;

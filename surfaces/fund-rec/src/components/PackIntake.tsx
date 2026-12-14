@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
-import { PACK_LIMIT_BYTES, loadPackIntake, storePack, submitPack } from '../lib/data';
+import { PACK_LIMIT_BYTES, loadPackIntake, storePack, storedFilePath, submitPack } from '../lib/data';
 import { longDate } from '../lib/format';
 import type { FundRec, PackIntake, PackRun } from '../lib/types';
 import { RecCell } from './RecInspect';
+import { PackFileViewer } from './PackFile';
 
 /*
  * Submitting the administrator's pack on the reconciliation page.
@@ -86,6 +87,8 @@ export function PackIntakeSection({ rec, state }: { rec: FundRec; state: PackInt
   // A pack stored and left to a trigger: it can still be started by hand.
   const [held, setHeld] = useState<{ fileId: string; fileName: string } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
+  // The file a run processed, opened under the runs.
+  const [viewing, setViewing] = useState<{ fileId: string; fileName: string } | null>(null);
 
   const start = async (stored: { id: string; fileName: string }, startNow: boolean) => {
     setWorking('start');
@@ -185,7 +188,17 @@ export function PackIntakeSection({ rec, state }: { rec: FundRec; state: PackInt
                     return (
                       <tr key={run.id} className={run.status === 'FAILED' ? 'flag' : ''}>
                         <RecCell display={stamp(run.startedAt)} how={how}>{stamp(run.startedAt)}</RecCell>
-                        <RecCell display={run.fileName ?? 'Stored file'} how={how}>{run.fileName ?? 'Stored file'}</RecCell>
+                        <RecCell display={run.fileName ?? 'Stored file'} how={how}>
+                          {run.fileId ? (
+                            <span className="rec-file-cell">
+                              <button
+                                type="button" className="rec-linkbtn" aria-pressed={viewing?.fileId === run.fileId}
+                                onClick={() => setViewing(viewing?.fileId === run.fileId ? null : { fileId: run.fileId!, fileName: run.fileName ?? 'Stored file' })}
+                              >{run.fileName ?? 'Stored file'}</button>
+                              <a href={host.href(storedFilePath(run.fileId))} download={run.fileName ?? undefined}>Download</a>
+                            </span>
+                          ) : (run.fileName ?? 'No file')}
+                        </RecCell>
                         <RecCell display={run.periodEnd ? longDate(run.periodEnd) : 'From the pack'} how={how}>{run.periodEnd ? longDate(run.periodEnd) : 'From the pack'}</RecCell>
                         <RecCell display={RUN_WORD[run.status] ?? run.status} how={how}><span className={`da-st ${RUN_TONE[run.status] ?? 'na'}`}>{RUN_WORD[run.status] ?? run.status}</span></RecCell>
                         <RecCell display={run.standing} how={how}>{run.standing}</RecCell>
@@ -198,6 +211,12 @@ export function PackIntakeSection({ rec, state }: { rec: FundRec; state: PackInt
               </table>
             </div>
           ) : <div className="xp-empty">No pack has been submitted for this fund here yet.</div>}
+          {viewing ? (
+            <>
+              <h3 className="rec-subhead">The pack file</h3>
+              <PackFileViewer key={viewing.fileId} fileId={viewing.fileId} fileName={viewing.fileName} onClose={() => setViewing(null)} />
+            </>
+          ) : null}
         </>
       ) : null}
     </section>

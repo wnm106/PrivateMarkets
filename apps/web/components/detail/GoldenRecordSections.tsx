@@ -25,6 +25,7 @@ import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
 import { RecordGraphPanel, useRecordGraph } from '@/components/knowledge-graph/RecordGraph';
+import { scrollUnderStick } from '@/components/layout/StickHeight';
 
 export interface TemplateAttribute {
   attributeCode: string;
@@ -82,6 +83,8 @@ interface GoldenRecordSectionsProps {
   activities?: ActivityData[] | null;
   /** Panels beside the attributes, shown on the Attributes tab only. */
   aside?: ReactNode;
+  /** The record's ribbon (its header). Pinned with the tab menu so the page scrolls under both. */
+  ribbon?: ReactNode;
 }
 
 function formulaLabel(formula: string | null | undefined): string {
@@ -116,6 +119,7 @@ export function GoldenRecordSections({
   onReload,
   activities = null,
   aside,
+  ribbon,
 }: GoldenRecordSectionsProps) {
   const calcRefreshKey = lineageData
     .map((row) => `${row.attributeCode}:${row.currentValue ?? ''}:${row.lastUpdated ?? ''}`)
@@ -336,8 +340,9 @@ export function GoldenRecordSections({
 
   return (
     <div>
-      {/* Pinned with the page's menu (.da-stick), so jumps and scrolling stay under it. */}
+      {/* The ribbon and tab menu pin together (.da-stick), so jumps and scrolling stay under both. */}
       <div className="da-stick">
+      {ribbon}
       <div className="rec-tabs">
         <SectionTab
           label={`Attributes (${displayEntries.length})`}
@@ -665,9 +670,9 @@ function AttributeSections({
   }, [sectionNavKey]);
 
   const jump = (id: string) => {
-    jumpLock.current = performance.now() + 800;
+    jumpLock.current = performance.now() + 1600;
     setActiveSection(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollUnderStick(document.getElementById(id));
   };
 
   const emptyLabel = items.length === 0

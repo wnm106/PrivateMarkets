@@ -92,10 +92,14 @@ export async function writeSourceVersion(
     attributeId: string;
     sourceId: string;
     validFrom: string;
+    /** Last day the value holds. Open-ended when left out. */
+    validTo?: string | null;
     stored: StoredValue;
     precedenceRank: number;
     isManualOverride: boolean;
     overrideReason?: string | null;
+    /** Kept on the row: what the value was entered for (for example the NAV close and input it fills). */
+    metadata?: Record<string, unknown> | null;
   },
 ): Promise<{ id: string }> {
   const { data, error } = await supabase.schema('golden_master').rpc('write_value', {
@@ -108,8 +112,9 @@ export async function writeSourceVersion(
       precedence_rank: input.precedenceRank,
       is_manual_override: input.isManualOverride,
       override_reason: input.overrideReason ?? null,
+      ...(input.metadata ? { metadata: input.metadata } : {}),
     },
-    p_valid_to: null,
+    p_valid_to: input.validTo ? dateOnly(input.validTo) : null,
   });
   if (error) fail(error);
   if (typeof data !== 'string') throw new Error('The value was not saved.');
@@ -165,7 +170,10 @@ export async function writeManualOverride(
     attribute: { id: string; data_type?: string | null };
     value: unknown;
     validFrom?: string | null;
+    /** Last day the entry holds, for a value of one date (a period-end mark). Open-ended when left out. */
+    validTo?: string | null;
     reason: string | null | undefined;
+    metadata?: Record<string, unknown> | null;
     /** Not written: golden_master.write_value stamps the caller from the session. */
     userId?: string | null;
   },
@@ -180,10 +188,12 @@ export async function writeManualOverride(
     attributeId: input.attribute.id,
     sourceId,
     validFrom: input.validFrom || new Date().toISOString().slice(0, 10),
+    validTo: input.validTo ?? null,
     stored: value.stored,
     precedenceRank: 1,
     isManualOverride: true,
     overrideReason: reason.slice(0, 1000),
+    metadata: input.metadata ?? null,
   });
   return { id: written.id, stored: value.stored };
 }

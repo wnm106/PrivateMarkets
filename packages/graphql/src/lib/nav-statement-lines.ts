@@ -16,10 +16,17 @@ export interface SourceValue {
   valid_to?: string | null;
   system_from?: string | null;
   system_to?: string | null;
+  /** The stored row: a hand-entered value is withdrawn by its id. */
+  id?: string;
+  /** Who wrote the row, and why when it was entered by hand. */
+  created_by?: string | null;
+  override_reason?: string | null;
 }
 
 export const FUND_ADMIN_SOURCE = 'FUND_ADMIN';
 export const INTERNAL_SOURCE = 'INTERNAL';
+/** A value a person entered by hand (Manual Entry): its own source, kept apart from what any file loaded. */
+export const MANUAL_SOURCE = 'MANUAL';
 
 export interface NavLineAttribute {
   attributeId: string;
@@ -109,7 +116,7 @@ export async function readSourceAmounts(
   const data = await readInBatches<SourceRow>(ids, (batch, from, to) => supabase
     .schema('golden_master')
     .from('entity_attribute_values')
-    .select('id, entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, system_from, system_to')
+    .select('id, entity_id, attribute_id, source_id, golden_value, golden_value_numeric, valid_from, valid_to, system_from, system_to, created_by, override_reason')
     .in('entity_id', batch)
     .in('attribute_id', attributes)
     .in('source_id', sourceIds)

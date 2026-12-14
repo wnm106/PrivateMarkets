@@ -34,7 +34,7 @@ export const manifest: SurfaceManifest = {
         title: 'Work a fund through its four sign-off points',
         steps: [
           'The bar across the top shows the four points: Pack in, Agent review, Controller review and Certify, each with who has it and when it is due. Choose a point to open its tabs; Next and Back move between points.',
-          'Pack in opens Rec inputs: what is on file. A gap is a record to load or a pack to chase, not a break.',
+          'Pack in opens Rec inputs: what is on file. A gap is a record to load, a pack to chase or a value to fill in by hand, not a break.',
           'Agent review shows Raised beyond the checks, Suggested decisions, Checked and found sound, and The agent\'s notes. The agent decides nothing.',
           'Controller review opens the Decision desk, with the evidence tabs beside it (NAV statement, Statement integrity, NAV pack, Fees, Positions vs administrator, Marks and accruals, Position roll-forward, Period drift).',
           'Certify opens Certification: Can the NAV be certified, What was decided and the Close calendar.',
@@ -48,6 +48,24 @@ export const manifest: SurfaceManifest = {
           'Choose Submit pack and start the review. The file is stored in Load data and the workflow named under the button starts on this fund: it reads the pack, loads it, reconciles it and hands it to the reconciling agent.',
           'Where a report trigger starts that workflow on its own, the pack is stored and left to the trigger so it is not reviewed twice. If no run appears, choose Start the review now.',
           'Review runs on this fund lists each run with its Status and Where it stands. Open the run shows every step; a run that Needs a person says Open the run to act. The reconciliation is read again when a run finishes.',
+        ],
+      },
+      {
+        title: 'See the file a review run processed',
+        steps: [
+          'Open Rec inputs. Under Review runs on this fund, the Pack column names the file each run processed.',
+          'Choose the file name to open it under the runs. A PDF shows as sent (The file as sent); What was read shows each table the loader read from it, 50 rows at a time, with Previous and Next.',
+          'Download saves the original file. Open in Load data opens the file\'s full load review. Close hides it.',
+        ],
+      },
+      {
+        title: 'Fill in a value the pack left out',
+        steps: [
+          'Open Rec inputs. Under Reconciliation inputs, an input with values missing shows Fill in and the number missing (for example Fill in 1 on Administrator and agent marks). On the Decision desk, a Not on file entry shows Fill in by hand.',
+          'Choose Fill in. Each missing value is listed by record with How to enter it. Type the values you have under Enter.',
+          'Give the Reason and where the figure comes from, then choose Save values. Each value is saved on its record as entered by hand, a source of its own, dated at the period end (As Of) and known from when you save (Known), with your name and reason. Nothing the files loaded is changed.',
+          'The input then reads On file, by hand, and Marks and accruals marks the value by hand. Right-click it for who entered it, when and why.',
+          'If the file later sends the value, the close uses the file\'s, and the entry shows Replaced by the file\'s value; a different figure becomes a review item. Choose the input\'s entered by hand button and Withdraw to take an entry back: it stays in the history at earlier Known dates.',
         ],
       },
       {

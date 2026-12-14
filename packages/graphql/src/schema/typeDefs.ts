@@ -5331,9 +5331,11 @@ type Query {
   complianceResultLineRecords(resultId: ID!, side: String!, lineOrder: Int!): ComplianceLineRecords!
   compliancePopulationPreview(input: CompliancePopulationPreviewInput!): CompliancePopulationPreview!
   # The Compliance page's board (Results tab). Without domainCode only the types are filled in.
-  complianceTargetBoard(domainCode: String): ComplianceTargetBoard!
-  # domainCode limits it to the rules anchored on one entity type.
-  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String): ComplianceDashboard!
+  # entityIds limits it to those records (a surface's own panel); includeDescendants adds the
+  # records under them by the type's own links (a fund's sleeves).
+  complianceTargetBoard(domainCode: String, entityIds: [ID!], includeDescendants: Boolean): ComplianceTargetBoard!
+  # domainCode limits it to the rules anchored on one entity type; entityIds to those records' results.
+  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String, entityIds: [ID!]): ComplianceDashboard!
   # Booked book plus any number of buys and sells, scored together.
   evaluateComplianceProforma(
     anchorEntityId: ID!
@@ -5382,6 +5384,10 @@ type Query {
   # Reference List queries
   referenceLists(domainCode: String, isActive: Boolean): [ReferenceListSummary!]!
   referenceList(id: ID, listCode: String): ReferenceListDetail
+  """The properties a reference list's values carry (a rating's Moody's rating factor, ordinal, CCC bucket) and each value's property values in force at the As Of date, as on file at the Knowledge date: { properties: [{ id, code, name, dataType, description }], values: { valueId: { propertyCode: { value, validFrom, validTo, knownSince, reason } } } }."""
+  referenceListProperties(listCode: String!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Every dated version of one list value's properties, newest first, with when each was on file and why it changed."""
+  listValuePropertyHistory(valueId: ID!): JSON!
   normalizeValue(listCode: String!, values: [String!]!): [NormalizationResult!]!
 
   # Record experiences: editable multi-entity working screens
@@ -5647,6 +5653,10 @@ type Mutation {
   deleteReferenceListValue(id: ID!): DeleteReferenceListValueResult!
   addValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!
   removeValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!
+  """Sets one property of one list value from validFrom on (omitted: for all time). An empty value ends it from that date. What was on file before is kept for Known reads. A reason is required. Calculations that read the property (rating factor, CCC flag) are queued again."""
+  setListValueProperty(valueId: ID!, propertyCode: String!, value: String, validFrom: Date, reason: String!): JSON!
+  """Declares a property on a reference list (code: lower case; dataType: NUMBER, BOOLEAN or STRING), or renames and re-describes one already declared."""
+  saveListProperty(listId: ID!, propertyCode: String!, propertyName: String!, dataType: String!, description: String, displayOrder: Int): JSON!
   linkAttributeToList(attributeId: ID!, listCode: String!): LinkAttributeToListResult!
 
   # Reporting (dashboards & narratives)
@@ -5711,12 +5721,18 @@ type Mutation {
   recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
   """Submit a fund close's review for certification: the reviewer's sign-off, kept with who and when. Refused while a break, item, query or agent finding is left to settle."""
   submitRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Moves a CLO fund to a point on its Moody's test matrix from effectiveDate: writes the point and the limits it gives (maximum WARF, minimum spread, minimum diversity) on the CLO transaction, and moves the fund's WARF, WAS and diversity targets from that date (the old ones end the day before). Returns the cell's WARF, the targets moved and any matrix rule the fund is not enrolled in. A reason is required."""
+  cloChooseMatrixPoint(fundId: ID!, diversity: Float!, spreadBps: Float!, effectiveDate: Date!, reason: String!): JSON!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""
   certifyRecClose(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
   submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
+  """Enters by hand a value a NAV close's input is missing (inputKey marks: POSITION_MARK or POSITION_AGENT_MARK on a position; terms: a fund fee or waterfall term on the fund). Written as a Manual Entry value dated at periodEnd, with the reason, who and when. The close uses the file's own value once one arrives. data: valueId."""
+  fillRecInput(fundId: ID!, periodEnd: Date!, inputKey: String!, entityId: ID!, attributeCode: String!, value: String!, reason: String!): JSON!
+  """Withdraws a value entered by hand on a NAV close: it is no longer known from now, and the gap shows again. Earlier Known dates still see it."""
+  withdrawRecFill(valueId: ID!): JSON!
   "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
   approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, bankTxnIds: [ID!], asOfDate: Date): JSON!
   "Undo an approved cash pair from the As Of date."

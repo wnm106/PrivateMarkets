@@ -236,6 +236,47 @@ export interface RecReadiness {
   required: boolean;
   detail: string;
   sources: RecBind[];
+  /** Each value the input still lacks that a person may enter by hand. */
+  gaps?: RecGap[];
+  /** Values entered by hand for this input, in use or since replaced by the file's own. */
+  fills?: RecFill[];
+}
+
+/** One missing value of a reconciliation input, on the record it belongs to. */
+export interface RecGap {
+  entityId: string;
+  entityName: string;
+  code: string;
+  label: string;
+  dataType: string;
+  hint: string;
+}
+
+/** A value entered by hand (Manual Entry source): dated at the period end, with who entered it, when and why. */
+export interface RecFill {
+  valueId: string | null;
+  entityId: string;
+  entityName: string;
+  code: string;
+  label: string;
+  value: number | string;
+  validFrom: string | null;
+  enteredBy: string | null;
+  enteredAt: string | null;
+  reason: string | null;
+  /** The file's own value, once it arrived: the close uses it instead. */
+  replacedBy: number | null;
+}
+
+/** A stored file as the page shows it: what it is, how it loaded, its tables and a window of rows. */
+export interface StoredFileView {
+  file: {
+    id: string; fileName: string; kind: 'pdf' | 'image' | 'other'; status: string; receivedAt: string; completedAt: string | null;
+    rowCount: number; asOfDate: string | null; resultSummary: Record<string, number> | null;
+    tables: Array<{ id: string; name: string; rowCount: number; columnCount: number }>; tableId: string | null;
+  };
+  table: string | null;
+  rows: { headers: string[]; from: number; rowCount: number; rows: Array<Record<string, string>> };
 }
 
 export interface RecSources {
@@ -310,6 +351,7 @@ export interface RecReview {
   rowFlags: Record<string, RecRowFlag[]>;
   marks: Array<{
     id: string; name: string; admin: number; agent: number; difference: number; effect: number; flagged: boolean;
+    adminByHand?: boolean; agentByHand?: boolean;
     adminSources: RecBind[]; agentSources: RecBind[]; effectSources: RecBind[];
   }>;
   accruals: Array<{

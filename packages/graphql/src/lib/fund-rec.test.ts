@@ -546,6 +546,53 @@ describe('close health', () => {
     expect(pack).toMatchObject({ required: false, ok: false });
     expect(pack.detail).toMatch(/Missing: Trial balance, Capital account summary \(PCAP\)/);
   });
+
+  it('lists each missing mark as a value a person may fill in by hand', () => {
+    const list = positions();
+    list[0].mark = null;
+    list[1].agentMark = null;
+    const review = buildReview(input({ positions: list, fund: { ...input().fund, carryPct: null } }));
+    const marks = review.readiness.find((item) => item.key === 'marks')!;
+    expect(marks.ok).toBe(false);
+    expect(marks.gaps).toEqual([
+      expect.objectContaining({ entityId: 'P0', code: 'POSITION_MARK', label: 'Administrator mark' }),
+      expect.objectContaining({ entityId: 'P1', code: 'POSITION_AGENT_MARK', label: 'Agent mark' }),
+    ]);
+    const terms = review.readiness.find((item) => item.key === 'terms')!;
+    expect(terms.gaps).toEqual([expect.objectContaining({ entityId: 'F1', code: 'FUND_CARRY_PCT' })]);
+  });
+
+  it('counts a mark entered by hand as on file, and says so', () => {
+    const list = positions();
+    const fill = {
+      valueId: 'V1', entityId: 'P0', entityName: list[0].name, code: 'POSITION_MARK', label: 'Administrator mark', value: 99.25,
+      validFrom: '2026-09-30', enteredBy: 'Bill', enteredAt: '2026-12-14T14:00:00Z', reason: 'Agent email', replacedBy: null,
+    };
+    list[0] = { ...list[0], mark: 99.25, markFill: fill };
+    const review = buildReview(input({ positions: list }));
+    const marks = review.readiness.find((item) => item.key === 'marks')!;
+    expect(marks.ok).toBe(true);
+    expect(marks.detail).toMatch(/1 entered by hand/);
+    expect(marks.fills).toHaveLength(1);
+    const row = review.marks.find((mark) => mark.id === 'P0')!;
+    expect(row.adminByHand).toBe(true);
+    expect(row.adminSources[0]).toMatchObject({ sourceCode: 'MANUAL' });
+  });
+
+  it('uses the file\'s mark once it arrives and raises a difference from the hand entry', () => {
+    const list = positions();
+    const fill = {
+      valueId: 'V1', entityId: 'P0', entityName: list[0].name, code: 'POSITION_MARK', label: 'Administrator mark', value: 99.25,
+      validFrom: '2026-09-30', enteredBy: 'Bill', enteredAt: '2026-12-14T14:00:00Z', reason: 'Agent email', replacedBy: 98,
+    };
+    list[0] = { ...list[0], mark: 98, markFill: fill };
+    const review = buildReview(input({ positions: list }));
+    expect(review.marks.find((mark) => mark.id === 'P0')!.adminByHand).toBe(false);
+    expect(review.readiness.find((item) => item.key === 'marks')!.detail).not.toMatch(/by hand/);
+    const item = review.items.find((entry) => entry.id === 'fill:P0:POSITION_MARK')!;
+    expect(item).toMatchObject({ admin: 98, ours: 99.25, tab: 'val' });
+    expect(item.why).toMatch(/Bill entered 99.25 by hand/);
+  });
 });
 
 describe('attribute sources', () => {

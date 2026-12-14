@@ -52,8 +52,8 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
                     </tr>
                   );
                 }
-                return (
-                  <tr key={row.account} className={`acct-link${chosen ? ' is-chosen' : ''}`} onClick={() => onAccount(chosen ? null : row.account)}>
+                return [
+                  <tr key={row.account} className={`acct-link${chosen ? ' is-chosen' : ''}`} aria-expanded={chosen} onClick={() => onAccount(chosen ? null : row.account)}>
                     <td style={indent(row.level)}>
                       <button type="button" className="acct-linkbtn" aria-pressed={chosen} onClick={(event) => { event.stopPropagation(); onAccount(chosen ? null : row.account); }}>{label}</button>
                       {row.lines ? <small className="acct-sub">{row.lines} {row.lines === 1 ? 'line' : 'lines'} in the period</small> : null}
@@ -62,8 +62,13 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
                     <td className="num"><Fig name={`${label}, debits`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'debit' }} value={row.debit} formula={`The debit lines posted to ${row.account} from ${data.period.from} to ${data.period.to}.`} /></td>
                     <td className="num"><Fig name={`${label}, credits`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'credit' }} value={row.credit} formula={`The credit lines posted to ${row.account} from ${data.period.from} to ${data.period.to}.`} /></td>
                     <td className="num"><Fig strong name={`${label}, closing`} work={row.account === '~' ? undefined : { kind: 'account', account: row.account, at: 'closing' }} value={row.closing} formula="Opening plus debits less credits." /></td>
-                  </tr>
-                );
+                  </tr>,
+                  chosen && ledger && ledger.account === row.account ? (
+                    <tr key={`${row.account}:ledger`} className="acct-tb-child">
+                      <td colSpan={5}><AccountLedger ledger={ledger} from={data.period.from} onClose={() => onAccount(null)} /></td>
+                    </tr>
+                  ) : null,
+                ];
               })}
             </tbody>
             <tfoot>
@@ -91,38 +96,49 @@ export function TrialBalanceTab({ tabs, account, onAccount }: { tabs: TabsWith<'
         </dl>
         {data.notInChart.length > 0 && <p className="resp-note resp-error">Posted to accounts the chart does not hold: {data.notInChart.join(', ')}. Add them to the chart or change the account map.</p>}
       </Section>
-      {ledger ? (
-        <Section title={`Ledger: ${ledger.account} ${ledger.name}`} aside={<button type="button" className="acct-linkbtn" onClick={() => onAccount(null)}>Close the ledger</button>}>
-          <div className="acct-tablewrap">
-            <table className="acct-table">
-              <thead><tr><th>Date</th><th>Entry</th><th>Position</th><th>Cause</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Balance</th></tr></thead>
-              <tbody>
-                <tr className="acct-accrual">
-                  <td>{data.period.from}</td><td>Brought forward</td><td></td><td></td><td className="num"></td><td className="num"></td>
-                  <td className="num"><Fig name="Brought forward" work={{ kind: 'account', account: ledger.account, at: 'opening' }} value={ledger.opening} formula={`Every line posted to ${ledger.account} before ${data.period.from}.`} /></td>
-                </tr>
-                {ledger.lines.length === 0 && <tr><td colSpan={7} className="resp-note">Nothing was posted to this account in the period.</td></tr>}
-                {ledger.lines.map((line, index) => (
-                  <tr key={index}>
-                    <td>{line.date}</td>
-                    <td>{line.description}<small className="acct-sub">{line.status}</small></td>
-                    <td>{line.position || '—'}</td>
-                    <td>{line.cause}</td>
-                    <td className="num">{line.debit ? <Fig name="Debit" work={{ kind: 'entry', entryId: line.entryId }} value={line.debit} formula="The line's amount when it is a debit." /> : null}</td>
-                    <td className="num">{line.credit ? <Fig name="Credit" work={{ kind: 'entry', entryId: line.entryId }} value={line.credit} formula="The line's amount when it is a credit." /> : null}</td>
-                    <td className="num"><Fig name="Running balance" work={{ kind: 'entry', entryId: line.entryId }} value={line.balance} formula="The balance before this line plus its debit less its credit." /></td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot><tr><th colSpan={6}>Closing</th><th className="num"><Fig name="Closing balance" work={{ kind: 'account', account: ledger.account, at: 'closing' }} value={ledger.closing} formula="Brought forward plus every line in the period." /></th></tr></tfoot>
-            </table>
-          </div>
-          {ledger.linesLeftOut > 0 && <p className="resp-note">The first {ledger.lines.length} lines are shown; narrow the period for the rest.</p>}
-        </Section>
-      ) : (
-        <p className="resp-note">Choose an account for its ledger: every line posted to it in the period and the running balance.</p>
-      )}
+      {!ledger && data.accounts.length > 0 && <p className="resp-note">Choose an account for its ledger: every line posted to it in the period and the running balance, opened under the account's row.</p>}
     </div>
+  );
+}
+
+type AccountLedgerData = NonNullable<NonNullable<AccountingParts['trialBalance']['data']>['ledger']>;
+
+/**
+ * One account's ledger, opened in a row directly under the account's own row in the trial balance:
+ * the balance brought forward, each line posted in the period with its running balance, and the
+ * closing balance.
+ */
+function AccountLedger({ ledger, from, onClose }: { ledger: AccountLedgerData; from: string; onClose: () => void }) {
+  return (
+    <section className="acct-tb-ledger" aria-label={`Ledger: ${ledger.account} ${ledger.name}`}>
+      <div className="acct-tb-ledger-head">
+        <h4>Ledger: {ledger.account} {ledger.name}</h4>
+        <button type="button" className="acct-linkbtn" onClick={onClose}>Close the ledger</button>
+      </div>
+      <table className="acct-table">
+        <thead><tr><th>Date</th><th>Entry</th><th>Position</th><th>Cause</th><th className="num">Debit</th><th className="num">Credit</th><th className="num">Balance</th></tr></thead>
+        <tbody>
+          <tr className="acct-accrual">
+            <td>{from}</td><td>Brought forward</td><td></td><td></td><td className="num"></td><td className="num"></td>
+            <td className="num"><Fig name="Brought forward" work={{ kind: 'account', account: ledger.account, at: 'opening' }} value={ledger.opening} formula={`Every line posted to ${ledger.account} before ${from}.`} /></td>
+          </tr>
+          {ledger.lines.length === 0 && <tr><td colSpan={7} className="resp-note">Nothing was posted to this account in the period.</td></tr>}
+          {ledger.lines.map((line, index) => (
+            <tr key={index}>
+              <td>{line.date}</td>
+              <td>{line.description}<small className="acct-sub">{line.status}</small></td>
+              <td>{line.position || '—'}</td>
+              <td>{line.cause}</td>
+              <td className="num">{line.debit ? <Fig name="Debit" work={{ kind: 'entry', entryId: line.entryId }} value={line.debit} formula="The line's amount when it is a debit." /> : null}</td>
+              <td className="num">{line.credit ? <Fig name="Credit" work={{ kind: 'entry', entryId: line.entryId }} value={line.credit} formula="The line's amount when it is a credit." /> : null}</td>
+              <td className="num"><Fig name="Running balance" work={{ kind: 'entry', entryId: line.entryId }} value={line.balance} formula="The balance before this line plus its debit less its credit." /></td>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot><tr><th colSpan={6}>Closing</th><th className="num"><Fig name="Closing balance" work={{ kind: 'account', account: ledger.account, at: 'closing' }} value={ledger.closing} formula="Brought forward plus every line in the period." /></th></tr></tfoot>
+      </table>
+      {ledger.linesLeftOut > 0 && <p className="resp-note">The first {ledger.lines.length} lines are shown; narrow the period for the rest.</p>}
+    </section>
   );
 }
 

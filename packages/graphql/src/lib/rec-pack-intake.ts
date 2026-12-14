@@ -220,8 +220,19 @@ export async function loadPackIntake(supabase: SupabaseClient, fundId: string, f
   if (!chosen) return buildPackIntake(workflows, [], fundId);
   const runs = await readRuns(supabase, chosen.id);
   const mine = packRuns(runs, chosen.id, fundId, { fileIds });
-  const steps = await openSteps(supabase, runs.filter((run) => mine.some((item) => item.id === run.id)));
-  return buildPackIntake(workflows, runs, fundId, { fileIds, steps });
+  const [steps, fileNames] = await Promise.all([
+    openSteps(supabase, runs.filter((run) => mine.some((item) => item.id === run.id))),
+    storedFileNames(supabase, mine.map((run) => run.fileId).filter((id): id is string => Boolean(id))),
+  ]);
+  return buildPackIntake(workflows, runs, fundId, { fileIds, steps, fileNames });
+}
+
+/** The name each stored pack was uploaded under, so a run names its file rather than "Stored file". */
+async function storedFileNames(supabase: SupabaseClient, ids: string[]): Promise<Record<string, string>> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return {};
+  const { data } = await supabase.schema('entity_instances').from('import_instances').select('id, file_name').in('id', unique);
+  return Object.fromEntries(((data as Row[] | null) || []).filter((row) => row.file_name).map((row) => [String(row.id), String(row.file_name)]));
 }
 
 export interface SubmitPackResult {

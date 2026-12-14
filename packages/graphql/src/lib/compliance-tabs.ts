@@ -24,7 +24,7 @@ export const COMPLIANCE_TAB_INFO: Record<ComplianceTabKey, Omit<SurfaceTab, 'dat
   results: {
     label: 'Results',
     purpose: 'For one entity type, each entity\'s compliance tests and the limits it sets for them: every rule it is scored for, with the numerator, denominator, warning, limit, result, status and capacity — and, for a grouped rule, one row per group, so you can see where each entity stands, how much room it has, and what it is held to.',
-    howToRead: 'One row per rule, entity and (for a grouped rule) per group, grouped by entity. Results are the newest score at the As Of and Knowledge dates. Warning is the soft limit and Limit the hard limit; a Maximum is breached above it and a Minimum below it. Every warning and limit is set on that entity for the rule; a rule has no limit of its own, and an entity with no limit for a rule is not scored on it ("Not used", listed only when all rules are shown). The Group column names the group (an issuer, a security, a sector). Only a rule that sets limits by rank shows each group\'s rank: rank 1 is the largest group for a Maximum and the smallest for a Minimum. Each group row\'s Warning and Limit are the limit that group is scored against: the one the entity set for that group or rank band, else the entity\'s own. A grouped rule shows its top 10 groups by default, in result order (largest first for a Maximum, smallest for a Minimum), with a control to show every group. limitFrom names the limit. groupLimits and rankBands are the limits a grouped rule sets for one group (an issuer, a sector) or for groups by rank. Capacity is how much more the numerator can grow, with the denominator unchanged, before the hard limit (the warning level when there is no hard limit), in the numerator\'s own amount; for a rule with no denominator it is the room left in the result\'s unit. Capacity is 0 at or past the limit and null for a Minimum, which adding to the numerator does not breach. A parent includes its children\'s positions when the rule consolidates.',
+    howToRead: 'One row per rule, entity and (for a grouped rule) per group, grouped by entity. In the grid a rule scored for several groups shows once, with its groups under it: that rule line reads from its tightest group (worst status, then least capacity) and counts its groups, breaches and warnings (groupedRules); it opens on its own when a group breaches or warns. Results are the newest score at the As Of and Knowledge dates. Warning is the soft limit and Limit the hard limit; a Maximum is breached above it and a Minimum below it. Every warning and limit is set on that entity for the rule; a rule has no limit of its own, and an entity with no limit for a rule is not scored on it ("Not used", listed only when all rules are shown). The Group column names the group (an issuer, a security, a sector). Only a rule that sets limits by rank shows each group\'s rank: rank 1 is the largest group for a Maximum and the smallest for a Minimum. Each group row\'s Warning and Limit are the limit that group is scored against: the one the entity set for that group or rank band, else the entity\'s own. A grouped rule shows its top 10 groups by default, in result order (largest first for a Maximum, smallest for a Minimum), with a control to show every group. limitFrom names the limit. groupLimits and rankBands are the limits a grouped rule sets for one group (an issuer, a sector) or for groups by rank. Capacity is how much more the numerator can grow, with the denominator unchanged, before the hard limit (the warning level when there is no hard limit), in the numerator\'s own amount; for a rule with no denominator it is the room left in the result\'s unit. Capacity is 0 at or past the limit and null for a Minimum, which adding to the numerator does not breach. A parent includes its children\'s positions when the rule consolidates.',
   },
   rules: {
     label: 'Rules',
@@ -59,6 +59,35 @@ export const COMPLIANCE_RULE_BOOK_QUERY = `
 export const COMPLIANCE_TARGET_BOARD_QUERY = `
   query ComplianceTargetBoard($domainCode: String) {
     complianceTargetBoard(domainCode: $domainCode) {
+      types { domainCode domainName ruleCount targetedCount }
+      domainCode
+      entities { entityId entityCode entityName parentEntityId }
+      entityCount
+      entitiesCapped
+      rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode groupLabel limitMode consolidateDescendants isActive }
+      thresholds { id ruleId entityId groupValue rankFrom rankTo limitDirection softLimitValue hardLimitValue applies notes }
+      enrollments { ruleId entityIds }
+    }
+  }
+`;
+
+/**
+ * The same results and board for some records only: a surface's Compliance tab, which shows this
+ * panel filtered to its fund, the deal's funds or a client's sleeves (EntityCompliance).
+ */
+export const SCOPED_COMPLIANCE_RESULTS_QUERY = `
+  query ScopedComplianceResults($asOfDate: Date, $knowledgeDate: DateTime, $domainCode: String, $entityIds: [ID!]) {
+    complianceDashboard(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, domainCode: $domainCode, entityIds: $entityIds) {
+      asOfDate
+      knowledgeDate
+      results { id ruleId anchorEntityId anchorEntityCode anchorEntityName groupByValue rankPosition asOfDate knowledgeDate evaluatedAt stale numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status contributingCount }
+    }
+  }
+`;
+
+export const SCOPED_COMPLIANCE_TARGET_BOARD_QUERY = `
+  query ScopedComplianceTargetBoard($domainCode: String, $entityIds: [ID!], $includeDescendants: Boolean) {
+    complianceTargetBoard(domainCode: $domainCode, entityIds: $entityIds, includeDescendants: $includeDescendants) {
       types { domainCode domainName ruleCount targetedCount }
       domainCode
       entities { entityId entityCode entityName parentEntityId }
@@ -448,6 +477,88 @@ export function capGroupRows(rows: TestRow[], cap: number | null): TestRow[] {
   return rows.filter((row) => !row.expanded || row.rank == null || row.rank <= cap);
 }
 
+/** What a grouped rule's own line sums up from the group lines under it. */
+export interface RuleRollup {
+  /** Groups the rule scored for the entity, and how many are listed (Top 10 or All). */
+  groups: number;
+  shown: number;
+  hardBreaches: number;
+  warnings: number;
+  /** The group the rule line reads from: the worst status, then the least capacity. */
+  tightestGroup: string | null;
+}
+
+/**
+ * One line of the Results grid. A rule scored for one result is a 'test' line. A rule scored for
+ * several groups is a 'rule' line (the rule once, read from its tightest group) with a 'group'
+ * line for each group under it, so the groups read as one rule.
+ */
+export type TestLine = TestRow & { tier: 'test' | 'rule' | 'group'; parentKey: string | null; rollup: RuleRollup | null };
+
+const capacityOrder = (value: number | null) => (value == null ? Infinity : value);
+
+/**
+ * The Results grid's lines, in the order it shows them: entities by name; in each, its rules by
+ * worst status then name, each grouped rule's groups under it by rank. Rows are testRows output,
+ * already capped to the groups shown.
+ */
+export function testLines(rows: TestRow[]): TestLine[] {
+  const sets = new Map<string, TestRow[]>();
+  for (const row of rows) {
+    if (!row.expanded) continue;
+    const key = `${row.entityId}|${row.ruleId}`;
+    const list = sets.get(key) || [];
+    list.push(row);
+    sets.set(key, list);
+  }
+  type Unit = { entityName: string; ruleName: string; status: TestStatus; lines: TestLine[] };
+  const units: Unit[] = [];
+  const done = new Set<string>();
+  for (const row of rows) {
+    if (!row.expanded) {
+      units.push({ entityName: row.entityName, ruleName: row.ruleName, status: row.status, lines: [{ ...row, tier: 'test', parentKey: null, rollup: null }] });
+      continue;
+    }
+    const key = `${row.entityId}|${row.ruleId}`;
+    if (done.has(key)) continue;
+    done.add(key);
+    const set = (sets.get(key) || []).slice().sort((a, b) => ((a.rank ?? 0) - (b.rank ?? 0)) || (a.group || '').localeCompare(b.group || ''));
+    if (set.length === 1 && set[0].groups <= 1) {
+      units.push({ entityName: row.entityName, ruleName: row.ruleName, status: set[0].status, lines: [{ ...set[0], tier: 'test', parentKey: null, rollup: null }] });
+      continue;
+    }
+    const tightest = set.slice().sort((a, b) => (TEST_ORDER[a.status] - TEST_ORDER[b.status]) || (capacityOrder(a.capacity) - capacityOrder(b.capacity)))[0];
+    const denominators = new Set(set.map((item) => item.denominator));
+    const rollup: RuleRollup = {
+      groups: tightest.groups,
+      shown: set.length,
+      hardBreaches: set.filter((item) => item.status === 'HARD_BREACH').length,
+      warnings: set.filter((item) => item.status === 'SOFT_BREACH').length,
+      tightestGroup: tightest.group,
+    };
+    const head: TestLine = {
+      ...tightest,
+      key,
+      expanded: false,
+      rank: null,
+      denominator: denominators.size === 1 ? tightest.denominator : null,
+      tier: 'rule',
+      parentKey: null,
+      rollup,
+    };
+    units.push({
+      entityName: row.entityName,
+      ruleName: row.ruleName,
+      status: tightest.status,
+      lines: [head, ...set.map((item) => ({ ...item, tier: 'group' as const, parentKey: key, rollup: null }))],
+    });
+  }
+  units.sort((a, b) => a.entityName.localeCompare(b.entityName)
+    || (TEST_ORDER[a.status] - TEST_ORDER[b.status])
+    || a.ruleName.localeCompare(b.ruleName));
+  return units.flatMap((unit) => unit.lines);
+}
+
 export function testStatusLabel(row: Pick<TestRow, 'status' | 'direction'>) {
   return row.status === 'NOT_USED' ? 'Not used' : statusLabel(row.status, row.direction);
 }
@@ -496,6 +607,19 @@ export function resultsTabData(board: TargetBoard, data: ComplianceResults, enti
       result: round(row.value),
       capacity: round(row.capacity, 2),
       asOfDate: row.asOfDate,
+    })),
+    // A rule scored for several groups, as the grid shows it once above its groups.
+    groupedRules: testLines(rows).filter((line) => line.tier === 'rule' && line.rollup).slice(0, cap).map((line) => ({
+      entity: line.entityName,
+      rule: line.ruleName,
+      status: testStatusLabel(line),
+      groups: line.rollup!.groups,
+      groupsShown: line.rollup!.shown,
+      hardBreaches: line.rollup!.hardBreaches,
+      warnings: line.rollup!.warnings,
+      tightestGroup: line.rollup!.tightestGroup,
+      result: round(line.value),
+      capacity: round(line.capacity, 2),
     })),
     testsShown: Math.min(ordered.length, cap),
     testsTotal: ordered.length,
@@ -613,4 +737,100 @@ export async function readComplianceTabs(supabase: SupabaseClient, entityId: str
     board: targets.data?.complianceTargetBoard ?? null,
     entityId,
   });
+}
+
+// ---------------------------------------------------------------------------
+// A surface's Compliance tab: this Results panel for its own records
+// ---------------------------------------------------------------------------
+
+/** What a surface's Compliance tab is, for the assistant. */
+export const ENTITY_COMPLIANCE_TAB_INFO: Omit<SurfaceTab, 'data'> = {
+  label: 'Compliance',
+  purpose: 'The Compliance page\'s Results for the records this page is about (a fund and its sleeves, the funds a deal is offered to, a client\'s sleeves): every rule each is scored for, with the numerator, denominator, warning, limit, result, status and capacity.',
+  howToRead: `${COMPLIANCE_TAB_INFO.results.howToRead} scope names the records shown. When proForma is set the results are the deal's pre-trade score: each fund's book with the deal's saved allocation in (nothingSaved: the funds it is offered to, on their books as they stand, without the deal).`,
+};
+
+/**
+ * A scored result set someone else supplied (the deal's pre-trade score): the board's rules plus any
+ * rule the score used that the board lacks, and each scored record counted as enrolled in that rule.
+ */
+export function boardWithScore(board: TargetBoard, results: TestResult[], scoreRules: Array<Pick<TargetRule, 'id' | 'ruleCode' | 'ruleName' | 'ruleCategory'> & Partial<TargetRule>> = []): TargetBoard {
+  const ruleIds = new Set(board.rules.map((rule) => rule.id));
+  const extraRules: TargetRule[] = scoreRules
+    .filter((rule) => !ruleIds.has(rule.id) && results.some((result) => result.ruleId === rule.id))
+    .map((rule) => ({
+      id: rule.id,
+      ruleCode: rule.ruleCode,
+      ruleName: rule.ruleName,
+      ruleCategory: rule.ruleCategory,
+      resultUnit: rule.resultUnit ?? null,
+      limitDirection: rule.limitDirection ?? null,
+      groupByAttributeCode: rule.groupByAttributeCode ?? null,
+      groupLabel: rule.groupLabel ?? null,
+      limitMode: rule.limitMode ?? 'UNIFORM',
+      consolidateDescendants: Boolean(rule.consolidateDescendants),
+      isActive: rule.isActive ?? true,
+    }));
+  const scored = new Map<string, Set<string>>();
+  for (const item of board.enrollments) scored.set(item.ruleId, new Set(item.entityIds));
+  for (const result of results) {
+    const set = scored.get(result.ruleId) || new Set<string>();
+    set.add(result.anchorEntityId);
+    scored.set(result.ruleId, set);
+  }
+  const known = new Set(board.entities.map((item) => item.entityId));
+  const extraEntities = results
+    .filter((result) => !known.has(result.anchorEntityId) && (known.add(result.anchorEntityId), true))
+    .map((result) => ({ entityId: result.anchorEntityId, entityCode: result.anchorEntityCode || '', entityName: result.anchorEntityName || null, parentEntityId: null }));
+  return {
+    ...board,
+    entities: [...board.entities, ...extraEntities],
+    rules: [...board.rules, ...extraRules],
+    enrollments: [...scored.entries()].map(([ruleId, ids]) => ({ ruleId, entityIds: [...ids] })),
+  };
+}
+
+/** The tab's story: the Results tab's own data for these records, and what they are. */
+export function entityComplianceTab(input: {
+  board: TargetBoard | null;
+  results: ComplianceResults | null;
+  /** The record the page is on, whose tests come first. */
+  entityId?: string | null;
+  /** Set on a deal: the results are its pre-trade score, and whether nothing is saved yet. */
+  proForma?: { nothingSaved: boolean; note?: string | null; hypoRun?: object | null; hypoHowToRead?: string } | null;
+}): SurfaceTab {
+  const { board, results, entityId = null, proForma = null } = input;
+  const howToRead = [ENTITY_COMPLIANCE_TAB_INFO.howToRead, proForma?.hypoHowToRead].filter(Boolean).join(' ');
+  if (!board || !results) return { ...ENTITY_COMPLIANCE_TAB_INFO, howToRead, data: null };
+  const data = resultsTabData(board, results, entityId);
+  return {
+    ...ENTITY_COMPLIANCE_TAB_INFO,
+    howToRead,
+    data: {
+      scope: board.entities.map((item) => item.entityName || item.entityCode),
+      ...(proForma ? { proForma: true, nothingSaved: proForma.nothingSaved, note: proForma.note ?? null, hypoRun: proForma.hypoRun ?? null } : {}),
+      ...data,
+    },
+  };
+}
+
+/**
+ * A surface's Compliance tab read off its page: the same queries and builder the panel uses, for
+ * these records (with the records under them when includeDescendants), at the caller's dates.
+ */
+export async function readEntityComplianceTab(
+  run: RunQuery,
+  input: { domainCode: string; entityIds: string[]; includeDescendants?: boolean; entityId?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+): Promise<SurfaceTab> {
+  const board = await run<{ complianceTargetBoard: TargetBoard }>(SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, {
+    domainCode: input.domainCode, entityIds: input.entityIds, includeDescendants: Boolean(input.includeDescendants),
+  });
+  if (board.error) throw new Error(board.error.message);
+  const scoped = board.data?.complianceTargetBoard ?? null;
+  const ids = scoped ? scoped.entities.map((item) => item.entityId) : input.entityIds;
+  const dashboard = await run<{ complianceDashboard: ComplianceResults }>(SCOPED_COMPLIANCE_RESULTS_QUERY, {
+    asOfDate: input.asOfDate ?? null, knowledgeDate: input.knowledgeDate ?? null, domainCode: input.domainCode, entityIds: ids,
+  });
+  if (dashboard.error) throw new Error(dashboard.error.message);
+  return entityComplianceTab({ board: scoped, results: dashboard.data?.complianceDashboard ?? null, entityId: input.entityId ?? null });
 }

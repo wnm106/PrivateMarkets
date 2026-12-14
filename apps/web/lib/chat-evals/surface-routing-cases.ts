@@ -14,6 +14,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund surface',
   },
   {
+    // The fund home's Compliance tab (a fund that holds positions opens there): Tools > Compliance's
+    // Results for the fund and the funds under it, the same panel as the fund page's Compliance tab.
+    name: 'fund compliance',
+    question: 'Which compliance tests is Cascade Credit Opportunities II or its sleeves closest to breaching, and how much capacity is left on each?',
+    recordName: 'Cascade Credit Opportunities II',
+    expectSurface: true,
+    surfaceName: 'Fund home',
+  },
+  {
     // The fund home: a fund that holds positions opens on it (supabase/seed/shape_facts.sql). Strategy mix is on its Overview tab.
     name: 'fund home strategies',
     question: 'How is Halcyon Multi-Strategy Credit Fund I split across its strategies, and how levered are its corporate borrowers?',
@@ -24,6 +33,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
   {
     name: 'clo',
     question: 'Anything worrying on Granite Peak CLO 2023-1?',
+    recordName: 'Granite Peak CLO 2023-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
+    // The CLO surface's Matrix tab: the Moody's matrix point in force and every point scored against the book.
+    name: 'clo matrix',
+    question: "Which Moody's matrix point is Granite Peak CLO 2023-1 on, does it pass there, and which point gives it the most WARF room?",
     recordName: 'Granite Peak CLO 2023-1',
     expectSurface: true,
     surfaceName: 'CLO Manager',
@@ -230,6 +247,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
+    // The Rec inputs tab: each input's gaps (values a person may fill in by hand) and fills (values entered by hand,
+    // with who, when and whether the file has since replaced them), and the file each review run processed.
+    name: 'fund reconciliation missing inputs',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, which administrator or agent marks are missing for the Q3 close, has anyone filled any in by hand, and which pack file did the last review run process?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
     // The Agent review tab: findings the agent raised beyond the checks, the lane of each suggestion, and the ties it verified.
     name: 'fund reconciliation agent review',
     question: 'On the Halyard Senior Credit Fund II reconciliation, what did the agent raise beyond the checks, which ties did it verify and against what, and what still needs a person rather than a batch confirmation?',
@@ -297,6 +323,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The Global tab: the whole facility for every lender, our share of it and the share held outside the platform.
     name: 'accounting facility global',
     question: 'In Accounting, how big is the whole Bluewater Marine loan facility across every lender, what share do our funds hold, and how much is held outside by other lenders?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // The Positions tab: par from the whole facility down to each of our books and the share held outside, over the period.
+    name: 'accounting facility positions global to held',
+    question: 'In Accounting, how did par on the Bluewater Marine loan move this quarter for the whole facility, for each of our books and for the other lenders, and did our share of it change?',
     recordName: 'Bluewater Marine loan',
     expectSurface: true,
     surfaceName: 'Accounting: facility',
@@ -626,10 +660,20 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Compliance',
   },
   {
+    // Documents, a standalone and client-wide page: a record with a document linked to it is covered and listed
+    // under alsoOn, read with that record chosen under Record. Its Library tab lists the record's documents, types and dates.
+    name: 'documents library',
+    question: 'In Documents, which documents do we hold for Halyard Senior Credit Fund II, of what types and dates, and are they all ready to search?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Documents',
+  },
+  {
     // The Tapestrai Loom pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
-    // listed under alsoOn. Its Tapestrai Loom tab holds the sources behind the records and the links by relationship and date.
+    // listed under alsoOn. Its Tapestrai Loom tab holds the sources behind the records and the links by relationship and date,
+    // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
     name: 'tapestrai loom',
-    question: 'In Tapestrai Loom around Halyard Senior Credit Fund II, which sources supply its values, what does it link to, and how many links began in the latest quarter?',
+    question: 'In Tapestrai Loom around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Tapestrai Loom',

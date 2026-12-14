@@ -24,7 +24,7 @@ import { CAP_STRUCTURE_TAB, capStructureTab, capStructureView, loadCapitalStruct
 import { FINANCIALS_TAB, financialsTab, financialsView, loadFinancials } from './deal-tabs/financials';
 import { COLLATERAL_TAB, collateralTab, collateralView, loadCollateral } from './deal-tabs/collateral';
 import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingBase } from './deal-tabs/borrowing-base';
-import { COMPLIANCE_TAB, complianceTab, complianceView, loadComplianceScore } from './deal-tabs/compliance';
+import { COMPLIANCE_TAB, dealComplianceTab, loadComplianceScore } from './deal-tabs/compliance';
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
 import type { Loaded } from './deal-tabs/common';
@@ -175,15 +175,12 @@ const READERS: Record<string, DealTabReader> = {
   },
   compliance: {
     info: COMPLIANCE_TAB,
-    read: async ({ preview, score }) => {
+    read: async ({ run, preview, score, dates }) => {
       // The saved allocation, scored as the board scores it. Nothing is staged or written.
       const loaded = await score();
       if (!('value' in loaded)) return failed(COMPLIANCE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
-      const funds = preview.rows.map((row) => ({ fundId: row.fundId, fundName: row.fundName, parentFundId: row.parentFundId, level: row.level }));
-      // The first portfolio, with no filter, sorted by utilisation, as the tab opens.
-      const selectedId = funds.find((fund) => fund.level === 'PORTFOLIO')?.fundId || funds[0]?.fundId || null;
-      const view = complianceView({ board: loaded.value, funds, selectedId, query: '', category: 'ALL', bucket: 'all', sort: 'utilisation' });
-      return complianceTab({ view });
+      // The Compliance page's Results for the deal's funds, as the tab draws them.
+      return dealComplianceTab(run, { board: loaded.value, fundIds: preview.rows.map((row) => row.fundId), ...dates });
     },
   },
   borrowingBase: {

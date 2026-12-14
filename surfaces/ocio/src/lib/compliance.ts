@@ -1,7 +1,8 @@
 /**
- * Compliance as the engine scores it. The surface does not evaluate rules: it reads
- * complianceSnapshot (the booked book on every rule a sleeve is enrolled in, as of a date),
- * evaluateComplianceProforma and investmentCapacity, and only ranks and labels the results.
+ * Compliance as the engine scores it. The surface does not evaluate rules: it reads each
+ * sleeve's stored results (the newest score of every rule it is enrolled in, at the user's dates,
+ * as Tools > Compliance does), evaluateComplianceProforma and investmentCapacity, and only ranks
+ * and labels the results.
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { CapacityReading } from '@tapestrai/ui';
@@ -171,49 +172,43 @@ export async function loadRuleMeta(host: SurfaceHost): Promise<Map<string, RuleM
   return map;
 }
 
-const LINE_FIELDS = 'ruleCode ruleName groupByValue limitDirection numeratorValue denominatorValue computedValue softLimitValue hardLimitValue status resultUnit';
+/**
+ * Each sleeve's newest stored result for every rule, group and rank at the user's dates: what
+ * Tools > Compliance shows, and what the Compliance tab (host.ComplianceResults) draws. The tree,
+ * ribbon and tab counts read these too, so every compliance figure on the surface agrees.
+ */
+const STORED = `query OcioStoredResults($asOfDate: Date, $knowledgeDate: DateTime, $ids: [ID!]) {
+  complianceDashboard(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, domainCode: "FUND", entityIds: $ids) {
+    results { ruleId anchorEntityId groupByValue limitDirection numeratorValue denominatorValue computedValue softLimitValue hardLimitValue status }
+  }
+  complianceRules(filter: { anchorDomainCode: "FUND", isActive: true }) { id ruleCode ruleName currentVersion { resultUnit } }
+}`;
 
-/** The booked book of each sleeve, scored by the engine at the user's dates. */
-/** How many sleeves are scored in one request. Each is a heavy statement; more at once and they run each other out of time. */
-const SCORED_AT_ONCE = 2;
+type StoredResult = Omit<SnapshotLine, 'ruleCode' | 'ruleName' | 'resultUnit'> & { ruleId: string; anchorEntityId: string };
 
 /**
- * Score every sleeve, a couple at a time. A sleeve whose scoring fails is tried once more on
- * its own. One that still fails is reported in `errors` and has no lines: it was not scored,
- * which is not the same as passing.
+ * Every sleeve's stored results, in one read. A failed read is reported for every sleeve in
+ * `errors`, with no lines: not read, which is not the same as passing.
  */
-export async function loadSnapshots(host: SurfaceHost, sleeveIds: string[]): Promise<{ lines: Record<string, SnapshotLine[]>; errors: Record<string, string> }> {
-  const lines: Record<string, SnapshotLine[]> = {};
-  const errors: Record<string, string> = {};
-  for (let i = 0; i < sleeveIds.length; i += SCORED_AT_ONCE) {
-    const batch = sleeveIds.slice(i, i + SCORED_AT_ONCE);
-    const first = await scoreSleeves(host, batch);
-    Object.assign(lines, first.lines);
-    for (const id of Object.keys(first.errors)) {
-      const again = await scoreSleeves(host, [id]);
-      Object.assign(lines, again.lines);
-      if (again.errors[id]) errors[id] = again.errors[id];
-    }
-  }
-  return { lines, errors };
-}
-
-async function scoreSleeves(host: SurfaceHost, sleeveIds: string[]): Promise<{ lines: Record<string, SnapshotLine[]>; errors: Record<string, string> }> {
-  const lines: Record<string, SnapshotLine[]> = {};
+export async function loadSleeveResults(host: SurfaceHost, sleeveIds: string[]): Promise<{ lines: Record<string, SnapshotLine[]>; errors: Record<string, string> }> {
+  const lines: Record<string, SnapshotLine[]> = Object.fromEntries(sleeveIds.map((id) => [id, [] as SnapshotLine[]]));
   const errors: Record<string, string> = {};
   if (!sleeveIds.length) return { lines, errors };
-  const doc = `query OcioSnapshots($asOfDate: Date!, $knowledgeDate: DateTime, ${sleeveIds.map((_, i) => `$a${i}: ID!`).join(', ')}) {
-    ${sleeveIds.map((_, i) => `s${i}: complianceSnapshot(anchorEntityId: $a${i}, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { lines { ${LINE_FIELDS} } errors { message } }`).join('\n    ')}
-  }`;
-  const vars: Record<string, unknown> = { asOfDate: host.asOfDate, knowledgeDate: knowledgeArg(host.knowledgeDate) };
-  sleeveIds.forEach((id, i) => { vars[`a${i}`] = id; });
-  const r = await host.query<Record<string, { lines: SnapshotLine[]; errors: Array<{ message: string }> }>>(doc, vars, 'network-only');
-  sleeveIds.forEach((id, i) => {
-    const part = r.data?.[`s${i}`];
-    if (r.error && !part) errors[id] = r.error.message;
-    else if (part?.errors?.length) errors[id] = part.errors.map((e) => e.message).join('; ');
-    lines[id] = part?.lines || [];
-  });
+  const r = await host.query<{
+    complianceDashboard: { results: StoredResult[] };
+    complianceRules: Array<{ id: string; ruleCode: string; ruleName: string; currentVersion: { resultUnit: string | null } | null }>;
+  }>(STORED, { asOfDate: host.asOfDate, knowledgeDate: knowledgeArg(host.knowledgeDate), ids: sleeveIds }, 'network-only');
+  if (r.error || !r.data?.complianceDashboard) {
+    for (const id of sleeveIds) errors[id] = r.error?.message || 'The compliance results could not be read.';
+    return { lines, errors };
+  }
+  const rules = new Map((r.data.complianceRules || []).map((rule) => [rule.id, rule]));
+  for (const result of r.data.complianceDashboard.results) {
+    const rule = rules.get(result.ruleId);
+    if (!rule || !lines[result.anchorEntityId]) continue;
+    const { ruleId: _rule, anchorEntityId, ...line } = result;
+    lines[anchorEntityId].push({ ...line, ruleCode: rule.ruleCode, ruleName: rule.ruleName, resultUnit: rule.currentVersion?.resultUnit ?? null });
+  }
   return { lines, errors };
 }
 

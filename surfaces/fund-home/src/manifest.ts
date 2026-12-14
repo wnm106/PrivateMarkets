@@ -18,7 +18,8 @@ export const manifest: SurfaceManifest = {
       { title: 'List every position under a level', steps: ['Choose the level in the tree.', 'Open Holdings. Search, sort and filter the grid; the totals cover the rows left.'] },
       { title: 'See how a figure is worked out', steps: ['Right-click it. A stored value opens its sources; a total or a weighted figure opens how it is worked out, with the records behind it.'] },
       { title: 'See the fund as it was', steps: ['Set the As Of date to read the book on that day, or the Knowledge date to read it as it was known then.'] },
-      { title: 'Open the fund page itself', steps: ['Choose Open fund page in the header.'] },
+      { title: 'Check the fund\'s compliance', steps: ['Open Compliance. It is the Results grid from Tools > Compliance, showing only this fund and the funds under it, at your As Of and Knowledge dates, whichever level is chosen in the tree.', 'Select a test, or right-click any value on it, to open its working under the row. Edit Test, Warning or Limit in the grid; Recalculate in the working scores the fund again.'] },
+            { title: 'Open the fund page itself', steps: ['Choose Open fund page in the header.'] },
     ],
     terms: [
       { term: 'Strategy', meaning: 'The strategy of the deal a position finances (Deal strategy), such as direct lending or real estate credit. A position with no deal on file is listed under Not linked to a deal.' },

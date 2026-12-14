@@ -24,7 +24,7 @@ export const manifest: SurfaceManifest = {
       { title: "Check deployment pace", steps: ["Open Pacing. It shows each year's deployment against the annual deployment target and the velocity so far this year.", "Type a year's own target to override the annual target for that year."] },
       { title: "Add a mandate sleeve", steps: ["Choose + Add mandate sleeve under Clients and mandates, pick the client, and give it a name, Program $, start date and annual deployment target."] },
       { title: "Review commitments and their attestations", steps: ["Open Commitments. Pending commitments are funding plans not yet funded; booked ones are on the position.", "Select a commitment to see its classification and answer its three attestations; each saves at once.", "Choose Open the allocation to go to the deal on Commitment Pipeline."] },
-      { title: "See compliance", steps: ["Open Compliance for each rule's result for the open client's sleeves or the open sleeve: breach, soft breach, watch or pending."] },
+      { title: "See compliance", steps: ["Open Compliance. It is the Results grid from Tools > Compliance, showing only the open client's sleeves or the open sleeve, at your As Of and Knowledge dates.", "Select a test, or right-click any value on it, to open its working under the row. Edit Test, Warning or Limit in the grid.", "Target bands under the grid lists the levels whose typed band on Strategy, Region or Structure is breached."] },
     ],
     terms: [
       { term: "Sleeve", meaning: "A part of a client program with its own target and rules." },

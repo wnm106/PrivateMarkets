@@ -11,13 +11,10 @@ import {
   COMPLIANCE_TARGET_BOARD_QUERY,
   CREATE_COMPLIANCE_RULE_MUTATION,
   CREATE_COMPLIANCE_RULE_VERSION_MUTATION,
-  UPSERT_COMPLIANCE_THRESHOLD_MUTATION,
-  DELETE_COMPLIANCE_THRESHOLD_MUTATION,
-  EVALUATE_COMPLIANCE_RULE_MUTATION,
   ENQUEUE_COMPLIANCE_RUN_MUTATION,
 } from '@/lib/graphql';
 import { ComplianceTests } from '@/components/compliance/ComplianceTests';
-import type { GroupLimitInput } from '@/components/compliance/ComplianceGroupLimits';
+import { useComplianceActions } from '@/components/compliance/useComplianceActions';
 import { CATEGORY_LABEL } from '@/lib/compliance-dashboard';
 import {
   complianceAssist,
@@ -27,8 +24,7 @@ import {
   type ComplianceTabKey,
   type RuleBookRow,
   type TargetBoard,
-  type TestRow,
-} from '@tapestrai/graphql/src/lib/compliance-tabs';
+  } from '@tapestrai/graphql/src/lib/compliance-tabs';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishAssist, usePublishTabs } from '@/lib/view-context';
 import { ComplianceRuleForm, ComplianceRuleFormData, buildComplianceVersionInput } from '@/components/forms/ComplianceRuleForm';
@@ -96,10 +92,6 @@ export default function CompliancePage() {
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
-  // Limits saved from the Results grid
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
 
   // Clears the results poll when the page unmounts.
   const pollTimer = useRef<number | null>(null);
@@ -239,96 +231,15 @@ export default function CompliancePage() {
     },
   ], []);
 
-  const upsert = async (input: Record<string, unknown>) => {
-    const result = await graphqlMutation<{ upsertComplianceThreshold: { errors: Array<{ message: string }> } }, any>(
-      UPSERT_COMPLIANCE_THRESHOLD_MUTATION,
-      { input },
-    );
-    if (result.error) throw new Error(result.error.message);
-    const errors = result.data?.upsertComplianceThreshold?.errors || [];
-    if (errors.length) throw new Error(errors.map((item) => item.message).join(', '));
-  };
-
-  /** A limit edited in the Results grid: the entity's own limit for the rule. */
-  const saveTestTarget = useCallback(async (row: TestRow, change: { soft?: number | null; hard?: number | null; applies?: boolean; direction?: 'MAX' | 'MIN' }) => {
-    setBusy(true);
-    setNotice('');
-    try {
-      await upsert({
-        id: row.targetId ?? undefined,
-        ruleId: row.ruleId,
-        entityId: row.entityId,
-        applies: change.applies ?? true,
-        limitDirection: change.direction ?? row.direction,
-        softLimitValue: 'soft' in change ? change.soft : row.soft,
-        hardLimitValue: 'hard' in change ? change.hard : row.hard,
-      });
-      await loadBoard(typeCode);
-      setNotice(`Saved. Recalculate ${row.entityName} in the test's working to score it against the new limit.`);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Save failed');
-    } finally {
-      setBusy(false);
-    }
-  }, [loadBoard, typeCode]);
-
-  /** A limit for one group, or for groups by rank, of a grouped rule on one entity. */
-  const saveGroupLimit = useCallback(async (row: TestRow, input: GroupLimitInput) => {
-    setBusy(true);
-    setNotice('');
-    try {
-      await upsert({ ...input, ruleId: row.ruleId, entityId: row.entityId, applies: true });
-      await loadBoard(typeCode);
-      setNotice(`Saved. Recalculate ${row.entityName} to score it against the new limit.`);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Save failed');
-    } finally {
-      setBusy(false);
-    }
-  }, [loadBoard, typeCode]);
-
-  const removeTarget = async (id: string) => {
-    setBusy(true);
-    setNotice('');
-    try {
-      const result = await graphqlMutation<{ deleteComplianceThreshold: { errors: Array<{ message: string }> } }, any>(
-        DELETE_COMPLIANCE_THRESHOLD_MUTATION,
-        { id },
-      );
-      if (result.error) throw new Error(result.error.message);
-      const errors = result.data?.deleteComplianceThreshold?.errors || [];
-      if (errors.length) throw new Error(errors.map((item) => item.message).join(', '));
-      await loadBoard(typeCode);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Delete failed');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  /** Scores every rule of the type for one entity, at the As Of date. */
-  const recalculate = useCallback(async (row: TestRow) => {
-    if (!typeBoard) return;
-    setBusy(true);
-    setNotice('');
-    try {
-      for (const rule of typeBoard.rules) {
-        const result = await graphqlMutation<{ evaluateComplianceRule: { errors: Array<{ message: string }> } }, any>(
-          EVALUATE_COMPLIANCE_RULE_MUTATION,
-          { input: { ruleCode: rule.ruleCode, asOfDate, knowledgeDate: knowledgeDate || undefined, entityId: row.entityId } },
-        );
-        if (result.error) throw new Error(`${rule.ruleName}: ${result.error.message}`);
-        const errors = result.data?.evaluateComplianceRule?.errors || [];
-        if (errors.length) throw new Error(`${rule.ruleName}: ${errors.map((item) => item.message).join(', ')}`);
-      }
-      await Promise.all([loadResults(), loadBoard(typeCode)]);
-      setNotice(`Recalculated ${row.entityName} as of ${asOfDate}. Positions of entities below it count when the rule includes them.`);
-    } catch (err) {
-      setNotice(err instanceof Error ? err.message : 'Recalculation failed');
-    } finally {
-      setBusy(false);
-    }
-  }, [typeBoard, asOfDate, knowledgeDate, loadResults, loadBoard, typeCode]);
+  const reloadBoard = useCallback(() => loadBoard(typeCode), [loadBoard, typeCode]);
+  // Saving a limit, a group limit, deleting one and Recalculate: shared with each surface's Compliance tab.
+  const { busy, setBusy, notice, setNotice, saveTarget: saveTestTarget, saveGroupLimit, removeTarget, recalculate } = useComplianceActions({
+    board: typeBoard,
+    asOfDate,
+    knowledgeDate,
+    reloadBoard,
+    reloadResults: loadResults,
+  });
 
   /** Queues one compliance.evaluate run for the type's rules at the prevailing As Of and Known dates. */
   const runAll = useCallback(async () => {

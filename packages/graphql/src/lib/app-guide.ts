@@ -321,6 +321,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'The side panel\'s Compliance with this allocation lists the rules this deal would move for the selected fund, with the figure now, with the deal, and the room left.',
           'Already outside the limit lists rules the fund breaks on its own book. This deal does not change them.',
+          'The Compliance tab is the Results grid from Tools > Compliance for the funds the deal is allocated or offered to, read from the deal\'s pre-trade score: each fund\'s book with the saved allocation in. Until an allocation is saved, it shows the funds it is offered to on their books as they stand. Recalculate in a test\'s working scores the deal again.',
           'For a full before-and-after test of every rule, open the Compliance tab and start a Hypo run. A Hypo run never saves the allocation.',
         ],
       },
@@ -411,6 +412,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [
       { title: 'Choose a fund', steps: ['Pick the fund in the list or tree on the left.', 'The open fund and tab are in the address, so you can share a link to them.'] },
       { title: 'Read a figure', steps: ['Right-click any figure to see its sources or how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
+      { title: 'Check the fund\'s compliance', steps: ['Open the Compliance tab. It is the Results grid from Tools > Compliance, showing only this fund and the funds under it, at your As Of and Knowledge dates.', 'Select a test, or right-click any value on it, to open its working under the row. Edit Test, Warning or Limit in the grid; Recalculate in the working scores the fund again.'] },
       {
         title: 'Write a fund review',
         steps: [
@@ -624,8 +626,12 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'value-lists',
     title: 'Value lists',
     paths: ['/lists', '/lists/:listCode'],
-    summary: 'The standard values a field may take, such as currencies or sectors, and the synonyms that map source spellings onto them.',
-    tasks: [{ title: 'Add a value or synonym', steps: ['Open the list.', 'Choose Add value for a new standard value, or add Synonyms to a value so a source\'s spelling (such as Sr. Sec.) maps onto it.'] }],
+    summary: 'The standard values a field may take, such as currencies or sectors, the synonyms that map source spellings onto them, and the dated properties each value carries, such as a rating\'s Moody\'s rating factor.',
+    tasks: [
+      { title: 'Add a value or synonym', steps: ['Open the list.', 'Choose Add value for a new standard value, or add Synonyms to a value so a source\'s spelling (such as Sr. Sec.) maps onto it.'] },
+      { title: 'Give a list\'s values a property', steps: ['Open the list and choose the Properties tab.', 'Fill in Code, Name, Type and Description, then choose Add property. A rating scale carries rating_factor, ordinal and ccc_bucket this way.'] },
+      { title: 'Change a value\'s property from a date', steps: ['On the Properties tab, choose the cell under the property.', 'Set Value, From and Reason, then choose Save value. Calculations that read it, such as each security\'s rating factor and CCC flag, are worked out again.', 'Choose History on the value to see every dated version and when it was on file.'] },
+    ],
   },
   {
     id: 'intersections',
@@ -762,16 +768,33 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'documents',
     title: 'Documents',
     paths: ['/documents'],
-    summary: 'Agreements and reports read into their sections, tagged to the records they are about, and searchable by meaning.',
+    summary: 'Agreements, statements and reports read into their sections, tagged to the records they are about. Library browses them by type, record, date or name; Ask answers a question across them with the passages it rests on.',
     tasks: [
       {
+        title: 'Find a document',
+        steps: ['Open the Library tab.', 'Under Group by, choose Type, Record, Date or Name. The tree on the left lists the groups with how many documents each holds.', 'Choose a group to list its documents, newest first, or type in Find a document or group to narrow the tree.', 'Choose a document to see what it is, the records it is about and its sections. Open document opens it in full.'],
+      },
+      {
+        title: 'Narrow the list',
+        steps: ['Above the table, choose All, Ready, Waiting or Could not be read.', 'Where the documents carry tags, choose one under Tagged.', 'Documents added after the Known date in the top bar, or dated after its As Of date, are left out; the line under the tabs says how many.'],
+      },
+      {
         title: 'Add a document',
-        steps: ['Choose Add a document.', 'Choose the file and its Document type. Title, date and tags are optional; the title is taken from the document when left blank.', 'It is read, tagged and made searchable in the background. Status shows when it is ready.'],
+        steps: ['Choose Add a document in the ribbon.', 'Choose the file and its Document type. Title, date and tags are optional; the title is taken from the document when left blank.', 'Under Records it is about, search for each record and choose what it is to the document.', 'Choose Add document. It is read, tagged and made searchable in the background; its status shows Waiting until it is ready.'],
       },
       {
         title: 'Ask the documents a question',
-        steps: ['Type the question in the box, such as "what are the financial covenants?"', 'The answer cites the passages it came from; choose a citation to open the page.'],
+        steps: ['Open the Ask tab, or choose Ask beside a document or Ask about these above a group.', 'Under Asking across, choose all documents, a document type or a record.', 'Type the question and press Enter. Answer with sources gives a short answer and the numbered passages it rests on; Passages only gives the passages without a summary.', 'Each source shows the document, section and page, quoted in the document\'s own words. Choose Open at page to open the document at that spot.', 'To search only some kinds of passage, choose Narrow by tag and pick the tags.'],
       },
+      {
+        title: 'Read a document again or delete it',
+        steps: ['Choose the document in the tree.', 'At the foot of its card, choose Read again to read the file again, or Delete to remove it with its sections and passages.'],
+      },
+    ],
+    terms: [
+      { term: 'Passage', meaning: 'A piece of a document\'s text that search reads; each sits under one heading.' },
+      { term: 'Date', meaning: 'The date written on the document, given when it was added; a document with none is filed under the day it was added.' },
+      { term: 'Source', meaning: 'A passage an answer rests on, numbered, in the document\'s own words. The answer above it is a summary and is not quoted from the document.' },
     ],
     related: ['document'],
   },
@@ -1198,7 +1221,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     summary: 'Compliance for one entity type at a time: on Results, each entity\'s tests with their numerator, denominator, limits, result and capacity, and the limits it sets; on Rules, the rule book. Open it from Tools.',
     tasks: [
       { title: 'Choose which kind of entity to look at', steps: ['Choose the entity type (Fund, Deal, Credit Facility and so on) beside the Compliance title. Every tab then shows that type only.'] },
-      { title: 'See each entity\'s tests', steps: ['Open the Results tab. Each entity is a group with one row per rule it is scored for; a rule measured by group (issuer, sector, security) shows one row per group.', 'Choose Active rules for the rules each entity uses, or All rules to see every rule of the type.'] },
+      { title: 'See each entity\'s tests', steps: ['Open the Results tab. Each entity is a group with one row per rule it is scored for. A rule measured by group (issuer, sector, security) shows once, with its result, capacity and status from its tightest group and a count of its groups and breaches in the Group column; its groups are listed under it.', 'Click the arrow beside a grouped rule to show or hide its groups. A rule opens on its own when any group breaches or warns, and every rule opens while a column filter or search is on.', 'Choose Active rules for the rules each entity uses, or All rules to see every rule of the type.'] },
       { title: 'Change an entity\'s limit', steps: ['On Results, click the Limit (or Warning) cell of a rule with one limit, type the new level and press Enter. Click Test to choose Max or Min. Every limit is set on the entity; a rule has no limit of its own. A rule whose limits are set by group or by rank is edited under the row instead.', 'Tick or clear Applies to start or stop scoring the entity for the rule.', 'Select the row and choose Recalculate under it to score the entity against the new limit.'] },
       { title: 'See what makes up a test', steps: ['On Results, select the row, or right-click any value on it. The working opens under the row with the formula and the records behind each amount. On the numerator, Of result is each record\'s part of the result, so they add up to it.', 'Select the row again, or Collapse, to close it. Sorting, searching or switching Active rules and All rules closes it too.'] },
       { title: 'Review a borrower\'s quarter from all its files', steps: ['Start the Financial review workflow on the borrower with the quarter end.', 'On Choose the borrower\'s files, tick every file the borrower sent (or upload them), put them in load order with Earlier and Later, and choose Use these files.', 'On Check how each file was read, open a file\'s extraction map to change how it is read, then choose Read the files again. Choose Confirm the reading when each file reads as it should.', 'On Check the staged files, correct any failing value in each file\'s tab, then approve all the files to make them live.', 'When the run ends, open the Narrative tab on the borrower\'s deal: Borrower financial review opens with how complete the quarter\'s load is, then the quarter, the covenants and what is left to do.'] },
@@ -2054,7 +2077,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'For default interest, a covenant step-up or a pricing grid step, add a contract with Kind Rate adjustment, its Effective date and Ends, Rate added (bps), Adjustment for, Adjustment on (All principal, or Overdue amounts for default interest on interest past its pay date) and Adjustment paid (With the period or On demand); PIK election Full PIK pays it in kind. It adds to the rate for its days without starting a new interest period, so the fixing and pay dates stay.',
           'To set how scheduled principal is worked out, choose Change terms on the facility\'s contract and set Principal method (Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet), Amortization (% a year) for the percent methods, and Prepayments (Inverse order, Direct order, or Pro rata to recast every installment). Adjustments, principal and discount shows what is in force.',
           'To amortize this facility\'s discount and premium differently from the book, under Adjustments, principal and discount choose the Basis, Discount and premium and When cash flows change (Prospective, or Retrospective to catch up to the re-solved yield), and choose Set for this facility. Every holder\'s book is queued to run.',
-          'Positions shows the facility\'s par, interest receivable and fair value against what is on file, and under Liabilities and items to clear the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
+          'Positions starts with Global to held: the global commitment and outstanding, our par and share, the share held outside and each of our books. Par from global to held rolls each of them from opening to closing; Our balances rolls our books\' balances; under Tie-out and items to clear are our figures against what is on file and the open items: unfunded commitments, interest received ahead of accrual, differences from on file and holders accruing nothing.',
         ],
       },
       {

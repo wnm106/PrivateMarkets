@@ -11,9 +11,10 @@ import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
 import { readAccountingJournalTabs } from './accounting/journal-store';
 import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
-import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
+import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
+import { DOCUMENTS_TAB_INFO, coversDocuments, readDocumentsTabs } from './documents-tabs';
 import { countEdges } from '../resolvers/entity-resolution';
 import { loadEntityTypeGraph, loadKnowledgeGraph } from './knowledge-graph';
 import { KNOWLEDGE_GRAPH_TAB_INFO, RECORD_GRAPH_TAB_INFO, knowledgeGraphTabs, recordGraphTab } from './knowledge-graph-model';
@@ -132,6 +133,14 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase, entityId, { asOfDate, knowledgeDate, run }) => readComplianceTabs(supabase, entityId, run, asOfDate, knowledgeDate),
     covers: (supabase, entityId) => coversCompliance(supabase, entityId),
   },
+  // The Documents page (/documents): Library (the stored documents by type, record, date or name) and Ask (questions asked
+  // across them). Standalone: it covers a record with a document linked to it, read as the page shows it with that record chosen.
+  DOCUMENTS: {
+    name: 'Documents',
+    tabs: DOCUMENTS_TAB_INFO,
+    read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readDocumentsTabs(run, entityId, { asOfDate, knowledgeDate }),
+    covers: (_supabase, entityId, run) => coversDocuments(run, entityId),
+  },
   // The Tapestrai Loom page under Domains (/knowledge-graph) and the Tapestrai Loom tab on a record: the entity model's
   // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
   KNOWLEDGE_GRAPH: {
@@ -169,6 +178,15 @@ const ADDED: Record<string, Record<string, AddedSurfaceTab>> = {};
 export function registerSurfaceTab(code: string, key: string, tab: AddedSurfaceTab): void {
   ADDED[code] = { ...ADDED[code], [key]: tab };
 }
+
+// The fund page's Compliance tab: the Compliance page's Results for the fund and the funds under it,
+// with the builder the panel (components/compliance/EntityCompliance.tsx) publishes.
+registerSurfaceTab('FUND_SURFACE', 'compliance', {
+  info: ENTITY_COMPLIANCE_TAB_INFO,
+  read: (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readEntityComplianceTab(run, {
+    domainCode: 'FUND', entityIds: [entityId], includeDescendants: true, entityId, asOfDate, knowledgeDate,
+  }),
+});
 
 /** A surface with the tabs added to it. */
 export function withAddedTabs(code: string, surface: ReadableSurface): ReadableSurface {

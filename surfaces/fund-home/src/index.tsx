@@ -66,7 +66,9 @@ function FundHome() {
     summary: `${home.levels.strategy ? `Fund holding ${home.strategies.filter((s) => s.code).length} strategies` : `Single-strategy fund (${home.strategies.find((s) => s.code)?.label ?? 'no deals on file'})`}, ${home.deals.length} deals, ${home.positions.length} positions${at && at.kind !== 'fund' ? `; ${at.kind} open: ${at.label}` : ''}`,
     snapshot: { nav: home.fund.nav, marketValue: home.total.marketValue, navSharePct: home.total.navShare, grossIrrPct: home.total.grossIrr, hasStrategyLevel: home.levels.strategy },
   } : null);
-  const tabs = useMemo(() => buildTabs({ home, node: nodeParam }), [home, nodeParam]);
+  // Compliance is Tools > Compliance's Results for the fund and the funds under it.
+  const compliance = host.useComplianceResults({ domainCode: 'FUND', entityIds: fundId ? [fundId] : [], includeDescendants: true, entityId: fundId, enabled: Boolean(fundId) });
+  const tabs = useMemo(() => buildTabs({ home, node: nodeParam, compliance: compliance.tab }), [home, nodeParam, compliance.tab]);
   host.usePublishTabs(tabs);
 
   const howOf = useCallback((node: TreeNode, figure: 'marketValue' | 'navShare') => {
@@ -111,6 +113,12 @@ function FundHome() {
           {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
           {tab === 'overview' && <Overview home={home} at={at} onSelect={choose} />}
           {tab === 'holdings' && <div className="x-gridwrap"><Holdings home={home} at={at} onSelect={choose} /></div>}
+          {tab === 'compliance' && (
+            <host.ComplianceResults
+              results={compliance}
+              intro={`Compliance is scored on ${home.fund.name} and the funds under it, so this tab is the same at every level of the tree. It is the Results grid from Tools > Compliance, at your As Of and Knowledge dates.`}
+            />
+          )}
         </div>
       </div>
     );

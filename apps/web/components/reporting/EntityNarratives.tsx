@@ -31,6 +31,7 @@ import {
 } from '@/lib/narrative-tab';
 import type { NarrativeRunRecord, NarrativeRunSectionRecord } from '@/lib/reporting';
 import { NarrativeRunner } from './NarrativeRunner';
+import { scrollUnderStick } from '@/components/layout/StickHeight';
 
 export { NARRATIVE_TAB };
 
@@ -156,7 +157,7 @@ export function EntityNarratives({
 
   const jump = (key: string) => {
     setActiveSection(key);
-    document.getElementById(`${SECTION_ID}${key}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollUnderStick(document.getElementById(`${SECTION_ID}${key}`));
   };
 
   if (loading && !book) return <div className="xp-empty">Loading narratives…</div>;
