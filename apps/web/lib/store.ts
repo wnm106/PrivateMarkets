@@ -24,6 +24,12 @@ export interface ChatSelection {
   facts?: Record<string, unknown>;
   /** The page it was picked on. It is let go when the person leaves that page. */
   path?: string;
+  /** The empty state's opening line for it, such as "Price on Acme Loan is 98.5 as of ...". */
+  summary?: string;
+  /** Questions about it, shown under Suggested. */
+  suggestions?: string[];
+  /** Set by askAbout: each pick starts its own conversation. */
+  startedAt?: number;
 }
 
 interface TemporalState {
@@ -56,7 +62,10 @@ interface TemporalState {
   /** Opens the assistant and has it send this question. */
   askAssistant: (text: string) => void;
   clearChatDraft: () => void;
-  /** Opens the assistant on a row or value: it shows as "Selected:" above the input. */
+  /**
+   * Opens the assistant on a row or value in a new conversation: it shows as
+   * "Selected:" above the input and the empty state is about it.
+   */
   askAbout: (selection: ChatSelection) => void;
   setChatSelection: (selection: ChatSelection | null) => void;
   noteChangeConfirmed: () => void;
@@ -116,7 +125,11 @@ export const useTemporalStore = create<TemporalState>((set) => ({
   clearChatDraft: () => set({ chatDraft: null }),
   askAbout: (selection) => set({
     chatOpen: true,
-    chatSelection: { ...selection, path: selection.path ?? (typeof window !== 'undefined' ? window.location.pathname : undefined) },
+    chatSelection: {
+      ...selection,
+      path: selection.path ?? (typeof window !== 'undefined' ? window.location.pathname : undefined),
+      startedAt: Date.now(),
+    },
   }),
   setChatSelection: (chatSelection) => set({ chatSelection }),
   noteChangeConfirmed: () => set((state) => ({ changesConfirmed: state.changesConfirmed + 1 })),
