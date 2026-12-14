@@ -577,8 +577,12 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     }
     const executedCalls: Array<{ name: string; args: any }> = [];
     const successfulTools = new Set<string>();
-    /** Results already produced this turn, so an identical repeat is not re-run. */
-    const callCache = new Map<string, { ok: boolean; value?: any; error?: string }>();
+    /**
+     * Calls already made this turn, so an identical repeat is not re-run. Only whether each
+     * worked is kept, never its result: a repeat is refused, not served, and holding every
+     * result for the whole turn spent the Worker's memory on a long turn.
+     */
+    const callCache = new Map<string, { ok: boolean; error?: string }>();
 
     /** Records the assistant turn and returns the thread id when persistence is on. */
     const persistAssistantTurn = async (text: string): Promise<string | null> => {
@@ -677,10 +681,9 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
         const value = externalToolset?.has(name)
           ? await externalToolset.execute(name, args || {})
           : await toolRegistry.executeTool(name, args || {}, toolSupabase);
-        const outcome = { ok: true, value };
         successfulTools.add(name);
-        callCache.set(cacheKey, outcome);
-        return outcome;
+        callCache.set(cacheKey, { ok: true });
+        return { ok: true, value };
       } catch (error: any) {
         // An outside write: held for the person, never run here.
         if (error instanceof ConfirmationRequired && clientId) {
