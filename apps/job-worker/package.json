@@ -1,0 +1,21 @@
+{
+  "name": "@tapestrai/job-worker",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker + Container that keeps the job worker (packages/worker) running in production",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@cloudflare/containers": "^0.3.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.7.0",
+    "vitest": "^1.0.0",
+    "wrangler": "^4.165.0"
+  }
+}
