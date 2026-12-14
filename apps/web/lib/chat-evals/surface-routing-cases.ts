@@ -14,21 +14,21 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund surface',
   },
   {
-    // The fund home's Compliance tab (a fund that holds positions opens there): Tools > Compliance's
-    // Results for the fund and the funds under it, the same panel as the fund page's Compliance tab.
+    // The fund page's Compliance tab: Tools > Compliance's Results for the fund and the funds under it.
+    // A fund opens on the fund page with its standard tabs; the FUND_HOME handoff is off (shape_facts.sql).
     name: 'fund compliance',
     question: 'Which compliance tests is Cascade Credit Opportunities II or its sleeves closest to breaching, and how much capacity is left on each?',
     recordName: 'Cascade Credit Opportunities II',
     expectSurface: true,
-    surfaceName: 'Fund home',
+    surfaceName: 'Fund surface',
   },
   {
-    // The fund home: a fund that holds positions opens on it (supabase/seed/shape_facts.sql). Strategy mix is on its Overview tab.
-    name: 'fund home strategies',
+    // A fund opens on the fund page (the FUND_HOME handoff is off in supabase/seed/shape_facts.sql); strategy mix is on its Exposure tab.
+    name: 'fund strategies',
     question: 'How is Halcyon Multi-Strategy Credit Fund I split across its strategies, and how levered are its corporate borrowers?',
     recordName: 'Halcyon Multi-Strategy Credit Fund I',
     expectSurface: true,
-    surfaceName: 'Fund home',
+    surfaceName: 'Fund surface',
   },
   {
     name: 'clo',

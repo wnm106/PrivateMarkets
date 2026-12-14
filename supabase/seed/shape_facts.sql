@@ -40,19 +40,23 @@ ON CONFLICT (COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::uuid), 
     fact_name = EXCLUDED.fact_name, description = EXCLUDED.description, path = EXCLUDED.path,
     attribute_code = EXCLUDED.attribute_code, aggregate = EXCLUDED.aggregate, is_active = TRUE, updated_at = now();
 
+-- Off (Dec 14): Bill wants a fund to open on the fund page with its standard tabs (NAV, Pacing,
+-- Activity, Review, Returns, Liquidity, Investors, Exposure, Compliance, Narrative). The handoff is
+-- kept, inactive, so the fund home can be switched back on; a rerun leaves it off.
 INSERT INTO public.surface_handoffs (
     surface_id, handoff_code, handoff_name, description, target_surface_code,
-    qualification_priority, applicability_rules
+    qualification_priority, applicability_rules, is_active
 )
 SELECT s.id, 'FUND_HOME', 'Fund home',
        'A fund that holds positions opens on the fund home: fund, strategy, deal and position in one tree. A fund with one strategy has no strategy level, and each strategy shows only its own figures.',
        'fund-home', 90,
        jsonb_build_object('logic', 'AND', 'conditions', jsonb_build_array(
-           jsonb_build_object('attributeCode', 'POSITION_COUNT', 'operator', 'gt', 'value', 0)))
+           jsonb_build_object('attributeCode', 'POSITION_COUNT', 'operator', 'gt', 'value', 0))),
+       FALSE
 FROM public.surface_definitions s
 WHERE s.surface_code = 'FUND_SURFACE'
 ON CONFLICT (surface_id, handoff_code) DO UPDATE SET
     handoff_name = EXCLUDED.handoff_name, description = EXCLUDED.description,
     target_surface_code = EXCLUDED.target_surface_code,
     qualification_priority = EXCLUDED.qualification_priority,
-    applicability_rules = EXCLUDED.applicability_rules, is_active = TRUE, updated_at = now();
+    applicability_rules = EXCLUDED.applicability_rules, is_active = FALSE, updated_at = now();

@@ -116,10 +116,8 @@ function CloManager() {
   );
   host.usePublishTabs(tabs);
 
+  // Only Opportunities carries a count; the other tab labels are plain names.
   const counts: Partial<Record<TabKey, string>> = vehicle ? {
-    indenture: vehicle.summary.breaches ? `${vehicle.summary.breaches} breach${vehicle.summary.breaches === 1 ? '' : 'es'}` : undefined,
-    collateral: String(vehicle.collateral.count),
-    matrix: vehicle.matrix.grid ? `${vehicle.matrix.passing} pass` : undefined,
     opportunities: oppsData ? String(oppsData.opportunities.length) : undefined,
   } : {};
 
