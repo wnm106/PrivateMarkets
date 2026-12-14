@@ -4,9 +4,9 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest } from '@tapestrai/surface-sd
 export const manifest: SurfaceManifest = {
   code: 'bdc',
   title: 'BDC',
-  description: 'One business development company as it reports to the street: net investment income before and after the adviser\'s fees, the dividend and its coverage, NAV per share, total return, portfolio exposure against limits, liquidity, RIC tax status and distributions, and the capital structure with asset coverage.',
+  description: 'One business development company as it reports to the street: net investment income before and after the adviser\'s fees, the dividend and its coverage, NAV per share, total return, portfolio exposure against limits, liquidity, RIC tax status and distributions, the capital structure with asset coverage, and every compliance test.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '1.1.0',
+  version: '1.2.0',
   // Opened from a BDC's fund page, which the fund surface rules hand to this surface.
   listed: false,
   domains: ['FUND', 'BDC_QUARTER', 'BDC_FINANCING', 'CREDIT_FACILITY'],
@@ -21,6 +21,7 @@ export const manifest: SurfaceManifest = {
       { title: 'Check liquidity for the next year', steps: ['Open Liquidity.', 'Compare sources (cash and undrawn facilities) with uses (unfunded commitments, borrowings due within a year and the next dividend); the coverage is sources over uses.', 'Read each credit facility\'s headroom.'] },
       { title: 'Check RIC status and the distribution requirement', steps: ['Open Tax & RIC.', 'Read the quarter-end tests. Each is a compliance rule scored against this fund\'s own target; Quarter says which filed quarter the result read.', 'Then read each tax year: paid out against 90% of taxable income, and the 4% excise tax test.'] },
       { title: 'Change a RIC or BDC test limit', steps: ['Open Tax & RIC and choose the test\'s name: it opens the compliance rule.', 'Change the fund\'s target there. The next run scores the test against it.'] },
+      { title: 'See every compliance test on the BDC', steps: ['Open Compliance.', 'Read each rule the fund and its sleeves are scored for: the RIC and BDC tests, concentration limits and any other, with its warning, limit, result, status and capacity.', 'Right-click a result for how it is worked out, or open the rule from its name.'] },
       { title: 'Read the capital structure', steps: ['Open Capital structure.', 'Read leverage and asset coverage against the minimum, the room left, and what falls due within a year.', 'Each instrument links to its own record.'] },
       { title: 'See an earlier quarter', steps: ['Set the As Of date to that quarter end; the page reads the quarters filed by then.', 'Set the Knowledge date to read the quarters as they were known on a day.'] },
       { title: 'Open the fund page itself', steps: ['Choose Open fund page in the header.'] },

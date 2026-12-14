@@ -23,7 +23,7 @@ import { industryLabel, industryLabels } from './industry';
 import { ATTR, bookAt, ruleShapes, type Vehicle } from './clo-book-store';
 import { toTests, type EngineLine, type Test } from './clo-book';
 import {
-  kpisAcross, modelSets, setFigures, splitDrift, testsAcross,
+  bucketedPositions, kpisAcross, modelSets, setFigures, splitDrift, testsAcross,
   type Fill, type KpiAcross, type Leg, type ModelSets, type ModelTarget, type SecurityFacts, type SetFigures, type SetKey,
   type SplitDrift, type TestAcross,
 } from './clo-model';
@@ -61,7 +61,7 @@ const first = (pairs: Array<{ from: string; to: string }>) => {
 
 export interface ModelBaseline { id: string; label: string; knownAt: string | null; asOf: string | null }
 
-export interface SetScore { key: SetKey; tests: Test[]; figures: SetFigures; legs: number; error: string | null }
+export interface SetScore { key: SetKey; tests: Test[]; figures: SetFigures; legs: number; error: string | null; positions: ReturnType<typeof bucketedPositions> }
 
 export interface CloModel {
   fundId: string;
@@ -117,7 +117,7 @@ export async function loadCloModel(
   // The book the CLO tabs draw, scored at the same dates.
   const { vehicles } = await bookAt(supabase, [args.fundId], asOf, knowledge);
   const vehicle: Vehicle | undefined = vehicles[0];
-  const empty = (key: SetKey): SetScore => ({ key, tests: [], figures: setFigures([], new Map()), legs: 0, error: null });
+  const empty = (key: SetKey): SetScore => ({ key, tests: [], figures: setFigures([], new Map()), legs: 0, error: null, positions: [] });
   const base: CloModel = {
     fundId: args.fundId, fundName: vehicle?.name ?? null, asOfDate: asOf, knowledgeDate: knowledge,
     phase: vehicle?.phase ?? null, beforeClosing: false, readOnly: false,
@@ -291,13 +291,59 @@ export async function loadCloModel(
     rows: built.rows,
     totals: built.totals,
     sets: {
-      filled: { key: 'filled', tests: testsOf.filled, figures: figures.filled, legs: built.legs.filled.length, error: errorOf.filled },
-      blended: { key: 'blended', tests: testsOf.blended, figures: figures.blended, legs: built.legs.blended.length, error: errorOf.blended },
-      model: { key: 'model', tests: testsOf.model, figures: figures.model, legs: built.legs.model.length, error: errorOf.model },
+      filled: { key: 'filled', tests: testsOf.filled, figures: figures.filled, legs: built.legs.filled.length, error: errorOf.filled, positions: bucketedPositions(built.positions.filled, facts) },
+      blended: { key: 'blended', tests: testsOf.blended, figures: figures.blended, legs: built.legs.blended.length, error: errorOf.blended, positions: bucketedPositions(built.positions.blended, facts) },
+      model: { key: 'model', tests: testsOf.model, figures: figures.model, legs: built.legs.model.length, error: errorOf.model, positions: bucketedPositions(built.positions.model, facts) },
     },
     tests: across,
     kpis: kpisAcross(across),
     drift: splitDrift(figures.model, figures.blended, figures.filled),
     errors,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Reshaping (public.clo_reshape_model, public.clo_save_model_baseline)
+// ---------------------------------------------------------------------------
+
+export interface TargetChange {
+  /** An existing target; leave out to add the security as a new target. */
+  targetId?: string | null;
+  securityId?: string | null;
+  /** The security's name, for a new target's record. */
+  name?: string | null;
+  par?: number | null;
+  price?: number | null;
+  maxPrice?: number | null;
+  status?: 'ACTIVE' | 'DROPPED' | null;
+}
+
+export interface ReshapeResult { modelId: string; effective: string; reason: string; reasonCode: string; changed: number; added: number; targets: Array<{ targetId: string; added: boolean }> }
+
+/** Applies target changes from a date with a reason, as new values; the model as it was stays readable at an earlier Known date. */
+export async function reshapeCloModel(
+  supabase: SupabaseClient,
+  args: { fundId: string; changes: TargetChange[]; effectiveDate: string; reason: string; reasonCode?: string | null },
+): Promise<ReshapeResult> {
+  const reason = args.reason?.trim();
+  if (!reason) throw new Error('Say why the model changes');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(args.effectiveDate || '')) throw new Error('Say from which date the change applies');
+  if (!args.changes?.length) throw new Error('No change to make');
+  const { data, error } = await supabase.rpc('clo_reshape_model', {
+    p_fund_id: args.fundId, p_changes: args.changes, p_effective: args.effectiveDate, p_reason: reason, p_reason_code: args.reasonCode || 'OTHER',
+  });
+  if (error) throw new Error(error.message);
+  return data as ReshapeResult;
+}
+
+/** Labels the model as known now, so its targets can be read later as they stand today. */
+export async function saveCloModelBaseline(
+  supabase: SupabaseClient,
+  args: { fundId: string; label: string; asOfDate: string },
+): Promise<{ baselineId: string; modelId: string; label: string; knownAt: string; asOf: string }> {
+  const label = args.label?.trim();
+  if (!label) throw new Error('Name the baseline');
+  const { data, error } = await supabase.rpc('clo_save_model_baseline', { p_fund_id: args.fundId, p_label: label, p_as_of: args.asOfDate });
+  if (error) throw new Error(error.message);
+  return data as { baselineId: string; modelId: string; label: string; knownAt: string; asOf: string };
 }

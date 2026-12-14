@@ -709,7 +709,7 @@ Lot          accrual segments (face x rate x day count) and lot reliefs
 
 Every figure is one of two kinds. A ledger figure is journal lines added up by position, account and cause, and right-click lists the lines or segments behind it. A figure from the records (a mark, a coupon, the administrator's accrued interest) right-clicks to its sources.
 
-**The tree.** Funds by name under one Funds branch, each with its coverage as a tag (since 2026-12-09; before, a branch per coverage), each opening to its positions; and **Facilities**, every loan held by a book the client keeps, by name. A facility is the security its positions point at (`POSITION_SECURITY`), and its contracts are its `INTEREST_CONTRACT` records (`SECURITY_CONTRACT`).
+**The tree.** Funds by name under one Funds branch, each with its coverage as a tag (since 2026-12-09; before, a branch per coverage); the tree stops at funds (2026-12-14), and a position opens from its fund's Positions tab and other position tables; and **Facilities**, every loan held by a book the client keeps, by name. A facility is the security its positions point at (`POSITION_SECURITY`), and its contracts are its `INTEREST_CONTRACT` records (`SECURITY_CONTRACT`).
 
 **A book: Positions tab (the P&L distribution).** One row per position, for the chosen days:
 
@@ -932,7 +932,7 @@ Asked for the same day: "a full trial balance view, a structure of chart of acco
   - **Trial balance** is the chart's tree with Opening (brought forward), Debits, Credits and Closing. Headings add up the accounts under them. Totals prove the debits equal the credits and the statement of assets and liabilities equals the statement of operations. Choosing an account (`account=` in the URL) opens its ledger in a row directly under the account, with Close the ledger to fold it away: each line with a running balance from the balance brought forward. A day's accrual shows as one line for the whole book.
   - **Tax lots** is every lot of every position: face, cost, amortized, amortized cost, price, yield, maturity, holding days and term, relieved face, proceeds and gain, with the methods in force and the reliefs in the period.
 - **A position** gains amortization rows and an Amortized column on Activity. Tax lots shows each lot, the methods in force for the position, and its accrual and amortization stretches.
-- **A lot** (`lot-tabs.ts`, tested in `lot-tabs.test.ts`) is chosen from the position's Tax lots table (`lot=`); the tree stops at positions and does not list lots (2026-12-11). It has three tabs:
+- **A lot** (`lot-tabs.ts`, tested in `lot-tabs.test.ts`) is chosen from the position's Tax lots table (`lot=`); the tree stops at funds and lists neither positions nor lots (lots 2026-12-11, positions 2026-12-14). It has three tabs:
   - **Activity:** everything applied to the lot in date order (opening or purchase, PIK, each month's accretion, each sale or paydown with proceeds, gain and method), with face, cost, amortization and amortized cost after each row, checked against the lot as held.
   - **Income:** its accrual and amortization stretches in the period.
   - **Relief:** holding period and term, the sale and paydown methods in force and where the lot falls in a sale's order, and every relief taken from it.
@@ -1064,10 +1064,10 @@ Built in `accounting/fx.ts` (pure), the ledger and the accrual and amortization 
   - The difference on each entry after translation posts to Realized FX gain (4510, role `FX_REALIZED_GAIN`, cause `FX_REALIZED`).
 - **Revaluation.** On a basis that accrues, at each month end and the last day: investments are revalued through unrealized appreciation, other balances in their own account, both against Net change in unrealized FX (4610, role `FX_UNREALIZED_GAIN`, cause `FX_REVALUATION`). A relief reverses the unrealized FX on what it took out (`FX_UNREALIZED_REVERSED`).
 - **Rates.** FX_RATE records, spot tenor only: the latest quote on or before the day, inverted when quoted the other way, crossed through USD. No rate for a day a foreign position moved leaves that position out of the run and raises `NO_FX_RATE`, which blocks the day lock. A rate more than 7 days old is used and flagged (`FX_RATE_STALE`). A book with nothing foreign is untouched.
-- **Up-front fees** (event type `UPFRONT_FEE`, effect `UPFRONT_FEE`; cash flow types UPFRONT_FEE, OID, ORIGINATION_FEE, CLOSING_FEE, ARRANGEMENT_FEE and UNDERWRITING_FEE).
+- **Up-front fees** (event type `UPFRONT_FEE`, effect `UPFRONT_FEE`; cash flow types UPFRONT_FEE, CLOSING_FEE, ARRANGEMENT_FEE and UNDERWRITING_FEE), and **OID** (event type `OID`, same effect; cash flow types OID and ORIGINATION_FEE).
   - On GAAP the cash goes to Deferred fee income (2150, role `DEFERRED_FEE_INCOME`), and the same day it is taken into the lot's cost (`FEE_TO_COST`: debit 2150, credit cost). Cost drops by the fee and face stays, so the discount accretes to face over the life through amortization, at the effective yield.
   - A fee received before the loan funds waits in 2150 and goes into the first lot bought. One still waiting at the end of the run is flagged (`FEE_DEFERRED`).
-  - On Cash it is fee income when received.
+  - On Cash an up-front fee is fee income when received. OID and an origination fee are a discount to the price on every basis: the standard rules defer them on Cash too (cause `OID`), so they go into cost and nothing accretes; the difference is realized gain when principal is repaid or the loan is sold, the same way a purchase below par is. Over the life Cash and GAAP book the same total; only the timing differs (Performance > Income compares them).
   - A foreign fee received before funding is taken into cost at the purchase day's rate.
 - **Exit fees** (event type `EXIT_FEE`; cash flow types EXIT_FEE, BACK_END_FEE, BACKEND_FEE and END_OF_TERM_FEE).
   - The rate is the contract's `CONTRACT_EXIT_FEE_RATE` (a percent of principal repaid; the latest contract that states one wins).

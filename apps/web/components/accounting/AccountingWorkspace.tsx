@@ -89,9 +89,9 @@ import {
 } from '@tapestrai/graphql/src/lib/accounting/tabs';
 
 /**
- * The Accounting page: a tree of the books the client has set up, each book's
- * positions under it (the tree stops at positions: a tax lot opens from the
- * position's Tax lots table), the facilities
+ * The Accounting page: a tree of the books the client has set up (the tree
+ * stops at funds: a position opens from its fund's Positions tab and other
+ * tables, a tax lot from the position's Tax lots table), the facilities
  * they hang off, and the client's setup, beside the chosen thing's views.
  * A book: Today, Positions, Roll-forward, Transactions, Daily P&L, Trial
  * balance (with an account's ledger), Journal, Tax lots, Coverage. A position
@@ -583,11 +583,6 @@ export function AccountingWorkspace() {
   // The tree lists the facilities in the view scope; one outside it still opens from a link.
   const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
   const positionName = positionView?.view.position.name || (positionId && view?.positions[positionId]?.name) || null;
-  const bookPositions = useMemo(() => {
-    const rows = tabs?.positions?.data?.balances.positions || [];
-    // Each is named by the security it holds, with a line of its terms (lien, coupon, maturity).
-    return rows.filter((row) => row.positionId).map((row) => ({ id: row.positionId!, name: row.position || row.positionId!, detail: view?.positions[row.positionId!]?.detail || '' })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [tabs, view]);
   const positionLots = useMemo(() => (positionView ? positionView.view.activity.lots.filter((lot) => lot.positionId === positionView.view.position.id) : []), [positionView]);
   const chosenLot = lotId ? positionLots.find((lot) => lot.id === lotId) || null : null;
   const lotView = useMemo(() => (lotId && positionView ? lotTabs(positionView.view, lotId) : lotTabs(null, null)), [lotId, positionView]);
@@ -780,8 +775,8 @@ export function AccountingWorkspace() {
                     }
                     const row = item.row;
                     const indent = (tree.byStrategy ? 10 : 0) + item.depth * 12;
-                    const active = row.bookId === bookId && !positionId && !facilityId && !setupOpen;
-                    const open = row.bookId === bookId && !facilityId && !setupOpen;
+                    // The tree stops at funds: a position opens from the fund's tabs, and its fund stays selected while it is open.
+                    const active = row.bookId === bookId && !facilityId && !setupOpen;
                     const flags = (byBook.get(row.bookId) || []).reduce((acc, item) => acc + (item.lastRun?.flags || 0), 0);
                     return (
                       <li key={row.bookId} role="treeitem" aria-selected={active}>
@@ -795,24 +790,6 @@ export function AccountingWorkspace() {
                             )}
                           </button>
                         </div>
-                        {open && bookPositions.length > 0 && (
-                          <ul role="group" aria-label={`Positions in ${row.bookName}`}>
-                            {bookPositions.map((position) => {
-                              // A tax lot is not in the tree: its position stays chosen while the lot is open.
-                              const on = position.id === positionId;
-                              return (
-                                <li key={position.id} role="treeitem" aria-selected={on}>
-                                  <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 40 + indent }}>
-                                    <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} onClick={() => choosePosition(row.bookId, position.id)}>
-                                      <span className="resp-node-name">{position.name}</span>
-                                      {position.detail && <span className="acct-held">{position.detail}</span>}
-                                    </button>
-                                  </div>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
                       </li>
                     );
                   })}

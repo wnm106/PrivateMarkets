@@ -12747,6 +12747,48 @@ details > summary.run-card-told-title {
 .sg-nest-body {
   min-width: 0;
 }
+/* Collapsible nesting: the toggle that opens a row's children, and the bar's Expand all. */
+.sg-nest-toggle {
+  flex: none;
+  width: 28px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 0;
+  background: none;
+  color: var(--accent, #0e7490);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+span.sg-nest-toggle {
+  cursor: default;
+}
+button.sg-nest-toggle:hover,
+button.sg-nest-toggle:focus-visible {
+  border-color: #9ccbd8;
+  background: #eef6f8;
+  outline: none;
+}
+.sg-nest-toggle small::after {
+  content: attr(data-kids);
+}
+.sg-nest-toggle small {
+  font-size: 12px;
+  color: var(--ink-2, #64748b);
+  font-variant-numeric: tabular-nums;
+}
+.sg-nest-collapsible .sg-elbow {
+  width: 28px;
+  text-align: right;
+}
+.sg-nest-all {
+  margin-left: auto;
+}
 .sg-toggle {
   width: 18px;
   border: 0;
@@ -14080,6 +14122,22 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .da-grid .up { color: var(--green); }
 /* A tall table scrolls inside its own frame, so the frame is the scroll container its sticky header holds to. */
 .fund-rec .da-gridwrap { max-height: calc(100vh - 140px); overflow: auto; }
+/* Every table on the rec's NAV statement tab shares one column grid (StatementCols): fixed number
+   columns, the line column takes the rest, so the columns line up from one statement to the next.
+   A panel 1100px or wider gives the figures more room. */
+.fund-rec .da-grid.da-roll.rec-stmt { table-layout: fixed; width: 100%; min-width: 760px; }
+.fund-rec .da-grid.da-roll.rec-stmt th.num, .fund-rec .da-grid.da-roll.rec-stmt td.num { width: auto; min-width: 0; }
+.fund-rec .rec-stmt .rec-stmt-amount { width: 120px; }
+.fund-rec .rec-stmt .rec-stmt-diff { width: 108px; }
+.fund-rec .rec-stmt .rec-stmt-pct { width: 76px; }
+.fund-rec .da-gridwrap:has(> .rec-stmt) { container-type: inline-size; }
+@container (min-width: 1100px) {
+  .fund-rec .rec-stmt .rec-stmt-amount { width: 150px; }
+  .fund-rec .rec-stmt .rec-stmt-diff { width: 130px; }
+  .fund-rec .rec-stmt .rec-stmt-pct { width: 90px; }
+}
+/* The line column takes what the number columns leave, and a long line wraps instead of widening its table. */
+.fund-rec .da-grid.da-roll.rec-stmt th:first-child, .fund-rec .da-grid.da-roll.rec-stmt td:first-child { width: auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .fund-rec .da-grid thead th,
 .fund-rec .da-grid.da-roll thead th { font-weight: 600; color: var(--ink-3); position: sticky; top: 0; z-index: 1; }
 .fund-rec .da-grid td.num { font-weight: 500; }

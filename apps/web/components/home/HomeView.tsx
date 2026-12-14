@@ -5,7 +5,7 @@ import { usePublishPageData } from '@/lib/view-context';
 import { HomeComposer } from '@/components/home/HomeComposer';
 import { HOME_SCOPE_KEY, UNIVERSE_QUERY, isNarrowed, narrowNeedsYou, parseScope, universeLabel, type HomeScope, type Universe } from '@/lib/home-universe';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { goToSignIn } from '@/components/layout/UserMenu';
 import { browserSessionIsActive } from '@/lib/auth-token';
@@ -143,17 +143,24 @@ export function HomeView({
   };
   const { brief, doc: briefDoc, problem: briefProblem, writing: briefWriting, writeProblem: briefWriteProblem, writeNow: writeBriefNow } = useBrief();
   // The open brief topic is in the URL.
-  const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const openTopic = searchParams.get(BRIEF_PARAM);
   const openLevel = searchParams.get(LEVEL_PARAM);
+  // The brief changes only the URL, so it must not ask the server for the page again:
+  // router.replace re-renders / on the server (sign-in check and four page reads) and the
+  // tab did not switch until that came back, if it came back at all.
+  // replaceState with null state is synced into useSearchParams by Next without a request.
+  // (Passing window.history.state instead is ignored by Next when it holds Next's own entry.)
+  const showBriefUrl = (params: URLSearchParams) => {
+    const query = params.toString();
+    window.history.replaceState(null, '', `${pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+  };
   const openBriefLevel = (level: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
     if (level) params.set(LEVEL_PARAM, level);
     else params.delete(LEVEL_PARAM);
-    const query = params.toString();
-    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+    showBriefUrl(params);
   };
   const openBriefTopic = (key: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -161,8 +168,7 @@ export function HomeView({
     params.delete(LEVEL_PARAM);
     if (key) params.set(BRIEF_PARAM, key);
     else params.delete(BRIEF_PARAM);
-    const query = params.toString();
-    router.replace(`${pathname}${query ? `?${query}` : ''}`, { scroll: false });
+    showBriefUrl(params);
     if (key) document.getElementById('brief')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
 

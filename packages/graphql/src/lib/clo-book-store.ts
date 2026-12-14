@@ -25,6 +25,7 @@ import {
 
 const REL = {
   transaction: ['FUND_CLO_TRANSACTION'],
+  model: ['MODEL_FUND'],
   note: ['FUND_CLO_NOTE_CLASS'],
   account: ['FUND_CLO_ACCOUNT'],
   positionFund: ['POSITION_FUND'],
@@ -109,6 +110,8 @@ export interface Kpi { metric: Metric; label: string; rank: number | null; value
 export interface Vehicle {
   id: string; code: string; name: string; currency: string | null;
   transactionId: string | null; transactionName: string | null;
+  /** The CLO's model portfolio record (a warehouse model), or null when it has none. */
+  modelId: string | null;
   phase: string | null; manager: string | null; trustee: string | null;
   reinvestmentEnd: string | null; nonCallEnd: string | null; maturity: string | null; nextPayment: string | null;
   yearsToReinvestmentEnd: number | null; benchmarkPct: number | null; periodsPerYear: number;
@@ -251,6 +254,8 @@ interface Frame {
   industries: Map<string, ListEntry>;
   funds: Array<{ id: string; code: string; name: string }>;
   txnOf: Map<string, string>;
+  /** Each CLO's model portfolio (MODEL_FUND), when it has one: the Model tab shows only then. */
+  modelOf: Map<string, string>;
   notesOf: Map<string, string[]>;
   accountsOf: Map<string, string[]>;
   positionsOf: Map<string, string[]>;
@@ -284,10 +289,11 @@ async function loadFrame(supabase: SupabaseClient, fundIds: string[], asOf: stri
   const txnPairs = await neighbours(supabase, REL.transaction, ids, ...tie);
   const txnOf = first(txnPairs);
   const cloIds = ids.filter((id) => txnOf.has(id));
-  const [notePairs, accountPairs, positionPairs] = await Promise.all([
+  const [notePairs, accountPairs, positionPairs, modelPairs] = await Promise.all([
     neighbours(supabase, REL.note, cloIds, ...tie),
     neighbours(supabase, REL.account, cloIds, ...tie),
     neighbours(supabase, REL.positionFund, cloIds, ...tie),
+    neighbours(supabase, REL.model, cloIds, ...tie),
   ]);
   const positionsOf = group(positionPairs);
   const positionIds = [...new Set(positionPairs.map((p) => p.to))];
@@ -316,7 +322,7 @@ async function loadFrame(supabase: SupabaseClient, fundIds: string[], asOf: stri
   for (const [code, def] of regDefs) defs.set(code, def);
   return {
     funds: cloIds.map((id) => ({ id, code: names.get(id)?.entity_code || id, name: names.get(id)?.entity_name || id })),
-    txnOf, notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf,
+    txnOf, modelOf: first(modelPairs), notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf,
     reg, regValues, posValues, secValues, issValues, fundValues, defs, names, industries,
   };
 }
@@ -474,6 +480,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
   return {
     id: fundId, code: fund.code, name: fund.name, currency: str(frame.fundValues, fundId, ATTR.fund.currency),
     transactionId: txnId, transactionName: txnId ? nameOf(txnId) : null,
+    modelId: frame.modelOf.get(fundId) ?? null,
     phase: dealPhase(asOf, { closing: day(term('CLO_CLOSING_DATE')), effective: day(term('CLO_EFFECTIVE_DATE')), reinvestmentEnd, maturity: day(term('CLO_STATED_MATURITY')) }),
     manager: term('CLO_COLLATERAL_MANAGER'), trustee: term('CLO_TRUSTEE'),
     reinvestmentEnd, nonCallEnd: day(term('CLO_NON_CALL_END')), maturity: day(term('CLO_STATED_MATURITY')), nextPayment: day(term('CLO_NEXT_PAYMENT_DATE')),

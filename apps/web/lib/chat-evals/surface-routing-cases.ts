@@ -14,21 +14,21 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund surface',
   },
   {
-    // The fund home's Compliance tab (a fund that holds positions opens there): Tools > Compliance's
-    // Results for the fund and the funds under it, the same panel as the fund page's Compliance tab.
+    // The fund page's Compliance tab: Tools > Compliance's Results for the fund and the funds under it.
+    // A fund opens on the fund page with its standard tabs; the FUND_HOME handoff is off (shape_facts.sql).
     name: 'fund compliance',
     question: 'Which compliance tests is Cascade Credit Opportunities II or its sleeves closest to breaching, and how much capacity is left on each?',
     recordName: 'Cascade Credit Opportunities II',
     expectSurface: true,
-    surfaceName: 'Fund home',
+    surfaceName: 'Fund surface',
   },
   {
-    // The fund home: a fund that holds positions opens on it (supabase/seed/shape_facts.sql). Strategy mix is on its Overview tab.
-    name: 'fund home strategies',
+    // A fund opens on the fund page (the FUND_HOME handoff is off in supabase/seed/shape_facts.sql); strategy mix is on its Exposure tab.
+    name: 'fund strategies',
     question: 'How is Halcyon Multi-Strategy Credit Fund I split across its strategies, and how levered are its corporate borrowers?',
     recordName: 'Halcyon Multi-Strategy Credit Fund I',
     expectSurface: true,
-    surfaceName: 'Fund home',
+    surfaceName: 'Fund surface',
   },
   {
     name: 'clo',
@@ -46,6 +46,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
+    name: 'clo model',
+    question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The BDC surface: a fund whose structure is Public BDC opens on it. Coverage is on its Dividends tab.
     name: 'bdc',
     question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',
@@ -58,6 +66,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'bdc ric tests',
     question: 'Is Meridian Credit Fund I passing its RIC diversification and qualifying asset tests, and by how much?',
     recordName: 'Meridian Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'BDC',
+  },
+  {
+    // The BDC surface's Compliance tab: Tools > Compliance's Results for the BDC and its sleeves.
+    name: 'bdc compliance',
+    question: 'Which compliance tests is Harbor Senior Income or its sleeves closest to breaching, and how much capacity is left?',
+    recordName: 'Harbor Senior Income',
     expectSurface: true,
     surfaceName: 'BDC',
   },
@@ -694,6 +710,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'performance family overview',
     question: 'On the Performance overview for Meridian Direct Lending IV, which deals gave the family most of its gain, and what is its own gross and net IRR?',
     recordName: 'Meridian Direct Lending IV',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
+    // Performance Income: ledger income by accounting basis for the fund's family (Halyard keeps Cash and GAAP books).
+    // byLine sets Cash and GAAP side by side; whereTheBasesDiffer says why a deal moves (OID accreted on GAAP vs realized on Cash).
+    name: 'performance income by basis',
+    question: 'On the Performance page, how much OID and discount accretion has Halyard Senior Credit Fund II booked on GAAP versus Cash, and which deals make the two bases differ?',
+    recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Performance',
   },

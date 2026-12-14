@@ -29,6 +29,45 @@ const lines = (entries: readonly JournalEntry[]) => entries.flatMap((entry) => e
 const balance = (entries: readonly JournalEntry[], account: string) => money(lines(entries).filter((line) => line.account === account).reduce((sum, line) => sum + line.amount, 0));
 const entryOf = (entries: readonly JournalEntry[], eventId: string) => entries.find((entry) => entry.eventId === eventId)!;
 
+describe('OID (or an origination fee) received as a cash flow', () => {
+  const buy = event('cf:buy', 'BUY', '2026-01-02', 1_000_000, 1_000_000);
+  const oid = event('cf:oid', 'OID', '2026-01-02', 20_000);
+  const repaid = event('cf:repay', 'PAYDOWN', '2026-06-30', 1_000_000, 1_000_000);
+
+  it('takes the OID and ORIGINATION_FEE cash flow types, apart from other up-front fees', () => {
+    const types = STANDARD_EVENT_TYPES.find((type) => type.code === 'OID')!;
+    expect(types.effect).toBe('UPFRONT_FEE');
+    expect(types.cashflowTypes).toEqual(['OID', 'ORIGINATION_FEE']);
+    expect(STANDARD_EVENT_TYPES.find((type) => type.code === 'UPFRONT_FEE')!.cashflowTypes).not.toContain('OID');
+  });
+
+  it('on GAAP goes into cost and accretes as income over the life', () => {
+    const result = run([buy, oid]);
+    expect(result.lots[0].cost).toBe(980_000);
+    expect(balance(result.entries, '4050')).toBe(-20_000);
+    expect(balance(result.entries, '4100')).toBe(0);
+  });
+
+  it('on a cash basis goes into cost like a discount, earns nothing until repaid, then is realized gain', () => {
+    const held = run([buy, oid], { basis: cash, through: '2026-03-31' });
+    expect(held.lots[0].cost).toBe(980_000);
+    expect(balance(held.entries, '2150')).toBe(0);
+    expect(balance(held.entries, '4050')).toBe(0);
+    expect(balance(held.entries, '4100')).toBe(0);
+    const result = run([buy, oid, repaid], { basis: cash });
+    expect(balance(result.entries, '4050')).toBe(0);
+    expect(balance(result.entries, '4100')).toBe(0);
+    const gain = lines(result.entries).filter((line) => line.role === 'REALIZED_GAIN').reduce((sum, line) => sum + line.amount, 0);
+    expect(money(gain)).toBe(-20_000);
+  });
+
+  it('on GAAP and Cash ends with the same income over the whole life', () => {
+    const pnl = (basis: typeof gaap) => money(lines(run([buy, oid, repaid], { basis }).entries)
+      .filter((line) => ['4050', '4100'].includes(line.account) || line.role === 'REALIZED_GAIN').reduce((sum, line) => sum + line.amount, 0));
+    expect(pnl(cash)).toBe(pnl(gaap));
+  });
+});
+
 describe('an up-front fee', () => {
   const buy = event('cf:buy', 'BUY', '2026-01-02', 1_000_000, 1_000_000);
   const fee = event('cf:fee', 'UPFRONT_FEE', '2026-01-02', 20_000);

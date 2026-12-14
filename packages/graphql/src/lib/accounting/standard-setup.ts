@@ -28,7 +28,10 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   { code: 'COMMITMENT_FEE', label: 'Commitment fee received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['COMMITMENT_FEE', 'UNUSED_FEE', 'UNDRAWN_FEE', 'UNFUNDED_FEE'] },
   { code: 'DIVIDEND', label: 'Dividend received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['DIVIDEND'] },
   // Fees that adjust the yield: one paid when the loan is made goes into cost; one paid on repayment is accreted to.
-  { code: 'UPFRONT_FEE', label: 'Up-front fee received', level: 'POSITION', effect: 'UPFRONT_FEE', cashflowTypes: ['UPFRONT_FEE', 'OID', 'ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE'] },
+  { code: 'UPFRONT_FEE', label: 'Up-front fee received', level: 'POSITION', effect: 'UPFRONT_FEE', cashflowTypes: ['UPFRONT_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE'] },
+  // OID and an origination fee are a discount to the price: on every basis they go into the lots' cost, so a
+  // basis that amortizes accretes them and Cash realizes them when principal is repaid or the loan is sold.
+  { code: 'OID', label: 'OID received', level: 'POSITION', effect: 'UPFRONT_FEE', cashflowTypes: ['OID', 'ORIGINATION_FEE'] },
   { code: 'EXIT_FEE', label: 'Exit fee received', level: 'POSITION', effect: 'EXIT_FEE', cashflowTypes: ['EXIT_FEE', 'BACK_END_FEE', 'BACKEND_FEE', 'END_OF_TERM_FEE'] },
   { code: 'PIK', label: 'PIK capitalized', level: 'POSITION', effect: 'PIK', cashflowTypes: ['PIK', 'PIK_INTEREST'] },
   // Interest paid by a draw on the commitment: new face at par that settles the interest receivable.
@@ -233,9 +236,12 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('DIVIDEND', 2, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME', 'DIVIDEND_INCOME'),
   rule('COMMITMENT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'COMMITMENT_FEE_INCOME'),
   rule('COMMITMENT_FEE', 2, 'CREDIT', 'COMMITMENT_FEE_INCOME', 'INCOME', 'COMMITMENT_FEE_INCOME'),
-  // Up-front and exit fees are fee income when received on a cash basis.
+  // Up-front and exit fees other than OID are fee income when received on a cash basis.
   rule('UPFRONT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'UPFRONT_FEE'),
   rule('UPFRONT_FEE', 2, 'CREDIT', 'FEE_INCOME', 'INCOME', 'UPFRONT_FEE'),
+  // OID is deferred on every basis; the engine takes it into the lots' cost, like a discount to the price.
+  rule('OID', 1, 'DEBIT', 'CASH', 'INCOME', 'OID'),
+  rule('OID', 2, 'CREDIT', 'DEFERRED_FEE_INCOME', 'INCOME', 'OID'),
   rule('EXIT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'EXIT_FEE'),
   rule('EXIT_FEE', 2, 'CREDIT', 'FEE_INCOME', 'INCOME', 'EXIT_FEE'),
   // Loan-funded interest adds face and cost like a draw; on a cash basis the interest is income when the draw pays it.
@@ -368,3 +374,6 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('EXCHANGE_PURCHASE', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'PURCHASE'),
   rule('EXCHANGE_PURCHASE', 2, 'CREDIT', 'TRANSFER_CLEARING', 'COST', 'PURCHASE'),
 ];
+
+/** The cash flow types the standard OID event type takes: a discount to the price, into cost on every basis. */
+export const OID_CASHFLOW_TYPES: readonly string[] = STANDARD_EVENT_TYPES.find((type) => type.code === 'OID')?.cashflowTypes ?? [];

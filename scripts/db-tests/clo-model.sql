@@ -97,3 +97,62 @@ BEGIN
     IF v_n <> 1 THEN RAISE EXCEPTION 'expected the warehouse fund linked to the CLO once, got %', v_n; END IF;
 END;
 $$;
+
+-- 5. Reshaping (20270370100000): resize and reprice a target, drop one and add an unplanned
+--    name from a date, with a reason; the old values stay as they were before the date. A second
+--    active target on a security and a change with no reason are refused. A baseline labels the
+--    model as known now.
+DO $$
+DECLARE
+    v_fund UUID := (SELECT id FROM entity_instances.master_entities WHERE entity_code = 'CLOM-CP-FUND');
+    t1 UUID := (SELECT id FROM entity_instances.master_entities WHERE entity_code = 'CLOM-CP-TGT-01');
+    t2 UUID := (SELECT id FROM entity_instances.master_entities WHERE entity_code = 'CLOM-CP-TGT-02');
+    v_sec UUID;
+    v_model UUID;
+    r JSONB;
+    b JSONB;
+    v_n INT;
+BEGIN
+    v_model := compliance.clo_live_model(v_fund, DATE '2026-12-14');
+    IF v_model IS NULL THEN RAISE EXCEPTION 'clo_live_model found no model for Cedar Point'; END IF;
+    -- The unplanned fill's security: held by a Cedar Point position, on no target.
+    SELECT s.entity_id INTO v_sec
+    FROM compliance.walk_relationship(ARRAY(SELECT id FROM entity_instances.master_entities WHERE entity_code LIKE 'CLOM-CP-POS-%'), 'POSITION_SECURITY', 'DOWN', FALSE, DATE '2026-12-14', now()) s
+    WHERE NOT EXISTS (
+        SELECT 1 FROM compliance.walk_relationship(ARRAY(SELECT w.entity_id FROM compliance.walk_relationship(ARRAY[v_model], 'TARGET_MODEL', 'UP', FALSE, DATE '2026-12-14', now()) w),
+                                                   'TARGET_SECURITY', 'DOWN', FALSE, DATE '2026-12-14', now()) x WHERE x.entity_id = s.entity_id)
+    LIMIT 1;
+    IF v_sec IS NULL THEN RAISE EXCEPTION 'expected an unplanned fill in the sample'; END IF;
+
+    r := public.clo_reshape_model(v_fund, jsonb_build_array(
+            jsonb_build_object('targetId', t1, 'par', 12000000, 'price', 99.75),
+            jsonb_build_object('targetId', t2, 'status', 'DROPPED'),
+            jsonb_build_object('securityId', v_sec, 'par', 6000000, 'price', 99.5, 'name', 'Added at the desk')),
+         DATE '2026-12-14', 'Desk rebalance', 'REBALANCE');
+    IF (r ->> 'changed')::INT <> 2 OR (r ->> 'added')::INT <> 1 THEN RAISE EXCEPTION 'reshape reported %', r; END IF;
+    IF compliance.get_numeric_value(t1, 'TARGET_PAR', DATE '2026-12-14', now(), NULL) <> 12000000
+       OR compliance.get_numeric_value(t1, 'TARGET_PAR', DATE '2026-12-13', now(), NULL) = 12000000 THEN
+        RAISE EXCEPTION 'resize should apply from 2026-12-14 only';
+    END IF;
+    IF compliance.get_text_value(t2, 'TARGET_STATUS', DATE '2026-12-14', now(), NULL) <> 'DROPPED' THEN RAISE EXCEPTION 'drop not written'; END IF;
+    IF compliance.get_text_value(t1, 'TARGET_CHANGE_REASON', DATE '2026-12-14', now(), NULL) <> 'REBALANCE' THEN RAISE EXCEPTION 'reason code not written'; END IF;
+    SELECT count(*) INTO v_n FROM compliance.walk_relationship(ARRAY[v_model], 'TARGET_MODEL', 'UP', FALSE, DATE '2026-12-14', now());
+    IF v_n <> 43 THEN RAISE EXCEPTION 'expected 43 targets after the add, got %', v_n; END IF;
+    BEGIN
+        PERFORM public.clo_reshape_model(v_fund, jsonb_build_array(jsonb_build_object('securityId', v_sec, 'par', 1000000)), DATE '2026-12-14', 'again', 'OTHER');
+        RAISE EXCEPTION 'a second active target on one security should be refused';
+    EXCEPTION WHEN unique_violation THEN NULL;
+    END;
+    BEGIN
+        PERFORM public.clo_reshape_model(v_fund, jsonb_build_array(jsonb_build_object('targetId', t1, 'par', 1)), DATE '2026-12-14', ' ', 'OTHER');
+        RAISE EXCEPTION 'a change with no reason should be refused';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END;
+    b := public.clo_save_model_baseline(v_fund, 'After desk rebalance', DATE '2026-12-14');
+    IF compliance.get_text_value((b ->> 'baselineId')::UUID, 'BASELINE_LABEL', DATE '2026-12-14', now(), NULL) <> 'After desk rebalance' THEN
+        RAISE EXCEPTION 'baseline label not written';
+    END IF;
+    SELECT count(*) INTO v_n FROM compliance.walk_relationship(ARRAY[v_model], 'BASELINE_MODEL', 'UP', FALSE, DATE '2026-12-14', now());
+    IF v_n <> 2 THEN RAISE EXCEPTION 'expected 2 baselines on the model, got %', v_n; END IF;
+END;
+$$;

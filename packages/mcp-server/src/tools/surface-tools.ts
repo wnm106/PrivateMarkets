@@ -6,8 +6,11 @@ import '../../../../apps/web/lib/narrative-surface-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
+import { loadCloModel } from '@tapestrai/graphql/src/lib/clo-model-store';
 import { loadEntities, loadEntitiesOfDomain, loadFundSurface } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
+import { loadPerformanceIncome } from '@tapestrai/graphql/src/lib/performance-income';
+import type { IncomeData as PerformanceIncomeData } from '../../../../surfaces/performance/src/lib/income';
 import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } from '../../../../surfaces/performance/src/lib/publish';
 import { DEFAULT_SPEC as PERFORMANCE_DEFAULT_SPEC } from '../../../../surfaces/performance/src/lib/adhoc';
 import type { Book as PerformanceBook } from '../../../../surfaces/performance/src/lib/data';
@@ -25,6 +28,7 @@ import type { AssetClass as SecurityAssetClass, SecurityBook } from '../../../..
 import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
+import type { CloModel } from '../../../../surfaces/clo/src/lib/model';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
 import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store';
 import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
@@ -84,9 +88,13 @@ registerReadableSurface(cloManifest.code, {
     ]);
     // The book is the JSON the surface's cloBook query returns.
     const cloBook = book as unknown as Book;
+    const vehicle = cloBook.vehicles.find((x) => x.id === fundId) ?? null;
+    // The model portfolio, as the page warms it with the book when the CLO has one.
+    const model = vehicle?.modelId && (!requested || wants('model')) ? await loadCloModel(supabase, { fundId, ...dates }) : null;
     return buildCloTabs({
       book: cloBook,
-      vehicle: cloBook.vehicles.find((vehicle) => vehicle.id === fundId) ?? null,
+      vehicle,
+      model: model as unknown as CloModel | null,
       peers: peers ? (peers as unknown as Book).vehicles : null,
       drift: drift as unknown as Drift | null,
       opportunities: opportunities as unknown as Opportunities | null,
@@ -98,20 +106,22 @@ registerReadableSurface(cloManifest.code, {
 /**
  * The BDC surface, read on the server. It is the surface a business development company's fund
  * page opens on (the fund surface rules hand the fund to it). Every tab is built by the surface's
- * own builder from the same two loads the page makes (bdcBook, and the fund's positions through
- * fundSurface), so the assistant reads the same figures the page draws, at the same dates.
+ * own builder from the same loads the page makes (bdcBook, the fund's positions through
+ * fundSurface, and Tools > Compliance's Results for the fund and its sleeves), so the assistant reads the same figures the page draws, at the same dates.
  */
 registerReadableSurface(bdcManifest.code, {
   name: bdcManifest.title,
   tabs: BDC_TAB_INFO,
-  read: async (supabase, fundId, { asOfDate, knowledgeDate }) => {
-    const [book, portfolio] = await Promise.all([
+  read: async (supabase, fundId, { asOfDate, knowledgeDate, run }) => {
+    const [book, portfolio, compliance] = await Promise.all([
       loadBdcBook(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null }),
       // The fund's positions, limits and cash forecast, as the surface reads them through fundSurface.
       loadFundSurface(supabase, fundId, asOfDate ?? null, knowledgeDate ?? null).catch(() => null),
+      // The Compliance tab: Tools > Compliance's Results for the fund and the funds under it, as the page builds it.
+      readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: [fundId], includeDescendants: true, entityId: fundId, asOfDate, knowledgeDate }),
     ]);
     // The book is the JSON the surface's bdcBook query returns; the portfolio is the fundSurface subset it asks for.
-    return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null });
+    return buildBdcTabs({ book: book as unknown as BdcBook, portfolio: portfolio as unknown as BdcPortfolio | null, compliance });
   },
 });
 
@@ -175,6 +185,13 @@ registerReadableSurface(performanceManifest.code, {
     const book = result as unknown as PerformanceBook;
     const fund = book.funds.find((item) => item.id === fundId);
     const family = book.funds.find((item) => item.id === (fund?.familyId ?? fundId));
+    // Income by basis over the same window (inception to the As Of), from the family's books, as the page's Income tab reads it.
+    const itd = book.windows.find((window) => window.key === 'ITD') ?? book.windows[0];
+    const income = itd
+      ? await loadPerformanceIncome(supabase, { fundIds, from: itd.startDate ?? null, to: itd.endDate, knowledgeDate: knowledgeDate ?? null })
+        .then((data) => ({ data: data as unknown as PerformanceIncomeData, basis: null }))
+        .catch((error: Error) => ({ data: null, basis: null, note: `Could not read income from the ledger: ${error.message}` }))
+      : null;
     return buildPerformanceTabs({
       book,
       windowKey: 'ITD',
@@ -184,6 +201,7 @@ registerReadableSurface(performanceManifest.code, {
       // Overview is read with the fund's family picked in its tree, as the page shows it at ?scope=<family>.
       overview: { scope: family?.id ?? fundId, book },
       scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
+      income,
     });
   },
 });
