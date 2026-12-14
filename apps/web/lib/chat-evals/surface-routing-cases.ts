@@ -635,6 +635,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Compliance',
   },
   {
+    // Documents, a standalone and client-wide page: a record with a document linked to it is covered and listed
+    // under alsoOn, read with that record chosen under Record. Its Library tab lists the record's documents, types and dates.
+    name: 'documents library',
+    question: 'In Documents, which documents do we hold for Halyard Senior Credit Fund II, of what types and dates, and are they all ready to search?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Documents',
+  },
+  {
     // The Tapestrai Loom pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
     // listed under alsoOn. Its Tapestrai Loom tab holds the sources behind the records and the links by relationship and date.
     name: 'tapestrai loom',
