@@ -167,26 +167,100 @@ export function AttributeInspectProvider({ children }: { children: React.ReactNo
   );
 }
 
-/** What Ask Assistant brings to the chat for a view: its row when the page named one. */
-export function selectionForView(view: DetailDrawerView): ChatSelection {
+/** A date as the person reads it: 12/12/2026, or the instant for a Known cutoff. */
+function shownDate(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
+  if (Number.isNaN(date.getTime())) return value;
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? date.toLocaleDateString('en-US') : date.toLocaleString('en-US');
+}
+
+/**
+ * What Ask Assistant brings to a new conversation for a view: the record, the attribute,
+ * the value, the As Of and Known dates it was read at, and its sources as the panel shows them.
+ */
+export function selectionForView(
+  view: DetailDrawerView,
+  dates: { asOfDate: string; knowledgeDate: string | null },
+  field: FieldData | null = null,
+): ChatSelection {
   if (view.kind === 'attribute') {
     const { target } = view;
-    return target.row
-      ? { key: target.row.key, label: target.row.label, facts: { ...target.row.facts, value: target.value, attribute: target.attributeName } }
-      : {
-          key: `${target.entityId}:${target.attributeCode}`,
-          label: [target.attributeName, target.entityName].filter(Boolean).join(' · '),
-          facts: { entity: target.entityName, entityId: target.entityId, attribute: target.attributeName, attributeCode: target.attributeCode, value: target.value },
-        };
+    const asOfDate = target.asOfDate || dates.asOfDate;
+    const knowledgeDate = target.knowledgeDate || dates.knowledgeDate;
+    const value = field?.value || target.value || null;
+    const competing = field?.competingValues || [];
+    const sourceName = field?.source
+      ? competing.find((item) => item.source.toLowerCase() === field.source.toLowerCase())?.sourceName || field.source
+      : null;
+    const sources = {
+      prevailingSource: sourceName,
+      receivedAt: field?.receivedAt || null,
+      resolutionRule: field?.resolutionRule || null,
+      pinnedSource: field?.pinnedSource?.sourceCode || null,
+      calculated: field?.calculated || undefined,
+      formula: field?.formula || undefined,
+      competingValues: competing.map((item) => ({
+        source: item.sourceName || item.source,
+        value: item.value,
+        precedenceRank: item.precedenceRank,
+        validFrom: item.validFrom,
+        receivedAt: item.receivedAt || null,
+      })),
+    };
+    const record = target.entityName || 'this record';
+    const summary = [
+      `${target.attributeName} on ${record} is ${value ?? 'blank'}`,
+      shownDate(asOfDate) ? ` as of ${shownDate(asOfDate)}` : '',
+      shownDate(knowledgeDate) ? `, known ${shownDate(knowledgeDate)}` : '',
+      field?.calculated ? ', calculated' : sourceName ? `, from ${sourceName}` : '',
+      competing.length > 1 ? ` (${competing.length} sources)` : '',
+      '.',
+    ].join('');
+    const suggestions = [
+      'Where does this value come from?',
+      competing.length > 1 ? 'Why does this source win over the others?' : null,
+      field?.calculated ? 'How is this calculated?' : null,
+      'How has this value changed over time?',
+      'Is anything wrong with this value?',
+    ].filter((item): item is string => !!item).slice(0, 4);
+    return {
+      key: target.row?.key ?? `${target.entityId}:${target.attributeCode}`,
+      label: target.row?.label ?? [target.attributeName, target.entityName].filter(Boolean).join(' · '),
+      summary,
+      suggestions,
+      facts: {
+        ...(target.row?.facts || {}),
+        record: target.entityName,
+        recordCode: target.entityCode,
+        entityId: target.entityId,
+        domainCode: target.domainCode,
+        attribute: target.attributeName,
+        attributeCode: target.attributeCode,
+        value,
+        asOfDate,
+        knowledgeDate,
+        sources,
+      },
+    };
   }
   const { derivation } = view;
-  return derivation.row
-    ? { key: derivation.row.key, label: derivation.row.label, facts: { ...derivation.row.facts, figure: derivation.title, value: derivation.value } }
-    : {
-        key: `derived:${derivation.title}`,
-        label: [derivation.title, derivation.value].filter(Boolean).join(' · '),
-        facts: { figure: derivation.title, value: derivation.value, workedOut: derivation.formula },
-      };
+  const summary = `${derivation.title}${derivation.value ? ` is ${derivation.value}` : ''}${shownDate(dates.asOfDate) ? ` as of ${shownDate(dates.asOfDate)}` : ''}. ${derivation.formula}`;
+  return {
+    key: derivation.row?.key ?? `derived:${derivation.title}`,
+    label: derivation.row?.label ?? [derivation.title, derivation.value].filter(Boolean).join(' · '),
+    summary,
+    suggestions: ['How is this worked out?', 'What drives this figure most?', 'How has it changed over time?'],
+    facts: {
+      ...(derivation.row?.facts || {}),
+      figure: derivation.title,
+      value: derivation.value,
+      workedOut: derivation.formula,
+      parts: (derivation.rows || []).slice(0, 20).map((row) => ({ label: row.label, sub: row.sub, value: row.value })),
+      asOfDate: dates.asOfDate,
+      knowledgeDate: dates.knowledgeDate,
+    },
+  };
 }
 
 function viewTitle(view: DetailDrawerView | null): string {
@@ -198,6 +272,8 @@ function viewTitle(view: DetailDrawerView | null): string {
 export function AttributeInspectPanel() {
   const { view, under, back, push, release } = useDetailDrawer();
   const askAbout = useTemporalStore((state) => state.askAbout);
+  // The sources the panel has loaded for the open attribute, for Ask Assistant.
+  const [loadedField, setLoadedField] = useState<FieldData | null>(null);
   const pageAsOf = useTemporalStore((state) => state.asOfDate);
   const pageKnowledge = useTemporalStore((state) => state.knowledgeDate);
 
@@ -260,7 +336,7 @@ export function AttributeInspectPanel() {
               type="button"
               className="chat-icon-btn chat-inspect-ask"
               onClick={() => {
-                askAbout(selectionForView(view));
+                askAbout(selectionForView(view, { asOfDate: pageAsOf, knowledgeDate: pageKnowledge || null }, view.kind === 'attribute' ? loadedField : null));
                 release();
               }}
               title="Ask the assistant about this"
@@ -274,7 +350,7 @@ export function AttributeInspectPanel() {
         </div>
         <div className="chat-inspect-body">
           {view?.kind === 'attribute' && (
-            <AttributeInspectBody key={`${view.target.entityId}:${view.target.attributeCode}:${view.target.asOfDate || ''}:${view.target.knowledgeDate || ''}`} target={view.target} />
+            <AttributeInspectBody key={`${view.target.entityId}:${view.target.attributeCode}:${view.target.asOfDate || ''}:${view.target.knowledgeDate || ''}`} target={view.target} onLoaded={setLoadedField} />
           )}
           {view?.kind === 'derived' && (
             <DerivedInspectBody
@@ -463,7 +539,7 @@ const INSPECT_QUERY = `
   }
 `;
 
-function AttributeInspectBody({ target }: { target: AttributeInspectTarget }) {
+function AttributeInspectBody({ target, onLoaded }: { target: AttributeInspectTarget; onLoaded?: (field: FieldData | null) => void }) {
   const pageAsOf = useTemporalStore((state) => state.asOfDate);
   const pageKnowledge = useTemporalStore((state) => state.knowledgeDate);
   const asOfDate = target.asOfDate || pageAsOf;
@@ -503,6 +579,10 @@ function AttributeInspectBody({ target }: { target: AttributeInspectTarget }) {
     });
     return () => { cancelled = true; };
   }, [target, asOfDate, knowledgeDate, refreshKey]);
+
+  useEffect(() => {
+    onLoaded?.(field);
+  }, [field, onLoaded]);
 
   const reload = () => {
     setRefreshKey((key) => key + 1);

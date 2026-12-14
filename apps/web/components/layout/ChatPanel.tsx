@@ -263,11 +263,14 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     ? `${activeDesigner.kind.charAt(0).toUpperCase()}${activeDesigner.kind.slice(1)} designer`
     : viewFocus?.label || context?.page || null;
   const tabLabels = publishedTabLabels(pageData);
-  const pageSummary = pageAssist?.summary
+  const pageSummary = selection?.summary
+    || pageAssist?.summary
     || (viewFocus?.summary ? `I can see ${viewFocus.label}: ${viewFocus.summary}.` : '')
     || (tabLabels.length ? `I can read every tab on this page: ${listWords(tabLabels)}.` : '')
     || (livePage ? 'I can read the data on this page.' : 'Ask about entities, data quality or lineage, or attach a screenshot to work from.');
-  const suggestions = (pageAssist?.suggestions?.length
+  const suggestions = (selection?.suggestions?.length
+    ? selection.suggestions
+    : pageAssist?.suggestions?.length
     ? pageAssist.suggestions
     : [
         ...tabLabels.slice(0, 2).map((label) => `What stands out on the ${label} tab?`),
@@ -643,6 +646,20 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     skillStateRef.current = null;
   };
 
+  // Each Ask Assistant starts its own conversation about the value or row picked,
+  // so its context is not mixed into an earlier thread.
+  const startedForRef = useRef<number | null>(null);
+  useEffect(() => {
+    const started = chatSelection?.startedAt ?? null;
+    if (started == null || started === startedForRef.current) return;
+    startedForRef.current = started;
+    if (isLoading) return;
+    startNewChat();
+    inputRef.current?.focus({ preventScroll: true });
+    // startNewChat reads only setters; it runs once per pick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatSelection?.startedAt]);
+
   // A question asked from elsewhere in the app (the home page composer) is put
   // in the box and sent once, as if it had been typed here.
   const sendDraftRef = useRef(false);
@@ -1016,7 +1033,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               </>
             ) : (
               <>
-                <h3 className="chat-empty-title">Ask about {pageName || 'tapestr.ai'}</h3>
+                <h3 className="chat-empty-title">Ask about {selection?.summary ? selection.label : pageName || 'tapestr.ai'}</h3>
                 <p className="chat-empty-summary">{pageSummary}</p>
                 {suggestions.length > 0 && (
                   <div className="chat-suggest" role="group" aria-labelledby="chat-suggest-label">
@@ -1037,9 +1054,11 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
                     ))}
                   </div>
                 )}
-                <p className="chat-empty-tip">
-                  Tip: right-click any value and choose <b>Ask Assistant</b> to bring it here.
-                </p>
+                {!selection?.summary && (
+                  <p className="chat-empty-tip">
+                    Tip: right-click any value and choose <b>Ask Assistant</b> to bring it here.
+                  </p>
+                )}
               </>
             )}
             {conversations.length > 0 && (
@@ -1403,7 +1422,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           onPaste={handlePaste}
           placeholder={
             guidedSkill?.placeholder ??
-            (activeDesigner ? 'Describe the design, or attach a reference…' : 'Ask about this page… @ to name an entity')
+            (activeDesigner ? 'Describe the design, or attach a reference…' : selection ? 'Ask about the selected value… @ to name an entity' : 'Ask about this page… @ to name an entity')
           }
           rows={1}
           disabled={isLoading}
