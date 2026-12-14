@@ -513,37 +513,36 @@ export default function DynamicEntityDetailPage() {
 
   return (
     <div className="view-fade">
-      <GoldenRecordHeader
-        id={entity.entityCode}
-        name={entity.entityName}
-        type={entity.templateName || entity.domainName || domainConfig.name.slice(0, -1)}
-        status={entity.isActive ? 'Active' : 'Inactive'}
-        lastReviewed={lastReviewedText}
-       
-        conflicts={conflicts.length}
-        entityPath={`/${domain}/${id}`}
-        listPath={`/${domain}`}
-        listLabel={domainConfig.name}
-        accentColor={domainConfig.color}
-        onRename={handleRename}
-        mergeHref={`/merge?entity=${entity.id}`}
-        entityId={entity.id}
-      />
-
-      {(
-        <div className="xp-jump">
-          <RunWorkflowButton record={{ id: entity.id, entityCode: entity.entityCode, entityName: entity.entityName, domainCode: entity.domainCode }} />
-          <FinishOnboardingButton entityId={entity.id} />
-          {domain === 'funds' && recordSurface !== `/funds/${entity.id}/overview` && (
-            <Link href={`/funds/${id}/overview`} className="btn btn-primary">Fund surface</Link>
-          )}
-          {workingView && workingView.href !== recordSurface && (
-            <Link href={workingView.href} className="btn">Open {workingView.name}</Link>
-          )}
-        </div>
-      )}
-
       <GoldenRecordSections
+        ribbon={(
+          <GoldenRecordHeader
+            id={entity.entityCode}
+            name={entity.entityName}
+            type={entity.templateName || entity.domainName || domainConfig.name.slice(0, -1)}
+            status={entity.isActive ? 'Active' : 'Inactive'}
+            lastReviewed={lastReviewedText}
+            conflicts={conflicts.length}
+            entityPath={`/${domain}/${id}`}
+            listPath={`/${domain}`}
+            listLabel={domainConfig.name}
+            accentColor={domainConfig.color}
+            onRename={handleRename}
+            mergeHref={`/merge?entity=${entity.id}`}
+            entityId={entity.id}
+            actions={(
+              <>
+                <RunWorkflowButton record={{ id: entity.id, entityCode: entity.entityCode, entityName: entity.entityName, domainCode: entity.domainCode }} />
+                <FinishOnboardingButton entityId={entity.id} />
+                {domain === 'funds' && recordSurface !== `/funds/${entity.id}/overview` && (
+                  <Link href={`/funds/${id}/overview`} className="btn btn-sm btn-primary">Fund surface</Link>
+                )}
+                {workingView && workingView.href !== recordSurface && (
+                  <Link href={workingView.href} className="btn btn-sm">Open {workingView.name}</Link>
+                )}
+              </>
+            )}
+          />
+        )}
         entity={entity}
         templateAttributes={templateAttributes}
         templateSections={templateSections}

@@ -10715,10 +10715,6 @@ button.sidebar-logo:hover {
   font-size: 13px;
 }
 
-.xp-jump {
-  margin: -6px 0 14px;
-}
-
 /* A record's two sides: its surface and the record page, in the top bar
    beside the search (RecordViewSwitch in components/layout/RecordWindow.tsx). */
 .record-switch {
@@ -13739,6 +13735,15 @@ button.da-track:hover i:not(.on) { background: var(--line-strong); }
 /* A section jump lands just under whatever the page pins at the top (--da-stick-h, see StickHeight.tsx). */
 .attr-sections .field-section { scroll-margin-top: calc(var(--da-stick-h, 0px) + 12px); }
 /* The record page's tab menu stays pinned at the top while the page scrolls under it. */
+/* Once pinned, the record ribbon goes compact like the kit's: name, data-quality figure and actions; no chips, type or notes. */
+.da-stick[data-stuck] .gr-header { padding-block: 6px; margin-bottom: 8px; }
+.da-stick[data-stuck] .gr-meta-row,
+.da-stick[data-stuck] .gr-type,
+.da-stick[data-stuck] .gr-score-sub { display: none; }
+.da-stick[data-stuck] .gr-accent-bar { min-height: 28px; }
+.da-stick[data-stuck] .gr-name { font-size: 18px; }
+.da-stick[data-stuck] .gr-score-val { font-size: 20px; }
+.da-stick[data-stuck] .rec-tabs { margin-bottom: 12px; }
 .rec-tabs { display: flex; gap: 4px; border-bottom: 2px solid var(--line); margin-bottom: 16px; }
 .attr-field-filter { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; margin: 0 0 12px; }
 .attr-field-search { flex: 1 1 220px; max-width: 320px; min-width: 0; padding: 6px 10px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink-2); }
