@@ -94,6 +94,7 @@ export const resolvers = {
     previewAllocation: allocationResolvers.Query.previewAllocation,
     periodReturns: allocationResolvers.Query.periodReturns,
     performanceBook: allocationResolvers.Query.performanceBook,
+    performanceIncome: allocationResolvers.Query.performanceIncome,
     icMemo: icMemoResolvers.Query.icMemo,
     fundSurface: fundSurfaceResolvers.Query.fundSurface,
     fundSummaries: fundSurfaceResolvers.Query.fundSummaries,

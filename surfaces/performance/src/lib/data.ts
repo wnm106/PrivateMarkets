@@ -4,6 +4,7 @@
  * packages/graphql/src/lib/performance.ts); the surface only arranges what comes back.
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
+import type { IncomeData } from './income';
 
 export interface Metrics {
   irr: number | null;
@@ -219,4 +220,21 @@ export async function loadBook(host: SurfaceHost, fundIds: string[], windows?: W
   const r = await host.query<{ performanceBook: Book }>(PERFORMANCE, { fundIds, windows: windows ?? null, filter: filter ?? null, ...dates(host) }, 'network-only');
   if (r.error) return { book: null, error: r.error.message };
   return { book: r.data?.performanceBook ?? null, error: r.data?.performanceBook ? null : 'Nothing came back.' };
+}
+
+const INCOME = `query PerformanceIncome($fundIds: [ID!]!, $from: Date, $to: Date, $asOfDate: Date, $knowledgeDate: DateTime) {
+  performanceIncome(fundIds: $fundIds, from: $from, to: $to, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate)
+}`;
+
+/**
+ * Income by accounting basis over one window, from the ledger: each position's P&L by line on every
+ * basis the engine keeps, over the window the other tabs are measured over. Known is the user's: none
+ * (or today) reads the live books, an earlier one reads each book as known then.
+ */
+export async function loadIncome(host: SurfaceHost, book: Book, window: WindowResult, fundIds: string[]): Promise<{ income: IncomeData | null; error: string | null }> {
+  const r = await host.query<{ performanceIncome: IncomeData }>(INCOME, {
+    fundIds, from: window.startDate, to: window.endDate, asOfDate: book.asOfDate, knowledgeDate: knowledgeArg(host.knowledgeDate),
+  }, 'network-only');
+  if (r.error) return { income: null, error: r.error.message };
+  return { income: r.data?.performanceIncome ?? null, error: r.data?.performanceIncome ? null : 'Nothing came back.' };
 }

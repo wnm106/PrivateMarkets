@@ -105,6 +105,7 @@ const COLUMN_OF: Record<string, MoveColumn> = {
   FX_UNREALIZED_REVERSED: 'relieved',
   AMORTIZATION: 'amortized',
   UPFRONT_FEE: 'received',
+  OID: 'received',
   BORROWED: 'added',
   BORROWING_REPAID: 'relieved',
   INTEREST_EXPENSE: 'accrued',
