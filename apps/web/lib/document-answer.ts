@@ -10,7 +10,15 @@ import { anthropicKey } from '@/lib/anthropic-key';
  * claude-opus-5-5. Each turn is recorded in agent usage as document.answer.
  * Returns null when no Anthropic key is set, and the question is answered
  * from the passages alone. The key comes from lib/anthropic-key.ts.
+ *
+ * Current Claude models refuse a forced tool_choice ("tool" or "any") with a
+ * 400, so the last round does not force the answer tool. It keeps tool_choice
+ * auto (earlier rounds' tool calls must still match the tool list) and the
+ * system prompt says to call answer now. A plain-text reply on that round
+ * still becomes the summary.
  */
+
+const LAST_ROUND = 'This is the last round. Call the answer tool now with what you have. Do not search or read again.';
 
 export function documentAnswerModel(supabase: SupabaseClient): AnswerModel | null {
   const key = anthropicKey();
@@ -37,10 +45,11 @@ export function documentAnswerModel(supabase: SupabaseClient): AnswerModel | nul
         apiKey: key,
         supabase,
         body: {
-          max_tokens: 1500,
-          system,
+          // Thinking is always on for current models and counts against this.
+          max_tokens: 4000,
+          system: requireAnswer ? `${system}\n\n${LAST_ROUND}` : system,
           tools: tools.map((tool: AnswerToolSpec) => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema })),
-          tool_choice: requireAnswer ? { type: 'tool', name: 'answer' } : { type: 'auto' },
+          tool_choice: { type: 'auto' },
           messages,
         },
       });
