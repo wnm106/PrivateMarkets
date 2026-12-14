@@ -36,9 +36,12 @@ function ruleHref(row: Pick<TestRow, 'ruleCode'>) {
 /** What Ask Assistant brings to the chat for one test: its key, a short name and the figures the row shows. */
 function testSelection(row: TestRow): ChatSelection {
   const short = row.ruleName.split(/\s+of\s+/i)[0];
+  const shown = (value: number | null | undefined) => (value == null ? 'blank' : formatValue(value, row.resultUnit));
   return {
     key: row.key,
     label: [short, row.group ? groupName(row.group) : row.entityName].join(' · '),
+    summary: `${row.ruleName} for ${row.entityName}${row.group ? ` (${groupName(row.group)})` : ''} is ${shown(row.value)}: ${testStatusLabel(row)}, against a warning of ${shown(row.scoredSoft ?? row.soft)} and a limit of ${shown(row.scoredHard ?? row.hard)}.`,
+    suggestions: ['Why is this test where it is?', 'What makes up the result?', 'How much room is left before the limit?', 'How has it moved since the last run?'],
     facts: {
       entity: row.entityName,
       rule: row.ruleName,

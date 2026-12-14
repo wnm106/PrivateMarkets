@@ -61,6 +61,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Compliance tab on a deal with nothing saved yet: each fund's checks on its book as it stands (nothingSaved).
+    name: 'deal compliance nothing saved',
+    question: 'Which compliance checks are near or over their limits for the funds on Project Tessera?',
+    recordName: 'Project Tessera',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Allocation tab's booking: whether the saved allocation is booked into the funds' positions.
     name: 'deal booked positions',
     question: 'Is the allocation on Project Halyard confirmed, and how much of it is booked into the funds\' positions?',
@@ -633,6 +641,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'performance fund',
     question: 'On the Performance page, which deals drove Cascade Credit Opportunities II\'s gross return, and how far below gross is its net once both run to the same date?',
     recordName: 'Cascade Credit Opportunities II',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
+    // Performance Overview scoped to a family (scope= picked in its tree; read_surface reads the fund's family that way):
+    // where the gain came from is each deal's share of that family's own gain, not the firm's.
+    name: 'performance family overview',
+    question: 'On the Performance overview for Meridian Direct Lending IV, which deals gave the family most of its gain, and what is its own gross and net IRR?',
+    recordName: 'Meridian Direct Lending IV',
     expectSurface: true,
     surfaceName: 'Performance',
   },

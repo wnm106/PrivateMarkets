@@ -1,6 +1,6 @@
 import { Context } from '../context';
 import { ComplianceEngine } from '../lib/compliance-engine';
-import { assertAllocationInputsOnDeal, loadAllocationDraft, loadDealScoreAnchors, stageAllocationWhatIf } from '../lib/allocation-store';
+import { assertAllocationInputsOnDeal, loadAllocationDraft, loadDealScoreAnchors, previewFromDraft, stageAllocationWhatIf } from '../lib/allocation-store';
 import { adjustments as allocationAdjustments, holds as allocationHolds } from './allocation';
 import { assertMayScoreDeal, runDealHypo, type DealScoreArgs } from '../lib/deal-hypo';
 import { assertWhatIfKnowledge, dealSurfaceResults, loadDealScorePlans, ownRulesFilter, ruleVersionsAt, scoreDealFunds } from '../lib/deal-compliance';
@@ -581,6 +581,7 @@ export const complianceResolvers = {
         let clientId: string | null;
         let fundIds: Set<string>;
         let knowledgeDate: string;
+        let nothingSaved = false;
         const savedBook = holds == null && adjustments == null;
         if (savedBook) {
           // The open page scores the book already saved on the deal. Nothing is
@@ -592,6 +593,16 @@ export const complianceResolvers = {
           clientId = anchors.clientId;
           fundIds = new Set(anchors.fundIds);
           knowledgeDate = anchors.knowledge;
+          if (!fundIds.size) {
+            // Nothing is saved on the deal yet, so no fund holds it. Score the funds the
+            // allocation grid offers it to, on their books as they stand: the deal adds
+            // nothing until it is saved, and a Hypo run tests the amounts shown.
+            const draft = await loadAllocationDraft(
+              context.supabase, args.dealId, args.asOfDate, null, null, args.knowledgeDate, context.user?.id ?? null,
+            );
+            fundIds = new Set(previewFromDraft(draft).rows.map((row) => row.fundId));
+            nothingSaved = true;
+          }
         } else {
           // An edit is staged as a what-if the rules read at one knowledge instant.
           // The draft is read as the caller, so it holds only the tranches and funds
@@ -687,11 +698,12 @@ export const complianceResolvers = {
           }),
           results: impacted,
           dealResultIds,
+          nothingSaved,
           errors: failures.map((message) => ({ field: 'general', message, code: 'EVALUATE_FAILED' })),
         };
       } catch (error: any) {
         console.error('Error scoring deal compliance:', error);
-        return { rules: [], results: [], dealResultIds: [], errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
+        return { rules: [], results: [], dealResultIds: [], nothingSaved: false, errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
       }
     },
 

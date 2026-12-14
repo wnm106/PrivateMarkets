@@ -94,6 +94,11 @@ describe('performance surface, read off-page', () => {
     expect(funds.chosenVehicle?.vehicle).toBe('Fund III-A');
     expect((read.tabs!.investors.data as { investors: Array<{ investor: string }> }).investors[0].investor).toBe('State Pension');
     expect(read.tabs!.funds.howToRead).toContain('annualised XIRR');
+    // Overview is the family's own, as the page shows it with the family picked in its tree.
+    const overview = read.tabs!.overview.data as { scope: { level: string; name: string }; family: { gross: { irr: number } }; grossToNet: Array<{ vehicle: string }> };
+    expect(overview.scope).toEqual({ level: 'family', name: 'Fund III' });
+    expect(overview.family.gross.irr).toBe(0.12);
+    expect(overview.grossToNet.map((row) => row.vehicle)).toEqual(['Fund III-A', 'Fund III-B']);
   });
 
   it('names only the tabs asked for, with their rows', async () => {

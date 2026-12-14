@@ -19,6 +19,7 @@ import { FundsTab, VehicleView, type FundsFilter } from './components/FundsTab';
 import { InvestorsTab } from './components/InvestorsTab';
 import { ExploreTab } from './components/ExploreTab';
 import { emptyPick } from './lib/pick-tree';
+import { FIRM_SCOPE, resolveScope, scopeFundIds, scopeTree } from './lib/scope';
 import { DEFAULT_SPEC, isDefaultSpec, queryKey, specRequest, STANDARD_PERIODS, type AdhocSpec } from './lib/adhoc';
 
 const PERIOD_SHORT: Record<string, string> = { ITD: 'Inception', LTM: 'LTM', YTD: 'YTD', QTD: 'QTD' };
@@ -42,6 +43,7 @@ function Performance() {
   const [layoutParam, setLayoutParam] = useUrlState('layout');
   const [showParam, setShowParam] = useUrlState('show');
   const [lpParam, setLpParam] = useUrlState('lp');
+  const [scopeParam, setScopeParam] = useUrlState('scope');
   const moved = tabParam ? TAB_MOVED[tabParam] : undefined;
   const tab: TabKey = moved ?? ((TABS as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'overview');
   const groupBy: PortfolioGroupBy = groupParam === 'fund' || groupParam === 'sector' ? groupParam : 'deal';
@@ -59,6 +61,10 @@ function Performance() {
   const [adhocBook, setAdhocBook] = useState<Book | null>(null);
   const [adhocLoading, setAdhocLoading] = useState(false);
   const [adhocError, setAdhocError] = useState<string | null>(null);
+  /** The book measured over the scope picked on Overview, kept with the scope it is for. */
+  const [scoped, setScoped] = useState<{ key: string; book: Book | null; error: string | null } | null>(null);
+  const scopeRun = useRef(0);
+  const [scopeRetry, setScopeRetry] = useState(0);
   const run = useRef(0);
   const bookRun = useRef(0);
 
@@ -121,20 +127,48 @@ function Performance() {
   const scope = useMemo(() => ({ ctx: netCtx, heldOut }), [netCtx, heldOut]);
   const heldFunds = useMemo(() => (ctx ? heldOutFundIds(ctx) : []), [ctx]);
 
+  // The Overview's scope: All funds, a family or a fund. A family or fund is measured as its own book.
+  const where = useMemo(() => (ctx ? resolveScope(ctx, scopeParam) : FIRM_SCOPE), [ctx, scopeParam]);
+  useEffect(() => {
+    if (!book || where.level === 'firm' || !where.key) return;
+    if (scoped?.key === where.key && scoped.book && scoped.book.asOfDate === book.asOfDate && scoped.book.knowledgeDate === book.knowledgeDate) return;
+    const ticket = ++scopeRun.current;
+    const key = where.key;
+    setScoped({ key, book: null, error: null });
+    void loadBook(host, scopeFundIds(book, where)).then((r) => {
+      if (ticket === scopeRun.current) setScoped({ key, book: r.book, error: r.error });
+    });
+  }, [book, where.key, scopeRetry]);
+  const scopedBook = where.level !== 'firm' && scoped?.key === where.key ? scoped.book : null;
+  const scopedWindow = scopedBook?.windows.find((w) => w.key === window?.key) ?? scopedBook?.windows[0];
+  const scopedCtx = useMemo(() => (scopedBook && scopedWindow ? contextFor(scopedBook, scopedWindow) : null), [scopedBook, scopedWindow]);
+  const overviewCtx = where.level === 'firm' ? ctx : scopedCtx;
+  const overviewNet = useMemo(() => (where.level === 'firm' ? scope : { ctx: null, heldOut: scopedCtx ? fundsStory(scopedCtx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) : [] }), [where.level, scope, scopedCtx]);
+  const tree = useMemo(() => (ctx ? scopeTree(ctx) : []), [ctx]);
+
   const dealId = tab === 'portfolio' && dealParam && ctx?.group('DEAL', dealParam) ? dealParam : null;
   const fundId = tab === 'funds' && fundParam && ctx && (ctx.group('FUND', fundParam) || ctx.group('FAMILY', fundParam)) ? fundParam : null;
   const openTab = (t: TabKey) => { setDealParam(null); setFundParam(null); setTabParam(t === 'overview' ? null : t); };
+  const openScope = (key: string | null) => { setTabParam(null); setScopeParam(key); };
   const openDeal = (id: string) => { setFundParam(null); setTabParam('portfolio'); setDealParam(id); };
   const openFund = (id: string) => { setDealParam(null); setTabParam('funds'); setFundParam(id); };
 
   const sub = dealId ? ctx?.group('DEAL', dealId)?.label : fundId ? (ctx?.group('FUND', fundId) ?? ctx?.group('FAMILY', fundId))?.label : null;
+  const scopeCrumbs = tab === 'overview' && where.level !== 'firm' && where.familyId
+    ? [
+      { label: 'Overview', href: host.basePath },
+      { label: ctx?.group('FAMILY', where.familyId)?.label ?? where.name, href: where.vehicleId ? `${host.basePath}?scope=${encodeURIComponent(where.familyId)}` : undefined },
+      ...(where.vehicleId ? [{ label: where.name.replace(/^.*?: /, '') }] : []),
+    ]
+    : [];
   host.useCrumbs([
     { label: 'Performance', href: host.basePath },
+    ...scopeCrumbs,
     ...(tab !== 'overview' ? [{ label: TAB_INFO[tab].label, href: sub ? `${host.basePath}?tab=${tab}` : undefined }] : []),
     ...(sub ? [{ label: sub }] : []),
   ]);
   host.usePublishFocus(null);
-  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', netBook, dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) } }), [book, window, netBook, dealId, fundId, adhocResult, applied, spec]);
+  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', netBook, dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) }, overview: { scope: where.key, book: scopedBook } }), [book, window, netBook, dealId, fundId, adhocResult, applied, spec, where.key, scopedBook]);
   host.usePublishTabs(tabs);
 
   const exclude = lpParam === 'ex' && Boolean(netCtx);
@@ -148,7 +182,14 @@ function Performance() {
       <>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
         <div className={loading ? 'x-stale' : undefined} aria-busy={loading || undefined}>
-          {tab === 'overview' && <OverviewTab ctx={ctx} netCtx={netCtx} story={overviewStory(ctx, scope)} onTab={openTab} onDeal={openDeal} />}
+          {tab === 'overview' && (
+            <OverviewTab tree={tree} selected={where.key} onScope={openScope}
+              loading={where.level !== 'firm' && !scoped?.error}
+              ctx={overviewCtx} netCtx={where.level === 'firm' ? netCtx : null}
+              story={overviewCtx ? overviewStory(overviewCtx, overviewNet, where) : null}
+              onTab={openTab} onDeal={openDeal} />
+          )}
+          {tab === 'overview' && where.level !== 'firm' && scoped?.key === where.key && scoped.error && <ErrorPanel message={`Could not measure ${where.name}: ${scoped.error}`} onRetry={() => setScopeRetry((n) => n + 1)} />}
           {tab === 'portfolio' && (dealId
             ? <DealView ctx={ctx} dealId={dealId} layout={layout} onLayout={(l) => setLayoutParam(l === 'tranche' ? null : l)} onFund={openFund} />
             : <PortfolioTab ctx={ctx} story={portfolioStory(ctx)} groupBy={groupBy} onGroupBy={(g) => setGroupParam(g === 'deal' ? null : g)} onDeal={openDeal} onFund={openFund} />)}
@@ -168,8 +209,8 @@ function Performance() {
     );
   }
 
-  const title = tab === 'overview' ? 'Firm-wide' : TAB_INFO[tab].label;
-  const statementEnd = ctx ? overviewNetEnd(ctx) : null;
+  const title = tab === 'overview' ? (where.level === 'firm' ? 'All funds, firm aggregate' : where.name) : TAB_INFO[tab].label;
+  const statementEnd = tab === 'overview' ? (overviewCtx ? overviewNetEnd(overviewCtx) : null) : ctx ? overviewNetEnd(ctx) : null;
   return (
     <div className="view-fade da performance">
       <style>{PERF_CSS}</style>

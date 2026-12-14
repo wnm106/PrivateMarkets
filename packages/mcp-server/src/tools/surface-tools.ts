@@ -156,7 +156,7 @@ for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BO
  * measured over the fund's family (its parent, or itself, and every vehicle under it), so the
  * family's row pools the same records as the page's. Its tabs are built by the surface's own
  * builder for the page's default period (inception to date), with the fund chosen on Funds and the
- * default Explore selection. Pooled net is not measured again without held-out families here; the
+ * default Explore selection, and Overview scoped to the family. Pooled net is not measured again without held-out families here; the
  * tabs say it is withheld.
  */
 registerReadableSurface(performanceManifest.code, {
@@ -176,6 +176,8 @@ registerReadableSurface(performanceManifest.code, {
       // The fund is the vehicle chosen on Funds, so its deals and tranches are read too.
       fundId,
       adhoc: { book, spec: PERFORMANCE_DEFAULT_SPEC, stale: false },
+      // Overview is read with the fund's family picked in its tree, as the page shows it at ?scope=<family>.
+      overview: { scope: family?.id ?? fundId, book },
       scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
     });
   },
