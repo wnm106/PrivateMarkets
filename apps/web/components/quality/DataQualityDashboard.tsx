@@ -1196,7 +1196,7 @@ export function DataQualityDashboard({
             id="dq-from"
             className="select"
             value={fromDate}
-            title="Choosing a day applies it when the calendar closes. Press Enter or click away after stepping the fields."
+            title="Typed dates apply when you press Enter or leave the field; Escape undoes. Choosing a day in the calendar applies it at once."
             onCommit={(value) => {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
               setPeriod('custom');
@@ -1210,7 +1210,7 @@ export function DataQualityDashboard({
             id="dq-to"
             className="select"
             value={toDate}
-            title="Choosing a day applies it when the calendar closes. Press Enter or click away after stepping the fields."
+            title="Typed dates apply when you press Enter or leave the field; Escape undoes. Choosing a day in the calendar applies it at once."
             onCommit={(value) => {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
               setPeriod('custom');
