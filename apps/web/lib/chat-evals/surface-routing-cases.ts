@@ -567,6 +567,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: workflows',
   },
   {
+    // The Journals item, read with a book's id: the Inbox (journals, schedules and fund postings waiting for
+    // approval), New journal, Adjust a position, Upload, Recurring and History, every tab from journal-desk.ts.
+    name: 'accounting journals',
+    question: 'In Accounting journals for Halyard Senior Credit Fund II, which manual journals or fund postings are waiting for approval, which recurring journals are due, and how do I post an audit fee accrual to a specific account?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: journals',
+  },
+  {
     // The New loan tab of the Workflows item: its Set up lists the funds a loan can go into; how a loan is booked
     // (pricing periods paid in cash or in kind, price as OID, fees, past interest and PIK) is in its howToRead.
     name: 'accounting new loan workflow',

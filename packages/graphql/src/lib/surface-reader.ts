@@ -9,6 +9,8 @@ import { SETUP_TAB_INFO } from './accounting/setup-tabs';
 import { ACCOUNTING_TAB_INFO } from './accounting/tabs';
 import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
+import { readAccountingJournalTabs } from './accounting/journal-store';
+import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
 import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
@@ -102,6 +104,14 @@ const READABLE: Record<string, ReadableSurface> = {
     name: 'Accounting: workflows',
     tabs: ALL_WORKFLOW_TAB_INFO,
     read: async (supabase, _entityId, { asOfDate }) => readAccountingWorkflowTabs(supabase, asOfDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The same page with Journals chosen: Inbox, New journal, Adjust a position, Upload, Recurring and History, every tab
+  // from its one builder (journal-desk.ts). Read with a book's id; the desk spans every book the caller reads.
+  ACCOUNTING_JOURNALS: {
+    name: 'Accounting: journals',
+    tabs: JOURNAL_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readAccountingJournalTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
   // The New records page (/onboarding): New security, New deal, New fund and New investor, each tab from its one builder.

@@ -5137,6 +5137,8 @@ type Query {
   accountingEngine(knowledge: String): JSON
   """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
+  """Accounting > Journals on the As Of day as known at Known: every book the caller reads with its rights, bases, lock and positions; manual journals, reversals, adjustments, recurring periods and files; drafts, templates, schedules, fund postings waiting for approval, maker-checker settings; and every tab the page draws (tabs). See docs/JOURNALS.md."""
+  accountingJournals(asOfDate: Date, knowledgeDate: DateTime): JSON
   """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
@@ -5811,7 +5813,30 @@ type Mutation {
   """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
   closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
   """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
-  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID): AccountingResult!
+  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID, options: JSON): AccountingResult!
+  """Books many manual journals on a book from one file, all or none. journals: [{ ref, date, description, lines, options }]. file: { name }. A refusal names the journal (Journal N (ref): ...). Needs accounting.manage."""
+  postManualJournals(bookId: ID!, journals: JSON!, file: JSON): AccountingResult!
+  """Reverses a booked manual journal on a day (its lines turned round), with a reason. A journal is reversed once. Needs accounting.manage."""
+  reverseManualJournal(bookId: ID!, key: String!, date: Date!, reason: String!): AccountingResult!
+  """Saves a journal the person has not booked yet (id to change one already saved). Needs accounting.manage."""
+  saveJournalDraft(id: ID, bookId: ID!, date: Date, description: String, lines: JSON!, options: JSON): AccountingResult!
+  discardJournalDraft(id: ID!): AccountingResult!
+  """Saves a journal template for a client, for one book (bookId) or every book; a template of the same name is replaced. Needs accounting.manage."""
+  saveJournalTemplate(clientId: ID!, bookId: ID, name: String!, description: String, lines: JSON!, options: JSON): AccountingResult!
+  retireJournalTemplate(id: ID!): AccountingResult!
+  """Records a supporting document uploaded to the accounting-support bucket (path <client>/<book>/...) against a journal (key) or a draft (draftId). Needs accounting.manage."""
+  addJournalDocument(bookId: ID!, key: String, draftId: ID, storagePath: String!, fileName: String!, contentType: String, sizeBytes: Float): AccountingResult!
+  """With maker-checker on, a manual journal whose debits are at or under amount books without a second person; null sends every journal for approval. Needs accounting.approve."""
+  setJournalApprovalOver(clientId: ID!, amount: Float): AccountingResult!
+  """Sets up a recurring journal on a book: kind FIXED (amount each period) or AMORTIZE (amount spread over the periods from startsOn to endsOn), frequency MONTHLY or QUARTERLY, booked at each period end. options: { basis, cap, currency, note }. With maker-checker on it waits for approval. Needs accounting.manage."""
+  setJournalSchedule(bookId: ID!, name: String!, kind: String!, debitAccount: String!, creditAccount: String!, amount: Float!, frequency: String!, startsOn: Date!, endsOn: Date, options: JSON): AccountingResult!
+  decideJournalSchedule(id: ID!, approve: Boolean!, note: String): AccountingResult!
+  """Ends a recurring journal after a day: periods after it are not booked. Needs accounting.manage."""
+  endJournalSchedule(id: ID!, endsOn: Date!, reason: String!): AccountingResult!
+  """Books every recurring period that has ended and is not booked yet, on one book or every book the caller manages. The daily run does the same."""
+  bookDueSchedules(bookId: ID, through: Date): AccountingResult!
+  """Approves, rejects or withdraws a fund posting (capital event, investor close, fee or carry accrual, pickup, administrator file) that maker-checker kept for a second person. action: APPROVE, REJECT or WITHDRAW. Approving books it as entered. Needs accounting.approve to approve."""
+  decidePendingPosting(id: ID!, action: String!, note: String): AccountingResult!
   """Approves (approve true) or rejects (approve false, with a note) a manual journal waiting for approval. The person who entered it cannot approve it. Needs accounting.manage."""
   decideManualJournal(bookId: ID!, key: String!, approve: Boolean!, note: String): AccountingResult!
   """Voids a manual journal, with a reason. A booked journal leaves the books at the next run; on a locked day its reversal is booked in the first open day. Needs accounting.manage."""

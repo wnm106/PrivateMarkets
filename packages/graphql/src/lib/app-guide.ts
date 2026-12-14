@@ -1779,11 +1779,54 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Book a journal by hand, approve it or void it',
         steps: [
-          'Choose the book in the tree, then the Ledger tab and Manual journals.',
+          'Choose the book in the tree, then the Ledger tab and Manual journals. Journals in the tree does the same across every book, with templates, reversals, files, schedules and documents.',
           'Under New journal, set the Date and a Description, choose an Account on each line and enter a Debit or a Credit. Add a line adds one. Headings and control accounts are not offered: only the subledger posts to a control account.',
           'Difference must read zero. Choose Book journal. With maker-checker off the next run posts it as written; with it on, the journal shows Waiting for approval and is in no balance until a second person chooses Approve. The person who entered it cannot approve it.',
           'To take a journal out, enter a Reason and choose Reject (a waiting journal) or Void (a booked one, or your own waiting one). A voided journal stays in the list with who voided it and why.',
           'A journal dated on a locked day is booked in the first open day as a prior-day adjustment that names its day, and is listed under Prior-period adjustments.',
+        ],
+      },
+      {
+        title: 'Post a journal to any account from Journals',
+        steps: [
+          'Choose Journals in the tree. It opens on the Inbox tab; choose the New journal tab.',
+          'Choose the Book, the Date and the Basis (All bases, or one basis only). Reverses on, when set, books the same lines turned round on that day. Give a Description.',
+          'On each line choose an Account, enter a Debit or a Credit and a Memo. Add a line adds one. Currency shows the book\'s currency; the journal is in it.',
+          'Under Documents and templates, Supporting documents attaches files to the journal. Start from a template fills the lines from a saved template; Save template keeps the lines under a name for every book of the client.',
+          'Choose Book journal, or Save as draft to finish later (it waits on the Inbox under Drafts and recurring periods due, with Open and Discard).',
+          'With maker-checker on, a journal over the client\'s amount waits for a second person. Set the amount under Maker-checker on the Inbox with Books without approval up to and Save amount.',
+        ],
+      },
+      {
+        title: 'Approve, reject, void, reverse or copy a journal',
+        steps: [
+          'Choose Journals in the tree. The Inbox lists under Waiting for your approval each journal, fund posting and schedule someone else entered; Yours: waiting or sent back lists your own.',
+          'Choose Approve. To Reject, Void or Reverse, enter a Reason first; Reverse books the reversal on the Reverse on day.',
+          'Copy opens New journal with the journal\'s lines. The History tab lists every journal with Book, Status, Kind and Account or words filters, and the fund postings decided.',
+          'A capital event, investor close, fee or carry accrual, pickup or administrator file entered on a fund screen while maker-checker is on waits on the Inbox in the same way: Approve books it as entered, Reject or Withdraw books nothing.',
+        ],
+      },
+      {
+        title: 'Adjust a position\'s receivable or reclass it',
+        steps: [
+          'Choose Journals in the tree, then the Adjust a position tab.',
+          'Choose the Book, Date and Description. On a line choose an account marked (by position), such as accrued interest or the interest reserve, then its Position; the other line is the account it moves against, or the same account on another position for a reclass.',
+          'Choose Book adjustment. Cost, amortization and unrealized cannot be adjusted here: correct the trade or the mark.',
+        ],
+      },
+      {
+        title: 'Book journals from a file',
+        steps: [
+          'Choose Journals in the tree, then the Upload tab. Choose the Book and the File (CSV) with columns ref, date, description, account, debit, credit, and optionally memo, basis and reverses_on.',
+          'What the file books lists each journal, or every problem with its row. Fix the file and choose it again until none are left, then choose Book the file. Nothing books if any journal is refused.',
+        ],
+      },
+      {
+        title: 'Set up a recurring journal or spread a prepaid amount',
+        steps: [
+          'Choose Journals in the tree, then the Recurring tab. Under New schedule choose the Book, a Name, the Kind (Fixed amount each period, or Spread a prepaid amount) and the Frequency.',
+          'Choose the Debit and Credit accounts, the amount, Starts and Ends (a spread amount needs Ends), and optionally Stop once booked (cap) and Basis. Choose Set up schedule.',
+          'Each period books on its end as a manual journal; the daily run books any that have ended, or choose Book what is due. To stop it, enter a Reason and End after, then choose End.',
         ],
       },
       {
