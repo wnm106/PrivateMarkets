@@ -499,7 +499,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
   };
 }
 
-async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string, ruleCodes?: string[] | null): Promise<{ vehicles: Vehicle[]; linesOf: Map<string, EngineLine[]> }> {
+export async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string, ruleCodes?: string[] | null): Promise<{ vehicles: Vehicle[]; linesOf: Map<string, EngineLine[]> }> {
   const frame = await loadFrame(supabase, fundIds, asOf, knowledge);
   const scores = await pool(frame.funds, 4, (fund) => snapshot(supabase, fund.id, asOf, knowledge, ruleCodes));
   const shapes = await ruleShapes(supabase, scores.flatMap((s) => s.lines.map((l) => l.ruleCode)), asOf);

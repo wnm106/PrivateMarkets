@@ -29,10 +29,13 @@ export function Told({ name, value, formula }: { name: string; value: string | n
   return <Derived name={name} how={() => ({ title: name, value: text, formula })}>{text}</Derived>;
 }
 
-function FieldInput({ field, record, label, valuesFrom, value, onChange }: { field: LaidOutField; record: string; label: string; valuesFrom: string; value: string; onChange: (value: string) => void }) {
-  const how = `Saved as ${field.name} (${field.code}) on the new ${label.toLowerCase()} ${record || ''}, from the Manual source, holding from ${valuesFrom}.${field.mustFill ? ' Required before it can be created.' : ''}${field.description ? ` ${field.description}` : ''}`;
+function FieldInput({ field, record, label, valuesFrom, value, onChange, onFile }: { field: LaidOutField; record: string; label: string; valuesFrom: string; value: string; onChange: (value: string) => void; onFile?: boolean }) {
+  const how = onFile
+    ? `${field.name} (${field.code}) on the ${label.toLowerCase()} ${record || ''}: its value on file at your As Of and Known dates. A changed value is saved from the Manual source, holding from ${valuesFrom}; clearing a box leaves the value on file as it is.${field.mustFill && !value ? ' Required: left to finish.' : ''}${field.description ? ` ${field.description}` : ''}`
+    : `Saved as ${field.name} (${field.code}) on the new ${label.toLowerCase()} ${record || ''}, from the Manual source, holding from ${valuesFrom}.${field.mustFill ? ' Required: left blank, it is listed to finish later.' : ''}${field.description ? ` ${field.description}` : ''}`;
+  const missing = field.mustFill && !value.trim() && field.dataType.toUpperCase() !== 'BOOLEAN';
   return (
-    <label className="sup-field onb-field">
+    <label className={`sup-field onb-field${missing && onFile ? ' is-missing' : ''}`}>
       <span>{field.name}{field.mustFill && <b className="onb-req" aria-label="required"> *</b>}</span>
       <Typed name={`${label}: ${field.name}`} how={how}>
         {field.dataType.toUpperCase() === 'BOOLEAN' ? (
@@ -78,10 +81,16 @@ export function RecordFields({ node, catalog, record, onChange, valuesFrom, name
   const label = node.label;
   if (!catalog) return <p className="resp-note">Loading the {label.toLowerCase()} fields…</p>;
   if (!domain) return <p className="resp-note">{label} records are not set up for this client.</p>;
-  const field = (row: LaidOutField) => <FieldInput key={row.code} field={row} record={record.name} label={label} valuesFrom={valuesFrom} value={record.attributes[row.code] || ''} onChange={(value) => set(row.code, value)} />;
+  const field = (row: LaidOutField) => <FieldInput key={row.code} field={row} record={record.name} label={label} valuesFrom={valuesFrom} value={record.attributes[row.code] || ''} onChange={(value) => set(row.code, value)} onFile={Boolean(record.id)} />;
   return (
     <div className="onb-fields">
-      {!hideName && (
+      {record.id && !hideName && (
+        <dl className="onb-facts onb-made">
+          <dt>Name</dt><dd><Told name={`${label}: Name`} value={record.name || 'On file'} formula={`The ${label.toLowerCase()} this onboarding made, as on file. Rename it on its own page.`} /></dd>
+          <dt>Code</dt><dd><Told name={`${label}: Code`} value={record.code || 'On file'} formula="The code it was created with." /></dd>
+        </dl>
+      )}
+      {!record.id && !hideName && (
         <div className="onb-grid">
           <label className="sup-field onb-field onb-wide">
             <span>Name{!node.defaultName && <b className="onb-req" aria-label="required"> *</b>}</span>
@@ -158,6 +167,19 @@ export function RelatedRecord({ node, catalog, record, onChange, valuesFrom, inh
 }) {
   const domainName = catalog?.domains[node.domain]?.name || node.label;
   const note = inherited?.[node.key];
+  if (record.id) {
+    // Made by this onboarding earlier: its fields are filled in here, it is not picked again.
+    return (
+      <div className="onb-related">
+        <div className="onb-related-head">
+          <span className="onb-related-label">{node.label}{node.optional ? <em className="onb-optional"> optional</em> : <b className="onb-req" aria-label="required"> *</b>}</span>
+          <span className="acct-pill">Made earlier</span>
+        </div>
+        <RecordFields node={node} catalog={catalog} record={record} onChange={onChange} valuesFrom={valuesFrom} />
+        <Under node={node} catalog={catalog} record={record} onChange={onChange} valuesFrom={valuesFrom} inherited={inherited} />
+      </div>
+    );
+  }
   return (
     <div className="onb-related">
       <div className="onb-related-head">
@@ -209,7 +231,9 @@ export function RowsSection({ node, catalog, rows, onChange, valuesFrom, inherit
         <div key={row.key} className="onb-row">
           <div className="onb-row-head">
             <span>{node.label} {index + 1}{row.name ? `: ${row.name}` : ''}</span>
-            <button type="button" className="btn btn-sm" onClick={() => onChange(rows.filter((item) => item.key !== row.key))}>Remove</button>
+            {row.id
+              ? <span className="acct-pill">Made earlier</span>
+              : <button type="button" className="btn btn-sm" onClick={() => onChange(rows.filter((item) => item.key !== row.key))}>Remove</button>}
           </div>
           <NewRecord node={node} catalog={catalog} record={row} onChange={(next) => onChange(rows.map((item) => (item.key === row.key ? next : item)))} valuesFrom={valuesFrom} inherited={inherited} />
         </div>

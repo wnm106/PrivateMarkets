@@ -54,6 +54,8 @@ export interface Fixtures {
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
   hasAccountingWatch?: boolean;
   hasComplianceWatch?: boolean;
+  /** Whether the database can score legs as a fund's only positions (20270300110000; checked each run). */
+  hasLegsAlone?: boolean;
 }
 
 export interface PerfCase {
@@ -236,6 +238,21 @@ export const CASES: PerfCase[] = [
     sql: `SELECT count(*) FROM compliance.proforma_snapshot($1::uuid, '[]'::jsonb, $2::date, $3::timestamptz, NULL, NULL)`,
     params: (f) => [f.cloFundId, f.asOf, f.knowledge],
     needs: (f) => !!f.cloFundId,
+  },
+  {
+    name: 'clo_model_snapshot',
+    why: "A CLO's model portfolio scored as the targets alone (Model set of the CLO Model tab): the CLO's own holdings sent as legs, $1m each, with the book left out",
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.proforma_snapshot_alone($1::uuid, (
+            SELECT jsonb_agg(jsonb_build_object('security_id', s.child_entity_id, 'par', 1000000, 'attributes', jsonb_build_object('FAIR_MARKET_PRICE', '99')))
+              FROM entity_instances.entity_relationships p
+              JOIN entity_instances.entity_relationships s ON s.parent_entity_id = p.parent_entity_id AND s.relationship_code = 'POSITION_SECURITY'
+               AND s.system_to >= TIMESTAMP '9999-01-01' AND s.valid_to >= $2::date
+             WHERE p.child_entity_id = $1::uuid AND p.relationship_code = 'POSITION_FUND'
+               AND p.system_to >= TIMESTAMP '9999-01-01' AND p.valid_from <= $2::date AND p.valid_to >= $2::date
+          ), $2::date, $3::timestamptz, NULL, NULL)`,
+    params: (f) => [f.cloFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.cloFundId && !!f.hasLegsAlone,
   },
   {
     name: 'period_returns',

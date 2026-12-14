@@ -141,9 +141,8 @@ export const PERF_CSS = `
 .performance .x-tp-search { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: inherit; }
 .performance .x-tp-acts { display: flex; align-items: baseline; gap: 14px; font-size: 13px; }
 .performance .x-tp-acts .acct-muted { margin-left: auto; font-size: 12px; }
-.performance .x-tree, .performance .x-tree ul { list-style: none; margin: 0; padding: 0; }
-.performance .x-tree { max-height: 360px; overflow: auto; border-top: 1px solid var(--line); padding-top: 6px; }
-.performance .x-tree ul { padding-left: 20px; }
+.performance .x-tree { list-style: none; margin: 0; padding: 6px 0 0; max-height: 360px; overflow: auto; border-top: 1px solid var(--line); }
+.performance .x-tree ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
 .performance .x-tree-row { display: flex; align-items: flex-start; gap: 2px; padding: 2px 0; }
 .performance .x-tree-row label { display: flex; flex: 1; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
 .performance .x-tree-row.is-head label { font-weight: 600; }

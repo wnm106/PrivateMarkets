@@ -101,7 +101,7 @@ export type ValueRow = {
   valid_to?: string | null;
 };
 export type Def = { id: string; code: string };
-export type EntityRow = { id: string; entity_code: string; entity_name: string; domain_code?: string; client_id?: string; description?: string | null };
+export type EntityRow = { id: string; entity_code: string; entity_name: string; domain_code?: string; client_id?: string; description?: string | null; template_id?: string | null };
 export type Rel = {
   parent_entity_id: string;
   child_entity_id: string;
@@ -678,7 +678,7 @@ export async function loadEntityStates(supabase: SupabaseClient, ids: string[]):
   if (!ids.length) return [];
   return readInBatches<EntityRow & { is_active: boolean }>(ids, (batch, from, to) => supabase
     .from('master_entities')
-    .select('id, entity_code, entity_name, domain_code, client_id, is_active')
+    .select('id, entity_code, entity_name, domain_code, client_id, is_active, template_id')
     .in('id', batch)
     .order('id')
     .range(from, to));

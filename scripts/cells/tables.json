@@ -37,6 +37,8 @@
     "accounting.events": "client",
     "accounting.face_moves": "client",
     "accounting.journal_entries": "client",
+    "accounting.journal_documents": "client",
+    "accounting.journal_drafts": "client",
     "accounting.lot_reliefs": "client",
     "accounting.lots": "client",
     "accounting.policies": "client",
@@ -45,6 +47,9 @@
     "accounting.watch_cursors": "client",
     "accounting.workflow_batches": "client",
     "accounting.workflow_settings": "client",
+    "accounting.journal_schedules": "client",
+    "accounting.journal_templates": "client",
+    "accounting.pending_postings": "client",
     "compliance.dirty_scopes": "client",
     "compliance.rules": "client",
     "compliance.watch_cursors": "client",
@@ -249,7 +254,8 @@
     "public.chat_message_attachments": "platform",
     "public.chat_messages": "platform",
     "tenancy.oauth_connection_approvals": "platform",
-    "tenancy.profiles": "platform"
+    "tenancy.profiles": "platform",
+    "public.onboarding_runs": "client"
   },
   "notes": {
     "compliance.compliance_audit_log": "Open: order_entity_id and trade_entity_id may both be empty; such rows have no owner.",

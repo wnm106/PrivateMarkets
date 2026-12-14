@@ -78,4 +78,45 @@ describe('the engine posts a manual journal as written', () => {
     expect(entry).toMatchObject({ accountingDate: '2026-02-10', description: 'Accrue audit fee' });
     expect(entry!.lines.map((line) => [line.account, line.amount])).toEqual([['5000', 125.5], ['2100', -125.5]]);
   });
+
+  const setup: Setup = { bases: STANDARD_BASES, eventTypes: STANDARD_EVENT_TYPES, accounts: STANDARD_ACCOUNTS, accountMap: STANDARD_ACCOUNT_MAP, rules: STANDARD_POSTING_RULES, policies: [], roles: STANDARD_ROLES.map((code) => ({ code, label: code })) };
+  const journal = (id: string, date: string, lines: NonNullable<RunInputs['events'][number]['lines']>, positionId: string | null = null): RunInputs['events'][number] => ({
+    id, typeCode: 'MANUAL', bookId: 'B1', positionId: positionId as unknown as string, effectiveDate: date, settleDate: date, amount: 1, face: null, currency: 'USD',
+    lines, source: { kind: 'MANUAL_JOURNAL', id, label: id },
+  });
+  const inputsOn = (basis: string, events: RunInputs['events']): RunInputs => ({
+    clientId: 'C1', bookId: 'B1', basis, lockedThrough: null, setup, posted: [],
+    coverage: [{ basis, positionId: null, mode: 'SHADOW', startsOn: '2026-01-01' }], events,
+  });
+  const accrual = (through: string) => ({ through, terms: [], market: { curves: [], flat: null } });
+
+  it('posts a line kept to one basis on that basis only', () => {
+    const events = [journal('mj:gaap', '2026-02-10', [{ role: '5000', amount: 10, basis: 'GAAP' }, { role: '2100', amount: -10, basis: 'GAAP' }])];
+    expect(computeRun(inputsOn('CASH', events)).entries.filter((item) => item.kind === 'MANUAL')).toEqual([]);
+    expect(computeRun(inputsOn('CASH', events)).flags.filter((flag) => flag.eventId === 'mj:gaap')).toEqual([]);
+    expect(computeRun(inputsOn('GAAP', events)).entries.filter((item) => item.kind === 'MANUAL')).toHaveLength(1);
+  });
+
+  it('leaves a journal dated after the run day until its day comes', () => {
+    const events = [
+      journal('mj:1', '2026-03-31', [{ role: '5000', amount: 10 }, { role: '2100', amount: -10 }]),
+      journal('mj:1:rev', '2026-04-01', [{ role: '5000', amount: -10 }, { role: '2100', amount: 10 }]),
+    ];
+    expect(computeRun(inputsOn('CASH', events), accrual('2026-03-31')).entries.filter((item) => item.kind === 'MANUAL').map((item) => item.eventId)).toEqual(['mj:1']);
+    expect(computeRun(inputsOn('CASH', events), accrual('2026-04-01')).entries.filter((item) => item.kind === 'MANUAL').map((item) => item.eventId)).toEqual(['mj:1', 'mj:1:rev']);
+  });
+
+  it('a position adjustment posts a receivable to the position each line names, and a reclass to two', () => {
+    const events = [journal('mj:adj', '2026-02-10', [
+      { role: '1100', amount: -40, position: 'P1', subledger: true },
+      { role: '1100', amount: 15, position: 'P2', subledger: true },
+      { role: '4000', amount: 25 },
+    ])];
+    const run = computeRun(inputsOn('GAAP', events));
+    expect(run.flags.filter((flag) => flag.eventId === 'mj:adj')).toEqual([]);
+    expect(run.entries.find((item) => item.eventId === 'mj:adj')!.lines.map((line) => [line.account, line.positionId, line.amount])).toEqual([['1100', 'P1', -40], ['1100', 'P2', 15], ['4000', null, 25]]);
+    // Without its position the control account is refused, as before.
+    const bare = computeRun(inputsOn('GAAP', [journal('mj:bare', '2026-02-10', [{ role: '1100', amount: -40 }, { role: '4000', amount: 40 }])]));
+    expect(bare.flags.find((flag) => flag.eventId === 'mj:bare')?.kind).toBe('NO_ACCOUNT');
+  });
 });

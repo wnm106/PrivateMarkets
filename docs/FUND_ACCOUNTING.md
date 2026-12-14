@@ -119,6 +119,7 @@ The difference can only come from the investment accounts, because every other a
 - Entries are bitemporal like every event. A corrected file for a locked period books prior-period adjustments in the open period, so the NAV as reported and as known now can both be shown.
 - A line the administrator books between an investment account and a fund account (interest received: cash against receivable) posts its fund side, and its investment side goes to a clearing account that our own event for the same cash clears. A balance left in clearing is a timing break with a name.
 - Nothing is entered by hand in this setting. A manual adjustment is a manual journal with a preparer, an approver and a reason, and it is listed apart from the administrator's entries.
+- With maker-checker on, capital events, investor closes, fee and carry accruals, pickups and administrator files entered by a person wait for a second person on Accounting > Journals > Inbox before they book (docs/JOURNALS.md, Phase 4).
 
 **Why this and not a shadow book.** The manager gets a NAV it can explain down to the position without a team re-keying capital calls and expense accruals. The work it does is the work only it can do: marks, accruals and trades.
 

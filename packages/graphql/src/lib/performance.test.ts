@@ -120,6 +120,37 @@ describe('groupBook', () => {
     expect(groups.find((g) => g.dimension === 'SECTOR' && g.key === 'Unclassified')!.positionIds).toEqual(['p3']);
   });
 
+  it('measures gross to the last statement when net stops before the window end', () => {
+    const withMarks = positions.map((p) => ({ ...p, values: { ...p.values, '2024-03-31': p.id === 'p1' ? 103 : p.id === 'p2' ? 51 : 10 } }));
+    const { groups, total } = groupBook({ positions: withMarks, accounts, familyOf, window });
+    const f1 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f1')!;
+    expect(f1.netEndDate).toBe('2024-03-31');
+    expect(f1.grossAtNetEnd!.closing).toBe(103);
+    expect(f1.grossAtNetEnd!.irr).toBe(xirr(['2024-01-01', '2024-03-31'], [-100, 103]));
+    expect(f1.gross!.closing).toBe(110);
+    // No accounts, no net date.
+    const f2 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f2')!;
+    expect(f2.netEndDate).toBeNull();
+    expect(f2.grossAtNetEnd).toBeNull();
+    expect(total.netEndDate).toBe('2024-03-31');
+    expect(total.grossAtNetEnd!.closing).toBe(164);
+  });
+
+  it('leaves gross at the statement date unmeasured when a value on that day was not read', () => {
+    const { groups } = groupBook({ positions, accounts, familyOf, window });
+    const f1 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f1')!;
+    expect(f1.netEndDate).toBe('2024-03-31');
+    expect(f1.grossAtNetEnd).toBeNull();
+  });
+
+  it('has no net date when net runs to the window end', () => {
+    const atEnd: BookAccount[] = [{ ...accounts[0], statements: [...accounts[0].statements, { periodEnd: '2025-12-31', contributions: 0, distributions: 0, closing: 22 }] }];
+    const { groups } = groupBook({ positions, accounts: atEnd, familyOf, window });
+    const f1 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f1')!;
+    expect(f1.netEndDate).toBeNull();
+    expect(f1.grossAtNetEnd).toBeNull();
+  });
+
   it('applies include and exclude filters, and leaves net out under a deal or sector filter', () => {
     const bySector = groupBook({ positions, accounts, familyOf, window, filter: { excludeSectors: ['Healthcare'] } });
     expect(bySector.total.positionIds).toEqual(['p3']);

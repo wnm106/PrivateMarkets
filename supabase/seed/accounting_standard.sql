@@ -574,3 +574,9 @@ FROM (VALUES
     ('5600', 'NAV_OP_OTHER')
 ) AS s(code, line)
 WHERE a.client_id IS NULL AND a.code = s.code;
+
+-- Position adjustments (Accounting > Journals > Adjust a position): the control accounts kept line by
+-- line, which a person may move for one position at a time with a reason. Cost, amortization and
+-- unrealized are worked out from lots and marks and stay closed to them.
+UPDATE accounting.accounts SET adjustable = TRUE
+WHERE client_id IS NULL AND code IN ('1100', '1105', '1120', '1150');

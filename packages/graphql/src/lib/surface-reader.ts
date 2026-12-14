@@ -9,6 +9,8 @@ import { SETUP_TAB_INFO } from './accounting/setup-tabs';
 import { ACCOUNTING_TAB_INFO } from './accounting/tabs';
 import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
+import { readAccountingJournalTabs } from './accounting/journal-store';
+import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
 import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
@@ -104,12 +106,23 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase, _entityId, { asOfDate }) => readAccountingWorkflowTabs(supabase, asOfDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
-  // The New records page (/onboarding): New security, New deal, New fund and New investor, each tab from its one builder.
+  // The same page with Journals chosen: Inbox, New journal, Adjust a position, Upload, Recurring and History, every tab
+  // from its one builder (journal-desk.ts). Read with a book's id; the desk spans every book the caller reads.
+  ACCOUNTING_JOURNALS: {
+    name: 'Accounting: journals',
+    tabs: JOURNAL_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readAccountingJournalTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The New records page (/onboarding): New security, New deal, New fund, New investor and Unfinished, each tab from its one builder.
   // Standalone: it covers a record that could be picked in a flow (an issuer, a fund, an investor); the catalog is its client's.
   ONBOARDING: {
     name: 'New records',
     tabs: ONBOARDING_TAB_INFO,
-    read: async (supabase, entityId) => onboardingTabs(await readOnboardingViews(supabase, entityId)) as unknown as Record<string, SurfaceTab>,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+      const { views, unfinished } = await readOnboardingViews(supabase, entityId, { asOf: asOfDate, known: knowledgeDate });
+      return onboardingTabs(views, unfinished) as unknown as Record<string, SurfaceTab>;
+    },
     covers: (supabase, entityId) => coversOnboarding(supabase, entityId),
   },
   // The Compliance page (/compliance): Results and Rules. Standalone: it shows a record with a target of its own on a rule.

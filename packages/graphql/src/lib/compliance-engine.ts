@@ -282,6 +282,31 @@ export class ComplianceEngine {
     }
 
     /**
+     * Every enrolled test scored with the legs as the fund's only positions: the fund's own
+     * holdings left out (compliance.proforma_snapshot_alone). A CLO's model portfolio is scored
+     * this way, as the targets alone. Not kept: a model changes as often as it is read.
+     */
+    async proformaSnapshotAlone(options: ProformaSnapshotOptions): Promise<SnapshotRow[]> {
+        const { data, error } = await this.cx().rpc('proforma_snapshot_alone', {
+            p_anchor_entity_id: options.anchorEntityId,
+            p_legs: options.legs,
+            p_as_of_date: options.asOfDate,
+            p_knowledge_date: options.knowledgeDate ?? new Date().toISOString(),
+            p_source_scope: options.sourceScope ?? null,
+            p_rule_codes: options.ruleCodes ?? null,
+        });
+        if (error) {
+            throw new Error(`Proforma snapshot (legs alone) failed: ${error.message}`);
+        }
+        const rows = ((data || []) as RawSnapshot[]).map(mapSnapshot);
+        const failures = rows.filter((row) => row.status === 'ERROR');
+        if (failures.length) {
+            throw new Error(failures.map((row) => `${row.ruleCode}: ${row.errorMessage || 'evaluation failed'}`).join('; '));
+        }
+        return rows;
+    }
+
+    /**
      * Whether this package of buys and sells would breach. Every leg is applied
      * together. Approved is false when any hard test is new or worse.
      */

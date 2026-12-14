@@ -11,7 +11,7 @@ export const manifest: SurfaceManifest = {
   guide: {
     summary: 'Firm-wide performance in five tabs at the top: Overview, Portfolio, Funds, Investors and Explore. The period control (Inception, LTM, YTD, QTD) applies to the first four.',
     tasks: [
-      { title: 'Check what could mislead the figures', steps: ['Open Overview. The Data confidence box lists what affects the page, such as a family held out of pooled net or net and gross running to different dates.', 'Select the tab named after an issue to see it in full.'] },
+      { title: 'Check what could mislead the figures', steps: ['Open Overview. The Data confidence box lists what affects the page, such as a family held out of pooled net or LP statements that stop before the As Of date.', 'Select the tab named after an issue to see it in full.'] },
       { title: 'Compare periods', steps: ['Pick Inception, LTM, YTD or QTD at the top right.', 'For every period side by side, open Overview and read Fund families across periods, or open Explore.'] },
       { title: 'See how a deal consolidates across funds', steps: ['Open Portfolio and select a deal name.', 'Pick Tranche → fund, Fund → tranche or Matrix. The Check column says whether each fund matches its tranche.'] },
       { title: 'Group the portfolio', steps: ['Open Portfolio and pick Deal, Fund or Sector under Group by. Type in Find to narrow the rows.'] },
@@ -22,7 +22,7 @@ export const manifest: SurfaceManifest = {
     ],
     terms: [
       { term: 'Gross / net', meaning: 'Gross is from position cash flows and market values to the As Of date. Net is from LP capital statements, to the last statement.' },
-      { term: 'Gross → net', meaning: 'Net IRR less gross IRR. Negative is the drag of fees, expenses and carry; positive usually means the two run to different dates (⚑).' },
+      { term: 'Gross → net', meaning: 'Net IRR less gross IRR over the same dates: where net stops at an earlier LP statement, gross is measured to that statement. Negative is the drag of fees, expenses and carry; positive (⚑) means net is above gross, which fees cannot explain.' },
       { term: 'MOIC / TVPI', meaning: 'Distributions plus value, over paid in.' },
       { term: 'Pooled', meaning: 'Cash flows of the selected items combined as if they were one investment.' },
       { term: 'Held out', meaning: 'A family whose net TVPI reads above 3x is left out of pooled net figures until its contributions are checked (⚠).' },

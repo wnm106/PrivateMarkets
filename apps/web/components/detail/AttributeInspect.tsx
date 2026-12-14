@@ -1,6 +1,7 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   ADD_COMPETING_SOURCE_MUTATION,
   DATA_SOURCE_QUERY,
@@ -9,6 +10,10 @@ import {
   graphqlQuery,
 } from '@/lib/graphql';
 import { useTemporalStore, type ChatSelection } from '@/lib/store';
+import { domainHref } from '@/lib/domain-routes';
+import { resolveEntityRef, useEntityRef } from '@/lib/entity-reference';
+import { useRouter } from 'next/navigation';
+import { useRecordContexts } from '@/lib/record-context';
 import type { SourceKey } from '@/lib/data';
 import { AttributeSourcePanel } from './AttributeSourcePanel';
 import { CashFlowArray, type CashFlowLine } from './CashFlowArray';
@@ -209,9 +214,7 @@ export function AttributeInspectPanel() {
   }, [view, back]);
 
   const title = viewTitle(view);
-  const subtitle = view?.kind === 'attribute'
-    ? `${view.target.entityName || 'Record'}${view.target.attributeCode ? ` · ${view.target.attributeCode}` : ''}`
-    : view?.kind === 'derived' ? view.derivation.value || '' : '';
+  const subtitle = view?.kind === 'derived' ? view.derivation.value || '' : '';
   const underTitle = viewTitle(under);
 
   return (
@@ -232,6 +235,14 @@ export function AttributeInspectPanel() {
               <div className="chat-inspect-kicker">{view?.kind === 'derived' ? 'How this is worked out' : 'Sources'}</div>
             )}
             <div className="chat-inspect-title">{title || 'Sources'}</div>
+            {view?.kind === 'attribute' && (
+              <InspectRecordLine
+                key={view.target.entityId}
+                target={view.target}
+                asOf={view.target.asOfDate || pageAsOf}
+                knownAt={view.target.knowledgeDate || pageKnowledge || null}
+              />
+            )}
             {subtitle && <div className="chat-inspect-sub">{subtitle}</div>}
           </div>
           {view?.kind === 'attribute' && (
@@ -278,6 +289,76 @@ export function AttributeInspectPanel() {
   );
 }
 
+/** The page of a record, from its type. Null while the type is unknown. */
+function recordPageHref(entityId: string, domainCode: string | null | undefined): string | null {
+  return entityId && domainCode ? `${domainHref(domainCode)}/${entityId}` : null;
+}
+
+/**
+ * A record's name as a link to its full page. The name and type come with the target when the
+ * page knew them, and are read by id when it did not.
+ */
+function RecordLink({ entityId, entityName, domainCode, fallback = 'Record', lazy = false }: {
+  entityId: string;
+  entityName?: string | null;
+  domainCode?: string | null;
+  fallback?: string;
+  /** In a long list, read an unknown type only when the name is selected, not for every row. */
+  lazy?: boolean;
+}) {
+  const router = useRouter();
+  const known = Boolean(entityName && domainCode);
+  const ref = useEntityRef(entityId, !known && !lazy);
+  const name = entityName || ref?.entityName || fallback;
+  const href = recordPageHref(entityId, domainCode || ref?.domainCode);
+  if (!href && lazy && entityName) {
+    return (
+      <button
+        type="button"
+        className="entity-link chat-inspect-record"
+        title={`Open ${name}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          void resolveEntityRef(entityId).then((found) => {
+            const to = found ? recordPageHref(found.id, found.domainCode) : null;
+            if (to) router.push(to);
+          });
+        }}
+      >
+        {name}
+      </button>
+    );
+  }
+  if (!href) return <>{name}</>;
+  return (
+    <Link href={href} className="entity-link" title={`Open ${name}`} onClick={(event) => event.stopPropagation()}>
+      {name}
+    </Link>
+  );
+}
+
+/**
+ * Under the attribute's name: the records above the record (its parent chain), the record, and the
+ * attribute code. Each name opens that record's full page.
+ */
+function InspectRecordLine({ target, asOf, knownAt }: { target: AttributeInspectTarget; asOf: string; knownAt: string | null }) {
+  const ids = useMemo(() => [target.entityId], [target.entityId]);
+  const context = useRecordContexts(ids, asOf, knownAt).get(target.entityId);
+  const path = context?.path ?? [];
+  return (
+    <div className="chat-inspect-sub">
+      {path.map((step) => (
+        <Fragment key={step.id}>
+          <RecordLink entityId={step.id} entityName={step.entityName} domainCode={step.domainCode} />
+          {' › '}
+        </Fragment>
+      ))}
+      <RecordLink entityId={target.entityId} entityName={target.entityName} domainCode={target.domainCode || context?.domainCode} />
+      {target.attributeCode ? ` · ${target.attributeCode}` : ''}
+    </div>
+  );
+}
+
 /**
  * How a figure is worked out, and the records behind it. A record's value opens its sources over this
  * summary, and a value that is itself worked out opens how, over it. Records read on demand load here.
@@ -321,7 +402,9 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
               return (
                 <tr key={`${row.label}-${i}`}>
                   <td>
-                    {row.label}
+                    {source?.entityId && source.entityName && row.label === source.entityName
+                      ? <RecordLink entityId={source.entityId} entityName={source.entityName} domainCode={source.domainCode} lazy />
+                      : row.label}
                     {row.sub ? <small>{row.sub}</small> : null}
                   </td>
                   <td>

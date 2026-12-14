@@ -517,12 +517,6 @@ export default function MergePage() {
 
   return (
     <div className="view-fade da dup-page">
-      <div className="da-crumbs">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <strong>Entity resolution</strong>
-      </div>
-
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Resolution</span>
