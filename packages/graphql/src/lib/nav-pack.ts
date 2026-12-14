@@ -952,7 +952,7 @@ export function buildPack(context: PackContext, pack: PackInput): PackReview {
     CAPITAL_ACCOUNTS: () => false,
     MANAGEMENT_FEE: (item) => item.id === 'fee',
     CARRIED_INTEREST: (item) => item.id === 'perf',
-    VALUATION: (item) => item.id.startsWith('pos:') || item.id.startsWith('mark'),
+    VALUATION: (item) => item.id.startsWith('pos:') || item.id.startsWith('mark') || item.id.startsWith('fill:'),
     CAPITAL_ACTIVITY: () => false,
     COMMITMENTS: () => false,
     FX: () => false,

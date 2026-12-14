@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
   CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, recFigures, recordSubjectDecision, reopen, submitReview, withdrawReview,
@@ -12,6 +12,7 @@ import { NavPackTab } from './NavPackTab';
 import { AgentTab, CertifyTab, certifyBlockFor } from './SignoffTabs';
 import { RollCompareSection, RowFlags } from './DataAudit';
 import { PackIntakeSection, usePackIntake, type PackIntakeState } from './PackIntake';
+import { InputFillPanel } from './InputFills';
 import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
@@ -317,7 +318,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
           {shownTab === 'val' && <MarksTab rec={rec} onOpen={openTab} />}
           {shownTab === 'drift' && <DriftTab rec={rec} threshold={threshold} onThreshold={setThreshold} />}
           {shownTab === 'positions' && <PositionsTab rec={rec} onOpen={openTab} />}
-          {shownTab === 'inputs' && <InputsTab rec={rec} intake={packIntake} />}
+          {shownTab === 'inputs' && <InputsTab rec={rec} intake={packIntake} knowledgeDate={dates.knowledgeDate} locked={rec.certified || scope.pinned} onSaved={async () => { await load(); onChanged(); }} />}
         </div>
 
         {shownTab === 'breaks' && (
@@ -610,8 +611,8 @@ function MarksTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void
               return (
                 <tr key={mark.id} className={mark.flagged ? 'flag' : ''}>
                   <RecCell sources={both} display={mark.name}>{mark.name}<RowFlags rec={rec} row={`position:${mark.id}`} onOpen={onOpen} /></RecCell>
-                  <RecCell className="num" sources={mark.adminSources} display={admin}>{admin}</RecCell>
-                  <RecCell className="num" sources={mark.agentSources} display={agent}>{agent}</RecCell>
+                  <RecCell className="num" sources={mark.adminSources} display={mark.adminByHand ? `${admin}, entered by hand` : admin}>{mark.adminByHand ? <i className="rec-byhand">by hand</i> : null}{admin}</RecCell>
+                  <RecCell className="num" sources={mark.agentSources} display={mark.agentByHand ? `${agent}, entered by hand` : agent}>{mark.agentByHand ? <i className="rec-byhand">by hand</i> : null}{agent}</RecCell>
                   <RecCell className={`num ${moveTone(mark.difference, false)}`} sources={both} display={diff}>{diff}</RecCell>
                   <RecCell className={`num ${moveTone(mark.effect)}`} sources={mark.effectSources} display={effect}>{effect}</RecCell>
                   <RecCell className="num" sources={both} display={result}><span className={`da-st ${mark.flagged ? 'near' : 'ok'}`}>{result}</span></RecCell>
@@ -859,23 +860,48 @@ function PositionsTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
   );
 }
 
-function InputsTab({ rec, intake }: { rec: FundRec; intake: PackIntakeState }) {
+function InputsTab({ rec, intake, knowledgeDate, locked, onSaved }: { rec: FundRec; intake: PackIntakeState; knowledgeDate: string; locked: boolean; onSaved: () => Promise<void> }) {
+  // The input open for entering what the pack left out, in the address (?fill=marks) so the Pack in to-do can link to it.
+  const host = useSurfaceHost();
+  const [fillParam, setFill] = host.useQueryParam('fill');
+  const open = rec.readiness.find((item) => item.key === fillParam) ?? null;
   return (
     <>
     <PackIntakeSection rec={rec} state={intake} />
     <section className="da-sec">
-      <div className="da-sechead"><h2>Reconciliation inputs</h2><p>What this close reads for {rec.periodLabel}. Comparisons use the values on file at the prior certification.</p></div>
-      <div className="da-gridwrap"><table className="da-grid">
-        <thead><tr><th>Input</th><th>On file</th><th className="num">Status</th></tr></thead>
+      <div className="da-sechead"><h2>Reconciliation inputs</h2><p>What this close reads for {rec.periodLabel}. Comparisons use the values on file at the prior certification. Where the pack left a value out, fill it in by hand.</p></div>
+      <div className="da-gridwrap"><table className="da-grid rec-inputs">
+        <thead><tr><th>Input</th><th>On file</th><th className="num">Status</th><th /></tr></thead>
         <tbody>
           {rec.readiness.map((item) => {
-            const status = item.ok ? 'On file' : item.required ? 'Missing' : 'Not needed';
+            const inUse = (item.fills ?? []).filter((fill) => fill.replacedBy == null).length;
+            const status = item.ok ? (inUse ? 'On file, by hand' : 'On file') : item.required ? 'Missing' : 'Not needed';
+            const gaps = item.gaps?.length ?? 0;
+            const fills = item.fills?.length ?? 0;
+            const isOpen = open?.key === item.key;
+            const action = gaps ? `Fill in ${gaps}` : fills ? `${fills} entered by hand` : null;
             return (
-              <tr key={item.key}>
-                <RecCell sources={item.sources} display={item.label}>{item.label}</RecCell>
-                <RecCell sources={item.sources} display={item.detail}>{item.detail}</RecCell>
-                <RecCell className="num" sources={item.sources} display={status}><span className={`da-st ${item.ok ? 'ok' : item.required ? 'near' : 'na'}`}>{status}</span></RecCell>
-              </tr>
+              <Fragment key={item.key}>
+                <tr className={isOpen ? 'on' : ''}>
+                  <RecCell sources={item.sources} display={item.label}>{item.label}</RecCell>
+                  <RecCell sources={item.sources} display={item.detail}>{item.detail}</RecCell>
+                  <RecCell className="num" sources={item.sources} display={status}><span className={`da-st ${item.ok ? 'ok' : item.required ? 'near' : 'na'}`}>{status}</span></RecCell>
+                  <td className="num">
+                    {action ? (
+                      <button type="button" className={`btn${gaps && !item.ok ? ' primary' : ''}`} aria-expanded={isOpen} onClick={() => setFill(isOpen ? null : item.key)}>
+                        {isOpen ? 'Close' : action}
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+                {isOpen ? (
+                  <tr className="rec-fill-row">
+                    <td colSpan={4}>
+                      <InputFillPanel rec={rec} item={item} knowledgeDate={knowledgeDate} locked={locked} onSaved={onSaved} />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
             );
           })}
         </tbody>

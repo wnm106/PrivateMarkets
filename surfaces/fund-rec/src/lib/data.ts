@@ -4,7 +4,7 @@
  * `fundRecClose`); the writes record the person's decisions on the close's own records.
  */
 import type { SurfaceFigures, SurfaceHost } from '@tapestrai/surface-sdk';
-import type { FundRec, FundRecBoardView, FundRecClose, PackIntake, RecItem, SubmitPackResult } from './types';
+import type { FundRec, FundRecBoardView, FundRecClose, PackIntake, RecItem, StoredFileView, SubmitPackResult } from './types';
 
 export const FUND_REC_BOARD_QUERY = `
   query FundRecBoard($asOfDate: Date, $knowledgeDate: DateTime) {
@@ -277,4 +277,39 @@ export async function submitPack(
   const result = await host.mutate<{ submitNavPack: SubmitPackResult }>(SUBMIT_NAV_PACK, input);
   if (result.error || !result.data) throw new Error(result.error?.message || 'The review could not be started.');
   return result.data.submitNavPack;
+}
+
+/* ------------------------------------------------------------- the pack file */
+
+/** Where the stored file itself is served: a PDF or picture opens in the browser, anything else downloads. */
+export const storedFilePath = (fileId: string) => `/api/feeds/position-file/${encodeURIComponent(fileId)}/file`;
+
+/** A stored file as the page shows it, with a window of the rows read from one of its tables. */
+export async function viewStoredFile(host: SurfaceHost, fileId: string, input: { table?: string | null; from?: number } = {}): Promise<StoredFileView> {
+  return host.post<StoredFileView>(`/api/feeds/position-file/${encodeURIComponent(fileId)}/view`, { table: input.table ?? null, from: input.from ?? 0, count: 50 });
+}
+
+/* ------------------------------------------------------- values entered by hand */
+
+const FILL_REC_INPUT = `mutation FillRecInput($fundId: ID!, $periodEnd: Date!, $inputKey: String!, $entityId: ID!, $attributeCode: String!, $value: String!, $reason: String!) {
+  fillRecInput(fundId: $fundId, periodEnd: $periodEnd, inputKey: $inputKey, entityId: $entityId, attributeCode: $attributeCode, value: $value, reason: $reason)
+}`;
+
+const WITHDRAW_REC_FILL = `mutation WithdrawRecFill($valueId: ID!) {
+  withdrawRecFill(valueId: $valueId)
+}`;
+
+/** Enters by hand a value the close's input is missing. Saved as a Manual Entry value dated at the period end. */
+export async function fillRecInput(
+  host: SurfaceHost,
+  input: { fundId: string; periodEnd: string; inputKey: string; entityId: string; attributeCode: string; value: string; reason: string },
+): Promise<void> {
+  const result = await host.mutate<{ fillRecInput: { valueId: string } }>(FILL_REC_INPUT, input);
+  if (result.error || !result.data) throw new Error(result.error?.message || 'The value could not be saved.');
+}
+
+/** Withdraws a value entered by hand: it is no longer known from now, and the gap shows again. */
+export async function withdrawRecFill(host: SurfaceHost, valueId: string): Promise<void> {
+  const result = await host.mutate<{ withdrawRecFill: { withdrawn: boolean } }>(WITHDRAW_REC_FILL, { valueId });
+  if (result.error || !result.data) throw new Error(result.error?.message || 'The entry could not be withdrawn.');
 }

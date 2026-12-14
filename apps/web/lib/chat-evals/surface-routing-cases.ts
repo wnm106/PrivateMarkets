@@ -230,6 +230,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Reconciliation',
   },
   {
+    // The Rec inputs tab: each input's gaps (values a person may fill in by hand) and fills (values entered by hand,
+    // with who, when and whether the file has since replaced them), and the file each review run processed.
+    name: 'fund reconciliation missing inputs',
+    question: 'On the Halyard Senior Credit Fund II reconciliation, which administrator or agent marks are missing for the Q3 close, has anyone filled any in by hand, and which pack file did the last review run process?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Reconciliation',
+  },
+  {
     // The Agent review tab: findings the agent raised beyond the checks, the lane of each suggestion, and the ties it verified.
     name: 'fund reconciliation agent review',
     question: 'On the Halyard Senior Credit Fund II reconciliation, what did the agent raise beyond the checks, which ties did it verify and against what, and what still needs a person rather than a batch confirmation?',
