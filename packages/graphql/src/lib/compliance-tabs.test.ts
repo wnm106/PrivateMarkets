@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capGroupRows, complianceAssist, GROUP_CAP, limitSourceOf, testCapacity, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
+import { capGroupRows, complianceAssist, GROUP_CAP, limitSourceOf, testCapacity, testLines, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
 
 const board: TargetBoard = {
   types: [{ domainCode: 'FUND', domainName: 'Fund', ruleCount: 2, targetedCount: 1 }],
@@ -128,6 +128,44 @@ describe('a grouped rule', () => {
     }));
     const rows = capGroupRows(testRows(rb, many, 'active'), GROUP_CAP);
     expect(rows.map((row) => row.rank)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  });
+});
+
+describe('testLines', () => {
+  it('shows a rule scored for several groups once, read from its tightest group, with its groups under it', () => {
+    const lines = testLines(testRows(board, results, 'active'));
+    expect(lines.map((line) => line.tier)).toEqual(['rule', 'group', 'group']);
+    const [head, ...groups] = lines;
+    expect(head).toMatchObject({ key: 'f1|r1', ruleName: 'Issuer cap', status: 'SOFT_BREACH', value: 4.5, denominator: 100_000_000, parentKey: null });
+    expect(head.rollup).toEqual({ groups: 2, shown: 2, hardBreaches: 0, warnings: 1, tightestGroup: 'Birch' });
+    expect(groups.map((line) => [line.group, line.rank, line.parentKey])).toEqual([['Birch', 1, 'f1|r1'], ['Apex', 2, 'f1|r1']]);
+  });
+
+  it('leaves a rule with one result, or one group, as a single line', () => {
+    const one = testLines(testRows(board, [results[0]], 'active'));
+    expect(one.map((line) => [line.tier, line.group])).toEqual([['test', 'Apex']]);
+  });
+
+  it('orders an entity\'s rules by their worst group, not each group on its own', () => {
+    const two: TargetBoard = {
+      ...board,
+      enrollments: [{ ruleId: 'r1', entityIds: ['f1'] }, { ruleId: 'r2', entityIds: ['f1'] }],
+      thresholds: [...board.thresholds, { id: 't2', ruleId: 'r2', entityId: 'f1', limitDirection: 'MIN', softLimitValue: null, hardLimitValue: 3, applies: true }],
+    };
+    const mixed = [
+      ...results,
+      result({ id: 'c', groupByValue: 'Cedar', rankPosition: 3, computedValue: 6, status: 'HARD_BREACH' }),
+      result({ id: 'm', ruleId: 'r2', computedValue: 1, status: 'HARD_BREACH', limitDirection: 'MIN' }),
+    ];
+    const lines = testLines(testRows(two, mixed, 'active'));
+    expect(lines.map((line) => `${line.tier}:${line.ruleName}:${line.group ?? ''}`)).toEqual([
+      'rule:Issuer cap:Cedar',
+      'group:Issuer cap:Birch',
+      'group:Issuer cap:Apex',
+      'group:Issuer cap:Cedar',
+      'test:Minimum positions:',
+    ]);
+    expect(lines[0].rollup).toMatchObject({ groups: 3, hardBreaches: 1, warnings: 1, tightestGroup: 'Cedar' });
   });
 });
 

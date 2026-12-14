@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import type { CellContextMenuEvent, GridApi } from 'ag-grid-community';
+import type { CellContextMenuEvent, GridApi, IRowNode, PostSortRowsParams } from 'ag-grid-community';
 import { InChatTag } from '@/components/layout/InChatTag';
 import { useShowRow } from '@/lib/chat-selection';
 import { useTemporalStore, type ChatSelection } from '@/lib/store';
@@ -10,12 +10,12 @@ import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { ResultDrill } from '@/components/compliance/ResultDrill';
 import { GroupLimits, type GroupLimitInput } from '@/components/compliance/ComplianceGroupLimits';
 import { formatValue, statusTone } from '@/lib/compliance-dashboard';
-import { capGroupRows, GROUP_CAP, plainCode, testRows, testStatusLabel, type TargetBoard, type TestResult, type TestRow } from '@tapestrai/graphql/src/lib/compliance-tabs';
+import { capGroupRows, GROUP_CAP, plainCode, testLines, testRows, testStatusLabel, type TargetBoard, type TestLine, type TestResult, type TestRow } from '@tapestrai/graphql/src/lib/compliance-tabs';
 
 type Mode = 'active' | 'all';
 
-/** A test, or the row under an open test that shows its working. */
-type GridRow = TestRow & { working?: boolean };
+/** A test line (a test, a grouped rule, or one of its groups), or the row under an open line that shows its working. */
+type GridRow = TestLine & { working?: boolean };
 const WORKING = ':working';
 
 /** What the working row reads from the grid: the actions, and the groups a rule has scored. */
@@ -26,6 +26,13 @@ type WorkingActions = {
   onSaveGroupLimit: (row: TestRow, input: GroupLimitInput) => void;
   onDeleteLimit: (id: string) => void;
   onRecalculate: (row: TestRow) => void;
+  /** Whether a grouped rule's groups are listed under it, and the toggle. */
+  isOpen: (key: string) => boolean;
+  /** While a filter or search is on, every rule lists its groups and the arrows rest. */
+  filtering: boolean;
+  toggleRule: (key: string) => void;
+  /** Group lines whose rule line a filter has hidden: they name their rule. */
+  orphans: Set<string>;
 };
 
 /** Where the rule's definition opens. */
@@ -158,8 +165,10 @@ function groupName(value: string) {
  * With that blank, a grouped rule's binding group or rank-band limit shows underlined dotted, and
  * says so. Typing sets the entity's limit for the rule.
  */
-function LimitCell({ row, side }: { row?: TestRow; side: 'soft' | 'hard' }) {
+function LimitCell({ row, side }: { row?: GridRow; side: 'soft' | 'hard' }) {
   if (!row) return null;
+  // A rule line whose groups each have their own limit says so; the limits are on the group lines.
+  if (row.tier === 'rule' && row.limitMode !== 'UNIFORM') return <span className="ctst-none">{row.limitMode === 'RANK' ? 'By rank' : 'By group'}</span>;
   // A rule whose limits are set by group or by rank shows the limit that group or rank is scored
   // against; a UNIFORM rule (or an ungrouped one) shows and edits the entity's own limit.
   if (row.limitMode !== 'UNIFORM') {
@@ -172,6 +181,27 @@ function LimitCell({ row, side }: { row?: TestRow; side: 'soft' | 'hard' }) {
   const scored = row.limitSource === 'TARGET' ? null : side === 'soft' ? row.scoredSoft : row.scoredHard;
   if (scored == null) return <span className="ctst-none">—</span>;
   return <span className="ctst-derived" title={row.limitSourceText || undefined}>{formatValue(scored, row.resultUnit)}</span>;
+}
+
+/** A limit cell's value, as it filters and sorts: a rule line with limits by group or rank has none of its own. */
+function limitValue(row: GridRow | undefined, side: 'soft' | 'hard') {
+  if (!row) return null;
+  if (row.limitMode !== 'UNIFORM') return row.tier === 'rule' ? null : side === 'soft' ? row.scoredSoft : row.scoredHard;
+  return row[side];
+}
+
+/** A limit typed on the rule line is the one its groups share, so on a group line it is shown, not edited. */
+function limitCellClass(params: { data?: GridRow }) {
+  const row = params.data;
+  if (!row) return '';
+  if (row.tier === 'group') return row.limitMode === 'UNIFORM' ? 'ctst-inherit' : '';
+  return row.limitMode === 'UNIFORM' ? 'ctst-edit' : '';
+}
+
+/** What a rule line's Group cell filters on: its summary and the name of every group under it. */
+function ruleGroupsText(row: GridRow, lines: GridRow[]) {
+  const names = lines.filter((line) => line.parentKey === row.key && line.group).map((line) => groupName(line.group as string));
+  return [`${row.rollup?.groups ?? names.length} groups`, ...names].join(' · ');
 }
 
 function parseLimit(value: unknown): number | null | undefined {
@@ -221,6 +251,12 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
   const [search, setSearch] = useState('');
   // The test whose working is open under it, by its row key.
   const [openKey, setOpenKey] = useState<string | null>(null);
+  // A grouped rule lists its groups when one breaches or warns; a click on its arrow flips that.
+  const [ruleToggles, setRuleToggles] = useState<Map<string, boolean>>(() => new Map());
+  // A column filter is on: every grouped rule lists its groups, so a matching group is not hidden.
+  const [columnFiltered, setColumnFiltered] = useState(false);
+  const [orphans, setOrphans] = useState<Set<string>>(() => new Set());
+  const filtering = columnFiltered || search.trim() !== '';
   const actions = useRef<WorkingActions | null>(null);
   actions.current = {
     close: () => setOpenKey(null),
@@ -231,29 +267,104 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
     onSaveGroupLimit,
     onDeleteLimit,
     onRecalculate,
+    isOpen: (key) => filtering || ruleOpen(key),
+    filtering,
+    toggleRule: (key) => {
+      const open = ruleOpen(key);
+      setRuleToggles((current) => new Map(current).set(key, !open));
+      if (openKey && lineByKey.get(openKey)?.parentKey === key) setOpenKey(null);
+    },
+    orphans,
   };
   const context = useMemo(() => ({ get: () => actions.current as WorkingActions }), []);
 
   // "Show in grid" from the assistant: scroll to the test and flash it.
-  const gridApi = useRef<GridApi<TestRow> | null>(null);
-  useShowRow((key) => {
-    const api = gridApi.current;
-    const node = api?.getRowNode(key);
-    if (!api || !node) return;
-    api.ensureNodeVisible(node, 'middle');
-    api.flashCells({ rowNodes: [node] });
-  });
-
+  const gridApi = useRef<GridApi<GridRow> | null>(null);
   const allRows = useMemo(() => (board && results ? testRows(board, results, mode) : []), [board, results, mode]);
   const rows = useMemo(() => capGroupRows(allRows, limitGroups ? GROUP_CAP : null), [allRows, limitGroups]);
   const hasGroupedRows = useMemo(() => allRows.some((row) => row.expanded), [allRows]);
-  // The open test's working sits right under it, in the same entity.
+  // A rule scored for several groups is one line with its groups under it.
+  const lines = useMemo(() => testLines(rows), [rows]);
+  const lineByKey = useMemo(() => new Map(lines.map((line) => [line.key, line])), [lines]);
+  const lineList = useRef<GridRow[]>([]);
+  lineList.current = lines;
+  const ruleOpen = (key: string) => {
+    const toggled = ruleToggles.get(key);
+    if (toggled != null) return toggled;
+    const rollup = lineByKey.get(key)?.rollup;
+    return !!rollup && rollup.hardBreaches + rollup.warnings > 0;
+  };
+  // The open line's working sits right under it, in the same entity; a closed rule's groups are left out.
   const gridRows = useMemo<GridRow[]>(() => {
-    const open = openKey ? rows.find((row) => row.key === openKey) : null;
-    if (!open) return rows;
-    const at = rows.indexOf(open);
-    return [...rows.slice(0, at + 1), { ...open, key: open.key + WORKING, working: true }, ...rows.slice(at + 1)];
-  }, [rows, openKey]);
+    const out: GridRow[] = [];
+    for (const line of lines) {
+      if (line.tier === 'group' && line.parentKey && !filtering && !ruleOpen(line.parentKey)) continue;
+      out.push(line);
+      if (line.key === openKey) out.push({ ...line, key: line.key + WORKING, working: true });
+    }
+    return out;
+    // ruleOpen reads ruleToggles and lineByKey.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, lineByKey, ruleToggles, filtering, openKey]);
+
+  useShowRow((key) => {
+    const api = gridApi.current;
+    if (!api) return;
+    const reveal = () => {
+      const node = api.getRowNode(key);
+      if (!node) return false;
+      api.ensureNodeVisible(node, 'middle');
+      api.flashCells({ rowNodes: [node] });
+      return true;
+    };
+    if (reveal()) return;
+    // A group under a closed rule: open the rule, then show the group.
+    const parent = lineByKey.get(key)?.parentKey;
+    if (!parent) return;
+    setRuleToggles((current) => new Map(current).set(parent, true));
+    window.setTimeout(reveal, 60);
+  });
+
+  // Sorting a column sorts rules among rules and groups among their rule's groups: each group
+  // line, and each open working row, stays under the line it belongs to.
+  const keepUnderRule = useCallback((params: PostSortRowsParams<GridRow>) => {
+    const nodes = params.nodes;
+    const present = new Set(nodes.map((node) => node.data?.key).filter(Boolean) as string[]);
+    const under = new Map<string, IRowNode<GridRow>[]>();
+    const top: IRowNode<GridRow>[] = [];
+    for (const node of nodes) {
+      const data = node.data;
+      const owner = data?.working ? data.key.slice(0, -WORKING.length) : data?.parentKey || null;
+      if (owner && present.has(owner)) {
+        const list = under.get(owner) || [];
+        if (data?.working) list.unshift(node); else list.push(node);
+        under.set(owner, list);
+      } else top.push(node);
+    }
+    if (!under.size) return;
+    const ordered: IRowNode<GridRow>[] = [];
+    const emit = (node: IRowNode<GridRow>) => {
+      ordered.push(node);
+      for (const child of under.get(node.data?.key || '') || []) emit(child);
+    };
+    top.forEach(emit);
+    nodes.splice(0, nodes.length, ...ordered);
+  }, []);
+
+  // Group lines whose rule line a filter has hidden name their rule.
+  const findOrphans = useCallback((api: GridApi<GridRow>) => {
+    const shown = new Set<string>();
+    api.forEachNodeAfterFilter((node) => { if (node.data) shown.add(node.data.key); });
+    const next = new Set<string>();
+    api.forEachNodeAfterFilter((node) => {
+      const data = node.data;
+      if (data?.tier === 'group' && data.parentKey && !shown.has(data.parentKey)) next.add(data.key);
+    });
+    setOrphans((current) => (current.size === next.size && [...next].every((key) => current.has(key)) ? current : next));
+  }, []);
+  useEffect(() => {
+    gridApi.current?.refreshCells({ columns: ['rule'], force: true });
+  }, [orphans, ruleToggles, filtering]);
   const isOpen = (row: TestRow | undefined) => !!row && row.key === openKey;
   const toggle = (row: GridRow | undefined) => {
     if (!row || row.working) return;
@@ -279,14 +390,14 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
     soft: rows.filter((row) => row.status === 'SOFT_BREACH').length,
   }), [rows]);
 
-  const columns = useMemo<ColDef<TestRow>[]>(() => {
+  const columns = useMemo<ColDef<GridRow>[]>(() => {
     const save = (row: TestRow | undefined, side: 'soft' | 'hard', typed: unknown) => {
       const value = parseLimit(typed);
       if (!row || value === undefined || value === row[side]) return false;
       onSaveTarget(row, { [side]: value });
       return false;
     };
-    const cols: ColDef<TestRow>[] = [
+    const cols: ColDef<GridRow>[] = [
     { colId: 'entity', field: 'entityName', headerName: 'Entity', rowGroup: true, hide: true },
     {
       colId: 'rule',
@@ -296,14 +407,38 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
       // The row is as tall as the rule's name and binding group need at this width.
       autoHeight: true,
       valueGetter: (params) => params.data?.ruleName || '',
-      cellRenderer: (params: { data?: TestRow }) => {
+      cellClass: 'ctst-mid',
+      cellRenderer: (params: { data?: GridRow; context?: { get: () => WorkingActions } }) => {
         const row = params.data;
         if (!row) return null;
+        const actions = params.context?.get();
+        if (row.tier === 'group') {
+          // A group line sits under its rule; it names the rule only when a filter has hidden the rule line.
+          return (
+            <div className="ctst-rule ctst-branch" title={row.ruleName}>
+              {actions?.orphans.has(row.key) && <small>{row.ruleName}</small>}
+            </div>
+          );
+        }
+        const open = row.tier === 'rule' && !!actions?.isOpen(row.key);
         return (
           <div className="ctst-rule">
             <span className="ctst-rulehead">
+              {row.tier === 'rule' && (
+                <button
+                  type="button"
+                  className="ctst-caret"
+                  aria-expanded={open}
+                  disabled={actions?.filtering}
+                  aria-label={`${open ? 'Hide' : 'Show'} the groups of ${row.ruleName}`}
+                  title={open ? 'Hide the groups' : 'Show the groups'}
+                  onClick={(event) => { event.stopPropagation(); actions?.toggleRule(row.key); }}
+                >
+                  {open ? '▾' : '▸'}
+                </button>
+              )}
               <b>{row.ruleName}</b>
-              {row.group == null && <InChatTag rowKey={row.key} />}
+              {(row.group == null || row.tier === 'rule') && <InChatTag rowKey={row.key} />}
               <Link
                 className="ctst-rulelink"
                 href={ruleHref(row)}
@@ -322,18 +457,36 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
       headerName: 'Group',
       minWidth: 150,
       flex: 1,
+      // A rule line's summary wraps on a narrow screen, and the row grows to hold it.
+      autoHeight: true,
+      // A rule line filters and searches on the names of its groups, so a group that matches keeps its rule.
       valueGetter: (params) => {
-        const row = params.data;
-        if (!row || row.group == null) return '';
+        const row = params.data as GridRow | undefined;
+        if (!row) return '';
+        if (row.tier === 'rule') return ruleGroupsText(row, lineList.current);
+        if (row.group == null) return '';
         return row.limitMode === 'RANK' && row.rank != null ? `${row.rank} - ${groupName(row.group)}` : groupName(row.group);
       },
-      cellRenderer: (params: { data?: TestRow }) => {
+      cellClass: 'ctst-mid',
+      cellRenderer: (params: { data?: GridRow }) => {
         const row = params.data;
-        if (!row || row.group == null) return null;
+        if (!row) return null;
+        if (row.tier === 'rule' && row.rollup) {
+          const { groups, shown, hardBreaches, warnings, tightestGroup } = row.rollup;
+          return (
+            <span className="ctst-groupsum">
+              <span>{shown < groups ? `Top ${shown} of ${groups} groups` : `${groups} groups`}</span>
+              {hardBreaches > 0 && <span className="ctst-sumbad">{hardBreaches} breach{hardBreaches === 1 ? '' : 'es'}</span>}
+              {warnings > 0 && <span className="ctst-sumwarn">{warnings} warning{warnings === 1 ? '' : 's'}</span>}
+              {tightestGroup && <span>Tightest: {groupName(tightestGroup)}</span>}
+            </span>
+          );
+        }
+        if (row.group == null) return null;
         const label = row.limitMode === 'RANK' && row.rank != null ? `${row.rank} - ${groupName(row.group)}` : groupName(row.group);
         return (
           <span className="ctst-group">
-            <b>{label}</b>
+            <span>{label}</span>
             <InChatTag rowKey={row.key} />
           </span>
         );
@@ -345,8 +498,8 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
       colId: 'test',
       headerName: 'Test',
       width: 80,
-      editable: (params) => !!params.data && !busy,
-      cellClass: 'ctst-edit',
+      editable: (params) => !!params.data && !busy && (params.data as GridRow).tier !== 'group',
+      cellClass: (params) => ((params.data as GridRow | undefined)?.tier === 'group' ? 'ctst-inherit' : 'ctst-edit'),
       cellEditor: 'agSelectCellEditor',
       cellEditorParams: { values: ['Max', 'Min'] },
       valueGetter: (params) => (params.data ? (params.data.direction === 'MIN' ? 'Min' : 'Max') : ''),
@@ -363,23 +516,23 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
       headerName: 'Warning',
       width: 100,
       type: 'numericColumn',
-      editable: (params) => !!params.data && !busy && params.data.limitMode === 'UNIFORM',
-      cellClass: 'ctst-edit',
-      valueGetter: (params) => (params.data ? (params.data.limitMode !== 'UNIFORM' ? params.data.scoredSoft : params.data.soft) : null),
+      editable: (params) => !!params.data && !busy && params.data.limitMode === 'UNIFORM' && (params.data as GridRow).tier !== 'group',
+      cellClass: limitCellClass,
+      valueGetter: (params) => limitValue(params.data as GridRow | undefined, 'soft'),
       // Saved as typed; the grid redraws from the reloaded targets.
       valueSetter: (params) => save(params.data, 'soft', params.newValue),
-      cellRenderer: (params: { data?: TestRow }) => <LimitCell row={params.data} side="soft" />,
+      cellRenderer: (params: { data?: GridRow }) => <LimitCell row={params.data} side="soft" />,
     },
     {
       colId: 'hard',
       headerName: 'Limit',
       width: 108,
       type: 'numericColumn',
-      editable: (params) => !!params.data && !busy && params.data.limitMode === 'UNIFORM',
-      cellClass: 'ctst-edit',
-      valueGetter: (params) => (params.data ? (params.data.limitMode !== 'UNIFORM' ? params.data.scoredHard : params.data.hard) : null),
+      editable: (params) => !!params.data && !busy && params.data.limitMode === 'UNIFORM' && (params.data as GridRow).tier !== 'group',
+      cellClass: limitCellClass,
+      valueGetter: (params) => limitValue(params.data as GridRow | undefined, 'hard'),
       valueSetter: (params) => save(params.data, 'hard', params.newValue),
-      cellRenderer: (params: { data?: TestRow }) => <LimitCell row={params.data} side="hard" />,
+      cellRenderer: (params: { data?: GridRow }) => <LimitCell row={params.data} side="hard" />,
     },
     {
       colId: 'result',
@@ -416,9 +569,10 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
       headerName: 'Applies',
       width: 84,
       valueGetter: (params) => (params.data ? (params.data.applied ? 'Yes' : 'No') : ''),
-      cellRenderer: (params: { data?: TestRow }) => {
+      cellRenderer: (params: { data?: GridRow }) => {
         const row = params.data;
-        if (!row) return null;
+        // A group is scored while its rule applies; the rule line holds the box.
+        if (!row || row.tier === 'group') return null;
         return (
           <input
             type="checkbox"
@@ -436,7 +590,7 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
     return cols.map((col) => ({ ...col, suppressHeaderMenuButton: true, ...(col.width ? { minWidth: col.width } : {}) }));
   }, [busy, onSaveTarget]);
 
-  const rightClick = (event: CellContextMenuEvent<TestRow>) => {
+  const rightClick = (event: CellContextMenuEvent<GridRow>) => {
     const row = event.data as GridRow | undefined;
     if (!row || row.working) return;
     (event.event as MouseEvent | undefined)?.preventDefault();
@@ -450,7 +604,7 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
       <div className="da-sechead">
         <div>
           <h2>Results</h2>
-          <p>Each entity&apos;s rules with the numerator, denominator, limits, result and capacity. A grouped rule shows one row per group, each with its own limit in the Group column; a rule that sets limits by rank also shows each group&apos;s rank. Edit Test, Warning or Limit in the grid for a rule with one limit; a rule that sets limits by group or by rank is edited under the row. Select a test, or right-click any value, to open it under the row: its limits, Recalculate, and what makes up the result. Edit ↗ opens the rule&apos;s definition.</p>
+          <p>Each entity&apos;s rules with the numerator, denominator, limits, result and capacity. A rule measured by group shows once, read from its tightest group, with its groups under it (open on their own when one breaches or warns; the arrow shows or hides them); a rule that sets limits by rank also shows each group&apos;s rank. Edit Test, Warning or Limit in the grid for a rule with one limit; a rule that sets limits by group or by rank is edited under the row. Select a test, or right-click any value, to open it under the row: its limits, Recalculate, and what makes up the result. Edit ↗ opens the rule&apos;s definition.</p>
         </div>
       </div>
       {notice && <p className="da-note">{notice}</p>}
@@ -491,6 +645,9 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
         suppressContextMenu
         onCellContextMenu={rightClick}
         onGridReady={(api) => { gridApi.current = api; }}
+        onFilterChanged={(event) => setColumnFiltered(event.api.isColumnFilterPresent())}
+        postSortRows={keepUnderRule}
+        onModelUpdated={findOrphans}
         onRowClicked={toggle}
         context={context}
         layoutKey={openKey || 'closed'}
@@ -498,7 +655,11 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
         fullWidthCellRenderer={TestWorkingRow}
         embedFullWidthRows={false}
         getRowHeight={(params) => ((params.data as GridRow | undefined)?.working ? 420 : undefined)}
-        getRowClass={(params) => (isOpen(params.data) ? 'ctst-open' : undefined)}
+        getRowClass={(params) => {
+          const row = params.data as GridRow | undefined;
+          const tier = row?.tier === 'rule' ? 'ctst-rulerow' : row?.tier === 'group' ? 'ctst-grouprow' : '';
+          return [tier, isOpen(row) ? 'ctst-open' : ''].filter(Boolean).join(' ') || undefined;
+        }}
         onSortChanged={() => setOpenKey(null)}
         emptyMessage={mode === 'active' ? 'No entity of this type is scored for a rule. Show all rules to set a limit.' : 'No entity of this type has a limit or a result.'}
       />
