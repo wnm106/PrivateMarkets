@@ -115,14 +115,20 @@ export function FundRecTree({ fundId, version, onSelect }: {
                     const count = openCount(row);
                     return (
                       <li key={row.fundId} role="treeitem" aria-selected={active}>
-                        <button type="button" className={`rec-tree-fund${active ? ' on' : ''}`} aria-current={active ? 'page' : undefined} onClick={() => onSelect(row.fundId)}>
+                        <button
+                          type="button"
+                          className={`rec-tree-fund${active ? ' on' : ''}`}
+                          aria-current={active ? 'page' : undefined}
+                          // One line per fund: the period and state are on hover, and on the fund's own Close tab.
+                          title={`${row.fundName}\n${row.periodLabel} · ${row.healthNote || HEALTH_LABEL[row.health]}`}
+                          onClick={() => onSelect(row.fundId)}
+                        >
                           <span className="rec-tree-name">{row.fundName}</span>
                           {count > 0 && (
                             <RecDerived name={`${row.fundName}: for a person`} how={how(row)}>
                               <span className={`rec-tree-badge${row.lanes.needs ? ' breach' : ''}`}>{count}</span>
                             </RecDerived>
                           )}
-                          <small>{row.periodLabel} · {row.healthNote || HEALTH_LABEL[row.health]}</small>
                         </button>
                       </li>
                     );
