@@ -212,6 +212,7 @@ describe('the facility view', () => {
         commitment: { value: 8_000_000, from: '2025-12-31' },
         role: { value: 'LENDER', from: '2025-12-31' },
         history: [
+          { date: '2026-01-31', outstanding: 6_400_000, commitment: 8_000_000 },
           { date: FROM, outstanding: 6_400_000, commitment: 8_000_000 },
           { date: '2026-02-10', outstanding: 3_200_000, commitment: 8_000_000 },
           { date: TO, outstanding: 3_200_000, commitment: 8_000_000 },
@@ -224,6 +225,18 @@ describe('the facility view', () => {
     expect(data.series.map((row) => [row.date, row.ours, row.sharePct])).toEqual([[FROM, 4_000_000, 62.5], ['2026-02-10', 2_000_000, 62.5], [TO, 2_000_000, 62.5]]);
     expect(global.overview.data!.globalHeld).toMatchObject({ source: 'ON_FILE', ourSharePct: 62.5, outside: 1_200_000, role: 'Lender', books: 2 });
     expect(global.overview.data!.global.globalAmount).toBe(3_200_000);
+    // Positions: par from global to held, each column rolling, the other lenders paid down pro rata with us.
+    const parRoll = global.positions.data!.parRoll;
+    expect(parRoll.columns.map((col) => col.key)).toEqual(['global', 'ours', 'holder:B1:P1', 'holder:B2:P1', 'outside']);
+    const row = (key: string) => parRoll.rows.find((item) => item.key === key)!.values as Record<string, number | null>;
+    expect(row('opening')).toMatchObject({ global: 6_400_000, ours: 4_000_000, outside: 2_400_000 });
+    expect(row('paydowns')).toMatchObject({ ours: -2_000_000, 'holder:B1:P1': -500_000, 'holder:B2:P1': -1_500_000 });
+    expect(row('globalChange')).toMatchObject({ global: -3_200_000, outside: -1_200_000 });
+    expect(row('closing')).toMatchObject({ global: 3_200_000, ours: 2_000_000, outside: 1_200_000 });
+    expect(row('shareOpening').ours).toBe(62.5);
+    expect(row('shareClosing').ours).toBe(62.5);
+    expect(parRoll.holds).toBe(true);
+    expect(global.positions.data!.allocation.measures.ourSharePct).toBe(62.5);
     // Not on file: the tab still says what it would show, and the Overview says the global facility is missing.
     expect(tabs.global.data!.source).toBe('NONE');
     expect(facilityTabs({ ...view, global: { outstanding: null, commitment: null, role: null, history: [] } }).overview.data!.issues.map((issue) => issue.key)).toContain('global:none');
