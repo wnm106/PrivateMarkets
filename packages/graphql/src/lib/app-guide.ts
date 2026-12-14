@@ -321,6 +321,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'The side panel\'s Compliance with this allocation lists the rules this deal would move for the selected fund, with the figure now, with the deal, and the room left.',
           'Already outside the limit lists rules the fund breaks on its own book. This deal does not change them.',
+          'The Compliance tab is the Results grid from Tools > Compliance for the funds the deal is allocated or offered to, read from the deal\'s pre-trade score: each fund\'s book with the saved allocation in. Until an allocation is saved, it shows the funds it is offered to on their books as they stand. Recalculate in a test\'s working scores the deal again.',
           'For a full before-and-after test of every rule, open the Compliance tab and start a Hypo run. A Hypo run never saves the allocation.',
         ],
       },
@@ -411,6 +412,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [
       { title: 'Choose a fund', steps: ['Pick the fund in the list or tree on the left.', 'The open fund and tab are in the address, so you can share a link to them.'] },
       { title: 'Read a figure', steps: ['Right-click any figure to see its sources or how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
+      { title: 'Check the fund\'s compliance', steps: ['Open the Compliance tab. It is the Results grid from Tools > Compliance, showing only this fund and the funds under it, at your As Of and Knowledge dates.', 'Select a test, or right-click any value on it, to open its working under the row. Edit Test, Warning or Limit in the grid; Recalculate in the working scores the fund again.'] },
       {
         title: 'Write a fund review',
         steps: [

@@ -5331,9 +5331,11 @@ type Query {
   complianceResultLineRecords(resultId: ID!, side: String!, lineOrder: Int!): ComplianceLineRecords!
   compliancePopulationPreview(input: CompliancePopulationPreviewInput!): CompliancePopulationPreview!
   # The Compliance page's board (Results tab). Without domainCode only the types are filled in.
-  complianceTargetBoard(domainCode: String): ComplianceTargetBoard!
-  # domainCode limits it to the rules anchored on one entity type.
-  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String): ComplianceDashboard!
+  # entityIds limits it to those records (a surface's own panel); includeDescendants adds the
+  # records under them by the type's own links (a fund's sleeves).
+  complianceTargetBoard(domainCode: String, entityIds: [ID!], includeDescendants: Boolean): ComplianceTargetBoard!
+  # domainCode limits it to the rules anchored on one entity type; entityIds to those records' results.
+  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String, entityIds: [ID!]): ComplianceDashboard!
   # Booked book plus any number of buys and sells, scored together.
   evaluateComplianceProforma(
     anchorEntityId: ID!

@@ -975,6 +975,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             adjustments={adjustments}
             funds={complianceFunds}
             score={scoreView}
+            onRescore={() => setScoreVersion((version) => version + 1)}
             hypoRun={hypoTabData(hypo, complianceFunds)}
             hypoHowToRead={HYPO_HOW_TO_READ}
           />

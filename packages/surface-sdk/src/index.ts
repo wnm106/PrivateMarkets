@@ -257,6 +257,36 @@ export interface SurfaceHost {
    * with totals over the rows the search and filters leave. Render it as <host.Grid ... />.
    */
   Grid: <T, TTotal = never>(props: SurfaceGridProps<T, TTotal>) => ReactNode;
+  /**
+   * The Compliance page's Results (Tools > Compliance) for some records, at the user's As Of and
+   * Knowledge dates: each rule they are scored for, its limits, result, status and capacity, with
+   * the page's right-click working, limit editing and Recalculate. A hook: call it unconditionally,
+   * so its tab publishes whether it is open or not, and put `tab` in usePublishTabs.
+   */
+  useComplianceResults(scope: SurfaceComplianceScope): SurfaceComplianceResults;
+  /** Draws what useComplianceResults loaded. Render it as <host.ComplianceResults results={...} />. */
+  ComplianceResults: (props: { results: SurfaceComplianceResults; intro?: string }) => ReactNode;
+}
+
+/** The records a surface's Compliance tab shows. */
+export interface SurfaceComplianceScope {
+  /** The entity type the rules are anchored on, e.g. FUND. */
+  domainCode: string;
+  entityIds: readonly string[];
+  /** Adds the records under them by the type's own links (a fund's sleeves). */
+  includeDescendants?: boolean;
+  /** The record the surface has open: its tests come first for the assistant. */
+  entityId?: string | null;
+  /** False holds the read (nothing to show yet). */
+  enabled?: boolean;
+}
+
+/** What the host loaded for a SurfaceComplianceScope. Pass it to host.ComplianceResults. */
+export interface SurfaceComplianceResults {
+  /** The tab for the assistant: label Compliance, purpose, howToRead, and the Results data (null while loading). */
+  tab: SurfaceTabPayload;
+  loading: boolean;
+  error: string | null;
 }
 
 /** One column of a host grid. */

@@ -14,6 +14,7 @@ import { SurfaceGrid } from '@/components/surfaces/SurfaceGrid';
 import { SurfaceMarkdown } from '@/components/surfaces/SurfaceMarkdown';
 import { CertifiedBanner, ReopenButton, useCertification } from '@/components/certification/CertificationScope';
 import { surfacePost } from '@/lib/surface-post';
+import { SurfaceComplianceResultsPanel, useSurfaceComplianceResults } from '@/components/surfaces/SurfaceCompliance';
 
 interface SurfaceMountProps {
   code: string;
@@ -118,6 +119,8 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       inspectAttribute: (target) => openInspect(target),
       inspectDerived: (derivation) => openDerived(derivation),
       Grid: SurfaceGrid as SurfaceHost['Grid'],
+      useComplianceResults: useSurfaceComplianceResults,
+      ComplianceResults: SurfaceComplianceResultsPanel as SurfaceHost['ComplianceResults'],
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- viewScopeVersion only renews the host
     [subjectId, subjectDomain, mountedAt, clientCode, permissionKey, asOfDate, knowledgeDate, viewScopeVersion, router, openInspect, openDerived],

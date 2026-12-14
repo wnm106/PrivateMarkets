@@ -10,7 +10,6 @@ import { LENSES } from './types';
 import { LENS_INFO, actualMap, band, measureStatus, nodeLabel, walk, hasTarget, effUsd, type Trees } from './tree';
 import { MEASURES, fmtPct, fmtUsd, fmtX } from './format';
 import { velocityTone } from './pacing';
-import { RULE_STATUS, fmtRuleValue } from './compliance';
 import type { FundSummary } from './summary';
 import { dealViews, type CommitmentLine, type OpenDealSummary } from './pipeline';
 import { ATTEST, PLAN_LABEL } from './data';
@@ -22,7 +21,7 @@ export const CLIENT_TAB_INFO = {
   structure: { label: 'Structure', purpose: 'Target bands across Category, Structure Type and Structure Detail, against what is committed.' },
   pacing: { label: 'Pacing', purpose: 'How fast the open client or sleeve is deploying against its annual deployment target, by year and since inception.' },
   commitments: { label: 'Commitments', purpose: 'The open client’s or sleeve’s commitments, pending (funding plans not yet funded) and booked, with their classification and deal-specific attestations.' },
-  compliance: { label: 'Compliance', purpose: 'The compliance engine’s results for the open client’s sleeves or the open sleeve: which rules are breached, soft-breached, near a limit or pending.' },
+  compliance: { label: 'Compliance', purpose: 'Tools > Compliance’s Results for the open client’s sleeves or the open sleeve: each rule they are scored for, its warning, limit, result, status and capacity; and the target bands that are breached.' },
 } as const;
 
 /** Commitment Pipeline's one tab: the deal list, and the deal whose page is open. */
@@ -77,11 +76,15 @@ export function buildClientTabs(args: {
   data: OcioData | null;
   trees: Trees | null;
   asOf: Date;
-  complianceLoaded: boolean;
+  /**
+   * The Compliance tab as the platform builds it (host.useComplianceResults): Tools > Compliance's
+   * Results for the open client's sleeves or the open sleeve. Null until it is read.
+   */
+  compliance: SurfaceTabPayload | null;
   /** Pending commitments of the open client or sleeve. */
   pending: CommitmentLine[];
 }): Record<ClientTabKey, SurfaceTabPayload> {
-  const { open, data, trees, asOf, complianceLoaded, pending } = args;
+  const { open, data, trees, asOf, compliance, pending } = args;
   const ready = !!(open && data && trees);
   const tabs = {} as Record<ClientTabKey, SurfaceTabPayload>;
   for (const lens of LENSES) {
@@ -133,17 +136,13 @@ export function buildClientTabs(args: {
       };
     })(),
   };
+  // The platform's Results for these sleeves, with the target bands the tab lists under them.
   tabs.compliance = {
     ...CLIENT_TAB_INFO.compliance,
-    howToRead: 'Breach is past a hard limit; soft breach is past a guideline; watch is within 10% of a limit but passing; pending is an open attestation or review, not a breach. Results come from the compliance engine at the user’s As Of and Knowledge dates. Target-band issues are separate: they come from the targets, not the rule book.',
-    data: !ready || !complianceLoaded || !open!.rules ? null : {
+    howToRead: `${compliance?.howToRead || ''} Target-band issues are separate: they come from the targets on the Strategy, Region and Structure tabs, not the rule book.`.trim(),
+    data: !ready || !compliance?.data ? null : {
       openRecord: open!.fund.name,
-      counts: open!.counts,
-      rules: open!.rules.slice(0, 80).map((r) => ({
-        rule: r.ruleName, sleeve: open!.fund.kind === 'client' ? r.sleeveName : undefined, status: RULE_STATUS[r.status].label, severity: r.severity ?? undefined,
-        limit: r.limit != null ? `${r.direction === 'MIN' ? 'at least' : 'at most'} ${fmtRuleValue(r.unit, r.limit)}` : null,
-        result: fmtRuleValue(r.unit, r.value), worst: r.worst,
-      })),
+      ...(compliance.data as Record<string, unknown>),
       targetBandIssues: open!.bandIssues.slice(0, 40).map((b) => ({ hierarchy: LENS_INFO[b.lens].label, level: b.label, measure: b.measure, status: b.text })),
     },
   };

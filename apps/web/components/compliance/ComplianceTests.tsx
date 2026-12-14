@@ -246,7 +246,14 @@ export function ComplianceTests({ board, results, loading, error, busy, notice, 
     };
     fit();
     window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    // On a surface the grid can start in a hidden tab: fit again when it is shown.
+    const box = gridBox.current;
+    const shown = box && typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(fit) : null;
+    if (box && shown) shown.observe(box);
+    return () => {
+      window.removeEventListener('resize', fit);
+      shown?.disconnect();
+    };
   }, [error]);
   const [search, setSearch] = useState('');
   // The test whose working is open under it, by its row key.

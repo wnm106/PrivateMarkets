@@ -71,6 +71,35 @@ export const COMPLIANCE_TARGET_BOARD_QUERY = `
   }
 `;
 
+/**
+ * The same results and board for some records only: a surface's Compliance tab, which shows this
+ * panel filtered to its fund, the deal's funds or a client's sleeves (EntityCompliance).
+ */
+export const SCOPED_COMPLIANCE_RESULTS_QUERY = `
+  query ScopedComplianceResults($asOfDate: Date, $knowledgeDate: DateTime, $domainCode: String, $entityIds: [ID!]) {
+    complianceDashboard(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, domainCode: $domainCode, entityIds: $entityIds) {
+      asOfDate
+      knowledgeDate
+      results { id ruleId anchorEntityId anchorEntityCode anchorEntityName groupByValue rankPosition asOfDate knowledgeDate evaluatedAt stale numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status contributingCount }
+    }
+  }
+`;
+
+export const SCOPED_COMPLIANCE_TARGET_BOARD_QUERY = `
+  query ScopedComplianceTargetBoard($domainCode: String, $entityIds: [ID!], $includeDescendants: Boolean) {
+    complianceTargetBoard(domainCode: $domainCode, entityIds: $entityIds, includeDescendants: $includeDescendants) {
+      types { domainCode domainName ruleCount targetedCount }
+      domainCode
+      entities { entityId entityCode entityName parentEntityId }
+      entityCount
+      entitiesCapped
+      rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode groupLabel limitMode consolidateDescendants isActive }
+      thresholds { id ruleId entityId groupValue rankFrom rankTo limitDirection softLimitValue hardLimitValue applies notes }
+      enrollments { ruleId entityIds }
+    }
+  }
+`;
+
 // ---------------------------------------------------------------------------
 // Shapes
 // ---------------------------------------------------------------------------
@@ -708,4 +737,100 @@ export async function readComplianceTabs(supabase: SupabaseClient, entityId: str
     board: targets.data?.complianceTargetBoard ?? null,
     entityId,
   });
+}
+
+// ---------------------------------------------------------------------------
+// A surface's Compliance tab: this Results panel for its own records
+// ---------------------------------------------------------------------------
+
+/** What a surface's Compliance tab is, for the assistant. */
+export const ENTITY_COMPLIANCE_TAB_INFO: Omit<SurfaceTab, 'data'> = {
+  label: 'Compliance',
+  purpose: 'The Compliance page\'s Results for the records this page is about (a fund and its sleeves, the funds a deal is offered to, a client\'s sleeves): every rule each is scored for, with the numerator, denominator, warning, limit, result, status and capacity.',
+  howToRead: `${COMPLIANCE_TAB_INFO.results.howToRead} scope names the records shown. When proForma is set the results are the deal's pre-trade score: each fund's book with the deal's saved allocation in (nothingSaved: the funds it is offered to, on their books as they stand, without the deal).`,
+};
+
+/**
+ * A scored result set someone else supplied (the deal's pre-trade score): the board's rules plus any
+ * rule the score used that the board lacks, and each scored record counted as enrolled in that rule.
+ */
+export function boardWithScore(board: TargetBoard, results: TestResult[], scoreRules: Array<Pick<TargetRule, 'id' | 'ruleCode' | 'ruleName' | 'ruleCategory'> & Partial<TargetRule>> = []): TargetBoard {
+  const ruleIds = new Set(board.rules.map((rule) => rule.id));
+  const extraRules: TargetRule[] = scoreRules
+    .filter((rule) => !ruleIds.has(rule.id) && results.some((result) => result.ruleId === rule.id))
+    .map((rule) => ({
+      id: rule.id,
+      ruleCode: rule.ruleCode,
+      ruleName: rule.ruleName,
+      ruleCategory: rule.ruleCategory,
+      resultUnit: rule.resultUnit ?? null,
+      limitDirection: rule.limitDirection ?? null,
+      groupByAttributeCode: rule.groupByAttributeCode ?? null,
+      groupLabel: rule.groupLabel ?? null,
+      limitMode: rule.limitMode ?? 'UNIFORM',
+      consolidateDescendants: Boolean(rule.consolidateDescendants),
+      isActive: rule.isActive ?? true,
+    }));
+  const scored = new Map<string, Set<string>>();
+  for (const item of board.enrollments) scored.set(item.ruleId, new Set(item.entityIds));
+  for (const result of results) {
+    const set = scored.get(result.ruleId) || new Set<string>();
+    set.add(result.anchorEntityId);
+    scored.set(result.ruleId, set);
+  }
+  const known = new Set(board.entities.map((item) => item.entityId));
+  const extraEntities = results
+    .filter((result) => !known.has(result.anchorEntityId) && (known.add(result.anchorEntityId), true))
+    .map((result) => ({ entityId: result.anchorEntityId, entityCode: result.anchorEntityCode || '', entityName: result.anchorEntityName || null, parentEntityId: null }));
+  return {
+    ...board,
+    entities: [...board.entities, ...extraEntities],
+    rules: [...board.rules, ...extraRules],
+    enrollments: [...scored.entries()].map(([ruleId, ids]) => ({ ruleId, entityIds: [...ids] })),
+  };
+}
+
+/** The tab's story: the Results tab's own data for these records, and what they are. */
+export function entityComplianceTab(input: {
+  board: TargetBoard | null;
+  results: ComplianceResults | null;
+  /** The record the page is on, whose tests come first. */
+  entityId?: string | null;
+  /** Set on a deal: the results are its pre-trade score, and whether nothing is saved yet. */
+  proForma?: { nothingSaved: boolean; note?: string | null; hypoRun?: object | null; hypoHowToRead?: string } | null;
+}): SurfaceTab {
+  const { board, results, entityId = null, proForma = null } = input;
+  const howToRead = [ENTITY_COMPLIANCE_TAB_INFO.howToRead, proForma?.hypoHowToRead].filter(Boolean).join(' ');
+  if (!board || !results) return { ...ENTITY_COMPLIANCE_TAB_INFO, howToRead, data: null };
+  const data = resultsTabData(board, results, entityId);
+  return {
+    ...ENTITY_COMPLIANCE_TAB_INFO,
+    howToRead,
+    data: {
+      scope: board.entities.map((item) => item.entityName || item.entityCode),
+      ...(proForma ? { proForma: true, nothingSaved: proForma.nothingSaved, note: proForma.note ?? null, hypoRun: proForma.hypoRun ?? null } : {}),
+      ...data,
+    },
+  };
+}
+
+/**
+ * A surface's Compliance tab read off its page: the same queries and builder the panel uses, for
+ * these records (with the records under them when includeDescendants), at the caller's dates.
+ */
+export async function readEntityComplianceTab(
+  run: RunQuery,
+  input: { domainCode: string; entityIds: string[]; includeDescendants?: boolean; entityId?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+): Promise<SurfaceTab> {
+  const board = await run<{ complianceTargetBoard: TargetBoard }>(SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, {
+    domainCode: input.domainCode, entityIds: input.entityIds, includeDescendants: Boolean(input.includeDescendants),
+  });
+  if (board.error) throw new Error(board.error.message);
+  const scoped = board.data?.complianceTargetBoard ?? null;
+  const ids = scoped ? scoped.entities.map((item) => item.entityId) : input.entityIds;
+  const dashboard = await run<{ complianceDashboard: ComplianceResults }>(SCOPED_COMPLIANCE_RESULTS_QUERY, {
+    asOfDate: input.asOfDate ?? null, knowledgeDate: input.knowledgeDate ?? null, domainCode: input.domainCode, entityIds: ids,
+  });
+  if (dashboard.error) throw new Error(dashboard.error.message);
+  return entityComplianceTab({ board: scoped, results: dashboard.data?.complianceDashboard ?? null, entityId: input.entityId ?? null });
 }

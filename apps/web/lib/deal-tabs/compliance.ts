@@ -5,11 +5,12 @@
  */
 import { dealCheckResults, resultsForAssignedRules, resultsForFund, splitByDeal } from '../deal-compliance-view';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
+import { boardWithScore, entityComplianceTab, SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, type TargetBoard } from '@tapestrai/graphql/src/lib/compliance-tabs';
 
 /** What the Compliance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const COMPLIANCE_TAB = {
   label: 'Compliance',
-  purpose: 'How this deal scores against each compliance rule, pro forma, for the fund selected in the tab, and what the last Hypo run did to each fund\'s rules.',
+  purpose: 'The Compliance page\'s Results for the funds this deal is allocated or offered to, read from the deal\'s pre-trade score (each fund\'s book with the saved allocation in), and what the last Hypo run did to each fund\'s rules.',
 };
 
 export interface ComplianceFundRef {
@@ -195,7 +196,7 @@ export const SCORE = `
   mutation ScoreDealCompliance($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
     scoreDealCompliance(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, holds: $holds, adjustments: $adjustments) {
       rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode groupLabel }
-      results { id ruleId anchorEntityId groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
+      results { id ruleId anchorEntityId asOfDate groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
       dealResultIds
       nothingSaved
       errors { message }
@@ -405,4 +406,22 @@ export function complianceTab(input: { view: ReturnType<typeof complianceView>; 
     }),
   },
 };
+}
+
+/**
+ * The tab's story, off the page: the Compliance page's Results builder over the deal's pre-trade
+ * score, for the funds it covers, as components/allocation/DealCompliance.tsx publishes it.
+ */
+export async function dealComplianceTab(run: Run, input: { board: Board; fundIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null }): Promise<SurfaceTab> {
+  const { board, fundIds } = input;
+  const ids = [...new Set([...fundIds, ...board.results.map((result) => result.anchorEntityId)])];
+  const loaded = await run<{ complianceTargetBoard: TargetBoard }>(SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, { domainCode: 'FUND', entityIds: ids, includeDescendants: false });
+  const target = loaded.data?.complianceTargetBoard;
+  if (!target) throw new Error(loaded.error?.message || 'The compliance limits could not be loaded.');
+  const nothingSaved = Boolean(board.nothingSaved);
+  return entityComplianceTab({
+    board: boardWithScore(target, board.results, board.rules),
+    results: { asOfDate: input.asOfDate ?? null, knowledgeDate: input.knowledgeDate ?? null, results: board.results },
+    proForma: { nothingSaved, note: nothingSaved ? NOTHING_SAVED_NOTE : null },
+  });
 }
