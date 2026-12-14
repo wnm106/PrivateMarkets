@@ -79,7 +79,7 @@ function diagramFor(model: SchemaModel, scope: string, chosen: string | null): {
 
 /**
  * The client's entity model as the tables a two-dimensional design would use. Everything here is
- * drawn from the same entity-type graph load as the Knowledge graph tab, through schemaModel, so
+ * drawn from the same entity-type graph load as the Tapestrai Loom tab, through schemaModel, so
  * the two never disagree: the diagram, the table cards, the relationship list and the SQL.
  */
 export function SchemaTab({ graph, at }: { graph: KnowledgeGraph; at: string }) {

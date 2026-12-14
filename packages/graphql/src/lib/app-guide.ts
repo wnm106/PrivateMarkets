@@ -88,8 +88,8 @@ export const BASICS_GUIDE: PageGuide = {
     {
       title: 'See how entity types, links, sources and time fit together',
       steps: [
-        'Open Domains in the sidebar and choose Knowledge graph. Its Table schema tab draws the model as tables; its Knowledge graph tab draws it as a 3D graph.',
-        'To see one record\'s own links, open the record and choose its Knowledge graph tab.',
+        'Open Domains in the sidebar and choose Tapestrai Loom. Its Table schema tab draws the model as tables; its Tapestrai Loom tab draws it as a 3D graph.',
+        'To see one record\'s own links, open the record and choose its Tapestrai Loom tab.',
       ],
     },
     {
@@ -253,7 +253,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See the record\'s own graph',
         steps: [
-          'Open the Knowledge graph tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
+          'Open the Tapestrai Loom tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
           'Choose Relationships, Sources or Time in the View box to lay it out by what it connects to, by the source behind each record\'s values, or by the date its links began.',
           'Drag the slider along the bottom, or choose Play, to see it on another date. Choose a record to see its sources and links.',
         ],
@@ -484,7 +484,7 @@ export const PAGE_GUIDES: PageGuide[] = [
   },
   {
     id: 'knowledge-graph',
-    title: 'Knowledge graph',
+    title: 'Tapestrai Loom',
     paths: ['/knowledge-graph'],
     summary: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together: first as the tables a conventional design would need, then as one 3D graph. It uses your As Of and Known dates.',
     tasks: [
@@ -502,7 +502,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Explore the 3D graph',
         steps: [
-          'Open the Knowledge graph tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
+          'Open the Tapestrai Loom tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
           'In the View box choose Relationships, Sources or Time: the types laid out by what they connect to, standing on the plane of the source behind most of their values, or at the height of the date their first link began.',
           'Drag to turn the graph, right-drag to move it, scroll to zoom. Choose Controls or Details to hide either side panel.',
           'Choose a type to hide every unrelated entity type and see only it and the types it relates to, with its sources, relationships and dates on the right. Choose Clear selection, or click empty space, to bring the rest back. The Open button goes to its records.',
@@ -1011,7 +1011,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See how the types connect',
         steps: [
-          'Open Entity Management. Table schema draws the types as tables and relationships; Knowledge graph shows the same types as a 3D graph.',
+          'Open Entity Management. Table schema draws the types as tables and relationships; Tapestrai Loom shows the same types as a 3D graph.',
           'Pick Relationships, Sources or Time to change what the 3D graph shows, and drag the time slider to read another date. The Entity types tab goes back to the list.',
         ],
       },

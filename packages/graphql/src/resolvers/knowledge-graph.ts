@@ -5,7 +5,7 @@ export const knowledgeGraphResolvers = {
   Query: {
     // A neighbourhood of actual records, for a record's own page.
     knowledgeGraph: async (_: unknown, args: KnowledgeGraphArgs, context: Context) => loadKnowledgeGraph(context.supabase, args),
-    // The client's entity types and the relationship types between them, for the Knowledge graph page.
+    // The client's entity types and the relationship types between them, for the Tapestrai Loom page.
     entityTypeGraph: async (_: unknown, args: Pick<KnowledgeGraphArgs, 'asOfDate' | 'knowledgeDate'>, context: Context) => loadEntityTypeGraph(context.supabase, args),
   },
 };
