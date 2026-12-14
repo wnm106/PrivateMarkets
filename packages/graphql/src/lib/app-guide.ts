@@ -762,16 +762,33 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'documents',
     title: 'Documents',
     paths: ['/documents'],
-    summary: 'Agreements and reports read into their sections, tagged to the records they are about, and searchable by meaning.',
+    summary: 'Agreements, statements and reports read into their sections, tagged to the records they are about. Library browses them by type, record, date or name; Ask answers a question across them with the passages it rests on.',
     tasks: [
       {
+        title: 'Find a document',
+        steps: ['Open the Library tab.', 'Under Group by, choose Type, Record, Date or Name. The tree on the left lists the groups with how many documents each holds.', 'Choose a group to list its documents, newest first, or type in Find a document or group to narrow the tree.', 'Choose a document to see what it is, the records it is about and its sections. Open document opens it in full.'],
+      },
+      {
+        title: 'Narrow the list',
+        steps: ['Above the table, choose All, Ready, Waiting or Could not be read.', 'Where the documents carry tags, choose one under Tagged.', 'Documents added after the Known date in the top bar, or dated after its As Of date, are left out; the line under the tabs says how many.'],
+      },
+      {
         title: 'Add a document',
-        steps: ['Choose Add a document.', 'Choose the file and its Document type. Title, date and tags are optional; the title is taken from the document when left blank.', 'It is read, tagged and made searchable in the background. Status shows when it is ready.'],
+        steps: ['Choose Add a document in the ribbon.', 'Choose the file and its Document type. Title, date and tags are optional; the title is taken from the document when left blank.', 'Under Records it is about, search for each record and choose what it is to the document.', 'Choose Add document. It is read, tagged and made searchable in the background; its status shows Waiting until it is ready.'],
       },
       {
         title: 'Ask the documents a question',
-        steps: ['Type the question in the box, such as "what are the financial covenants?"', 'The answer cites the passages it came from; choose a citation to open the page.'],
+        steps: ['Open the Ask tab, or choose Ask beside a document or Ask about these above a group.', 'Under Asking across, choose all documents, a document type or a record.', 'Type the question and press Enter. Answer with sources gives a short answer and the numbered passages it rests on; Passages only gives the passages without a summary.', 'Each source shows the document, section and page, quoted in the document\'s own words. Choose Open at page to open the document at that spot.', 'To search only some kinds of passage, choose Narrow by tag and pick the tags.'],
       },
+      {
+        title: 'Read a document again or delete it',
+        steps: ['Choose the document in the tree.', 'At the foot of its card, choose Read again to read the file again, or Delete to remove it with its sections and passages.'],
+      },
+    ],
+    terms: [
+      { term: 'Passage', meaning: 'A piece of a document\'s text that search reads; each sits under one heading.' },
+      { term: 'Date', meaning: 'The date written on the document, given when it was added; a document with none is filed under the day it was added.' },
+      { term: 'Source', meaning: 'A passage an answer rests on, numbered, in the document\'s own words. The answer above it is a summary and is not quoted from the document.' },
     ],
     related: ['document'],
   },
