@@ -12,7 +12,7 @@ export const manifest: SurfaceManifest = {
     'POSITION', 'SECURITY', 'ISSUER', 'DEAL', 'DEAL_FUNDING_PLAN', 'EXPECTED_DRAW', 'CAPITAL_ACTIVITY', 'CASH_FORECAST',
   ],
   guide: {
-    summary: 'The operations hub: pick the whole firm, a fund, a credit facility or a bank account in the tree, then pick a view of it in the tabs. Due today, the first tab, lists what must be done before the cut-offs for what is selected.',
+    summary: 'The operations hub: pick the whole firm, a fund, a credit facility or a bank account in the tree, then pick a view of it in the tabs. The tree lists the funds under their fund category (the fund’s Structure, as the Funds list groups them) and opens to the parent funds; use the arrow beside any row to open or close it, and open a fund for its vehicles, facilities and accounts. Due today, the first tab, lists what must be done before the cut-offs for what is selected.',
     tasks: [
       { title: 'See what is due today', steps: ['Choose All funds, a fund, a facility or an account in the tree.', 'Open Due today. The count on the tab turns red when anything is blocking; blocking items come first.', 'Choose an item to open the tab where it is worked.'] },
       { title: 'See where the cash is', steps: ['Choose All funds or a fund in the tree.', 'Open Cash. Free cash is unrestricted available cash less the funds’ minimum buffers; a stale balance is marked.'] },

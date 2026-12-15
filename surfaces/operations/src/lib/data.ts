@@ -5,7 +5,10 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 
-export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
+export interface OpsFund { id: string; code: string; name: string; parentId: string | null;
+  /** The fund category it is listed under; a child fund carries its top parent's. Absent in a book read before categories were added. */
+  groupKey?: string;
+  structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
   feeRatePct: number | null; feeBasis: string | null; feeStepDownDate: string | null; feeStepDownRatePct: number | null; feeStepDownBasis: string | null;
   expensePct: number | null; unfundedReservePct: number | null }
 export interface OpsAccount { id: string; code: string; name: string; fundId: string; facilityId: string | null; bank: string; number: string; label: string; currency: string; purpose: string | null; restricted: boolean; ledger: number | null; available: number | null; balanceDate: string | null }
@@ -66,6 +69,8 @@ export interface OperationsBook {
   asOfDate: string;
   knowledgeDate: string;
   funds: OpsFund[];
+  /** The fund categories in use, in list order (the Funds list's groups). Absent in a book read before they were added. */
+  fundGroups?: Array<{ key: string; label: string }>;
   accounts: OpsAccount[];
   facilities: OpsFacility[];
   positions: OpsPosition[];
