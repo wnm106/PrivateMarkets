@@ -145,3 +145,11 @@ BEGIN
         (v_client, 'AE', 'MEDIUM', 'Internal: Basel AML Index', DATE '2020-01-01')
     ON CONFLICT (client_id, country_code, valid_from) DO UPDATE SET rating = EXCLUDED.rating, basis = EXCLUDED.basis;
 END $$;
+
+-- The hold (docs/INVESTOR_KYC_AML.md 3.8, decision 5): while an investor is On
+-- hold, a new link of these types is refused: a call or distribution allocated
+-- to its commitment, a bank movement to or from it, a new commitment.
+UPDATE metadata_register.relationship_types
+SET refused_while_on_hold = TRUE
+WHERE relationship_code IN ('ACTIVITY_COMMITMENT', 'BANK_TXN_INVESTOR', 'COMMITMENT_INVESTOR')
+  AND NOT refused_while_on_hold;

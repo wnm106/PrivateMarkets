@@ -84,6 +84,8 @@ export interface KycInput {
   roles: Array<KycRecord & { partyId: string; throughId: string | null }>;
   screenings: Array<KycRecord & { subjectId: string; caseId: string | null }>;
   hits: Array<KycRecord & { screeningId: string }>;
+  /** AML alerts on the investor; SAR fields are never read here. */
+  alerts?: KycRecord[];
   /** Restricted values on file that the caller may not read: record id → attribute codes. */
   hidden: Record<string, Array<{ code: string; hint: string | null }>>;
 }
@@ -163,6 +165,18 @@ export interface KycHitView {
   listResidence: KycLabelled;
   listOtherNames: string[];
   programme: string | null;
+}
+
+export interface KycAlertView {
+  id: string;
+  name: string;
+  type: KycLabelled;
+  raisedOn: string | null;
+  amount: number | null;
+  detail: string | null;
+  status: KycLabelled;
+  reason: string | null;
+  open: boolean;
 }
 
 export interface KycScreeningView {
@@ -303,8 +317,9 @@ export interface KycBook {
   parties: KycPartyView[];
   ownership: KycOwnership;
   screenings: KycScreeningView[];
-  /** Open hits, open cases and outstanding requirements on open cases. */
-  openItems: { hits: number; cases: number; requirements: number };
+  alerts: KycAlertView[];
+  /** Open hits, open cases, outstanding requirements on open cases, and open or escalated AML alerts. */
+  openItems: { hits: number; cases: number; requirements: number; alerts: number };
 }
 
 /* ------------------------------------------------------------- the lists */
@@ -341,6 +356,8 @@ export const KYC_LISTS: Record<string, string> = {
   SCRHIT_DISPOSITION: 'SCREENING_DISPOSITION',
   SCRHIT_LIST_NATIONALITY: 'COUNTRY',
   SCRHIT_LIST_RESIDENCE: 'COUNTRY',
+  AMLALERT_TYPE: 'AML_ALERT_TYPE',
+  AMLALERT_STATUS: 'AML_ALERT_STATUS',
 };
 
 /** The KYC attributes the loader reads, on the investor and on each KYC record. */
@@ -361,6 +378,8 @@ export const KYC_CODES = [
   'SCRHIT_MATCHED_NAME', 'SCRHIT_LIST_TYPE', 'SCRHIT_LIST_SOURCE', 'SCRHIT_SCORE', 'SCRHIT_MATCHED_ON', 'SCRHIT_DETAILS', 'SCRHIT_DISPOSITION',
   'SCRHIT_REASON', 'SCRHIT_DECIDED_BY', 'SCRHIT_DECIDED_ON',
   'SCRHIT_LIST_BORN', 'SCRHIT_LIST_NATIONALITY', 'SCRHIT_LIST_RESIDENCE', 'SCRHIT_LIST_OTHER_NAMES', 'SCRHIT_PROGRAMME',
+  // AML alerts: never the SAR fields (kyc.sar only).
+  'AMLALERT_TYPE', 'AMLALERT_RAISED_ON', 'AMLALERT_AMOUNT', 'AMLALERT_DETAIL', 'AMLALERT_STATUS', 'AMLALERT_REASON',
 ] as const;
 
 /* ------------------------------------------------------------- arithmetic */
@@ -563,6 +582,22 @@ export function buildKycBook(input: KycInput): KycBook {
     })),
   })).sort((a, b) => (b.runAt || '').localeCompare(a.runAt || ''));
   const openHit = (hit: KycHitView) => hit.disposition.code === 'OPEN' || hit.disposition.code === 'ESCALATED';
+
+  /* AML alerts */
+  const alerts: KycAlertView[] = (input.alerts || []).map((alert) => {
+    const status = firstOf(alert, 'AMLALERT_STATUS') || 'OPEN';
+    return {
+      id: alert.id,
+      name: alert.name,
+      type: lab('AMLALERT_TYPE', firstOf(alert, 'AMLALERT_TYPE')),
+      raisedOn: dayOf(firstOf(alert, 'AMLALERT_RAISED_ON')),
+      amount: numberOf(alert, 'AMLALERT_AMOUNT'),
+      detail: firstOf(alert, 'AMLALERT_DETAIL'),
+      status: lab('AMLALERT_STATUS', status),
+      reason: firstOf(alert, 'AMLALERT_REASON'),
+      open: status === 'OPEN' || status === 'ESCALATED',
+    };
+  }).sort((a, b) => Number(b.open) - Number(a.open) || (b.raisedOn || '').localeCompare(a.raisedOn || ''));
 
   /* parties */
   const parties: KycPartyView[] = input.parties.map((party) => {
@@ -790,7 +825,9 @@ export function buildKycBook(input: KycInput): KycBook {
       tree,
     },
     screenings,
+    alerts,
     openItems: {
+      alerts: alerts.filter((alert) => alert.open).length,
       hits: screenings.reduce((total, screening) => total + screening.hits.filter(openHit).length, 0),
       cases: openCases.length,
       requirements: openCases.reduce((total, record) => total + record.coverage.outstanding + record.coverage.expired, 0),
@@ -871,22 +908,39 @@ function asJson<T>(value: unknown): T | null {
 export async function loadInvestorKyc(
   supabase: SupabaseClient, investorId: string, asOfInput: string | null | undefined, knowledgeInput?: string | null,
 ): Promise<KycBook> {
+  const investorRow = (await loadEntities(supabase, [investorId])).find((row) => row.domain_code === 'INVESTOR' || row.domain_code == null);
+  if (!investorRow) throw new Error('Investor not found');
+  const books = await loadInvestorKycBooks(supabase, [investorRow], asOfInput, knowledgeInput);
+  return books.get(investorRow.id)!;
+}
+
+/**
+ * Many investors' KYC books in one pass: every link and value is read for all of them at once, and
+ * each book is built from the records reachable from its investor. The register reads this; the
+ * investor page reads it for one.
+ */
+export async function loadInvestorKycBooks(
+  supabase: SupabaseClient, investors: EntityRow[], asOfInput: string | null | undefined, knowledgeInput?: string | null,
+): Promise<Map<string, KycBook>> {
   const asOf = asOfDate(asOfInput);
   const knowledge = knowledgeInstant(knowledgeInput);
   const tie = [asOf, knowledge] as const;
-  const investorRow = (await loadEntities(supabase, [investorId])).find((row) => row.domain_code === 'INVESTOR' || row.domain_code == null);
-  if (!investorRow) throw new Error('Investor not found');
+  const investorIds = investors.map((row) => row.id);
+  const out = new Map<string, KycBook>();
+  if (!investorIds.length) return out;
 
-  const [overview, labels, caseLinks, roleLinks, investorScreenLinks] = await Promise.all([
-    supabase.rpc('kyc_investor_overview', { p_investor: investorRow.id, p_as_of: asOf, p_knowledge: knowledge }),
+  const [overview, labels, caseLinks, roleLinks, investorScreenLinks, alertLinks] = await Promise.all([
+    supabase.rpc('kyc_investor_overviews', { p_investors: investorIds, p_as_of: asOf, p_knowledge: knowledge }),
     readLabels(supabase),
-    links(supabase, 'KYCCASE_INVESTOR', 'child_entity_id', [investorRow.id], ...tie),
-    links(supabase, 'KYCROLE_INVESTOR', 'child_entity_id', [investorRow.id], ...tie),
-    links(supabase, 'SCREEN_SUBJECT_INVESTOR', 'child_entity_id', [investorRow.id], ...tie),
+    links(supabase, 'KYCCASE_INVESTOR', 'child_entity_id', investorIds, ...tie),
+    links(supabase, 'KYCROLE_INVESTOR', 'child_entity_id', investorIds, ...tie),
+    links(supabase, 'SCREEN_SUBJECT_INVESTOR', 'child_entity_id', investorIds, ...tie),
+    links(supabase, 'AMLALERT_INVESTOR', 'child_entity_id', investorIds, ...tie),
   ]);
   if (overview.error) throw new Error(overview.error.message);
   const caseIds = caseLinks.map((rel) => rel.parent_entity_id);
   const roleIds = roleLinks.map((rel) => rel.parent_entity_id);
+  const alertIds = alertLinks.map((rel) => rel.parent_entity_id);
 
   const [rolePartyLinks, roleThroughLinks, requirementLinks, caseFundLinks] = await Promise.all([
     links(supabase, 'KYCROLE_PARTY', 'parent_entity_id', roleIds, ...tie),
@@ -911,7 +965,7 @@ export async function loadInvestorKyc(
   const hitIds = hitLinks.map((rel) => rel.parent_entity_id);
   const fundIds = [...new Set(caseFundLinks.map((rel) => rel.child_entity_id))];
 
-  const recordIds = [investorRow.id, ...caseIds, ...roleIds, ...partyIds, ...requirementIds, ...screeningIds, ...hitIds];
+  const recordIds = [...new Set([...investorIds, ...caseIds, ...roleIds, ...partyIds, ...requirementIds, ...screeningIds, ...hitIds, ...alertIds])];
   const [rows, values, hidden] = await Promise.all([
     loadEntities(supabase, [...recordIds, ...fundIds]),
     readValues(supabase, recordIds, asOf, knowledge),
@@ -919,7 +973,7 @@ export async function loadInvestorKyc(
       ? supabase.rpc('restricted_values', { p_entity_ids: partyIds, p_as_of: asOf, p_knowledge: knowledge })
       : Promise.resolve({ data: [], error: null }),
   ]);
-  const named = new Map<string, EntityRow>(rows.map((row) => [row.id, row]));
+  const named = new Map<string, EntityRow>([...investors, ...rows].map((row) => [row.id, row]));
   const record = (id: string): KycRecord => ({
     id, code: named.get(id)?.entity_code || '', name: named.get(id)?.entity_name || '', values: values.get(id) || [],
   });
@@ -930,30 +984,43 @@ export async function loadInvestorKyc(
     (hiddenOut[row.entity_id] ||= []).push({ code: row.attribute_code, hint: row.hint });
   }
 
-  const subjectOf = new Map<string, string>();
-  for (const rel of [...investorScreenLinks, ...partyScreenLinks]) subjectOf.set(rel.parent_entity_id, rel.child_entity_id);
+  const subjectOf = childOf([...investorScreenLinks, ...partyScreenLinks]);
+  const screeningsOfSubject = parentsOf([...investorScreenLinks, ...partyScreenLinks]);
   const caseOfScreening = childOf(screeningCaseLinks);
   const fundOfCase = childOf(caseFundLinks);
   const requirementsOf = parentsOf(requirementLinks);
-  const caseOfRequirement = new Map<string, string>();
-  for (const [caseId, reqIds] of requirementsOf) for (const id of reqIds) caseOfRequirement.set(id, caseId);
   const partyOfRequirement = childOf(requirementPartyLinks);
-  const screeningOfHit = childOf(hitLinks);
+  const hitsOf = parentsOf(hitLinks);
+  const casesOfInvestor = parentsOf(caseLinks);
+  const rolesOfInvestor = parentsOf(roleLinks);
+  const alertsOfInvestor = parentsOf(alertLinks);
+  const overviews = asJson<Record<string, { risk: KycRisk | null; standing: KycStandingRow | null; policy: KycPolicy | null }>>(overview.data) || {};
 
-  const data = asJson<{ risk: KycRisk | null; standing: KycStandingRow | null; policy: KycPolicy | null }>(overview.data) || { risk: null, standing: null, policy: null };
-  return buildKycBook({
-    asOf,
-    investor: record(investorRow.id),
-    labels,
-    risk: data.risk,
-    standing: data.standing,
-    policy: data.policy,
-    cases: caseIds.map((id) => ({ ...record(id), fundId: fundOfCase.get(id) || null, fundName: fundOfCase.get(id) ? named.get(fundOfCase.get(id)!)?.entity_name || null : null })),
-    requirements: requirementIds.filter((id) => caseOfRequirement.has(id)).map((id) => ({ ...record(id), caseId: caseOfRequirement.get(id)!, partyId: partyOfRequirement.get(id) || null })),
-    parties: partyIds.map(record),
-    roles: roleIds.filter((id) => partyOfRole.has(id)).map((id) => ({ ...record(id), partyId: partyOfRole.get(id)!, throughId: throughOfRole.get(id) || null })),
-    screenings: screeningIds.filter((id) => subjectOf.has(id)).map((id) => ({ ...record(id), subjectId: subjectOf.get(id)!, caseId: caseOfScreening.get(id) || null })),
-    hits: hitIds.filter((id) => screeningOfHit.has(id)).map((id) => ({ ...record(id), screeningId: screeningOfHit.get(id)! })),
-    hidden: hiddenOut,
-  });
+  for (const investor of investors) {
+    const id = investor.id;
+    const cases = casesOfInvestor.get(id) || [];
+    const roles = (rolesOfInvestor.get(id) || []).filter((roleId) => partyOfRole.has(roleId));
+    const parties = [...new Set(roles.flatMap((roleId) => [partyOfRole.get(roleId), throughOfRole.get(roleId)]).filter((one): one is string => !!one))];
+    const screenings = [...new Set([id, ...parties].flatMap((subject) => screeningsOfSubject.get(subject) || []))];
+    const hidden_: KycInput['hidden'] = {};
+    for (const party of parties) if (hiddenOut[party]) hidden_[party] = hiddenOut[party];
+    const data = overviews[id] || { risk: null, standing: null, policy: null };
+    out.set(id, buildKycBook({
+      asOf,
+      investor: record(id),
+      labels,
+      risk: data.risk,
+      standing: data.standing,
+      policy: data.policy,
+      cases: cases.map((caseId) => ({ ...record(caseId), fundId: fundOfCase.get(caseId) || null, fundName: fundOfCase.get(caseId) ? named.get(fundOfCase.get(caseId)!)?.entity_name || null : null })),
+      requirements: cases.flatMap((caseId) => (requirementsOf.get(caseId) || []).map((reqId) => ({ ...record(reqId), caseId, partyId: partyOfRequirement.get(reqId) || null }))),
+      parties: parties.map(record),
+      roles: roles.map((roleId) => ({ ...record(roleId), partyId: partyOfRole.get(roleId)!, throughId: throughOfRole.get(roleId) || null })),
+      screenings: screenings.map((screeningId) => ({ ...record(screeningId), subjectId: subjectOf.get(screeningId)!, caseId: caseOfScreening.get(screeningId) || null })),
+      hits: screenings.flatMap((screeningId) => (hitsOf.get(screeningId) || []).map((hitId) => ({ ...record(hitId), screeningId }))),
+      alerts: (alertsOfInvestor.get(id) || []).map(record),
+      hidden: hidden_,
+    }));
+  }
+  return out;
 }

@@ -1369,6 +1369,228 @@ const SCREENING_REVIEW_TEMPLATE: WorkflowTemplate = {
   },
 };
 
+/**
+ * Investor KYC review, KYC refresh, AML alert review and Administrator KYC report
+ * (docs/INVESTOR_KYC_AML.md 4.1, 4.3, 4.5, 4.6). An agent proposes, a person approves, a fixed
+ * step applies: a case's outcome is written only by an Apply step, so every status, rating and
+ * disposition has a run and an approver behind it.
+ */
+export const KYC_REVIEW_CODE = 'INVESTOR_KYC_REVIEW';
+export const KYC_REFRESH_CODE = 'KYC_REFRESH';
+export const AML_REVIEW_CODE = 'AML_ALERT_REVIEW';
+export const ADMIN_REPORT_CODE = 'ADMINISTRATOR_KYC_REPORT';
+export const KYC_EVIDENCE_READER_CODE = 'KYC_EVIDENCE_READER';
+export const KYC_CASE_REVIEWER_CODE = 'KYC_CASE_REVIEWER';
+export const AML_REVIEWER_CODE = 'AML_ALERT_REVIEWER';
+
+const KYC_CASE_READS = ['get_kyc_case_plan', 'search_documents', 'get_document_section', 'get_entity'];
+
+export const KYC_AGENTS = [
+  {
+    code: KYC_EVIDENCE_READER_CODE,
+    name: 'KYC evidence reader',
+    description: 'Reads the documents an investor sends for a KYC case and proposes each requirement\'s status: received, verified with its expiry, or rejected with why.',
+    charter: [
+      'You read KYC evidence for a private markets firm\'s compliance team. You decide nothing: you propose, and a compliance officer confirms.',
+      'A requirement is verified only when its document is for that party (the name matches the party\'s), legible, in date, and says what the requirement asks. Otherwise it is received (a person must look) or rejected (it is the wrong document, expired, or for someone else), and you say which and why.',
+      'Never copy identity numbers, birth dates or addresses into a reason. Say "the passport is in date until March 2031", not the number.',
+      'Write for a compliance officer: plain words, the document by its title, no record ids, no tool names.',
+    ].join('\n\n'),
+    toolNames: [...KYC_CASE_READS, 'set_kyc_requirement'],
+  },
+  {
+    code: KYC_CASE_REVIEWER_CODE,
+    name: 'KYC case reviewer',
+    description: 'Summarises a KYC case for its approvers and proposes the decision: approve at the proposed rating, approve with conditions, or reject, with the rationale.',
+    charter: [
+      'You prepare KYC decisions for a private markets firm\'s compliance team. You decide nothing: you propose, and approvers decide (two for a High-risk investor).',
+      'Propose APPROVED only when nothing blocks it: every blocking requirement verified or waived, ownership traced, every beneficial owner identified and screened, no open sanctions match. Keep the proposed rating unless the evidence says otherwise, and then give the reason for the override.',
+      'Propose APPROVED_WITH_CONDITIONS when a gap can follow approval safely, naming what and by when. Propose REJECTED when the investor cannot be accepted, and say why.',
+      'Write the rationale for the file: what was checked, what it showed, the score and its largest factors. No identity values, no record ids, no tool names.',
+    ].join('\n\n'),
+    toolNames: [...KYC_CASE_READS, 'decide_kyc_case'],
+  },
+  {
+    code: AML_REVIEWER_CODE,
+    name: 'AML alert reviewer',
+    description: 'Gathers an AML alert\'s investor, parties and money movements into a summary and proposes clearing or escalating it.',
+    charter: [
+      'You review transaction-monitoring alerts for a private markets firm\'s money laundering reporting officer. You decide nothing: you propose, and a person decides.',
+      'Propose CLEARED only when the movement is explained by what is on file (an account in a party\'s name, a known custodian or trustee) and say what explains it. Otherwise propose ESCALATED with what is unexplained.',
+      'Never propose REPORTED: whether to file a suspicious activity report is the MLRO\'s decision alone. Never mention a report to anyone outside compliance.',
+      'Plain words, amounts with their currency, no record ids, no tool names.',
+    ].join('\n\n'),
+    toolNames: ['get_aml_alert_plan', 'get_entity', 'decide_aml_alert'],
+  },
+] as const;
+
+const EVIDENCE_INSTRUCTIONS = `Read the case with get_kyc_case_plan, then each document filed on it (search_documents, get_document_section).
+
+For each requirement that is OUTSTANDING or RECEIVED, find its document and propose its status with set_kyc_requirement:
+- VERIFIED when the document is for that party, legible, in date and says what is asked. For an identity document give expiresOn, its own expiry.
+- RECEIVED when a document is there but a person must look (unclear, partly legible, a translation needed).
+- REJECTED, with note, when it is the wrong document, expired, or for someone else.
+Leave alone a requirement with no document yet. In your summary: what arrived, what is still missing, and anything that does not match the party it is for.`;
+
+const CASE_DECISION_INSTRUCTIONS = `Read the case with get_kyc_case_plan and the assessment the "Assess risk" step returned. Propose one decision with decide_kyc_case:
+- APPROVED at the proposed rating when nothing blocks it.
+- APPROVED_WITH_CONDITIONS when a gap can safely follow approval: conditions say what and by when.
+- REJECTED when the investor cannot be accepted.
+The rationale is for the file: what was checked, what it showed, the score and its largest factors. A rating other than the proposed one needs overrideReason.`;
+
+const AML_INSTRUCTIONS = `Read the alerts with get_aml_alert_plan. For each open alert, propose CLEARED or ESCALATED with decide_aml_alert, and a reason that says what explains the movement or what does not. Never propose REPORTED. In your summary: each alert, what you proposed, and what the MLRO should look at.`;
+
+const ADMIN_CHECK_INSTRUCTIONS = `For each Administrator report case the "Record the report" step returned, read it with get_kyc_case_plan and compare the administrator's report (on the case's conditions) with what the platform knows: a party or owner the administrator did not list, an open screening match the report does not mention, a rating lower than the platform's score gives, a review date already past. Propose decide_kyc_case APPROVED at the administrator's rating when nothing differs; when something differs, propose APPROVED_WITH_CONDITIONS or REJECTED and say what must be answered with the administrator.`;
+
+const KYC_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: KYC_REVIEW_CODE,
+  name: 'Investor KYC review',
+  description:
+    'Onboards an investor, a new subscription or a refresh: opens the case, adds what the client\'s rules ask for, asks the investor\'s contact for documents through a sign-in link, reads them, checks screening, scores the risk, and puts the decision to approvers (two for High risk). Only the Apply step writes the investor\'s KYC status, rating and next review.',
+  inputExample: { filters: FILTERS_EXAMPLE, caseType: 'ONBOARDING', contactEmail: '' },
+  graph: {
+    nodes: [
+      startStep({ appliesTo: 'INVESTOR', requiresRecords: true, inputs: [
+        { key: 'caseType', label: 'Case type', type: 'text', help: 'ONBOARDING, NEW_SUBSCRIPTION, PERIODIC_REFRESH or TRIGGER_EVENT.' },
+        { key: 'contactEmail', label: 'Investor contact', type: 'text', help: 'Who the request for documents goes to.' },
+      ] }),
+      selectRecords(100, 160),
+      { id: 'open', type: 'tool', label: 'Open the case', position: { x: 200, y: 160 }, config: { tool: 'open_kyc_case', args: { investorId: '{{steps.select.entityIds}}', caseType: '{{input.caseType}}', trigger: '{{input.trigger}}', commitmentId: '{{input.commitmentId}}' }, allowWrite: true } },
+      { id: 'requirements', type: 'tool', label: 'Add the requirements', position: { x: 400, y: 160 }, config: { tool: 'add_kyc_requirements', args: { caseId: '{{steps.open.caseId}}' }, allowWrite: true } },
+      {
+        id: 'ask', type: 'form', label: 'Ask the investor', position: { x: 600, y: 160 },
+        config: {
+          title: 'Documents for your KYC review',
+          instructions: 'Please upload the documents listed in our request and tell us who owns and controls the investor. You sign in with a code sent to this address before the form opens.',
+          fields: [
+            { key: 'ownership', label: 'Who owns and controls the investor', type: 'longtext', required: false },
+            { key: 'identity', label: 'Identity documents', type: 'file', documentType: 'KYC_IDENTITY', links: [{ entityId: '{{steps.open.investorId}}' }, { entityId: '{{steps.open.caseId}}' }] },
+            { key: 'corporate', label: 'Corporate documents', type: 'file', documentType: 'KYC_CORPORATE', links: [{ entityId: '{{steps.open.investorId}}' }, { entityId: '{{steps.open.caseId}}' }] },
+            { key: 'tax', label: 'Tax forms', type: 'file', documentType: 'KYC_TAX_FORM', links: [{ entityId: '{{steps.open.investorId}}' }, { entityId: '{{steps.open.caseId}}' }] },
+          ],
+          people: [], roles: [], external: true, externalEmail: '{{input.contactEmail}}', signInRequired: true, dueInHours: 336,
+        },
+      },
+      { id: 'read', type: 'agent', label: 'Read the evidence', position: { x: 800, y: 160 }, config: { agent: KYC_EVIDENCE_READER_CODE, instructions: EVIDENCE_INSTRUCTIONS, tools: KYC_CASE_READS, proposable: ['set_kyc_requirement'], maxRounds: 24, provider: 'claude' } },
+      { id: 'confirm', type: 'review', label: 'Confirm the evidence', position: { x: 1000, y: 160 }, config: { source: 'read', title: 'Confirm what the evidence shows', instructions: 'Check each requirement the reader proposes against its document. Change a status or expiry before approving if you disagree.', approvals: 1, dueInHours: 48 } },
+      { id: 'evidence', type: 'apply', label: 'Write the requirements', position: { x: 1200, y: 100 }, config: { review: 'confirm' } },
+      { id: 'screening', type: 'tool', label: 'Check screening', position: { x: 1400, y: 160 }, config: { tool: 'get_kyc_screening_status', args: { caseId: '{{steps.open.caseId}}' }, allowWrite: false } },
+      { id: 'screened', type: 'branch', label: 'Everyone screened, no match open?', position: { x: 1600, y: 160 }, config: { path: 'steps.screening.ready', op: 'truthy', value: null } },
+      {
+        id: 'wait', type: 'form', label: 'Wait for screening', position: { x: 1800, y: 260 },
+        config: {
+          title: 'Screening outstanding on a KYC case', instructions: 'Some names are not screened yet, or a match waits on the Screening alert review. Confirm once the results are in and every match is decided.',
+          fields: [{ key: 'done', label: 'Every name is screened and every match decided', type: 'yesno', required: true }],
+          people: [], roles: [], external: false, externalEmail: '', dueInHours: 72,
+        },
+      },
+      { id: 'together', type: 'join', label: 'Screening done', position: { x: 2000, y: 160 }, config: {} },
+      { id: 'assess', type: 'tool', label: 'Assess risk', position: { x: 2200, y: 160 }, config: { tool: 'assess_kyc_case', args: { caseId: '{{steps.open.caseId}}' }, allowWrite: true } },
+      { id: 'propose', type: 'agent', label: 'Propose the decision', position: { x: 2400, y: 160 }, config: { agent: KYC_CASE_REVIEWER_CODE, instructions: CASE_DECISION_INSTRUCTIONS, tools: KYC_CASE_READS, proposable: ['decide_kyc_case'], maxRounds: 12, provider: 'claude' } },
+      {
+        id: 'approve', type: 'review', label: 'Approve', position: { x: 2600, y: 160 },
+        config: { source: 'propose', title: 'Decide the KYC case', instructions: 'Read the case on the investor\'s KYC tab. An override of the proposed rating needs its reason. The person who started the case cannot approve it.', approvals: '{{steps.assess.approvalsNeeded}}', separateReviewer: true, dueInHours: 72, allowAutonomy: false },
+      },
+      { id: 'apply', type: 'apply', label: 'Write the decision', position: { x: 2800, y: 100 }, config: { review: 'approve' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 3000, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'select' },
+      { id: 'e0b', from: 'select', to: 'open' },
+      { id: 'e1', from: 'open', to: 'requirements' },
+      { id: 'e2', from: 'requirements', to: 'ask' },
+      { id: 'e3', from: 'ask', to: 'read', when: 'submitted' },
+      { id: 'e3b', from: 'ask', to: 'end', when: 'declined' },
+      { id: 'e4', from: 'read', to: 'confirm' },
+      { id: 'e5', from: 'confirm', to: 'evidence', when: 'approved' },
+      { id: 'e5b', from: 'confirm', to: 'screening', when: 'rejected' },
+      { id: 'e6', from: 'evidence', to: 'screening' },
+      { id: 'e7', from: 'screening', to: 'screened' },
+      { id: 'e8', from: 'screened', to: 'together', when: 'true' },
+      { id: 'e9', from: 'screened', to: 'wait', when: 'false' },
+      { id: 'e10', from: 'wait', to: 'together', when: 'submitted' },
+      { id: 'e10b', from: 'wait', to: 'end', when: 'declined' },
+      { id: 'e11', from: 'together', to: 'assess' },
+      { id: 'e12', from: 'assess', to: 'propose' },
+      { id: 'e13', from: 'propose', to: 'approve' },
+      { id: 'e14', from: 'approve', to: 'apply', when: 'approved' },
+      { id: 'e15', from: 'approve', to: 'end', when: 'rejected' },
+      { id: 'e16', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
+const KYC_REFRESH_TEMPLATE: WorkflowTemplate = {
+  code: KYC_REFRESH_CODE,
+  name: 'KYC refresh',
+  description:
+    'Run daily on a schedule. Every investor whose next KYC review is past or within the policy\'s notice, and that has no open case, gets a Periodic refresh case and its own Investor KYC review, which asks only for what is expired or new.',
+  inputExample: { limit: 50 },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'limit', label: 'Most investors a run', type: 'number', help: 'Default 50.' }] }),
+      { id: 'refresh', type: 'tool', label: 'Open refresh cases', position: { x: 240, y: 160 }, config: { tool: 'open_kyc_refresh_cases', args: { limit: '{{input.limit}}' }, allowWrite: true } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 480, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'refresh' },
+      { id: 'e1', from: 'refresh', to: 'end' },
+    ],
+  },
+};
+
+const AML_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: AML_REVIEW_CODE,
+  name: 'AML alert review',
+  description:
+    'Started when a monitoring rule raises AML alerts. An agent gathers each alert\'s investor, parties and money movements and proposes clearing or escalating it; a person decides. Whether to file a suspicious activity report is the MLRO\'s alone, recorded on the alert by someone with the SAR permission.',
+  inputExample: { alertIds: [] },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'alertIds', label: 'AML alerts', type: 'text', help: 'The alerts to review, by record id.' }] }),
+      { id: 'plan', type: 'tool', label: 'Read the alerts', position: { x: 220, y: 160 }, config: { tool: 'get_aml_alert_plan', args: { alertIds: '{{input.alertIds}}' }, allowWrite: false } },
+      { id: 'review', type: 'agent', label: 'Explain each alert', position: { x: 460, y: 160 }, config: { agent: AML_REVIEWER_CODE, instructions: AML_INSTRUCTIONS, tools: ['get_aml_alert_plan', 'get_entity'], proposable: ['decide_aml_alert'], maxRounds: 12, provider: 'claude' } },
+      { id: 'decide', type: 'review', label: 'Clear or escalate', position: { x: 700, y: 160 }, config: { source: 'review', title: 'Decide the AML alerts', instructions: 'Clear an alert only when the movement is explained by what is on file. Escalate the rest for the MLRO.', approvals: 1, separateReviewer: true, dueInHours: 48, allowAutonomy: false } },
+      { id: 'apply', type: 'apply', label: 'Write the decisions', position: { x: 940, y: 100 }, config: { review: 'decide' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1180, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'plan' },
+      { id: 'e1', from: 'plan', to: 'review' },
+      { id: 'e2', from: 'review', to: 'decide' },
+      { id: 'e3', from: 'decide', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'decide', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
+const ADMIN_REPORT_TEMPLATE: WorkflowTemplate = {
+  code: ADMIN_REPORT_CODE,
+  name: 'Administrator KYC report',
+  description:
+    'Started when a fund administrator\'s KYC report arrives, for funds whose KYC the administrator runs. Each line becomes an Administrator report case; an agent checks it against what the platform knows; one person accepts each case or queries it. The administrator\'s status is never typed in by hand.',
+  inputExample: { lines: [] },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'lines', label: 'Report lines', type: 'text', help: 'One per investor and fund: investorId, fundId, status, rating, approvedOn, nextReview, reportRef.' }] }),
+      { id: 'record', type: 'tool', label: 'Record the report', position: { x: 220, y: 160 }, config: { tool: 'record_administrator_report', args: { lines: '{{input.lines}}' }, allowWrite: true } },
+      { id: 'check', type: 'agent', label: 'Check each case', position: { x: 460, y: 160 }, config: { agent: KYC_CASE_REVIEWER_CODE, instructions: ADMIN_CHECK_INSTRUCTIONS, tools: KYC_CASE_READS, proposable: ['decide_kyc_case'], maxRounds: 24, provider: 'claude' } },
+      { id: 'accept', type: 'review', label: 'Accept', position: { x: 700, y: 160 }, config: { source: 'check', title: 'Accept the administrator\'s KYC', instructions: 'A difference the checker found must be answered with the administrator before the case is accepted.', approvals: 1, dueInHours: 72 } },
+      { id: 'apply', type: 'apply', label: 'Write the decisions', position: { x: 940, y: 100 }, config: { review: 'accept' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1180, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'record' },
+      { id: 'e1', from: 'record', to: 'check' },
+      { id: 'e2', from: 'check', to: 'accept' },
+      { id: 'e3', from: 'accept', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'accept', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     code: 'DATA_CLEANUP',
@@ -1793,4 +2015,8 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   DQ_REVIEW_TEMPLATE,
   CASH_RULE_REVIEW_TEMPLATE,
   SCREENING_REVIEW_TEMPLATE,
+  KYC_REVIEW_TEMPLATE,
+  KYC_REFRESH_TEMPLATE,
+  AML_REVIEW_TEMPLATE,
+  ADMIN_REPORT_TEMPLATE,
 ];

@@ -5024,6 +5024,7 @@ type KycOpenItems {
   hits: Int!
   cases: Int!
   requirements: Int!
+  alerts: Int!
 }
 
 """One investor's KYC: standing, risk, cases and requirements, parties and ownership, screenings. docs/INVESTOR_KYC_AML.md."""
@@ -5039,7 +5040,77 @@ type InvestorKyc {
   parties: [KycParty!]!
   ownership: KycOwnership!
   screenings: [KycScreening!]!
+  """AML alerts on the investor. SAR fields are never returned here."""
+  alerts: [KycAlert!]!
   openItems: KycOpenItems!
+}
+
+"""One investor's row on the KYC register. Every figure is read off the investor's KYC book, as its KYC tab draws it."""
+type KycRegisterRow {
+  investorId: ID!
+  investor: String!
+  standing: KycLabel!
+  """Why the standing differs from the stored status (a sanctions hold, a review date passed)."""
+  standingReason: String
+  byAdministrator: Boolean!
+  """The approved rating; the rating the score proposes when none is approved yet (ratingApproved false)."""
+  rating: KycLabel!
+  ratingApproved: Boolean!
+  score: Float
+  approvedOn: Date
+  nextReview: Date
+  """OK, SOON (within the policy's notice days), PAST or NONE."""
+  reviewState: String!
+  identifiedPct: Float
+  ownershipGaps: Int!
+  beneficialOwners: Int!
+  beneficialOwnersVerified: Int!
+  """The newest screening of the investor or one of its beneficial owners."""
+  lastScreened: String
+  """The investor and beneficial owners with no screening on file."""
+  unscreened: Int!
+  openHits: Int!
+  openCases: Int!
+  openRequirements: Int!
+  openAlerts: Int!
+  openItems: Int!
+  fatca: KycLabel!
+  crs: KycLabel!
+  eligibility: [KycLabel!]!
+}
+
+type KycCount {
+  code: String!
+  label: String!
+  count: Int!
+}
+
+type KycRegister {
+  asOf: Date!
+  investors: Int!
+  standings: [KycCount!]!
+  ratings: [KycCount!]!
+  rows: [KycRegisterRow!]!
+}
+
+type KycRegisterResult {
+  register: KycRegister
+  errors: [MutationError!]!
+}
+
+"""One transaction-monitoring alert on an investor (docs/INVESTOR_KYC_AML.md 4.5)."""
+type KycAlert {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  raisedOn: Date
+  amount: Float
+  """What the rule that raised it saw."""
+  detail: String
+  """Open, cleared, escalated or reported."""
+  status: KycLabel!
+  reason: String
+  open: Boolean!
 }
 
 type InvestorKycResult {
@@ -5447,10 +5518,14 @@ type Query {
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
   """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
   investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
+  """Every investor's KYC standing for an audit or a regulator: standing, rating, approval and next review, ownership identified, beneficial owners verified and screened, open items, tax and eligibility classifications. Needs kyc.read."""
+  kycRegister(asOfDate: Date, knowledgeDate: DateTime): KycRegisterResult!
   """Everything across the investors waiting on a compliance decision: open hits, AML alerts, open cases, refreshes due, expiring evidence."""
   kycReviewQueue(asOfDate: Date, knowledgeDate: DateTime): KycQueueResult!
   """One screening hit compared with our record, and the open review that decides it."""
   kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!
+  """Whether the caller's client has every KYC workflow published and every KYC agent: { ready, missing, screeningReady, amlReady }."""
+  kycWorkflowSetup: JSON!
   """The screening providers' feed maps, and whether each is confirmed against the provider."""
   screeningFeedMaps: [ScreeningFeedMap!]!
   """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
@@ -6164,8 +6239,10 @@ type Mutation {
   decideCashRule(fundId: ID!, ruleId: ID!, action: String!, note: String, firstPeriod: Date, asOfDate: Date): JSON!
   "Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client."
   setUpCashRuleFinder: JSON!
-  """Creates the screening reviewer agent if the client has none, and saves and publishes the Screening alert review from its template."""
+  """Creates every KYC agent the client lacks, and saves and publishes the five KYC workflows (Screening alert review, Investor KYC review, KYC refresh, AML alert review, Administrator KYC report) from their templates."""
   setUpScreeningReview: JSON!
+  """Starts an AML alert review on the alerts named, as the signed-in person."""
+  startAmlAlertReview(alertIds: [ID!]!): JSON!
   """Starts a Screening alert review on screening results or hits, as the signed-in person."""
   startScreeningReview(resultIds: [ID!], hitIds: [ID!]): JSON!
   "Start a Cash rule review on the funds named, or every fund with a bank account."

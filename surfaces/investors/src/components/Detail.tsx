@@ -63,7 +63,8 @@ export function Ribbon({ investor, owner, lists, editable, onEdit, kycFacts }: {
         </div>
         <div><dt>Private markets target</dt><dd><Editable bind={profileBind(p, 'pmTarget')} shown={p.pmTargetPct == null ? '' : pct(p.pmTargetPct)} raw={p.pmTargetPct == null ? '' : String(p.pmTargetPct)} editable={editable} kind="percent" placeholder="e.g. 15" parse={(text) => { const v = parsePercent(text); return v == null ? null : String(v); }} onCommit={edit('pmTarget')} /></dd></div>
         <div><dt>Investor since</dt><dd><Editable bind={profileBind(p, 'since')} shown={day(p.since)} raw={p.since || ''} editable={editable} kind="date" parse={parseDate} onCommit={edit('since')} /></dd></div>
-        {kycFacts || <div><dt>KYC</dt><dd><Editable bind={profileBind(p, 'kyc')} shown={p.kycStatusLabel || ''} raw={p.kycStatusCode || ''} editable={editable && !!lists} kind="list" options={lists?.kyc} parse={inList(lists?.kyc)} onCommit={edit('kyc')} /></dd></div>}
+        {/* KYC status is never typed in: only an approved case or an administrator's report writes it. */}
+        {kycFacts || <div><dt>KYC</dt><dd><Bound {...profileBind(p, 'kyc')} value={p.kycStatusLabel || ''}>{p.kycStatusLabel || <span className="x-nil">No KYC status</span>}</Bound></dd></div>}
         <div><dt>Consultant</dt><dd><Editable bind={profileBind(p, 'consultant')} shown={p.consultant || ''} raw={p.consultant || ''} editable={editable} kind="text" placeholder="Firm name" parse={(text) => text.trim() || null} onCommit={edit('consultant')} /></dd></div>
         <div><dt>Covered by</dt><dd>{owner || <a href={host.href(`/investors/${p.id}`)}>Assign on the record</a>}</dd></div>
       </dl>

@@ -5,7 +5,7 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { DocumentRow, Investor, ListValue, Pipeline } from './types';
-import type { InvestorKyc, KycHitReview, KycQueue } from './kyc-types';
+import type { InvestorKyc, KycHitReview, KycQueue, KycRegister, KycWorkflowSetup } from './kyc-types';
 
 const PROFILE = 'id code name typeCode typeLabel domicileCode domicileLabel taxStatusCode taxStatusLabel aum pmTargetPct since kycStatusCode kycStatusLabel consultant commitmentPctOfAum gaps';
 const TOTALS = 'investments funds commitment called distributed nav unfunded gain dpi rvpi tvpi netIrr irrNote calledPct estimatedPct estimatedInvestments pastDue lastStatementDate missingStatements coInvestCommitment';
@@ -124,7 +124,8 @@ const KYC = `query InvestorKyc($investorId: ID!, $asOfDate: Date, $knowledgeDate
         tree { key section parentKey depth partyId roleId label role { ${L} } directPct effectivePct gap } }
       screenings { id name subjectId subjectName provider { ${L} } providerRef kind { ${L} } runAt lists outcome { ${L} } hitCount caseId
         hits { id name matchedName listType { ${L} } listSource score matchedOn details disposition { ${L} } reason decidedBy decidedOn listBorn listNationalities { ${L} } listResidence { ${L} } listOtherNames programme } }
-      openItems { hits cases requirements }
+      alerts { id name type { ${L} } raisedOn amount detail status { ${L} } reason open }
+      openItems { hits cases requirements alerts }
     }
     errors { message }
   }
@@ -252,7 +253,7 @@ export async function chooseOnReview(host: SurfaceHost, reviewId: string, itemId
 const SET_UP = `mutation KycSetUpReview { setUpScreeningReview }`;
 const START = `mutation KycStartReview($resultIds: [ID!], $hitIds: [ID!]) { startScreeningReview(resultIds: $resultIds, hitIds: $hitIds) }`;
 
-/** Set up the client's Screening alert review (agent and workflow) from its template. Returns what went wrong, or null. */
+/** Set up the client's KYC workflows (screening, KYC review, refresh, AML, administrator report) and their agents from the templates. Returns what went wrong, or null. */
 export async function setUpScreeningReview(host: SurfaceHost): Promise<string | null> {
   const result = await host.mutate<{ setUpScreeningReview: unknown }>(SET_UP, {});
   return result.error?.message || null;
@@ -262,4 +263,40 @@ export async function setUpScreeningReview(host: SurfaceHost): Promise<string | 
 export async function startScreeningReview(host: SurfaceHost, resultId: string): Promise<string | null> {
   const result = await host.mutate<{ startScreeningReview: unknown }>(START, { resultIds: [resultId] });
   return result.error?.message || null;
+}
+
+const AML_START = `mutation KycStartAmlReview($alertIds: [ID!]!) { startAmlAlertReview(alertIds: $alertIds) }`;
+const SETUP_STATE = `query KycWorkflowSetup { kycWorkflowSetup }`;
+
+/** Start an AML alert review of one alert. Returns what went wrong, or null. */
+export async function startAmlAlertReview(host: SurfaceHost, alertId: string): Promise<string | null> {
+  const result = await host.mutate<{ startAmlAlertReview: unknown }>(AML_START, { alertIds: [alertId] });
+  return result.error?.message || null;
+}
+
+/** Whether the client's KYC workflows and agents are set up. */
+export async function loadWorkflowSetup(host: SurfaceHost): Promise<{ data: KycWorkflowSetup | null; error: string | null }> {
+  const result = await host.query<{ kycWorkflowSetup: KycWorkflowSetup }>(SETUP_STATE, {}, 'network-only');
+  if (result.error || !result.data) return { data: null, error: result.error?.message || 'Nothing came back.' };
+  return { data: result.data.kycWorkflowSetup, error: null };
+}
+
+const REGISTER = `query KycRegister($asOfDate: Date, $knowledgeDate: DateTime) {
+  kycRegister(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    register {
+      asOf investors standings { code label count } ratings { code label count }
+      rows { investorId investor standing { code label } standingReason byAdministrator rating { code label } ratingApproved score approvedOn nextReview reviewState
+        identifiedPct ownershipGaps beneficialOwners beneficialOwnersVerified lastScreened unscreened openHits openCases openRequirements openAlerts openItems
+        fatca { code label } crs { code label } eligibility { code label } }
+    }
+    errors { message }
+  }
+}`;
+
+/** Every investor's KYC standing, for holders of kyc.read. */
+export async function loadRegister(host: SurfaceHost): Promise<{ data: KycRegister | null; error: string | null }> {
+  const result = await host.query<{ kycRegister: { register: KycRegister | null; errors: Array<{ message: string }> } }>(REGISTER, dates(host), 'network-only');
+  const failed = result.error?.message || result.data?.kycRegister.errors[0]?.message;
+  if (failed || !result.data?.kycRegister.register) return { data: null, error: failed || 'Nothing came back.' };
+  return { data: result.data.kycRegister.register, error: null };
 }

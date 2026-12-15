@@ -4,17 +4,22 @@
  * carries no ids that only the screen uses. Amounts are dollars.
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
-import type { InvestorKyc, KycCase, KycParty, KycQueue } from './kyc-types';
+import type { InvestorKyc, KycCase, KycParty, KycQueue, KycRegister } from './kyc-types';
 import { hitRows, queueLine } from './kyc-rows';
 import type { DocumentRow, Investor, Pipeline, PipelineRow, TabKey } from './types';
 
-export type PublishKey = 'pipeline' | 'review' | TabKey;
+export type PublishKey = 'pipeline' | 'review' | 'register' | TabKey;
 
 export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howToRead: string }> = {
   review: {
     label: 'Review queue',
     purpose: 'Everything across the investors that waits on a compliance decision: open screening matches and monitoring alerts, open KYC cases, reviews coming due and verified evidence about to expire.',
     howToRead: 'kind HIT is a screening match (sanctions first: it holds the investor), AML a monitoring alert, CASE an open case, REFRESH an investor whose next review is past or within the policy notice with no case open yet, EVIDENCE verified evidence expiring within 30 days. onHold counts investors whose standing is On hold. Dates are read at the As Of and Known dates.',
+  },
+  register: {
+    label: 'KYC register',
+    purpose: 'Every investor\'s KYC standing, for an audit or a regulator: standing, risk rating, when it was approved and is next due, ownership identified, beneficial owners verified, when it was last screened, open KYC items, and its FATCA and eligibility classifications.',
+    howToRead: 'standing is worked out, not typed (On hold while an open or confirmed sanctions match stands, Refresh due once the next review has passed, In review while a case is open). rating is the approved rating; ratingApproved false means none is approved yet and it is the rating the score proposes. identifiedPct is the direct ownership recorded under the investor; ownershipGaps counts levels whose owners add up to under 100. beneficialOwnersVerified of beneficialOwners counts owners whose identity is verified. lastScreened is the newest screening of the investor or a beneficial owner; notScreened counts those with none. openItems adds open matches, open cases, unmet requirements on open cases and open AML alerts. Dates are read at the As Of and Known dates.',
   },
   pipeline: {
     label: 'Investor pipeline',
@@ -49,12 +54,12 @@ export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howT
   kyc: {
     label: 'KYC',
     purpose: 'The investor\'s KYC standing, its risk rating and how it is scored, and its KYC cases (onboarding, periodic refresh, trigger review), each with the documents and checks it requires and how far they are met.',
-    howToRead: 'standing is worked out, not typed: On hold while an open sanctions match or an AML alert stands on the investor or one of its parties (calls and distributions stop), Refresh due once the next review date has passed, In review while a case is open, Cleared once a case is approved. riskScore is the sum of each factor\'s points; the policy\'s bands turn the score into Low, Medium or High, and a prohibiting factor makes it Prohibited whatever the score. A requirement is met when Verified or Waived; Received still waits for a reviewer; Expired is past its expiry at the As Of date. A case run by the fund administrator is for one fund only.',
+    howToRead: 'standing is worked out, not typed: On hold while an open, escalated or confirmed sanctions match stands on the investor or one of its parties (calls, distributions, payments and new commitments are refused), Refresh due once the next review date has passed, In review while a case is open, Cleared once a case is approved. riskScore is the sum of each factor\'s points; the policy\'s bands turn the score into Low, Medium or High, and a prohibiting factor makes it Prohibited whatever the score. A requirement is met when Verified or Waived; Received still waits for a reviewer; Expired is past its expiry at the As Of date. A case run by the fund administrator is for one fund only.',
   },
   alerts: {
     label: 'Alerts',
-    purpose: 'Screening matches on the investor and its parties: each list record set beside ours field by field, the screening reviewer\'s proposal, and who decided it and why.',
-    howToRead: 'A match is Open until decided as a false positive, a true match or escalated; an open or escalated sanctions match puts the investor On hold. compared gives, per field (name, born, nationality, residence), whether the list record agrees with ours, partly agrees, differs, or cannot be compared because one side holds nothing. approvalsNeeded is the client policy for that list type; the person who started a review cannot approve it. Personal details (birth dates, identity numbers) are never published here.',
+    purpose: 'Screening matches on the investor and its parties, each list record set beside ours field by field with the screening reviewer\'s proposal and who decided it and why; and AML monitoring alerts on its money movements, with what the rule saw and how each was decided.',
+    howToRead: 'A match is Open until decided as a false positive, a true match or escalated; an open or escalated sanctions match puts the investor On hold. compared gives, per field (name, born, nationality, residence), whether the list record agrees with ours, partly agrees, differs, or cannot be compared because one side holds nothing. approvalsNeeded is the client policy for that list type; the person who started a review cannot approve it. An AML alert is Open until cleared or escalated in the AML alert review; Reported means a suspicious activity report was filed, a decision for the MLRO alone. Whether or when a report was filed is never published here. Personal details (birth dates, identity numbers) are never published here.',
   },
   parties: {
     label: 'Parties',
@@ -97,6 +102,8 @@ export function buildTabs(args: {
   kyc: { data: InvestorKyc | null; failed: string | null } | null;
   /** Everything waiting on a KYC decision; null when the user may not read KYC. */
   queue: { data: KycQueue | null; failed: string | null } | null;
+  /** Every investor's KYC standing; null when the user may not read KYC. */
+  register?: { data: KycRegister | null; failed: string | null } | null;
 }): Record<PublishKey, SurfaceTabPayload> {
   const { pipeline, investor, documents } = args;
   const tab = (key: PublishKey, data: Record<string, unknown> | null): SurfaceTabPayload => ({ ...TAB_INFO[key], data });
@@ -179,6 +186,10 @@ export function buildTabs(args: {
       ? { note: 'The review queue needs the permission to read KYC; this user does not have it, so it is not shown.' }
       : !args.queue.data ? (args.queue.failed ? { note: `The review queue could not be read: ${args.queue.failed}` } : null)
         : queueStory(args.queue.data)),
+    register: tab('register', !args.register
+      ? { note: 'The KYC register needs the permission to read KYC; this user does not have it, so it is not shown.' }
+      : !args.register.data ? (args.register.failed ? { note: `The KYC register could not be read: ${args.register.failed}` } : null)
+        : registerStory(args.register.data)),
     kyc: kycTab('kyc', kycStory),
     alerts: kycTab('alerts', alertsStory),
     parties: kycTab('parties', partiesStory),
@@ -252,6 +263,28 @@ function alertsStory(kyc: InvestorKyc) {
       approvalsNeeded: kyc.policy?.approvalsByHitList?.[hit.listType.code || ''] ?? 1,
       disposition: lbl(hit.disposition), reason: hit.reason, decidedBy: hit.decidedBy, decidedOn: hit.decidedOn,
     })),
+    openAlerts: kyc.alerts.filter((alert) => alert.open).length,
+    alerts: kyc.alerts.slice(0, 40).map((alert) => ({
+      type: lbl(alert.type), raisedOn: alert.raisedOn, amount: alert.amount, whatWasSeen: alert.detail, status: lbl(alert.status), reason: alert.reason,
+    })),
+  };
+}
+
+export function registerStory(register: KycRegister) {
+  return {
+    asOf: register.asOf, investors: register.investors,
+    byStanding: Object.fromEntries(register.standings.map((count) => [count.label, count.count])),
+    byRating: Object.fromEntries(register.ratings.map((count) => [count.label, count.count])),
+    rows: register.rows.slice(0, 120).map((row) => ({
+      investor: row.investor, standing: row.standing.label, why: row.standingReason, rating: row.rating.label, ratingApproved: row.ratingApproved,
+      approvedOn: row.approvedOn, nextReview: row.nextReview, reviewPast: row.reviewState === 'PAST',
+      identifiedPct: row.identifiedPct, ownershipGaps: row.ownershipGaps,
+      beneficialOwners: row.beneficialOwners, beneficialOwnersVerified: row.beneficialOwnersVerified,
+      lastScreened: row.lastScreened ? row.lastScreened.slice(0, 10) : null, notScreened: row.unscreened,
+      openItems: row.openItems, openMatches: row.openHits, openCases: row.openCases, unmetRequirements: row.openRequirements, openAlerts: row.openAlerts,
+      fatca: row.fatca.label, crs: row.crs.label, eligibility: row.eligibility.map((one) => one.label),
+    })),
+    investorsNotListed: Math.max(0, register.rows.length - 120),
   };
 }
 

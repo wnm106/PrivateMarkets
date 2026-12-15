@@ -6,7 +6,7 @@
  */
 import type { BindTarget, Derivation } from '../components/common';
 import { day, pct } from './format';
-import type { InvestorKyc, KycCase, KycHit, KycHitField, KycParty, KycQueueItem, KycRiskFactor } from './kyc-types';
+import type { InvestorKyc, KycCase, KycHit, KycHitField, KycParty, KycQueueItem, KycRegisterRow, KycRiskFactor } from './kyc-types';
 
 export const kycBind = (entityId: string, entityName: string, domainCode: string, code: string, name: string): BindTarget => (
   { entityId, entityName, domainCode, code, name }
@@ -17,6 +17,7 @@ export const partyBind = (party: Pick<KycParty, 'id' | 'name'>, code: string, na
 export const requirementBind = (requirement: { id: string; name: string }, code: string, name: string) => kycBind(requirement.id, requirement.name, 'KYC_REQUIREMENT', code, name);
 export const roleBind = (role: { id: string; name: string }, code: string, name: string) => kycBind(role.id, role.name, 'KYC_PARTY_ROLE', code, name);
 export const screeningBind = (screening: { id: string; name: string }, code: string, name: string) => kycBind(screening.id, screening.name, 'SCREENING_RESULT', code, name);
+export const alertBind = (alert: { id: string; name: string }, code: string, name: string) => kycBind(alert.id, alert.name, 'AML_ALERT', code, name);
 export const hitBind = (hit: { id: string; name: string }, code: string, name: string) => kycBind(hit.id, hit.name, 'SCREENING_HIT', code, name);
 
 const STANDING_WORDS: Record<string, string> = {
@@ -241,5 +242,84 @@ export function queueHow(item: KycQueueItem, noticeDays: number | null): Derivat
       ...(item.raisedOn ? [{ label: 'Raised', value: day(item.raisedOn) || item.raisedOn }] : []),
       ...(item.dueOn ? [{ label: item.kind === 'EVIDENCE' ? 'Expires' : item.kind === 'REFRESH' ? 'Next review' : 'Due', value: day(item.dueOn) || item.dueOn }] : []),
     ],
+  };
+}
+
+/* ------------------------------------------------------------ the KYC register */
+
+const investorOf = (row: KycRegisterRow) => ({ investorId: row.investorId, investorName: row.investor });
+
+/** Why a register row stands where it does: the stored status, and the hold or passed review that overrides it. */
+export function registerStandingHow(row: KycRegisterRow): Derivation {
+  return {
+    title: `KYC standing of ${row.investor}`, value: row.standing.label || '',
+    formula: `Worked out by kyc.investor_standing at the As Of and Known dates: the stored KYC status, except On hold while an open, escalated or confirmed sanctions match stands on the investor or one of its parties, and Refresh due once the next review date has passed.${row.byAdministrator ? ' For a fund whose KYC the administrator runs, the administrator\'s latest case for that fund decides; the worst standing across the funds is shown.' : ''}`,
+    rows: [
+      { label: 'Stored status', value: row.standingReason ? 'Overridden' : row.standing.label || '', bind: investorKycBind(investorOf(row), 'INVESTOR_KYC_STATUS', 'KYC Status') },
+      ...(row.standingReason ? [{ label: 'Why', value: row.standingReason }] : []),
+      { label: 'Next review', value: row.nextReview || 'None', bind: investorKycBind(investorOf(row), 'INVESTOR_KYC_NEXT_REVIEW', 'Next KYC Review') },
+    ],
+  };
+}
+
+export function registerRatingHow(row: KycRegisterRow): Derivation {
+  return {
+    title: `Proposed risk rating of ${row.investor}`, value: row.rating.label || '',
+    formula: 'No rating is approved yet, so this is the rating kyc.assess_risk proposes: the sum of each risk factor\'s points, turned into Low, Medium or High by the policy\'s bands. It becomes the investor\'s rating when a case is approved.',
+    rows: [{ label: 'Score', value: row.score == null ? 'Not scored' : String(row.score) }],
+  };
+}
+
+export function registerOwnershipHow(row: KycRegisterRow): Derivation {
+  return {
+    title: `Ownership identified for ${row.investor}`, value: row.identifiedPct == null ? 'None recorded' : `${row.identifiedPct}%`,
+    formula: 'The direct ownership recorded under the investor, added up from its owner roles at the As Of and Known dates. A gap is a level whose owners add up to under 100%. The Parties tab shows each chain.',
+    rows: [
+      { label: 'Identified', value: row.identifiedPct == null ? 'None recorded' : `${row.identifiedPct}%` },
+      { label: 'Levels with a gap', value: String(row.ownershipGaps) },
+    ],
+  };
+}
+
+export function registerOwnersHow(row: KycRegisterRow): Derivation {
+  return {
+    title: `Beneficial owners of ${row.investor}`, value: `${row.beneficialOwnersVerified} of ${row.beneficialOwners}`,
+    formula: 'Parties that hold at least the policy threshold effectively (lower for a high-risk investor) or control the investor; when nobody does, the senior managing official. Verified counts those whose identity is verified.',
+    rows: [
+      { label: 'Beneficial owners', value: String(row.beneficialOwners) },
+      { label: 'Identity verified', value: String(row.beneficialOwnersVerified) },
+    ],
+  };
+}
+
+export function registerScreenedHow(row: KycRegisterRow): Derivation {
+  return {
+    title: `Screening of ${row.investor}`, value: row.lastScreened ? row.lastScreened.slice(0, 10) : 'Never',
+    formula: 'The newest screening on file of the investor or one of its beneficial owners, at the As Of and Known dates. Not screened counts the investor and beneficial owners with no screening at all.',
+    rows: [
+      { label: 'Latest screening', value: row.lastScreened ? row.lastScreened.slice(0, 10) : 'None' },
+      { label: 'Not screened', value: String(row.unscreened) },
+    ],
+  };
+}
+
+export function registerOpenHow(row: KycRegisterRow): Derivation {
+  return {
+    title: `Open KYC items on ${row.investor}`, value: String(row.openItems),
+    formula: 'Open or escalated screening matches, open cases, requirements not yet met on open cases, and open or escalated AML alerts, added up.',
+    rows: [
+      { label: 'Screening matches', value: String(row.openHits) },
+      { label: 'Open cases', value: String(row.openCases) },
+      { label: 'Requirements not met', value: String(row.openRequirements) },
+      { label: 'AML alerts', value: String(row.openAlerts) },
+    ],
+  };
+}
+
+export function registerCountHow(title: string, rows: KycRegisterRow[], formula: string): Derivation {
+  return {
+    title, value: String(rows.length), formula,
+    rows: rows.slice(0, 40).map((row) => ({ label: row.investor, value: row.standing.label || '', how: () => registerStandingHow(row) })),
+    more: Math.max(0, rows.length - 40),
   };
 }

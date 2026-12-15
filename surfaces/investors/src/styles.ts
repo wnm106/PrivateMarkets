@@ -156,6 +156,9 @@ export const INVESTOR_CSS = `
 .inv .x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
 .inv .x-qline { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .inv .x-qfacts { margin: 12px 0; }
+/* The register's standing and risk filters: own tokens, so an active chip reads white on the accent whichever page tokens are set. */
+.inv .x-rtools { --p-on: #fff; --p-hover: var(--surface-2); margin: 12px 0 8px; }
+.inv .x-rtools .pipe-chip .x-derived, .inv .x-rtools .pipe-chip .x-bound { color: inherit; font-weight: 600; }
 .inv .x-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; padding: 8px 14px; border: 1px solid var(--red); border-left-width: 4px; border-radius: 6px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--red); }
 
 @media (max-width: 1100px) {

@@ -46,6 +46,11 @@ export interface KycScreening {
   id: string; name: string; subjectId: string; subjectName: string; provider: KycLabel; providerRef: string | null; kind: KycLabel;
   runAt: string | null; lists: string[]; outcome: KycLabel; hitCount: number | null; caseId: string | null; hits: KycHit[];
 }
+/** One AML monitoring alert on the investor. SAR fields are never read on this page. */
+export interface KycAlert {
+  id: string; name: string; type: KycLabel; raisedOn: string | null; amount: number | null; detail: string | null;
+  status: KycLabel; reason: string | null; open: boolean;
+}
 export interface KycRole {
   id: string; name: string; type: KycLabel; ownershipPct: number | null; throughId: string | null; throughName: string | null;
   controlBasis: string | null; start: string | null; end: string | null;
@@ -69,7 +74,7 @@ export interface KycOwnership {
 export interface InvestorKyc {
   asOf: string; investorId: string; investorName: string; profile: KycProfile; standing: KycStanding | null; risk: KycRisk | null;
   policy: KycPolicy | null; cases: KycCase[]; parties: KycParty[]; ownership: KycOwnership; screenings: KycScreening[];
-  openItems: { hits: number; cases: number; requirements: number };
+  alerts: KycAlert[]; openItems: { hits: number; cases: number; requirements: number; alerts: number };
 }
 
 /** One item waiting on a compliance decision (the kycReviewQueue query). */
@@ -95,3 +100,18 @@ export interface KycHitReviewState {
   approvalsRequired: number; approvals: Array<{ name: string | null; at: string | null }>; canReview: boolean; blocker: string | null;
 }
 export interface KycHitReview { plan: KycHitPlan | null; review: KycHitReviewState | null; workflowReady: boolean }
+
+/** Whether the client's KYC workflows and agents are set up (the kycWorkflowSetup query). */
+export interface KycWorkflowSetup { ready: boolean; missing: string[]; screeningReady: boolean; amlReady: boolean }
+
+/** One investor's row on the KYC register (the kycRegister query); read off the same KYC book the KYC tab draws. */
+export interface KycRegisterRow {
+  investorId: string; investor: string; standing: KycLabel; standingReason: string | null; byAdministrator: boolean;
+  rating: KycLabel; ratingApproved: boolean; score: number | null; approvedOn: string | null; nextReview: string | null;
+  reviewState: 'OK' | 'SOON' | 'PAST' | 'NONE'; identifiedPct: number | null; ownershipGaps: number;
+  beneficialOwners: number; beneficialOwnersVerified: number; lastScreened: string | null; unscreened: number;
+  openHits: number; openCases: number; openRequirements: number; openAlerts: number; openItems: number;
+  fatca: KycLabel; crs: KycLabel; eligibility: KycLabel[];
+}
+export interface KycCount { code: string; label: string; count: number }
+export interface KycRegister { asOf: string; investors: number; standings: KycCount[]; ratings: KycCount[]; rows: KycRegisterRow[] }

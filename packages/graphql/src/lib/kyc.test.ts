@@ -112,7 +112,7 @@ describe('cases and requirements', () => {
     expect(open.approvalsNeeded).toBe(2);
     expect(open.coverage).toMatchObject({ total: 3, met: 1, outstanding: 1, expired: 1 });
     expect(open.requirements.find((requirement) => requirement.id === 'q1')!.expiringSoon).toBe(true);
-    expect(book.openItems).toEqual({ hits: 0, cases: 1, requirements: 2 });
+    expect(book.openItems).toEqual({ hits: 0, cases: 1, requirements: 2, alerts: 0 });
     expect(caseOrder({ open: false, openedOn: '2020-01-01', decidedOn: '2026-01-01' }, { open: false, openedOn: '2020-01-01', decidedOn: '2025-01-01' })).toBeLessThan(0);
     expect(coverageOf([]).total).toBe(0);
   });

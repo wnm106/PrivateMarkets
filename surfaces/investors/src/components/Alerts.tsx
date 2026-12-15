@@ -4,9 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { SurfaceGridColumn } from '@tapestrai/surface-sdk';
 import { day, pct } from '../lib/format';
-import { chooseOnReview, loadHitReview, setUpScreeningReview, startScreeningReview } from '../lib/data';
-import { hitBind, partyBind, screeningBind, verdictHow, approvalsHow } from '../lib/kyc-how';
-import type { InvestorKyc, KycHit, KycHitField, KycHitReview, KycLabel, KycParty, KycScreening } from '../lib/kyc-types';
+import { chooseOnReview, loadHitReview, loadWorkflowSetup, setUpScreeningReview, startAmlAlertReview, startScreeningReview } from '../lib/data';
+import { alertBind, hitBind, partyBind, screeningBind, verdictHow, approvalsHow } from '../lib/kyc-how';
+import type { InvestorKyc, KycAlert, KycHit, KycHitField, KycHitReview, KycLabel, KycParty, KycScreening, KycWorkflowSetup } from '../lib/kyc-types';
 import { Bound, Derived, ErrorPanel, Loading } from './common';
 import { hitRows, OPEN_HIT as OPEN, type HitRow } from '../lib/kyc-rows';
 
@@ -16,28 +16,33 @@ const VERDICT_TONE: Record<string, string> = { AGREES: 'warn', PARTLY: 'warn', D
 const VERDICT_WORD: Record<string, string> = { AGREES: 'Agrees', PARTLY: 'Partly agrees', DIFFERS: 'Differs', UNKNOWN: 'Not on both' };
 export const DISPOSITION_WORD: Record<string, string> = { FALSE_POSITIVE: 'False positive', TRUE_MATCH: 'True match', ESCALATED: 'Escalated' };
 /**
- * The Alerts tab: screening matches on the investor and its parties, chosen from the list on the
- * left, each set beside our record field by field with its decision on the right.
+ * The Alerts tab: screening matches on the investor and its parties, and AML monitoring alerts on
+ * its money movements, chosen from the list on the left. A match is set beside our record field by
+ * field with its decision on the right; an alert shows what the rule saw and how it was decided.
  */
 export function AlertsTab({ kyc, hitId, onHit, onChanged }: { kyc: InvestorKyc; hitId: string | null; onHit: (id: string | null) => void; onChanged: () => void }) {
   const rows = useMemo(() => hitRows(kyc), [kyc]);
-  const chosen = rows.find((row) => row.hit.id === hitId) || rows[0] || null;
+  const alerts = kyc.alerts;
+  const firstId = rows[0]?.hit.id || alerts[0]?.id || null;
+  const chosenAlert = alerts.find((alert) => alert.id === hitId) || (!rows.length && !hitId ? alerts[0] : null) || null;
+  const chosen = chosenAlert ? null : rows.find((row) => row.hit.id === hitId) || rows[0] || null;
   const groups: Array<[string, HitRow[]]> = [
-    ['Open', rows.filter((row) => OPEN.has(row.hit.disposition.code || ''))],
-    ['Decided', rows.filter((row) => !OPEN.has(row.hit.disposition.code || ''))],
+    ['Open matches', rows.filter((row) => OPEN.has(row.hit.disposition.code || ''))],
+    ['Decided matches', rows.filter((row) => !OPEN.has(row.hit.disposition.code || ''))],
   ];
+  const pick = (id: string) => onHit(id === firstId ? null : id);
   return (
     <div className="x-kyc">
-      <nav className="x-kyctree" aria-label="Screening matches">
-        <h3>Screening matches</h3>
-        {!rows.length && <p className="x-nil">No screening has matched the investor or its parties.</p>}
+      <nav className="x-kyctree" aria-label="Screening matches and monitoring alerts">
+        <h3>Alerts</h3>
+        {!rows.length && !alerts.length && <p className="x-nil">No screening has matched the investor or its parties, and no monitoring alert has been raised.</p>}
         {groups.filter(([, list]) => list.length).map(([title, list]) => (
           <div key={title}>
             <h4>{title}</h4>
             <ul role="tree">
               {list.map((row) => (
                 <li key={row.hit.id} role="treeitem" aria-selected={row.hit.id === chosen?.hit.id}>
-                  <button type="button" className={row.hit.id === chosen?.hit.id ? 'on' : ''} onClick={() => onHit(row.hit.id === rows[0]?.hit.id ? null : row.hit.id)}>
+                  <button type="button" className={row.hit.id === chosen?.hit.id ? 'on' : ''} onClick={() => pick(row.hit.id)}>
                     <b>{row.screening.subjectName}</b>
                     <span>{label(row.hit.listType)}{row.hit.listSource ? ` · ${row.hit.listSource}` : ''} · {label(row.hit.disposition)}</span>
                   </button>
@@ -46,11 +51,102 @@ export function AlertsTab({ kyc, hitId, onHit, onChanged }: { kyc: InvestorKyc; 
             </ul>
           </div>
         ))}
+        {alerts.length > 0 && (
+          <div>
+            <h4>Monitoring alerts</h4>
+            <ul role="tree">
+              {alerts.map((alert) => (
+                <li key={alert.id} role="treeitem" aria-selected={alert.id === chosenAlert?.id}>
+                  <button type="button" className={alert.id === chosenAlert?.id ? 'on' : ''} onClick={() => pick(alert.id)}>
+                    <b>{label(alert.type, 'Alert')}</b>
+                    <span>{day(alert.raisedOn) || 'Undated'}{alert.amount != null ? ` · ${money(alert.amount)}` : ''} · {label(alert.status)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </nav>
       <div className="da-panel x-kycpanel">
-        {chosen ? <HitPanel key={chosen.hit.id} kyc={kyc} row={chosen} onChanged={onChanged} /> : <section><h4>Screening</h4><p className="x-kycnote">Nothing to review. A match appears here when a screening of the investor or one of its parties returns one.</p></section>}
+        {chosenAlert ? <AlertPanel key={chosenAlert.id} alert={chosenAlert} onChanged={onChanged} />
+          : chosen ? <HitPanel key={chosen.hit.id} kyc={kyc} row={chosen} onChanged={onChanged} />
+            : <section><h4>Alerts</h4><p className="x-kycnote">Nothing to review. A match appears here when a screening of the investor or one of its parties returns one, and an alert when a monitoring rule flags one of its money movements.</p></section>}
       </div>
     </div>
+  );
+}
+
+const ALERT_TONE: Record<string, string> = { OPEN: 'bad', ESCALATED: 'bad', REPORTED: 'warn', CLEARED: 'ok' };
+const money = (value: number) => `$${value.toLocaleString('en-US', { maximumFractionDigits: 0 })}`;
+
+/**
+ * One AML alert: what the monitoring rule saw, its status and the reason it was decided. Alerts are
+ * decided in the AML alert review, never edited here; whether to file a report is the MLRO's.
+ */
+function AlertPanel({ alert, onChanged }: { alert: KycAlert; onChanged: () => void }) {
+  const host = useSurfaceHost();
+  const live = useRef(host);
+  live.current = host;
+  const [setup, setSetup] = useState<KycWorkflowSetup | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const readSetup = useCallback(async () => {
+    const result = await loadWorkflowSetup(live.current);
+    setSetup(result.data);
+  }, []);
+  useEffect(() => { if (alert.open) void readSetup(); }, [alert.open, readSetup]);
+
+  const a = (code: string, attr: string, value: string | null | undefined, shown?: ReactNode) => (
+    <Bound {...alertBind(alert, code, attr)} value={value || ''}>{shown ?? (value || <span className="x-nil">Not recorded</span>)}</Bound>
+  );
+  const run = async (work: () => Promise<string | null>, done: string) => {
+    setBusy(true);
+    setFailed(null);
+    setMessage(null);
+    const error = await work();
+    setBusy(false);
+    if (error) setFailed(error);
+    else { setMessage(done); onChanged(); void readSetup(); }
+  };
+  const canManage = host.permissions.includes('kyc.manage');
+  return (
+    <>
+      <section>
+        <h4>{label(alert.type, 'Monitoring alert')}</h4>
+        <dl className="x-kycdl">
+          <div><dt>Raised</dt><dd>{a('AMLALERT_RAISED_ON', 'Raised On', alert.raisedOn, day(alert.raisedOn) || undefined)}</dd></div>
+          <div><dt>Amount</dt><dd>{a('AMLALERT_AMOUNT', 'Amount', alert.amount == null ? null : String(alert.amount), alert.amount == null ? undefined : money(alert.amount))}</dd></div>
+          <div><dt>Status</dt><dd>{a('AMLALERT_STATUS', 'Status', alert.status.label, <span className={`x-kycst ${ALERT_TONE[alert.status.code || ''] || ''}`}>{label(alert.status)}</span>)}</dd></div>
+          <div className="x-wide"><dt>What was seen</dt><dd>{a('AMLALERT_DETAIL', 'What Was Seen', alert.detail)}</dd></div>
+        </dl>
+      </section>
+      <section>
+        <h4>Decision</h4>
+        {!alert.open ? (
+          <dl className="x-kycdl">
+            <div className="x-wide"><dt>Reason</dt><dd>{a('AMLALERT_REASON', 'Reason', alert.reason)}</dd></div>
+          </dl>
+        ) : (
+          <>
+            <p className="x-kycnote">
+              {setup?.amlReady
+                ? 'Open alerts are decided in the AML alert review: an agent gathers the investor, its parties and the movement, proposes clearing or escalating, and a person decides. Filing a report is the MLRO\'s decision, recorded by someone with the SAR permission.'
+                : 'Alerts are decided in the AML alert review, which is not set up for this client yet. Setting up adds every KYC workflow and its agents from their templates.'}
+            </p>
+            <div className="x-actions">
+              {setup?.amlReady
+                ? <button type="button" className="btn btn-sm" disabled={busy || !canManage} onClick={() => void run(() => startAmlAlertReview(host, alert.id), 'Review started. It waits in Workflows for a person once the agent has read the alert.')}>Start a review</button>
+                : <button type="button" className="btn btn-sm" disabled={busy || !canManage || !setup} onClick={() => void run(() => setUpScreeningReview(host), 'The KYC workflows are set up.')}>Set up the KYC workflows</button>}
+              {!canManage && <span className="x-nil">Needs the permission to manage KYC.</span>}
+            </div>
+            {alert.reason && <dl className="x-kycdl"><div className="x-wide"><dt>Reason so far</dt><dd>{a('AMLALERT_REASON', 'Reason', alert.reason)}</dd></div></dl>}
+          </>
+        )}
+        {message && <p className="x-kycnote" role="status">{message}</p>}
+        {failed && <ErrorPanel message={failed} />}
+      </section>
+    </>
   );
 }
 
@@ -209,12 +305,12 @@ function Decision({ kyc, row, review, onDone }: { kyc: InvestorKyc; row: HitRow;
         <p className="x-kycnote">
           {review.workflowReady
             ? 'No review is open for this match. Start one: the screening reviewer compares each match with our record and proposes a disposition, and the decision is made by a person in the review.'
-            : 'Matches are decided in the Screening alert review, which is not set up for this client yet. Setting it up adds the screening reviewer and the review workflow from their template.'}
+            : 'Matches are decided in the Screening alert review, which is not set up for this client yet. Setting up adds every KYC workflow and its agents from their templates.'}
         </p>
         <div className="x-actions">
           {review.workflowReady
             ? <button type="button" className="btn btn-sm" disabled={busy || !canManage} onClick={() => void run(() => startScreeningReview(host, screening.id), 'Review started. The reviewer\'s proposal appears here once it has compared the matches.')}>Start a review</button>
-            : <button type="button" className="btn btn-sm" disabled={busy || !canManage} onClick={() => void run(() => setUpScreeningReview(host), 'The Screening alert review is set up.')}>Set up the review</button>}
+            : <button type="button" className="btn btn-sm" disabled={busy || !canManage} onClick={() => void run(() => setUpScreeningReview(host), 'The KYC workflows are set up.')}>Set up the review</button>}
           {!canManage && <span className="x-nil">Needs the permission to manage KYC.</span>}
         </div>
         {message && <p className="x-kycnote" role="status">{message}</p>}
