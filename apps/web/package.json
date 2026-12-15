@@ -6,7 +6,7 @@
     "predev": "npm --prefix ../excel-addin run build && node ../../scripts/copy-report-fonts.mjs",
     "dev": "next dev",
     "prebuild": "npm --prefix ../excel-addin run build && node ../../scripts/patch-worker-packages.mjs && node ../../scripts/copy-report-fonts.mjs",
-    "build": "next build",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
