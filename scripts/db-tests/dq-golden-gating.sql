@@ -232,6 +232,44 @@ BEGIN
     EXCEPTION WHEN check_violation THEN v_failed := TRUE; END;
     IF NOT v_failed THEN RAISE EXCEPTION 'a gating rule was saved with no attribute'; END IF;
     RAISE NOTICE 'ok: a gating rule needs an attribute';
+
+    -- 13. A numeric rule on an attribute that is not typed NUMBER (decimal, currency,
+    --     percentage, whole number) can gate: turning it on re-decides the records
+    --     without running the expression as raw SQL (20270460100000).
+    SELECT ar.id, ar.attribute_code, ar.domain_code INTO v_attr, v_code, v_domain
+    FROM metadata_register.attribute_register ar
+    WHERE ar.client_id IS NULL AND ar.data_type IN ('DECIMAL', 'CURRENCY', 'PERCENTAGE', 'INTEGER') AND ar.restricted_permission IS NULL
+      AND ar.attribute_code ~ '^[A-Za-z_][A-Za-z0-9_]*$'
+      AND COALESCE(jsonb_array_length(CASE WHEN jsonb_typeof(ar.default_precedence_chain) = 'array' THEN ar.default_precedence_chain END), 0) = 0
+      AND jsonb_typeof(ar.metadata -> 'defaultPrecedenceChain') IS DISTINCT FROM 'array'
+      AND NOT EXISTS (SELECT 1 FROM metadata_register.calc_definitions cd WHERE cd.attribute_id = ar.id)
+      AND NOT EXISTS (SELECT 1 FROM data_quality.dq_rules g WHERE g.attribute_id = ar.id AND g.gates_golden AND g.is_active)
+      AND ar.domain_code IN (SELECT domain_code FROM metadata_register.domain_types WHERE client_id IS NULL)
+    ORDER BY ar.attribute_code LIMIT 1;
+    IF v_attr IS NULL THEN
+        RAISE EXCEPTION 'this database lacks a plain decimal, currency, percentage or whole number attribute';
+    END IF;
+    INSERT INTO entity_instances.master_entities (client_id, domain_code, entity_code, entity_name)
+    VALUES (v_client, v_domain, 'GATE-2', 'Gating number record') RETURNING id INTO v_entity;
+    PERFORM golden_master.write_value(v_entity, v_attr, v_first, DATE '2026-01-01', jsonb_build_object('golden_value', '5000'));
+    PERFORM golden_master.write_value(v_entity, v_attr, v_second, DATE '2026-01-01', jsonb_build_object('golden_value', '150'));
+    INSERT INTO data_quality.dq_rules (client_id, rule_code, rule_name, domain_code, attribute_id, rule_type, rule_severity, rule_expression)
+    VALUES (v_client, 'GATE_TEST_MAX', 'Not above 2000', v_domain, v_attr, 'VALIDITY', 'HIGH', v_code || ' > 2000')
+    RETURNING id INTO v_rule;
+    PERFORM set_config('request.jwt.claim.sub', v_steward::TEXT, TRUE);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    v_json := public.dq_rule_set_gating(v_rule, TRUE);
+    EXECUTE 'RESET ROLE';
+    SELECT max(sr.source_code) INTO v_winner
+    FROM golden_master.entity_attribute_values av JOIN entity_instances.source_registry sr ON sr.id = av.golden_source_id
+    WHERE av.entity_id = v_entity AND av.attribute_id = v_attr AND av.valid_to = DATE '9999-12-31' AND av.system_to = v_open;
+    IF v_winner IS DISTINCT FROM v_second_code
+       OR NOT EXISTS (SELECT 1 FROM data_quality.golden_gate_holds h WHERE h.entity_id = v_entity AND h.rule_id = v_rule
+                        AND h.closed_at = v_open AND h.source_id = v_first AND h.held_value = '5000') THEN
+        RAISE EXCEPTION 'numeric gate: winner %, holds %', v_winner,
+            (SELECT jsonb_agg(to_jsonb(h)) FROM data_quality.golden_gate_holds h WHERE h.entity_id = v_entity);
+    END IF;
+    RAISE NOTICE 'ok: a numeric rule on a decimal attribute gates, and turning it on re-decides its records';
 END;
 $$;
 ROLLBACK;
