@@ -19,12 +19,12 @@ import type { ComplianceCondition, ConditionScope } from './ComplianceRuleForm';
 
 export const OPERATORS = ['equals', 'not_equals', 'gt', 'gte', 'lt', 'lte', 'in', 'not_in', 'is_null', 'is_not_null'] as const;
 export const OPERATOR_LABELS: Record<(typeof OPERATORS)[number], string> = {
-  equals: 'equals',
-  not_equals: 'does not equal',
-  gt: 'is greater than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
+  equals: '=',
+  not_equals: '<>',
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
   in: 'is one of',
   not_in: 'is not one of',
   is_null: 'is blank',

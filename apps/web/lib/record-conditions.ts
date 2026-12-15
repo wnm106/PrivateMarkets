@@ -15,12 +15,12 @@ import type { ConditionOperator } from '@/components/forms/ConditionBuilder';
 import { emptyReadSettings, type OperandContext, type OperandField } from './condition-expression';
 
 export const RECORD_CONDITION_OPERATORS: ConditionOperator[] = [
-  { value: 'equals', label: 'equals' },
-  { value: 'not_equals', label: 'does not equal' },
-  { value: 'gt', label: 'is greater than' },
-  { value: 'gte', label: 'is at least' },
-  { value: 'lt', label: 'is less than' },
-  { value: 'lte', label: 'is at most' },
+  { value: 'equals', label: '=' },
+  { value: 'not_equals', label: '<>' },
+  { value: 'gt', label: '>' },
+  { value: 'gte', label: '>=' },
+  { value: 'lt', label: '<' },
+  { value: 'lte', label: '<=' },
   { value: 'in', label: 'is one of' },
   { value: 'not_in', label: 'is not one of' },
   { value: 'is_null', label: 'is blank' },

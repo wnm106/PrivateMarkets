@@ -298,12 +298,12 @@ function filterChipLabel(filter: Filter, columns: Col[]): string {
   if (filter.op === 'between' && Array.isArray(filter.value)) return `${name}: ${filter.value[0]} – ${filter.value[1]}`;
   const word: Record<string, string> = {
     contains: 'contains',
-    eq: 'equals',
-    neq: 'not',
+    eq: '=',
+    neq: '<>',
     gt: '>',
-    gte: '≥',
+    gte: '>=',
     lt: '<',
-    lte: '≤',
+    lte: '<=',
     startsWith: 'starts with',
   };
   return `${name} ${word[filter.op] || filter.op} “${filter.value}”`;

@@ -315,7 +315,7 @@ function askedFields(args: Record<string, unknown>, graph: WorkflowGraph, design
   return fields.slice(0, MAX_FIELDS);
 }
 
-const OPERATOR: Record<string, string> = { truthy: 'has something in it', empty: 'is empty', eq: 'equals', ne: 'does not equal', gt: 'is more than', gte: 'is at least', lt: 'is less than', lte: 'is at most' };
+const OPERATOR: Record<string, string> = { truthy: 'has something in it', empty: 'is empty', eq: '=', ne: '<>', gt: '>', gte: '>=', lt: '<', lte: '<=' };
 
 /** A condition's test as a sentence: whether what "Financials on file" returned as borrowers has something in it. */
 function conditionWords(config: Record<string, unknown>, graph: WorkflowGraph): string {

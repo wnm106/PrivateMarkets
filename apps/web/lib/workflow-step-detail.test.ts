@@ -119,7 +119,7 @@ describe('a step of a run, opened up', () => {
 
   it('puts a condition into words', () => {
     const detail = open('any');
-    assert.equal(detail.asked[0].value, 'Whether what “Financials on file” returned as counts › quarters is more than 0');
+    assert.equal(detail.asked[0].value, 'Whether what “Financials on file” returned as counts › quarters > 0');
     assert.equal(detail.outcome, 'true');
     assert.equal(detail.result, null);
   });
