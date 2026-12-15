@@ -243,12 +243,14 @@ export function GoldenRecordSections({
       entityId: rel.parentEntityId,
       domainCode: rel.parentDomainCode,
       relationshipCode: rel.relationshipCode,
+      cardinality: rel.cardinality,
       members: rel.members,
     })),
     childRelationships.map((rel) => ({
       entityId: rel.childEntityId,
       domainCode: rel.childDomainCode,
       relationshipCode: rel.relationshipCode,
+      cardinality: rel.cardinality,
       members: rel.members,
     })),
   );
@@ -386,9 +388,9 @@ export function GoldenRecordSections({
             onClick={() => setTab('access')}
           />
         )}
-        {/* Tapestrai Loom sits second to last, just before Activity. */}
+        {/* Knowledge graph sits second to last, just before Activity. */}
         <SectionTab
-          label="Tapestrai Loom"
+          label="Knowledge graph"
           active={tab === 'graph'}
           onClick={() => setTab('graph')}
         />

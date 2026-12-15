@@ -89,6 +89,10 @@ changes (`20270101140000_kept_answers_follow_sources`). The Data quality dashboa
   `kept.quiet = 'on'` set on the function that makes them.
 - To keep another answer: read the token first, build the key with `kept.caller_key`, try
   `kept.answer(key, token)`, else work it out and `kept.keep(key, token, result)`.
+- Give the keeping function the same `statement_timeout` as the function it wraps. PostgREST
+  applies only the called function's own limit, so a wrapper without one stops a stale
+  answer's rework at the role's 8 s (`20270400100000`: the Data quality page timed out this
+  way). `npm run guard:db` refuses a signed-in wrapper that leaves it out.
 
 ## Commands
 

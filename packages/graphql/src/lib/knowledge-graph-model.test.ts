@@ -190,7 +190,7 @@ describe('tabs for the assistant', () => {
       expect(tabs[key].purpose).toBe(KNOWLEDGE_GRAPH_TAB_INFO[key].purpose);
       expect(tabs[key].howToRead).toBeTruthy();
     }
-    expect(recordGraphTab(null, null)).toMatchObject({ label: 'Tapestrai Loom', data: null, purpose: RECORD_GRAPH_TAB_INFO.purpose });
+    expect(recordGraphTab(null, null)).toMatchObject({ label: 'Knowledge graph', data: null, purpose: RECORD_GRAPH_TAB_INFO.purpose });
   });
 
   it('tells the entity types story for the date chosen, from the same slice the screen draws', () => {

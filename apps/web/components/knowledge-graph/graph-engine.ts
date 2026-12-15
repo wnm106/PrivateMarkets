@@ -16,7 +16,7 @@ import {
 import { groupIndex, hex, nodeColor, relationshipColor, type ColorBy, type SizeBy, type ViewMode } from './palette';
 
 /**
- * The three.js scene behind the Tapestrai Loom pop-out. It draws one KnowledgeGraph in
+ * The three.js scene behind the Knowledge graph pop-out. It draws one KnowledgeGraph in
  * three projections of the same records and links:
  *
  * - network: a force-directed graph in true 3D, links coloured by relationship type;
@@ -120,20 +120,20 @@ const ARROW = (() => {
   return cone;
 })();
 /**
- * The split end of a line on its many side (a crow's foot, in 3D): five prongs from one point on the
- * line, spread to where they meet the node, so it reads from any side. The prongs meet the node at
+ * The split end of a line on its many side: two thin prongs from one point on the line, spread to
+ * where they meet the node, like a flat crow's foot. Drawn in the x-z plane and turned each frame to
+ * face the camera, so it always reads as a split and never as a tangle. The prongs meet the node at
  * z = 0; the point they spread from is behind them, on the line.
  */
 const FORK = (() => {
-  const length = 15;
-  const spread = 7.5;
-  const ends = [new THREE.Vector3(0, 0, 0)];
-  for (let i = 0; i < 4; i++) ends.push(new THREE.Vector3(Math.cos((i * Math.PI) / 2) * spread, Math.sin((i * Math.PI) / 2) * spread, 0));
+  const length = 10;
+  const spread = 4.5;
   const apex = new THREE.Vector3(0, 0, -length);
   const yAxis = new THREE.Vector3(0, 1, 0);
-  const prongs = ends.map((end) => {
+  const prongs = [-spread, spread].map((x) => {
+    const end = new THREE.Vector3(x, 0, 0);
     const along = new THREE.Vector3().subVectors(end, apex);
-    const prong = new THREE.CylinderGeometry(0.85, 0.85, along.length(), 6);
+    const prong = new THREE.CylinderGeometry(0.55, 0.55, along.length(), 6);
     prong.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(yAxis, along.clone().normalize()));
     prong.translate((apex.x + end.x) / 2, (apex.y + end.y) / 2, (apex.z + end.z) / 2);
     return prong;
@@ -722,13 +722,23 @@ export class GraphEngine {
       ).normalize();
     };
     /** Puts a mark on the line at t, its +z pointing along the line (forward) or back toward the parent. */
+    const side = new THREE.Vector3(), lift = new THREE.Vector3(), toCamera = new THREE.Vector3();
     const place = (mesh: THREE.InstancedMesh, index: number, t: number, forward: boolean, colour: THREE.Color) => {
       curveAt(t, point);
       tangentAt(t, tangent);
       if (!forward) tangent.negate();
-      look.position.copy(point);
-      look.lookAt(point.clone().add(tangent));
-      matrix.compose(point, look.quaternion, one);
+      if (mesh === this.forks) {
+        // Turn the split to face the camera: its prongs spread across the screen, not toward you.
+        side.crossVectors(tangent, toCamera.subVectors(this.camera.position, point));
+        if (side.lengthSq() < 1e-6) side.set(1, 0, 0).cross(tangent);
+        side.normalize();
+        lift.crossVectors(tangent, side);
+        matrix.makeBasis(side, lift, tangent).setPosition(point);
+      } else {
+        look.position.copy(point);
+        look.lookAt(point.clone().add(tangent));
+        matrix.compose(point, look.quaternion, one);
+      }
       mesh.setMatrixAt(index, matrix);
       mesh.setColorAt(index, colour);
     };

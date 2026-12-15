@@ -4,7 +4,8 @@
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
-import { byIndustry, byMaturityYear, byObligor, byRating, holdingsInGroup, termSections, testGroups } from './view';
+import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
+import { orderOpenFirst } from './view';
 import { driftSeries, improvement, opportunityColumns } from './series';
 import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
 import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
@@ -93,16 +94,24 @@ export function buildTabs(input: {
       tests: testGroups(v!).map((g) => ({ category: g.label, tests: failingFirst(g.tests).slice(0, 30).map((t) => ({ test: t.ruleName, group: t.group, value: r1(t.value), limit: r1(t.limit), cushion: r1(t.cushion), direction: t.direction, status: t.status, ...groupHoldings(v!, t) })) })),
     }, `${STATUS} A grouped test (industry, single obligor) lists its failing groups and its tightest passing one. A failing group lists the holdings in it, largest par first (holdingsTotal is how many there are). Limits come from the CLO’s own indenture terms or note triggers.`),
 
-    collateral: base('collateral', !ready ? null : {
-      ...openClo,
-      totals: { ...v!.collateral, diversity: r1(v!.diversity.score, 1) },
-      byIndustry: byIndustry(v!).slice(0, 30).map((b) => ({ industry: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1) })),
-      byMoodysRating: byRating(v!).map((b) => ({ rating: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
-      byMaturityYear: byMaturityYear(v!).map((b) => ({ year: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
-      largestObligors: byObligor(v!).slice(0, 15).map((b) => ({ obligor: b.label, par: Math.round(b.par), pctOfPerforming: r1(b.pct) })),
-      holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, moodysUsed: h.ratingMoodysUsed, spUsed: h.ratingSpUsed, factor: h.factor, spreadBps: h.spreadBps, maturity: h.maturity, ccc: h.ccc, defaulted: h.defaulted, covLite: h.covLite })),
-      holdingsListed: Math.min(60, v!.holdings.length), holdingsTotal: v!.holdings.length,
-    }, 'Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par. The holdings list is the largest 60 by par. moodys and sp are the facility ratings as recorded; moodysUsed and spUsed are the ratings the tests use, worked out from the facility rating, else the corporate family rating or the other agency’s rating notched down, then one notch for a negative watch. factor is the Moody’s rating factor of the rating used.'),
+    collateral: base('collateral', !ready ? null : (() => {
+      const industries = byIndustry(v!);
+      const obligors = byObligor(v!);
+      const units = new Map(v!.diversity.industries.map((i) => [i.industry, i.score]));
+      return {
+        ...openClo,
+        views: COLLATERAL_VIEWS.map((k) => COLLATERAL_VIEW_LABEL[k]),
+        totals: { ...v!.collateral, diversity: r1(v!.diversity.score, 1) },
+        byIndustry: industries.slice(0, 40).map((b) => ({ industry: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1), diversity: r1(units.get(b.key) ?? null) })),
+        industriesListed: Math.min(40, industries.length), industriesTotal: industries.length,
+        byMoodysRating: byRating(v!).map((b) => ({ rating: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1) })),
+        byMaturityYear: byMaturityYear(v!).map((b) => ({ year: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1) })),
+        byObligor: obligors.slice(0, 40).map((b) => ({ obligor: b.label, holdings: b.count, par: Math.round(b.par), pctOfPerforming: r1(b.pct) })),
+        obligorsListed: Math.min(40, obligors.length), obligorsTotal: obligors.length,
+        holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, moodysUsed: h.ratingMoodysUsed, spUsed: h.ratingSpUsed, factor: h.factor, spreadBps: h.spreadBps, maturity: h.maturity, flags: flagWords(h) })),
+        holdingsListed: Math.min(60, v!.holdings.length), holdingsTotal: v!.holdings.length,
+      };
+    })(), 'The tab has a menu of five views: Holdings (every loan, with Loan, Obligor and Obligor group in separate columns), then Industry, Moody’s rating, Maturity and Obligor, each a split of the book in its own grid with a total row. Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par (defaulted holdings left out). byObligor groups by obligor group, else the obligor, largest first. Industry diversity is the industry’s score in the Moody’s diversity table. The holdings list is the largest 60 by par. moodys and sp are the facility ratings as recorded; moodysUsed and spUsed are the ratings the tests use, worked out from the facility rating, else the corporate family rating or the other agency’s rating notched down, then one notch for a negative watch. factor is the Moody’s rating factor of the rating used.'),
 
     matrix: base('matrix', !ready ? null : {
       ...openClo,
@@ -117,9 +126,9 @@ export function buildTabs(input: {
     kpis: base('kpis', !ready ? null : {
       ...openClo,
       measures: v!.kpis.map(kpiRow),
-      acrossClos: peers ? peers.map((x) => ({ clo: x.name, measures: x.kpis.map(kpiRow) })) : null,
+      acrossClos: peers ? orderOpenFirst(peers, v!.id).map((x) => ({ clo: x.name, ...(x.id === v!.id ? { thisClo: true } : {}), measures: x.kpis.map(kpiRow) })) : null,
       ...(peers ? {} : { acrossClosNote: 'The other CLOs are read when this tab is opened.' }),
-    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum).`),
+    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others.`),
 
     drift: base('drift', !ready || !drift ? null : {
       ...openClo,

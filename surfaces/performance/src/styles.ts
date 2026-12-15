@@ -55,6 +55,8 @@ export const PERF_CSS = `
 
 /* ---- tables ---- */
 .performance .acct-tablewrap { background: var(--surface); }
+/* Every investor shows in the page, not in a box that scrolls on its own. */
+.performance .x-investors-wrap { max-height: none; }
 .performance .acct-table tfoot td { background: var(--bg-alt); font-weight: 700; }
 .performance .x-compact thead th.num { min-width: 0; }
 .performance .acct-line-value { flex: none; white-space: nowrap; }
@@ -175,5 +177,4 @@ export const PERF_CSS = `
 @media (max-width: 1100px) { .performance .x-scope-layout { grid-template-columns: minmax(0, 1fr); } .performance .x-scope { position: static; max-height: 320px; } }
 .performance .x-note { margin: 8px 0 0; font-size: 13px; }
 .performance .x-more { margin-top: 8px; }
-.performance .x-differs { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; }
 `;

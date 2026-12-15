@@ -3,10 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "predev": "npm --prefix ../excel-addin run build",
+    "predev": "npm --prefix ../excel-addin run build && node ../../scripts/copy-report-fonts.mjs",
     "dev": "next dev",
-    "prebuild": "npm --prefix ../excel-addin run build && node ../../scripts/patch-worker-packages.mjs",
-    "build": "next build",
+    "prebuild": "npm --prefix ../excel-addin run build && node ../../scripts/patch-worker-packages.mjs && node ../../scripts/copy-report-fonts.mjs",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",

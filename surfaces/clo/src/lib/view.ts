@@ -88,4 +88,22 @@ export function juniorOc(v: Vehicle): Kpi | null {
   return oc[0] ?? null;
 }
 
+/** Every CLO for a comparison, the open one first and the rest in the order given. */
+export function orderOpenFirst<T extends { id: string }>(list: readonly T[], openId: string): T[] {
+  const own = list.filter((x) => x.id === openId);
+  return [...own, ...list.filter((x) => x.id !== openId)];
+}
+
 export const kpiKey = (k: Pick<Kpi, 'metric' | 'rank'>) => `${k.metric}${k.rank ?? ''}`;
+
+/** The Collateral tab's menu: every holding, then the four splits of the book. */
+export const COLLATERAL_VIEWS = ['holdings', 'industry', 'rating', 'maturity', 'obligor'] as const;
+export type CollateralView = (typeof COLLATERAL_VIEWS)[number];
+export const COLLATERAL_VIEW_LABEL: Record<CollateralView, string> = {
+  holdings: 'Holdings', industry: 'Industry', rating: 'Moody’s rating', maturity: 'Maturity', obligor: 'Obligor',
+};
+
+/** A holding's flags as words, in the order the Flags column draws them. */
+export function flagWords(h: Holding): string[] {
+  return [h.defaulted && 'Defaulted', h.ccc && 'CCC', h.covLite && 'Cov-lite', h.fixedRate && 'Fixed', h.discount && 'Discount'].filter((x): x is string => Boolean(x));
+}

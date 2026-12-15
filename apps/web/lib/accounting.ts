@@ -17,6 +17,7 @@ import type { AccountingSetupView, EngineView, setupTabs } from '@tapestrai/grap
 import type { WorkflowsView } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { Holding, WorkflowPlan } from '@tapestrai/graphql/src/lib/accounting/workflows';
 import type { JournalDeskView, journalDeskTabs } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
+import type { NoticeCorrections, NoticeDeskView, NoticeView, noticeDeskTabs, noticeTabs } from '@tapestrai/graphql/src/lib/accounting/notice-desk';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
 import { storageFileName } from '@/lib/support';
 
@@ -406,3 +407,49 @@ const BOOK_DUE = `mutation($bookId: ID, $through: Date) { bookDueSchedules(bookI
 export const bookDueSchedules = (bookId: string | null, through: string | null) => change(BOOK_DUE, 'bookDueSchedules', { bookId, through });
 const DECIDE_PENDING = `mutation($id: ID!, $action: String!, $note: String) { decidePendingPosting(id: $id, action: $action, note: $note) { ${RESULT} } }`;
 export const decidePendingPosting = (id: string, action: 'APPROVE' | 'REJECT' | 'WITHDRAW', note: string | null) => change(DECIDE_PENDING, 'decidePendingPosting', { id, action, note });
+
+// Agent notices (docs/AGENT_NOTICES.md): notices from loan agents read, matched to a facility and drafted into a workflow.
+export type NoticeDeskTabsShape = ReturnType<typeof noticeDeskTabs>;
+export type NoticeTabsShape = ReturnType<typeof noticeTabs>;
+const AGENT_NOTICES = `query AccountingAgentNotices($asOfDate: Date, $knowledgeDate: DateTime) { accountingAgentNotices(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+export async function loadAgentNotices(dates: AccountingDates): Promise<{ view: NoticeDeskView | null; tabs: NoticeDeskTabsShape | null; error: string }> {
+  const result = await graphqlQuery<{ accountingAgentNotices: { view: NoticeDeskView; tabs: NoticeDeskTabsShape } | null }>(AGENT_NOTICES, dates, 'network-only');
+  return { view: result.data?.accountingAgentNotices?.view || null, tabs: result.data?.accountingAgentNotices?.tabs || null, error: problem(result.error) };
+}
+const AGENT_NOTICE = `query AccountingAgentNotice($id: ID!, $asOfDate: Date, $knowledgeDate: DateTime) { accountingAgentNotice(id: $id, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+export async function loadAgentNotice(id: string, dates: AccountingDates): Promise<{ view: NoticeView | null; tabs: NoticeTabsShape | null; error: string }> {
+  const result = await graphqlQuery<{ accountingAgentNotice: { view: NoticeView; tabs: NoticeTabsShape } | null }>(AGENT_NOTICE, { id, ...dates }, 'network-only');
+  return { view: result.data?.accountingAgentNotice?.view || null, tabs: result.data?.accountingAgentNotice?.tabs || null, error: problem(result.error) || (result.data && !result.data.accountingAgentNotice ? 'There is no such notice, or you cannot see it.' : '') };
+}
+const CONFIRM_NOTICE = `mutation($id: ID!, $securityId: ID) { confirmAgentNoticeFacility(id: $id, securityId: $securityId) { ${RESULT} } }`;
+export const confirmAgentNoticeFacility = (id: string, securityId: string | null) => change(CONFIRM_NOTICE, 'confirmAgentNoticeFacility', { id, securityId });
+const CORRECT_NOTICE = `mutation($id: ID!, $corrections: JSON!, $note: String) { correctAgentNotice(id: $id, corrections: $corrections, note: $note) { ${RESULT} } }`;
+export const correctAgentNotice = (id: string, corrections: NoticeCorrections, note: string | null = null) => change(CORRECT_NOTICE, 'correctAgentNotice', { id, corrections, note });
+const DECIDE_NOTICE = `mutation($id: ID!, $status: String!, $note: String) { decideAgentNotice(id: $id, status: $status, note: $note) { ${RESULT} } }`;
+export const decideAgentNotice = (id: string, status: 'FILED' | 'REJECTED' | 'RECEIVED', note: string | null) => change(DECIDE_NOTICE, 'decideAgentNotice', { id, status, note });
+const DRAFT_NOTICE = `mutation($id: ID!, $asOfDate: Date, $knowledgeDate: DateTime) { draftFromAgentNotice(id: $id, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { ${RESULT} } }`;
+export async function draftFromAgentNotice(id: string, dates: AccountingDates): Promise<{ batch: WorkflowBatchShape | null; error: string }> {
+  const result = await change(DRAFT_NOTICE, 'draftFromAgentNotice', { id, ...dates });
+  return { batch: (result.data as { batch?: WorkflowBatchShape } | null)?.batch || null, error: result.error };
+}
+type WorkflowBatchShape = WorkflowsView['batches'][number];
+
+/** Sends notice files, or pasted words, to be read and queued. Each file answers on its own. */
+export async function receiveAgentNotices(input: { files?: File[]; text?: string }): Promise<{ received: Array<{ fileName: string; id: string | null; duplicate: boolean; error: string | null }>; error: string }> {
+  const form = new FormData();
+  for (const file of input.files || []) form.append('files', file);
+  if (input.text) form.append('text', input.text);
+  try {
+    const response = await fetch('/api/accounting/agent-notices', { method: 'POST', body: form });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return { received: [], error: body.error || `The notices were not received (${response.status}).` };
+    return { received: body.received || [], error: '' };
+  } catch (error) {
+    return { received: [], error: error instanceof Error ? error.message : 'The notices were not received.' };
+  }
+}
+/** A link to open a notice's kept file, good for a minute. */
+export async function agentNoticeFileLink(storagePath: string): Promise<string | null> {
+  const { data } = await supabaseBrowserClient().storage.from('documents').createSignedUrl(storagePath, 60);
+  return data?.signedUrl || null;
+}

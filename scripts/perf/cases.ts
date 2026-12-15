@@ -163,7 +163,7 @@ export const CASES: PerfCase[] = [
   },
   {
     name: 'knowledge_graph_links',
-    why: 'The Tapestrai Loom pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
+    why: 'The Knowledge graph pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
     signedIn: true,
     // The first slider stop is the quarter end seven quarters before the quarter the As Of date falls in (timePoints).
     sql: `SELECT count(*) FROM public.entity_relationships

@@ -10,7 +10,7 @@ import {
   industryBind, pooledIrrHow, positionBind, profileBind, quarterHow, ratioHow, rollHow, shareHow, sourceHow, statementBind, sumHow, totalRatioHow,
   PROFILE_ATTR, type CapitalField,
 } from '../lib/how';
-import type { DocumentRow, Group, Holding, Investor, LookBar, Statement, TabKey } from '../lib/types';
+import type { DocumentRow, Group, Holding, Investor, LookBar, Statement } from '../lib/types';
 import { Bound, Derived, Editable, Empty, Figure, ShareBar } from './common';
 
 /** One profile value changed in place: which attribute, the value to store, and how it reads. */
@@ -650,15 +650,4 @@ export function StructureTab({ investor }: { investor: Investor }) {
       </div>
     </section>
   );
-}
-
-export function tabCount(investor: Investor, tab: TabKey): string | null {
-  if (tab === 'investments') return String(investor.holdings.length);
-  if (tab === 'statements') return String(investor.statements.length);
-  if (tab === 'lookthrough') return investor.lookthrough.positions ? String(investor.lookthrough.positions) : null;
-  if (tab === 'structure') {
-    const gaps = investor.profile.gaps.length + investor.holdings.filter((holding) => holding.gaps.length > 0).length;
-    return gaps ? `${gaps} to fix` : null;
-  }
-  return null;
 }

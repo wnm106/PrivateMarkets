@@ -46,6 +46,8 @@ export interface Book {
   groups: Group[];
   totals: Figures;
   resultsAsOf: string | null;
+  /** The view scope that narrowed the list and its totals, or null when every fund is listed. */
+  scope: { name: string; outside: number } | null;
   errors: string[];
 }
 
@@ -56,6 +58,7 @@ const BOOK = `
   query FundSummaries($asOfDate: Date, $knowledgeDate: DateTime) {
     fundSummaries(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       asOfDate knowledgeDate resultsAsOf errors
+      scope { name outside }
       totals { ${FIGURES} }
       groups { key label source ${FIGURES} }
       funds {

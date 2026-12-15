@@ -4,7 +4,7 @@
 -- while their inverses (SECURITY_POSITION, ISSUER_SECURITY) say one security has many
 -- positions and one issuer has many securities. Read up from a security or an issuer,
 -- ONE_TO_ONE treated the many side as a single record (parent-entities.ts), and the
--- Tapestrai Loom drew no split end on it.
+-- Knowledge graph drew no split end on it.
 --
 -- Shared rows only; a client's own copy keeps its value. Safe to run again.
 

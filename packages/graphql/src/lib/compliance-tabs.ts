@@ -24,7 +24,7 @@ export const COMPLIANCE_TAB_INFO: Record<ComplianceTabKey, Omit<SurfaceTab, 'dat
   results: {
     label: 'Results',
     purpose: 'For one entity type, each entity\'s compliance tests and the limits it sets for them: every rule it is scored for, with the numerator, denominator, warning, limit, result, status and capacity — and, for a grouped rule, one row per group, so you can see where each entity stands, how much room it has, and what it is held to.',
-    howToRead: 'One row per rule, entity and (for a grouped rule) per group, grouped by entity. In the grid a rule scored for several groups shows once, with its groups under it: that rule line reads from its tightest group (worst status, then least capacity) and counts its groups, breaches and warnings (groupedRules); it opens on its own when a group breaches or warns. Results are the newest score at the As Of and Knowledge dates. Warning is the soft limit and Limit the hard limit; a Maximum is breached above it and a Minimum below it. Every warning and limit is set on that entity for the rule; a rule has no limit of its own, and an entity with no limit for a rule is not scored on it ("Not used", listed only when all rules are shown). The Group column names the group (an issuer, a security, a sector). Only a rule that sets limits by rank shows each group\'s rank: rank 1 is the largest group for a Maximum and the smallest for a Minimum. Each group row\'s Warning and Limit are the limit that group is scored against: the one the entity set for that group or rank band, else the entity\'s own. A grouped rule shows its top 10 groups by default, in result order (largest first for a Maximum, smallest for a Minimum), with a control to show every group. limitFrom names the limit. groupLimits and rankBands are the limits a grouped rule sets for one group (an issuer, a sector) or for groups by rank. Capacity is how much more the numerator can grow, with the denominator unchanged, before the hard limit (the warning level when there is no hard limit), in the numerator\'s own amount; for a rule with no denominator it is the room left in the result\'s unit. Capacity is 0 at or past the limit and null for a Minimum, which adding to the numerator does not breach. A parent includes its children\'s positions when the rule consolidates.',
+    howToRead: 'One row per rule, entity and (for a grouped rule) per group, grouped by entity. In the grid a rule scored for several groups shows once: its line is its tightest group (worst status, then least capacity) with that group\'s own values, and its other groups are always listed under it. groupedRules counts each such rule\'s groups, breaches and warnings. Results are the newest score at the As Of and Knowledge dates. Warning is the soft limit and Limit the hard limit; a Maximum is breached above it and a Minimum below it. Every warning and limit is set on that entity for the rule; a rule has no limit of its own, and an entity with no limit for a rule is not scored on it ("Not used", listed only when all rules are shown). The Group column names the group (an issuer, a security, a sector). Only a rule that sets limits by rank shows each group\'s rank: rank 1 is the largest group for a Maximum and the smallest for a Minimum. Each group row\'s Warning and Limit are the limit that group is scored against: the one the entity set for that group or rank band, else the entity\'s own. A grouped rule shows its top 10 groups by default, in result order (largest first for a Maximum, smallest for a Minimum), with a control to show every group. limitFrom names the limit. groupLimits and rankBands are the limits a grouped rule sets for one group (an issuer, a sector) or for groups by rank. Capacity is how much more the numerator can grow, with the denominator unchanged, before the hard limit (the warning level when there is no hard limit), in the numerator\'s own amount; for a rule with no denominator it is the room left in the result\'s unit. Capacity is 0 at or past the limit and null for a Minimum, which adding to the numerator does not breach. A parent includes its children\'s positions when the rule consolidates.',
   },
   rules: {
     label: 'Rules',
@@ -490,7 +490,7 @@ export interface RuleRollup {
 
 /**
  * One line of the Results grid. A rule scored for one result is a 'test' line. A rule scored for
- * several groups is a 'rule' line (the rule once, read from its tightest group) with a 'group'
+ * several groups is a 'rule' line (the rule once, on its tightest group's own values) with a 'group'
  * line for each group under it, so the groups read as one rule.
  */
 export type TestLine = TestRow & { tier: 'test' | 'rule' | 'group'; parentKey: string | null; rollup: RuleRollup | null };
@@ -528,7 +528,6 @@ export function testLines(rows: TestRow[]): TestLine[] {
       continue;
     }
     const tightest = set.slice().sort((a, b) => (TEST_ORDER[a.status] - TEST_ORDER[b.status]) || (capacityOrder(a.capacity) - capacityOrder(b.capacity)))[0];
-    const denominators = new Set(set.map((item) => item.denominator));
     const rollup: RuleRollup = {
       groups: tightest.groups,
       shown: set.length,
@@ -536,21 +535,15 @@ export function testLines(rows: TestRow[]): TestLine[] {
       warnings: set.filter((item) => item.status === 'SOFT_BREACH').length,
       tightestGroup: tightest.group,
     };
-    const head: TestLine = {
-      ...tightest,
-      key,
-      expanded: false,
-      rank: null,
-      denominator: denominators.size === 1 ? tightest.denominator : null,
-      tier: 'rule',
-      parentKey: null,
-      rollup,
-    };
+    // The rule's line is its tightest group, as that group reads; the other groups follow it.
+    const head: TestLine = { ...tightest, key, tier: 'rule', parentKey: null, rollup };
+    const rest = set.filter((item) => item !== tightest).sort((a, b) => (TEST_ORDER[a.status] - TEST_ORDER[b.status])
+      || ((a.rank ?? 0) - (b.rank ?? 0)) || (a.group || '').localeCompare(b.group || ''));
     units.push({
       entityName: row.entityName,
       ruleName: row.ruleName,
       status: tightest.status,
-      lines: [head, ...set.map((item) => ({ ...item, tier: 'group' as const, parentKey: key, rollup: null }))],
+      lines: [head, ...rest.map((item) => ({ ...item, tier: 'group' as const, parentKey: key, rollup: null }))],
     });
   }
   units.sort((a, b) => a.entityName.localeCompare(b.entityName)

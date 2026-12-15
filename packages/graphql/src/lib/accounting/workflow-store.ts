@@ -109,7 +109,7 @@ async function rpc<T>(supabase: SupabaseClient, name: string, args: Record<strin
 }
 
 /** Attribute ids and data types, by code. */
-async function attributeTypes(supabase: SupabaseClient, codes: string[]): Promise<Map<string, Def & { type: string }>> {
+export async function attributeTypes(supabase: SupabaseClient, codes: string[]): Promise<Map<string, Def & { type: string }>> {
   const { data, error } = await supabase.from('attribute_register').select('id, attribute_code, data_type').in('attribute_code', [...new Set(codes)]);
   if (error) throw fail(error);
   return new Map((data || []).map((row: { id: string; attribute_code: string; data_type: string | null }) => [row.attribute_code, { id: row.id, code: row.attribute_code, type: String(row.data_type || '').toUpperCase() }]));

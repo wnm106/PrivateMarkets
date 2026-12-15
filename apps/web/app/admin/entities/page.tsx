@@ -66,7 +66,7 @@ export default function EntityManagementPage() {
   const searchParams = useSearchParams();
   const asked = searchParams.get('tab');
   const [tab, setOpenTab] = useState<PageTab>(asked === 'graph' || asked === 'schema' ? asked : 'types');
-  // The entity-type graph is read the first time the Table schema or Tapestrai Loom tab opens, then kept: it is the heavier load, and both tabs draw from it.
+  // The entity-type graph is read the first time the Table schema or Knowledge graph tab opens, then kept: it is the heavier load, and both tabs draw from it.
   const [graphOpened, setGraphOpened] = useState(asked === 'graph' || asked === 'schema');
   const [graphReload, setGraphReload] = useState(0);
   const [graphView, setGraphViewState] = useState<GraphView>(() => initialView('types'));

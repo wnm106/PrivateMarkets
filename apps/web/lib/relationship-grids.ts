@@ -4,6 +4,8 @@ export interface RelatedEntityRef {
   entityId?: string | null;
   domainCode?: string | null;
   relationshipCode?: string | null;
+  /** The link type's cardinality from relationship metadata. */
+  cardinality?: string | null;
   members?: Array<{ entityId?: string | null; domainCode?: string | null }> | null;
 }
 
@@ -15,26 +17,38 @@ export interface RelationshipGrid {
 
 /**
  * The Relationships tab reads a record the way people read it: its PARENTS are the
- * records it points at (its issuer, its fund, the statement period it is struck at),
- * and its CHILDREN are the records that point at it (its positions, its securities,
- * its capital structures).
+ * records it belongs to (its issuer, its fund, the statement period it is struck at),
+ * and its CHILDREN are the records that belong to it (its positions, its cash flows,
+ * a CLO fund's note classes and accounts).
  *
- * The stored link names the other way round: `parent_entity_id` points at
- * `child_entity_id`, so the referencer is stored as the parent. That is also the
- * direction the compliance and calculation engines walk, so the stored rows keep it.
- * This only swaps the two sides for display. A composite's constituents are shown on
- * the composite's own page, not on the records that reference it, so a security does
- * not list the fund of the position that holds it.
+ * Most links are stored from the record that points at the other one, and marked
+ * MANY_TO_ONE: `parent_entity_id` is the position, `child_entity_id` its fund. Those
+ * (and ONE_TO_ONE links, such as a deal pointing at its issuer) swap sides for display.
+ * A ONE_TO_MANY link is stored from the owning side: the fund is `parent_entity_id` and
+ * each CLO account a `child_entity_id`. It already reads the way people read it, so it
+ * keeps its stored side. The stored rows are never changed: the compliance and
+ * calculation engines walk them as stored.
+ *
+ * A composite's constituents are shown on the composite's own page, not on the records
+ * that reference it, so a security does not list the fund of the position that holds it.
  */
 export function classifyRecordRelationships(
   _domainCode: string,
   parents: RelatedEntityRef[],
   children: RelatedEntityRef[],
 ): { parents: RelatedEntityRef[]; children: RelatedEntityRef[] } {
+  const ownedFromStoredParent = (row: RelatedEntityRef) =>
+    (row.cardinality || '').trim().toUpperCase() === 'ONE_TO_MANY';
   const withoutCompositeMembers = (rows: RelatedEntityRef[]) => rows.map((row) => ({ ...row, members: [] }));
   return {
-    parents: withoutCompositeMembers(children),
-    children: withoutCompositeMembers(parents),
+    parents: withoutCompositeMembers([
+      ...children.filter((row) => !ownedFromStoredParent(row)),
+      ...parents.filter(ownedFromStoredParent),
+    ]),
+    children: withoutCompositeMembers([
+      ...parents.filter((row) => !ownedFromStoredParent(row)),
+      ...children.filter(ownedFromStoredParent),
+    ]),
   };
 }
 

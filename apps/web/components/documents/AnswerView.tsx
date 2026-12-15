@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { hint } from './shared';
+import type { ReactNode } from 'react';
+import { Derived } from '@/components/detail/DerivedValue';
 
 /**
- * A question's answer: the summary, then the sections it rests on.
- * The section text is the document's own words.
+ * A question's answer: the question, the summary, then the sections it rests on as numbered sources.
+ * The source text is the document's own words.
  */
 
 export interface AnswerPassage {
@@ -58,73 +59,126 @@ function place(section: AnswerSection): string {
   return section.parentHeading ? `${section.parentHeading} › ${section.heading}` : section.heading;
 }
 
+/** The section ids an answer cites, numbered as the answer shows them. */
+export function citedSections(answer: DocumentAnswer | null): Map<string, number> {
+  const cited = new Map<string, number>();
+  answer?.sections.forEach((section, index) => {
+    if (section.sectionId && !cited.has(section.sectionId)) cited.set(section.sectionId, index + 1);
+  });
+  return cited;
+}
+
+const where = (page: number | null, clause: string | null = null) => [clause, page ? `page ${page}` : null].filter(Boolean).join(' · ');
+
+/**
+ * Shown as a question and answer, the same way as Documents > Ask: the question in a bubble,
+ * the answer in a card, and the sections it rests on as numbered sources inside that card,
+ * so none of it reads as the document's own section list.
+ */
 export function AnswerView({
   query,
   answer,
   showTitle = false,
-  titled = true,
   onOpen,
   href,
+  actions,
 }: {
   query: string;
   answer: DocumentAnswer;
   /** Show which document a section comes from. Used when the question covers more than one. */
   showTitle?: boolean;
-  /** False when the surrounding page already titles the answer. */
+  /** Kept for callers; the answer card always names itself. */
   titled?: boolean;
   onOpen?: (charStart: number) => void;
   href?: (documentId: string, charStart: number) => string;
+  /** Controls for the answer card's head, such as going back to the passages. */
+  actions?: ReactNode;
 }) {
   const open = (section: AnswerSection) => {
-    const start = section.passages[0]?.charStart;
-    if (start === undefined) return null;
-    if (onOpen) return <button type="button" className="btn btn-sm" onClick={() => onOpen(start)}>Show in the document</button>;
-    if (href) return <Link href={href(section.documentId, start)} className="btn btn-sm">Show in the document</Link>;
+    const passage = section.passages[0];
+    if (!passage) return null;
+    const label = `Show in the document${passage.page ? ` at page ${passage.page}` : ''}`;
+    if (onOpen) return <button type="button" className="dw-linkbtn" onClick={() => onOpen(passage.charStart)}>{label}</button>;
+    if (href) return <Link href={href(section.documentId, passage.charStart)}>{label}</Link>;
     return null;
   };
+  const sources = answer.sections.map((section, index) => ({ section, n: index + 1, place: place(section), page: section.passages[0]?.page ?? null }));
+  const badge = answer.summary ? 'Answer' : answer.sections.length === 0 ? 'No answer' : 'Passages found';
 
   return (
-    <div>
-      {answer.summary ? (
-        <>
-          {titled && <h2 style={{ fontSize: 15, fontWeight: 600, margin: '0 0 4px' }}>Answer</h2>}
-          <div style={{ ...hint, marginBottom: 8 }}>&ldquo;{query}&rdquo;</div>
-          <p style={{ margin: '0 0 8px', fontSize: 14, lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{answer.summary}</p>
-        </>
-      ) : titled ? (
-        <h2 style={{ fontSize: 15, fontWeight: 600, margin: '0 0 8px' }}>
-          {answer.sections.length === 0 ? 'Nothing in the text answered that' : 'Sections'}
-        </h2>
-      ) : null}
-      {answer.note && <div style={{ ...hint, marginBottom: 12 }}>{answer.note}</div>}
-      {answer.summary && answer.sections.length > 0 && (
-        <h2 style={{ fontSize: 15, fontWeight: 600, margin: '16px 0 8px' }}>Sections</h2>
-      )}
-      {answer.sections.map((section) => (
-        <article key={`${section.documentId}:${section.sectionId || 'front'}`} style={{ border: '1px solid var(--line, #e5e5e5)', borderRadius: 6, padding: '10px 12px', marginBottom: 8 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline' }}>
-            <div>
-              <div style={{ fontSize: 13, fontWeight: 600 }}>{place(section)}</div>
-              {(showTitle || section.passages[0]?.page) && (
-                <div style={hint}>
-                  {[showTitle ? section.documentTitle : null, section.passages[0]?.page ? `page ${section.passages[0].page}` : null].filter(Boolean).join(' · ')}
-                </div>
-              )}
-            </div>
-            {open(section)}
-          </div>
-          {section.passages.map((passage) => (
-            <div key={passage.chunkId} style={{ marginTop: 8 }}>
-              {(passage.clause || (passage.page && passage.page !== section.passages[0]?.page)) && (
-                <div style={hint}>{[passage.clause, passage.page ? `page ${passage.page}` : null].filter(Boolean).join(' · ')}</div>
-              )}
-              <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.5 }}>{passage.text}</div>
-              {passage.summary && <div style={{ ...hint, marginTop: 4 }}>Described as: {passage.summary}</div>}
-            </div>
-          ))}
-          {section.more && <div style={{ ...hint, marginTop: 8 }}>This section continues after these passages.</div>}
-        </article>
-      ))}
-    </div>
+    <article className="dw-turn">
+      <div className="dw-q">
+        <span className="dw-who">You asked</span>
+        <p>{query}</p>
+      </div>
+      <div className="dw-a">
+        <div className="dw-ahead">
+          <span className="dw-badge">{badge}</span>
+          {actions && <span className="dw-turnactions">{actions}</span>}
+        </div>
+        {answer.summary && (
+          <p className="dw-summary">
+            <Derived name="Answer" how={() => ({
+              title: 'Answer',
+              formula: 'A model searched the document, read the sections it needed and wrote this summary. It is not the document: quote the sources below, which are the document’s own words.',
+              rows: sources.map((source) => ({ label: `[${source.n}] ${showTitle ? source.section.documentTitle : source.place}`, sub: showTitle ? source.place : undefined, value: source.page ? `page ${source.page}` : '' })),
+            })}>{answer.summary}</Derived>
+          </p>
+        )}
+        {!answer.summary && answer.sections.length > 0 && (
+          <p className="dw-warn">No summary was written this time. The sources below are what search found for the question.</p>
+        )}
+        {answer.sections.length === 0 && <p className="dw-warn">Nothing in the text answered that. Try other words.</p>}
+        {answer.note && <p className="dw-meta">{answer.note}</p>}
+        {sources.length > 0 && (
+          <>
+            <h4 className="dw-srchead">Sources</h4>
+            <ol className="dw-sources">
+              {sources.map(({ section, n, place: at, page }) => (
+                <li key={`${section.documentId}:${section.sectionId || 'front'}`} className="dw-source">
+                  <span className="dw-n">
+                    <Derived name={`Source ${n}`} how={() => ({
+                      title: `Source ${n}`,
+                      formula: 'Sources are numbered in the order the answer rests on them: the section it uses most comes first.',
+                      rows: [{ label: 'Document', value: section.documentTitle }, { label: 'Section', value: at }, { label: 'Page', value: page ? String(page) : 'Not paged' }],
+                    })}>{n}</Derived>
+                  </span>
+                  <div className="dw-srcbody">
+                    <div className="dw-srctitle">
+                      <span className="dw-srcname">{at}</span>
+                      <span className="dw-meta">
+                        <Derived name={`Where source ${n} sits`} how={() => ({
+                          title: `Source ${n}`,
+                          formula: 'Where the passage sits: the headings above it, read from the document, and the page it is on in the file.',
+                          rows: [
+                            { label: 'Document', value: section.documentTitle },
+                            { label: 'Section', value: at },
+                            { label: 'Page', value: page ? String(page) : 'Not paged' },
+                            { label: 'Passages quoted', value: String(section.passages.length) },
+                          ],
+                        })}>
+                          {[showTitle ? section.documentTitle : null, page ? `page ${page}` : null].filter(Boolean).join(' · ') || 'Not paged'}
+                        </Derived>
+                      </span>
+                    </div>
+                    {section.passages.map((passage, index) => (
+                      <blockquote key={passage.chunkId} className="dw-quote">
+                        {(passage.clause || (index > 0 && passage.page !== page)) && where(passage.page, passage.clause) && <small>{where(passage.page, passage.clause)}</small>}
+                        {passage.text}
+                        {passage.summary && <small>Described as (not the document&rsquo;s words): {passage.summary}</small>}
+                      </blockquote>
+                    ))}
+                    <div className="dw-srcactions">
+                      {open(section)}
+                      {section.more && <span className="dw-meta">The section continues after these passages.</span>}
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ol>
+          </>
+        )}
+      </div>
+    </article>
   );
 }

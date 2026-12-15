@@ -13,7 +13,11 @@ import {
   type StatementPeriod,
 } from '@tapestrai/graphql/src/lib/statement-book';
 import { useLatestRequest } from '@/lib/use-latest-request';
-import { financialsTab, financialsView, loadFinancials, FINANCIALS_TAB, GRAIN_NOTE, formatAmount, formatCaption, formatHeadline, rowClass, shortDay } from '@/lib/deal-tabs/financials';
+import {
+  financialsTab, financialsView, loadFinancials, FINANCIALS_TAB, GRAIN_NOTE, SHOW_LABELS, SHOW_NOTE,
+  formatAmount, formatCaption, formatHeadline, formatVariance, formatVariancePercent, longDay, rowClass, shortDay, variancePercentOf,
+  type FinancialsColumn, type FinancialsShow,
+} from '@/lib/deal-tabs/financials';
 
 export { FINANCIALS_TAB };
 
@@ -27,6 +31,9 @@ export function DealFinancials({
   const { asOfDate } = useSurfaceDates();
   const { knowledgeDate } = useSurfaceDates();
   const [periods, setPeriods] = useState<StatementPeriod[]>([]);
+  const [underwritten, setUnderwritten] = useState<StatementPeriod[]>([]);
+  const [caseDate, setCaseDate] = useState<string | null>(null);
+  const [show, setShow] = useState<FinancialsShow>('reported');
   const [attributes, setAttributes] = useState<StatementAttribute[]>([]);
   const [sections, setSections] = useState<RegisterSection[]>([]);
   const [layoutName, setLayoutName] = useState<string | null>(null);
@@ -52,16 +59,19 @@ export function DealFinancials({
     setLayoutName(result.value.layoutName);
     setSections(result.value.sections);
     setPeriods(result.value.periods);
+    setUnderwritten(result.value.underwritten);
+    setCaseDate(result.value.caseDate);
     setLoading(false);
   }, [latest, asOfDate, borrowerId, knowledgeDate]);
 
   useEffect(() => { void load(); }, [load]);
 
   const view = useMemo(
-    () => financialsView({ periods, attributes, sections, asOfDate, grain, section }),
-    [asOfDate, attributes, grain, periods, section, sections],
+    () => financialsView({ periods, attributes, sections, asOfDate, grain, section, underwritten, caseDate, show }),
+    [asOfDate, attributes, caseDate, grain, periods, section, sections, show, underwritten],
   );
-  const { book, shownSections, openSection, headlines, byCode, columns, pinned, labelColumn } = view;
+  const { book, caseBook, shownSections, openSection, headlines, byCode, columns, pinned, labelColumn, compared, hasCase } = view;
+  const ltmAgainst = compared.find((column) => column.pinned) || null;
   usePublishTab('financials', useMemo(
     () => financialsTab({ view, loading, borrowerName, grain, layoutName }),
     [view, loading, borrowerName, grain, layoutName],
@@ -83,15 +93,51 @@ export function DealFinancials({
     });
   };
 
+  // A variance is worked out from the actual and the underwritten figure: right-click shows both, each opening its sources.
+  const openVariance = (event: MouseEvent, attr: StatementAttribute, column: FinancialsColumn, display: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const actual = column.actualValues?.[attr.code] ?? null;
+    const underwrittenValue = column.caseValues?.[attr.code] ?? null;
+    const period = column.pinned ? `twelve months to ${shortDay(column.end)}` : column.label;
+    const percent = column.kind === 'percent';
+    inspect.openDerived({
+      title: `${attr.name}, ${period}, ${percent ? 'variance %' : 'actual against underwritten'}`,
+      value: display,
+      formula: percent
+        ? '(Actual less underwritten) divided by underwritten, in the sign the line is shown in.'
+        : `Actual less underwritten${attr.displayFormat === 'ratio' || attr.dataType === 'PERCENTAGE' ? ', in percentage points' : ''}.${column.pinned ? ' Both sides are the twelve months to the latest actual quarter, added up or worked out the same way.' : ''}`,
+      rows: [
+        {
+          label: 'Actual', sub: column.pinned ? 'Reported, last twelve months' : 'Reported', value: formatAmount(attr, actual),
+          source: column.entityId ? { entityId: column.entityId, entityName: column.entityName || borrowerName || shortDay(column.end), attributeCode: attr.code, attributeName: attr.name, dataType: attr.dataType, domainCode: 'STATEMENT_PERIOD' } : undefined,
+        },
+        {
+          label: 'Underwritten', sub: caseDate ? `Case of ${longDay(caseDate)}` : 'Our underwritten case', value: formatAmount(attr, underwrittenValue),
+          source: column.caseEntityId ? { entityId: column.caseEntityId, entityName: column.caseEntityName || shortDay(column.end), attributeCode: attr.code, attributeName: attr.name, dataType: attr.dataType, domainCode: 'STATEMENT_PERIOD' } : undefined,
+        },
+      ],
+      row: { key: `financials:${attr.code}:${column.key}`, label: `${attr.name} ${period}` },
+    });
+  };
+
+  const intro = show === 'underwritten'
+    ? (hasCase
+      ? `${caseDate ? `Our underwritten case of ${longDay(caseDate)}` : 'Our underwritten case'}${caseBook.firstEnd && caseBook.lastEnd ? `, ${shortDay(caseBook.firstEnd)} to ${shortDay(caseBook.lastEnd)}` : ''}. The latest case in force at the Known date is shown.`
+      : 'No underwritten case is on file for this borrower.')
+    : show === 'against'
+      ? (compared.length
+        ? `Actual against our underwritten case${caseDate ? ` of ${longDay(caseDate)}` : ''}, for each reported period the case covers.`
+        : hasCase ? 'The underwritten case covers no reported period yet.' : 'No underwritten case is on file for this borrower.')
+      : `${book.firstEnd && book.lastEnd ? `Statements from ${shortDay(book.firstEnd)} to ${shortDay(book.lastEnd)}. ` : ''}${pinned?.end ? `Actuals run through ${shortDay(pinned.end)}; later periods are forecast.` : 'No reported periods yet.'}`;
+
   return (
     <div className="da da-report">
       <section className="da-sec">
         <div className="da-sechead">
           <h2>Financials</h2>
           <p>
-            {borrowerName || 'Borrower'}
-            {book.firstEnd && book.lastEnd ? `: statements from ${shortDay(book.firstEnd)} to ${shortDay(book.lastEnd)}. ` : ': '}
-            {pinned?.end ? `Actuals run through ${shortDay(pinned.end)}; later periods are forecast.` : 'No reported periods yet.'}
+            {borrowerName || 'Borrower'}: {intro}
             {layoutName ? ` Lines follow the ${layoutName} template.` : ''}
           </p>
         </div>
@@ -108,7 +154,10 @@ export function DealFinancials({
                 >
                   <span>{attr.name}</span>
                   <strong>{formatHeadline(attr, pinned.values[attr.code] ?? null)}</strong>
-                  <small>{formatCaption(attr, pinned, byCode) || shortDay(pinned.end)}</small>
+                  <small>
+                    {formatCaption(attr, pinned, byCode) || shortDay(pinned.end)}
+                    {show === 'against' && ltmAgainst ? `, ${formatVariancePercent(variancePercentOf(attr, ltmAgainst.actualValues?.[attr.code], ltmAgainst.caseValues?.[attr.code]))} vs underwritten` : ''}
+                  </small>
                 </div>
               ))}
             </div>
@@ -120,6 +169,26 @@ export function DealFinancials({
       {loading && <div className="xp-empty">Loading financials…</div>}
       {!loading && !borrowerId && <div className="xp-empty">This deal has no borrower, so there are no financials.</div>}
       {!loading && borrowerId && periods.length === 0 && <div className="xp-empty">No quarterly statements for this borrower.</div>}
+
+      {!loading && borrowerId && periods.length > 0 && (
+        <div className="re-stmt-bar">
+          <span className="re-stmt-pick">
+            <span>Show</span>
+            <span className="da-seg2" role="group" aria-label="Show">
+              {SHOW_LABELS.map(([key, label]) => (
+                <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key)}>{label}</button>
+              ))}
+            </span>
+          </span>
+        </div>
+      )}
+      {!loading && show !== 'reported' && columns.length === 0 && periods.length > 0 && (
+        <div className="xp-empty">
+          {hasCase
+            ? 'The underwritten case covers no reported period yet.'
+            : 'No underwritten case is on file for this borrower. Load the case from the underwriting model with the Borrower financials workflow and set its columns\' basis to Underwritten.'}
+        </div>
+      )}
 
       {columns.length > 0 && shownSections.length > 0 && (
         <>
@@ -140,11 +209,12 @@ export function DealFinancials({
             <StatementTable
               key={name}
               title={name}
-              note={GRAIN_NOTE[grain]}
+              note={SHOW_NOTE[show] || GRAIN_NOTE[grain]}
               rows={linesForSection(attributes, name, grain)}
               columns={columns}
               labelColumn={labelColumn}
               onOpen={openAttribute}
+              onOpenVariance={openVariance}
             />
           ))}
         </>
@@ -160,13 +230,15 @@ function StatementTable({
   columns,
   labelColumn,
   onOpen,
+  onOpenVariance,
 }: {
   title: string;
   note: string;
   rows: StatementAttribute[];
-  columns: StatementColumn[];
+  columns: FinancialsColumn[];
   labelColumn: StatementColumn | null;
   onOpen: (event: MouseEvent, attr: StatementAttribute, column: StatementColumn | null, display: string) => void;
+  onOpenVariance: (event: MouseEvent, attr: StatementAttribute, column: FinancialsColumn, display: string) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
   const edge = columns.map((column) => column.key).join('|');
@@ -224,16 +296,29 @@ function StatementTable({
                   {row.name}
                 </td>
                 {columns.map((column) => {
-                  const display = formatAmount(row, column.values[row.code] ?? null);
+                  const worked = column.kind === 'variance' || column.kind === 'percent';
+                  const percent = column.kind === 'percent'
+                    ? variancePercentOf(row, column.actualValues?.[row.code], column.caseValues?.[row.code])
+                    : null;
+                  const display = column.kind === 'percent'
+                    ? (row.role === 'section' ? '' : formatVariancePercent(percent))
+                    : column.kind === 'variance'
+                      ? formatVariance(row, column.values[row.code] ?? null)
+                      : formatAmount(row, column.values[row.code] ?? null);
+                  // Beside a quarter's variance, its percent, so the size of a miss reads at a glance.
+                  const share = column.kind === 'variance' && !column.key.startsWith('ltm-')
+                    ? variancePercentOf(row, column.actualValues?.[row.code], column.caseValues?.[row.code])
+                    : null;
                   return (
                     <td
                       key={column.key}
-                      className={`num attr-inspectable${column.pinned ? ' sum' : ''}${column.forecastStart ? ' cut' : ''}${column.actual ? ' actual' : ''}`}
+                      className={`num attr-inspectable${column.pinned || column.key.startsWith('ltm-') ? ' sum' : ''}${column.forecastStart ? ' cut' : ''}${column.actual ? ' actual' : ''}`}
                       data-attr={row.code}
-                      title="Right-click to view sources"
-                      onContextMenu={(event) => onOpen(event, row, column, display)}
+                      title={worked ? 'Right-click to see how it is worked out' : 'Right-click to view sources'}
+                      onContextMenu={(event) => (worked ? onOpenVariance(event, row, column, display) : onOpen(event, row, column, display))}
                     >
                       {display}
+                      {share != null && <small className="da-stmt-share">{formatVariancePercent(share)}</small>}
                     </td>
                   );
                 })}

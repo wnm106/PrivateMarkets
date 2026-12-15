@@ -1,3 +1,9 @@
+// Production builds use webpack (`next build --webpack` in package.json), not Turbopack.
+// The Cloudflare Worker is one script that every cold start must compile before it can
+// answer, so its size is time on a fresh instance. Turbopack's server output gave each
+// route its own near-identical copy of shared chunks: a 58.6 MB Worker. Webpack shares
+// them: 46.8 MB, about a fifth less to compile (Dec 15). Check the Worker's size
+// before switching back.
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,

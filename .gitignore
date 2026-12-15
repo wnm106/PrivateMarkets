@@ -84,3 +84,6 @@ apps/web/public/excel/addin/
 
 # Pitch decks stay out of the repo
 pitch/
+
+# Report fonts, copied from their packages at build (scripts/copy-report-fonts.mjs)
+apps/web/public/report-fonts/

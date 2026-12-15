@@ -78,36 +78,43 @@ export function FundRecTree({ fundId, version, onSelect }: {
     ],
   });
 
+  // The app's standard tree (resp-*, as Accounting and Documents): a search, groups with a caret, one line per fund.
   return (
-    <nav className="rec-tree" aria-label="Funds in the close">
-      <div className="rec-tree-head">
-        <h2>Funds</h2>
-        <input type="search" value={query} placeholder="Find a fund" aria-label="Find a fund" onChange={(event) => setQuery(event.target.value)} />
+    <nav className="resp-pane rec-tree" aria-label="Funds in the close">
+      <div className="rec-tree-search">
+        <input className="text-input" type="search" value={query} placeholder="Find a fund" aria-label="Find a fund" onChange={(event) => setQuery(event.target.value)} />
       </div>
-      {error && <p className="rec-tree-note" role="alert">{error}</p>}
-      {!board && !error && <p className="rec-tree-note">Reading the funds…</p>}
-      {board && !groups.length && <p className="rec-tree-note">{needle ? 'No fund matches.' : 'No funds are closing.'}</p>}
-      <ul role="tree" aria-label="Funds by what they need">
+      {error && <p className="resp-tree-note rec-tree-note" role="alert">{error}</p>}
+      {!board && !error && <p className="resp-tree-note rec-tree-note">Reading the funds…</p>}
+      {board && !groups.length && <p className="resp-tree-note rec-tree-note">{needle ? 'No fund matches.' : 'No funds are closing.'}</p>}
+      <ul className="resp-tree" role="tree" aria-label="Funds by what they need">
         {groups.map((group) => {
           const open = needle ? true : !closed[group.key];
           const total = group.rows.reduce((sum, row) => sum + openCount(row), 0);
+          const toggle = () => setClosed((all) => ({ ...all, [group.key]: open }));
           return (
             <li key={group.key} role="treeitem" aria-expanded={open} aria-selected={false}>
-              <button type="button" className="rec-tree-group" onClick={() => setClosed((all) => ({ ...all, [group.key]: open }))}>
-                <span aria-hidden>{open ? '▾' : '▸'}</span>
-                <span className="rec-tree-name">{group.label}</span>
-                <RecDerived
-                  name={`${group.label}: funds`}
-                  how={() => ({
-                    title: group.label,
-                    value: String(group.rows.length),
-                    formula: group.key === 'needs' ? `Funds with something a person decides or confirms: ${total} across them.` : `Funds whose close is: ${group.label.toLowerCase()}.`,
-                    rows: group.rows.map((row) => ({ label: row.fundName, value: String(openCount(row)), sub: HEALTH_LABEL[row.health] })),
-                  })}
-                >
-                  <span className="rec-tree-count">{group.rows.length}</span>
-                </RecDerived>
-              </button>
+              <div className="resp-node resp-node-type">
+                <button type="button" className="resp-caret" aria-label={open ? `Close ${group.label}` : `Open ${group.label}`} onClick={toggle}>
+                  {open ? '\u25BE' : '\u25B8'}
+                </button>
+                <button type="button" className="resp-pick" onClick={toggle}>
+                  <span className="resp-node-name">{group.label}</span>
+                  <span className="resp-scope">
+                    <RecDerived
+                      name={`${group.label}: funds`}
+                      how={() => ({
+                        title: group.label,
+                        value: String(group.rows.length),
+                        formula: group.key === 'needs' ? `Funds with something a person decides or confirms: ${total} across them.` : `Funds whose close is: ${group.label.toLowerCase()}.`,
+                        rows: group.rows.map((row) => ({ label: row.fundName, value: String(openCount(row)), sub: HEALTH_LABEL[row.health] })),
+                      })}
+                    >
+                      {group.rows.length}
+                    </RecDerived>
+                  </span>
+                </button>
+              </div>
               {open && (
                 <ul role="group">
                   {group.rows.map((row) => {
@@ -115,21 +122,23 @@ export function FundRecTree({ fundId, version, onSelect }: {
                     const count = openCount(row);
                     return (
                       <li key={row.fundId} role="treeitem" aria-selected={active}>
-                        <button
-                          type="button"
-                          className={`rec-tree-fund${active ? ' on' : ''}`}
-                          aria-current={active ? 'page' : undefined}
-                          // One line per fund: the period and state are on hover, and on the fund's own Close tab.
-                          title={`${row.fundName}\n${row.periodLabel} · ${row.healthNote || HEALTH_LABEL[row.health]}`}
-                          onClick={() => onSelect(row.fundId)}
-                        >
-                          <span className="rec-tree-name">{row.fundName}</span>
-                          {count > 0 && (
-                            <RecDerived name={`${row.fundName}: for a person`} how={how(row)}>
-                              <span className={`rec-tree-badge${row.lanes.needs ? ' breach' : ''}`}>{count}</span>
-                            </RecDerived>
-                          )}
-                        </button>
+                        <div className={`resp-node${active ? ' is-selected' : ''}`}>
+                          <button
+                            type="button"
+                            className="resp-pick rec-tree-fund"
+                            aria-current={active ? 'page' : undefined}
+                            // One line per fund: the period and state are on hover, and on the fund's own Close tab.
+                            title={`${row.fundName}\n${row.periodLabel} · ${row.healthNote || HEALTH_LABEL[row.health]}`}
+                            onClick={() => onSelect(row.fundId)}
+                          >
+                            <span className="resp-node-name">{row.fundName}</span>
+                            {count > 0 && (
+                              <span className="resp-scope">
+                                <RecDerived name={`${row.fundName}: for a person`} how={how(row)}>{count}</RecDerived>
+                              </span>
+                            )}
+                          </button>
+                        </div>
                       </li>
                     );
                   })}

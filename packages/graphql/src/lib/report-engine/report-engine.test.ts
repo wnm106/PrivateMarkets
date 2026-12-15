@@ -14,6 +14,12 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { definitionsInSeed, SEED_FILE, shippedTemplates } from './template-seed';
 import { FONT_FILES, familiesFor, fontFile, houseFonts, reportFonts } from './fonts-node';
+import { FONT_FAMILIES } from './fonts';
+
+// The font files load asynchronously (fonts-node.ts); the layout suites share one load.
+const HOUSE_FONTS = await houseFonts();
+const ALL_FONTS = await reportFonts();
+const TEAR_SHEET_FONTS = await reportFonts(familiesFor((tearSheet as unknown as ReportDefinition).theme));
 import { writePdf } from './pdf';
 
 // A small fund. The grid leaves out fields with no value, as report_grid does.
@@ -215,24 +221,25 @@ describe('interpreting a definition', () => {
   });
 });
 
-describe('the packed fonts', () => {
-  it('are the bytes of the installed package (run scripts/embed-house-fonts.mjs when this fails)', () => {
+describe('the report fonts', () => {
+  it('are the bytes of the installed package, for every slug the families name', async () => {
     const need = createRequire(import.meta.url);
     expect(Object.keys(FONT_FILES)).toHaveLength(15);
+    for (const family of FONT_FAMILIES) for (const slug of Object.values(family.files)) expect(FONT_FILES[slug], slug).toBeTruthy();
     for (const [slug, source] of Object.entries(FONT_FILES)) {
-      expect(Buffer.from(fontFile(slug)).equals(readFileSync(need.resolve(source))), slug).toBe(true);
+      expect(Buffer.from(await fontFile(slug)).equals(readFileSync(need.resolve(source))), slug).toBe(true);
     }
   });
 
-  it('are loaded only for the families a theme uses', () => {
+  it('are loaded only for the families a theme uses', async () => {
     expect(familiesFor(undefined)).toEqual(['Inter']);
     expect(familiesFor({ family: 'Carlito', styles: { title: { family: 'Source Serif 4' } } })).toEqual(['Inter', 'Carlito', 'Source Serif 4']);
-    expect(reportFonts(['Carlito']).map((f) => f.family)).toEqual(['Inter', 'Carlito']);
+    expect((await reportFonts(['Carlito'])).map((f) => f.family)).toEqual(['Inter', 'Carlito']);
   });
 });
 
 describe('laying out', () => {
-  const ts = new TypeSetter(houseFonts());
+  const ts = new TypeSetter(HOUSE_FONTS);
   const out = renderDocument(def, data, ts, HOUSE_THEME);
   const texts = (page: number) => out.report.pages[page].boxes.filter((b) => b.kind === 'text').map((b: any) => b.source);
 
@@ -270,7 +277,7 @@ describe('laying out', () => {
 });
 
 describe('charts', () => {
-  const ts = new TypeSetter(reportFonts());
+  const ts = new TypeSetter(ALL_FONTS);
   const chartDef = (body: ReportDefinition['body']): ReportDefinition => ({ ...def, body });
 
   it('groups rows into categories, keeps the largest and folds the rest, with every bar bound', () => {
@@ -324,7 +331,7 @@ describe('charts', () => {
 });
 
 describe('themes and fonts', () => {
-  const ts = new TypeSetter(reportFonts());
+  const ts = new TypeSetter(ALL_FONTS);
 
   it('applies a template theme, never below the minimum size', () => {
     const t = themeFor({ family: 'Source Serif 4', colors: { accent: '7A1F3D' }, styles: { body: { size: 6 }, title: { size: 28, weight: 'bold' } } });
@@ -397,7 +404,7 @@ describe('designer edits', () => {
 });
 
 describe('decks', () => {
-  const ts = new TypeSetter(reportFonts());
+  const ts = new TypeSetter(ALL_FONTS);
   const deck = icDeck as unknown as ReportDefinition;
   const risks = Array.from({ length: 30 }, (_, i) => ({
     entity_id: `mp-r${i}`,
@@ -499,7 +506,7 @@ describe('decks', () => {
 });
 
 describe('workbooks', () => {
-  const ts = new TypeSetter(reportFonts());
+  const ts = new TypeSetter(ALL_FONTS);
   const book: ReportDefinition = {
     ...def,
     canvas: 'workbook',
@@ -598,7 +605,7 @@ describe('workbooks', () => {
 
 describe('the company tear sheet', () => {
   const def = tearSheet as unknown as ReportDefinition;
-  const ts = new TypeSetter(reportFonts(familiesFor(def.theme)));
+  const ts = new TypeSetter(TEAR_SHEET_FONTS);
   // Eight quarters, latest first as the query orders them; covenant limits from the fourth.
   const quarters = Array.from({ length: 8 }, (_, i) => {
     const q = 7 - i;

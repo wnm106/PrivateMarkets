@@ -83,14 +83,14 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Type a name, code or identifier in the search box at the top.',
         'Choose a result to open its record.',
-        'Or open its type in the sidebar and use the search above the list.',
+        'Or open Tools > Domains in the sidebar, choose its type, and use the search above the list.',
       ],
     },
     {
       title: 'See how entity types, links, sources and time fit together',
       steps: [
-        'Open Domains in the sidebar and choose Tapestrai Loom. Its Table schema tab draws the model as tables; its Tapestrai Loom tab draws it as a 3D graph.',
-        'To see one record\'s own links, open the record and choose its Tapestrai Loom tab.',
+        'Open Tools in the sidebar, then Domains, and choose Knowledge graph. Its Table schema tab draws the model as tables; its Knowledge graph tab draws it as a 3D graph.',
+        'To see one record\'s own links, open the record and choose its Knowledge graph tab.',
       ],
     },
     {
@@ -254,7 +254,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See the record\'s own graph',
         steps: [
-          'Open the Tapestrai Loom tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
+          'Open the Knowledge graph tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
           'Choose Relationships, Sources or Time in the View box to lay it out by what it connects to, by the source behind each record\'s values, or by the date its links began.',
           'Drag the slider along the bottom, or choose Play, to see it on another date. Choose a record to see its sources and links.',
         ],
@@ -379,6 +379,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Compare a borrower with our underwritten case',
+        steps: [
+          'Open the Financials tab. Show sets what the statements hold: Actual and forecast is what the borrower reported, then its own forecast; Underwritten is our underwritten case; Against underwriting sets each reported period the case covers beside the case.',
+          'Against underwriting, each figure is actual less underwritten, with the percent under it. On the income statement a positive figure is better than the case; margins are in points. The first column is the last twelve months. Statement shows those twelve months as Actual, Underwritten, Variance and Variance %, and the boxes at the top add the percent against the case.',
+          'The case shown is the latest one in force at the Known date: set Known earlier to see the case as it stood then. The line under the title names the day the case was set.',
+          'Right-click a variance for how it is worked out; each side opens its own sources.',
+          'To load a case, run the Borrower financials workflow on the underwriting model and set its columns\' basis to Underwritten. A column headed Underwriting case, IC case or Base case is read that way.',
+        ],
+      },
+      {
         title: 'Read the operating statement of a property',
         steps: [
           'On a real estate credit deal, open the Property financials tab. The figures at the top add up every property.',
@@ -448,13 +458,14 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'merge',
     title: 'Entity resolution',
     paths: ['/merge'],
-    summary: 'Records of the same type that look like the same entity, scored by how alike they are, so you can merge the true duplicates. Records of different types, such as a position and its security, are never paired or merged. The older record is kept.',
+    summary: 'Records of the same type that may be one record entered twice, scored by how alike they are, so you can merge the true duplicates. Records of different types, such as a position and its security, are never paired or merged. A record that belongs to a parent, such as a deal\'s open item or a position\'s cash flow, is only compared with records under the same parent, and two records whose identifiers differ (a due date, a security) are never paired. The older record is kept.',
     tasks: [
       {
         title: 'Merge duplicates',
         steps: [
-          'Pick a type, or leave All types, and search by name if you need to.',
-          'Review each pair. Very likely pairs are the closest matches.',
+          'Pick a record type in the Record type list on the left, and search by name if you need to.',
+          'Choose Very likely or Possible. Very likely pairs share an identifier or an identical name.',
+          'Read each pair: under each name is the record it belongs to, Why it matched lists what was compared, and the table shows each fact for the record kept and the one merged in, with differences marked. Right-click a fact to see its sources.',
           'Choose Merge for a pair that is the same record, or Not the same to dismiss it. Swap which record is kept if the newer one should stay.',
           'Or choose Merge exact matches, review the rest to merge the exact ones and keep the close ones in your queue.',
         ],
@@ -487,7 +498,7 @@ export const PAGE_GUIDES: PageGuide[] = [
   },
   {
     id: 'knowledge-graph',
-    title: 'Tapestrai Loom',
+    title: 'Knowledge graph',
     paths: ['/knowledge-graph'],
     summary: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together: first as the tables a conventional design would need, then as one 3D graph. It uses your As Of and Known dates.',
     tasks: [
@@ -505,7 +516,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Explore the 3D graph',
         steps: [
-          'Open the Tapestrai Loom tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
+          'Open the Knowledge graph tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
           'In the View box choose Relationships, Sources or Time: the types laid out by what they connect to, standing on the plane of the source behind most of their values, or at the height of the date their first link began.',
           'Drag to turn the graph, right-drag to move it, scroll to zoom. Choose Controls or Details to hide either side panel.',
           'Choose a type to hide every unrelated entity type and see only it and the types it relates to, with its sources, relationships and dates on the right. Choose Clear selection, or click empty space, to bring the rest back. The Open button goes to its records.',
@@ -650,8 +661,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Load a file',
         steps: [
           'Drop the file on the page or choose it.',
-          'Confirm the record type the rows are, then Confirm where each column goes. Columns matched with high confidence are already placed; check them and use Change on any that is wrong.',
-          'Only a column the match is unsure of is marked Needs your decision. Choose the suggested field, Choose a different field or Don\'t load this column, then Confirm choice.',
+          'Under Map the file to records, the tree on the left lists each record type the file fills, in load order, with its parents above it. Pick one to see its map.',
+          'The Columns tab shows each column beside the field it fills, under Identity, Links to other records and Fields. Use Change on any that is wrong, and open a row to see why it was placed there and its values.',
+          'A column the match is unsure of shows "to decide". Choose Decide, then the suggested field, Choose a different field or Don\'t load this column, then Confirm choice.',
+          'The Records tab shows the records of that type the file makes, one line each, with the values after clean up.',
           'Pick the as-of date to stamp on everything you load.',
           'Answer anything else under Needs your decision, such as a row that matches more than one record.',
           'Load. A confirmed column map is reused for the same columns next time.',
@@ -785,6 +798,10 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Ask the documents a question',
         steps: ['Open the Ask tab, or choose Ask beside a document or Ask about these above a group.', 'Under Asking across, choose all documents, a document type or a record.', 'Type the question and press Enter. Answer with sources gives a short answer and the numbered passages it rests on; Passages only gives the passages without a summary.', 'Each source shows the document, section and page, quoted in the document\'s own words. Choose Open at page to open the document at that spot.', 'To search only some kinds of passage, choose Narrow by tag and pick the tags.'],
+      },
+      {
+        title: 'Ask one document a question',
+        steps: ['Open the document and stay on Sections and passages.', 'Type the question in the search box and choose Ask. Typing alone only narrows the section list by name.', 'Your question shows in a bubble, with the answer in a card under it and the sections it rests on as numbered Sources. The same numbers mark those sections in the Sections list.', 'Choose Show in the document under a source to read it in place, or Back to the passages to leave the answer. Clear empties the question.'],
       },
       {
         title: 'Read a document again or delete it',
@@ -1035,7 +1052,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See how the types connect',
         steps: [
-          'Open Entity Management. Table schema draws the types as tables and relationships; Tapestrai Loom shows the same types as a 3D graph.',
+          'Open Entity Management. Table schema draws the types as tables and relationships; Knowledge graph shows the same types as a 3D graph.',
           'Pick Relationships, Sources or Time to change what the 3D graph shows, and drag the time slider to read another date. The Entity types tab goes back to the list.',
         ],
       },
@@ -1221,7 +1238,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     summary: 'Compliance for one entity type at a time: on Results, each entity\'s tests with their numerator, denominator, limits, result and capacity, and the limits it sets; on Rules, the rule book. Open it from Tools.',
     tasks: [
       { title: 'Choose which kind of entity to look at', steps: ['Choose the entity type (Fund, Deal, Credit Facility and so on) beside the Compliance title. Every tab then shows that type only.'] },
-      { title: 'See each entity\'s tests', steps: ['Open the Results tab. Each entity is a group with one row per rule it is scored for. A rule measured by group (issuer, sector, security) shows once, with its result, capacity and status from its tightest group and a count of its groups and breaches in the Group column; its groups are listed under it.', 'Click the arrow beside a grouped rule to show or hide its groups. A rule opens on its own when any group breaches or warns, and every rule opens while a column filter or search is on.', 'Choose Active rules for the rules each entity uses, or All rules to see every rule of the type.'] },
+      { title: 'See each entity\'s tests', steps: ['Open the Results tab. Each entity is a group with one row per rule it is scored for. A rule measured by group (issuer, sector, security) shows once: its line is its tightest group, with that group\'s name and values, and its other groups follow on the lines under it.', 'Choose Active rules for the rules each entity uses, or All rules to see every rule of the type.'] },
       { title: 'Change an entity\'s limit', steps: ['On Results, click the Limit (or Warning) cell of a rule with one limit, type the new level and press Enter. Click Test to choose Max or Min. Every limit is set on the entity; a rule has no limit of its own. A rule whose limits are set by group or by rank is edited under the row instead.', 'Tick or clear Applies to start or stop scoring the entity for the rule.', 'Select the row and choose Recalculate under it to score the entity against the new limit.'] },
       { title: 'See what makes up a test', steps: ['On Results, select the row, or right-click any value on it. The working opens under the row with the formula and the records behind each amount. On the numerator, Of result is each record\'s part of the result, so they add up to it.', 'Select the row again, or Collapse, to close it. Sorting, searching or switching Active rules and All rules closes it too.'] },
       { title: 'Review a borrower\'s quarter from all its files', steps: ['Start the Financial review workflow on the borrower with the quarter end.', 'On Choose the borrower\'s files, tick every file the borrower sent (or upload them), put them in load order with Earlier and Later, and choose Use these files.', 'On Check how each file was read, open a file\'s extraction map to change how it is read, then choose Read the files again. Choose Confirm the reading when each file reads as it should.', 'On Check the staged files, correct any failing value in each file\'s tab, then approve all the files to make them live.', 'When the run ends, open the Narrative tab on the borrower\'s deal: Borrower financial review opens with how complete the quarter\'s load is, then the quarter, the covenants and what is left to do.'] },
@@ -1870,6 +1887,17 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose Journals in the tree, then the Recurring tab. Under New schedule choose the Book, a Name, the Kind (Fixed amount each period, or Spread a prepaid amount) and the Frequency.',
           'Choose the Debit and Credit accounts, the amount, Starts and Ends (a spread amount needs Ends), and optionally Stop once booked (cap) and Basis. Choose Set up schedule.',
           'Each period books on its end as a manual journal; the daily run books any that have ended, or choose Book what is due. To stop it, enter a Reason and End after, then choose End.',
+        ],
+      },
+      {
+        title: 'Receive agent notices and turn them into workflow drafts',
+        steps: [
+          'Choose Agent notices in the tree, then the Add notices tab. Choose Notice files (PDF with text, email .eml, HTML or text) or paste a notice under Or paste a notice, and choose Receive. Each notice is read, matched to a facility our books hold and put in the Queue; the file is also kept in Documents as an Agent notice, linked to the facility and its borrower.',
+          'The Queue tab lists each notice with its Facility, Kind, Effective day, Global amount and Stage. Needs review says what is missing under To do. Choose a notice to open it.',
+          'On the Notice tab, What was read lists each figure with how it was read and how sure the reader is, beside the notice with each figure outlined. Choose Correct to fix the Kind or a figure, then Save corrections.',
+          'On the Facility tab, choose Confirm when the match is not sure, or Use this beside another facility, or pick one under Pick any facility we hold and choose Use this facility. A facility picked by hand is remembered for later notices with the same names.',
+          'The Checks tab says whether the notice ties to the facility\'s global outstanding, its contract and its own arithmetic, and shows Our share by position. A Stop check blocks a draft.',
+          'The Booking tab shows the workflow it becomes (Contract roll, Global paydown or Restructuring) and that workflow\'s preview. Choose Make a draft: it opens in Workflows to check, approve and book. Interest, PIK and fee notices have nothing to book: choose File. To Reject a notice, give Why reject it first.',
         ],
       },
       {
