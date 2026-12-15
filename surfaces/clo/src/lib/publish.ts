@@ -5,6 +5,7 @@
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { byIndustry, byMaturityYear, byObligor, byRating, holdingsInGroup, termSections, testGroups } from './view';
+import { orderOpenFirst } from './view';
 import { driftSeries, improvement, opportunityColumns } from './series';
 import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
 import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
@@ -117,9 +118,9 @@ export function buildTabs(input: {
     kpis: base('kpis', !ready ? null : {
       ...openClo,
       measures: v!.kpis.map(kpiRow),
-      acrossClos: peers ? peers.map((x) => ({ clo: x.name, measures: x.kpis.map(kpiRow) })) : null,
+      acrossClos: peers ? orderOpenFirst(peers, v!.id).map((x) => ({ clo: x.name, ...(x.id === v!.id ? { thisClo: true } : {}), measures: x.kpis.map(kpiRow) })) : null,
       ...(peers ? {} : { acrossClosNote: 'The other CLOs are read when this tab is opened.' }),
-    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum).`),
+    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others.`),
 
     drift: base('drift', !ready || !drift ? null : {
       ...openClo,
