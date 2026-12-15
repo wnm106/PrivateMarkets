@@ -650,8 +650,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Load a file',
         steps: [
           'Drop the file on the page or choose it.',
-          'Confirm the record type the rows are, then Confirm where each column goes. Columns matched with high confidence are already placed; check them and use Change on any that is wrong.',
-          'Only a column the match is unsure of is marked Needs your decision. Choose the suggested field, Choose a different field or Don\'t load this column, then Confirm choice.',
+          'Under Map the file to records, the tree on the left lists each record type the file fills, in load order, with its parents above it. Pick one to see its map.',
+          'The Columns tab shows each column beside the field it fills, under Identity, Links to other records and Fields. Use Change on any that is wrong, and open a row to see why it was placed there and its values.',
+          'A column the match is unsure of shows "to decide". Choose Decide, then the suggested field, Choose a different field or Don\'t load this column, then Confirm choice.',
+          'The Records tab shows the records of that type the file makes, one line each, with the values after clean up.',
           'Pick the as-of date to stamp on everything you load.',
           'Answer anything else under Needs your decision, such as a row that matches more than one record.',
           'Load. A confirmed column map is reused for the same columns next time.',
