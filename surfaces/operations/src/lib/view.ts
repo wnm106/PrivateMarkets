@@ -618,7 +618,7 @@ export function flows(ctx: Ctx, scope: Scope, horizonEnd = addDays(weekStart(ctx
   const add = (date: string, line: FlowLine) => { if (date && line.amount) out.push({ ...line, date: date < asOf ? asOf : date }); };
   for (const a of ctx.book.activities as OpsActivity[]) {
     if (!funds.has(a.fundId)) continue;
-    if (a.kind === 'CAPITAL_CALL' && a.status === 'FUNDED' && (a.outstanding ?? 0) > 0) add(asOf, { label: `${a.name} (receivable)`, amount: a.outstanding ?? 0, kind: 'Call receivable', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
+    if (a.kind === 'CAPITAL_CALL' && a.status === 'FUNDED' && (a.outstanding ?? 0) > 0) add(asOf, { label: `${a.name} (receivable)`, amount: a.outstanding ?? 0, kind: 'Call receivable', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId, attr: ['ACTIVITY_OUTSTANDING', 'Outstanding'] });
     else if (a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status) && a.date >= asOf) add(a.date, { label: a.name, amount: a.amount, kind: 'Capital call', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
     else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status) && a.date >= asOf) add(a.date, { label: a.name, amount: -a.amount, kind: 'Distribution', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
   }
