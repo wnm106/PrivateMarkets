@@ -61,6 +61,16 @@ describe('global activity', () => {
     expect(plan.title).toBe('Interest payment of 20.00 on TLB');
   });
 
+  it('books interest paid from the commitment as loan-funded interest: new face at par, no cash', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'INTEREST', paidFrom: 'COMMITMENT' }, holdings, facility);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.flows.map((flow) => [flow.type, flow.amount, flow.face])).toEqual([['LOAN_FUNDED_INTEREST', 6, 6], ['LOAN_FUNDED_INTEREST', 2, 2], ['LOAN_FUNDED_INTEREST', 4, 4]]);
+    expect(plan.effects.find((effect) => effect.leg === 'interest:P1' && effect.basis === 'GAAP')).toMatchObject({ face: 6, cost: 6, proceeds: 0, receivableBefore: 6 });
+    expect(plan.params.paidFrom).toBe('COMMITMENT');
+    expect(plan.title).toBe('Loan-funded interest of 12.00 on TLB');
+    expect(plan.warnings.some((line) => /never goes past its commitment/.test(line))).toBe(true);
+  });
+
   it('takes what each fund has accrued when no interest amount is given', () => {
     const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'INTEREST' }, holdings, facility);
     expect(plan.blocking).toEqual([]);

@@ -51,7 +51,7 @@ export const TERM_ATTRIBUTES = {
     'CONTRACT_SEQUENCE', 'CONTRACT_LABEL', 'CONTRACT_KIND', 'CONTRACT_STATUS', 'CONTRACT_EFFECTIVE_DATE', 'CONTRACT_END_DATE',
     'CONTRACT_CURRENCY', 'CONTRACT_AMOUNT', 'CONTRACT_RATE_TYPE', 'CONTRACT_BASE_RATE', 'CONTRACT_BASE_RATE_FIXING',
     'CONTRACT_SPREAD_BPS', 'CONTRACT_FIXED_RATE', 'CONTRACT_CREDIT_ADJUSTMENT_BPS', 'CONTRACT_FLOOR_RATE', 'CONTRACT_FLOOR_APPLIES_TO',
-    'CONTRACT_CAP_RATE', 'CONTRACT_CAP_APPLIES_TO', 'CONTRACT_PIK_ELECTION', 'CONTRACT_PIK_RATE', 'CONTRACT_UNFUNDED_RATE',
+    'CONTRACT_CAP_RATE', 'CONTRACT_CAP_APPLIES_TO', 'CONTRACT_PIK_ELECTION', 'CONTRACT_PIK_RATE', 'CONTRACT_INTEREST_PAID_FROM', 'CONTRACT_UNFUNDED_RATE',
     'CONTRACT_DAY_COUNT', 'CONTRACT_ACCRUAL_METHOD', 'CONTRACT_RESET_METHOD', 'CONTRACT_LOOKBACK_DAYS', 'CONTRACT_PAYMENT_FREQUENCY',
     'CONTRACT_BUSINESS_DAY_CONVENTION', 'CONTRACT_ACCRUAL_ADJUSTED', 'CONTRACT_STUB', 'CONTRACT_ROLL_DAY', 'CONTRACT_RATE_ROUNDING',
     'CONTRACT_RATE_DECIMALS', 'CONTRACT_LOOKBACK_DAY_TYPE', 'CONTRACT_EXIT_FEE_RATE', 'CONTRACT_RESET_FREQUENCY',
@@ -419,6 +419,10 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
       if (dealPik) { pikRate = dealPik; sources[tag('pik')] = source('DEAL', deal, 'DEAL', 'SERVICING_PIK_RATE', 'PIK Rate', text(attr(deal, 'SERVICING_PIK_RATE'))); }
     }
 
+    // The contract's cash interest is paid by a draw on the undrawn commitment.
+    const fromCommitment = text(attr(contract, 'CONTRACT_INTEREST_PAID_FROM')).toUpperCase() === 'COMMITMENT';
+    if (fromCommitment) sources[tag('interestFromCommitment')] = source('CONTRACT', contract, 'INTEREST_CONTRACT', 'CONTRACT_INTEREST_PAID_FROM', 'Interest Paid From', 'COMMITMENT');
+
     const reset = (codeIn<ResetMethod>(attr(contract, 'CONTRACT_RESET_METHOD'), ['IN_ADVANCE', 'IN_ARREARS', 'LOOKBACK', 'OBSERVATION_SHIFT', 'LOCKOUT', 'PAYMENT_DELAY', 'LAST_RESET', 'NOT_APPLICABLE'] as const))
       || (index && (/COMPOUNDED|AVERAGE/.test(index) || indexConvention(index)?.overnight) && !/^TERM_/.test(index) ? 'IN_ARREARS' : 'IN_ADVANCE');
     const accrual = text(attr(contract, 'CONTRACT_ACCRUAL_METHOD')).toUpperCase();
@@ -446,6 +450,7 @@ export function resolveTerms(records: TermRecords): { terms: InstrumentTerms | n
       decimals: numberOf(attr(contract, 'CONTRACT_RATE_DECIMALS')),
       pikRate: pikRate || 0,
       pikElection: election,
+      ...(fromCommitment ? { interestFromCommitment: true } : {}),
       fixing,
       // The contract's own schedule terms; the facility's apply where it states none.
       dayCount: dayCountRead(attr(contract, 'CONTRACT_DAY_COUNT')),

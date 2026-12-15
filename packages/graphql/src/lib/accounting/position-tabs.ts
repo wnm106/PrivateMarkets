@@ -194,7 +194,7 @@ export const POSITION_PART_INFO = {
     label: 'Commitment',
     purpose: 'What the borrower may still draw on the position: the commitment, the face drawn and the undrawn at the end day against the unfunded commitment on file, the unfunded fee rate, the fee accrued in the period and the fee receivable, and each stretch of days at one undrawn and fee rate.',
     howToRead:
-      "The commitment is the face drawn plus the undrawn, starting from the unfunded commitment on file the day before the books begin. A draw, a funding or loan-funded interest takes the undrawn down first, and only what goes past it raises the commitment; PIK adds face and commitment together without using the undrawn. A revolver's repayment can be drawn again, so its undrawn goes back up; a term or delayed draw loan's repayment takes the commitment down. A sale sells its share of the undrawn. A commitment increase or decrease (an amendment or a termination) changes the commitment alone. The unfunded fee accrues every day on the undrawn at the Unfunded rate of the facility's unfunded or delayed draw contract (else any contract that states one), on that contract's day count, into the fee receivable; a commitment fee received settles it. Loan-funded interest is interest paid by a draw: it settles the interest receivable with new face, so it shows here as a draw and on Balances as interest received. The commitment itself is a memo balance and posts nothing.",
+      "The commitment is the face drawn plus the undrawn, starting from the unfunded commitment on file the day before the books begin. A draw or a funding takes the undrawn down first, and only what goes past it raises the commitment; loan-funded interest takes the undrawn down and never goes past it (what the undrawn cannot cover is not drawn and stays in interest receivable, due in cash); PIK adds face and commitment together without using the undrawn. A revolver's repayment can be drawn again, so its undrawn goes back up; a term or delayed draw loan's repayment takes the commitment down. A sale sells its share of the undrawn. A commitment increase or decrease (an amendment or a termination) changes the commitment alone. The unfunded fee accrues every day on the undrawn at the Unfunded rate of the facility's unfunded or delayed draw contract (else any contract that states one), on that contract's day count, into the fee receivable; a commitment fee received settles it. Loan-funded interest is interest paid by a draw: it settles the interest receivable with new face, so it shows here as a draw and on Balances as interest received. The commitment itself is a memo balance and posts nothing.",
   },
   activity: {
     label: 'Activity',
@@ -832,6 +832,7 @@ export const CONTRACT_FIELDS = [
   { code: 'CONTRACT_FLOOR_RATE', label: 'Floor (%)', kind: 'number' },
   { code: 'CONTRACT_PIK_RATE', label: 'PIK rate (%)', kind: 'number' },
   { code: 'CONTRACT_PIK_ELECTION', label: 'PIK election', kind: 'list' },
+  { code: 'CONTRACT_INTEREST_PAID_FROM', label: 'Interest paid from', kind: 'list' },
   { code: 'CONTRACT_UNFUNDED_RATE', label: 'Unfunded rate (%)', kind: 'number' },
   { code: 'CONTRACT_EXIT_FEE_RATE', label: 'Exit fee (%)', kind: 'number' },
   { code: 'CONTRACT_DAY_COUNT', label: 'Day count', kind: 'list' },
@@ -858,7 +859,7 @@ export const CONTRACT_FIELDS = [
 export const ADJUSTMENT_ONLY_FIELDS: readonly string[] = ['CONTRACT_ADJUSTMENT_REASON', 'CONTRACT_ADJUSTMENT_APPLIES_TO', 'CONTRACT_ADJUSTMENT_PAYS'];
 export const NOT_ON_ADJUSTMENT_FIELDS: readonly string[] = [
   'CONTRACT_RATE_TYPE', 'CONTRACT_BASE_RATE', 'CONTRACT_BASE_RATE_FIXING', 'CONTRACT_FIXED_RATE', 'CONTRACT_FLOOR_RATE', 'CONTRACT_PIK_RATE', 'CONTRACT_UNFUNDED_RATE',
-  'CONTRACT_EXIT_FEE_RATE', 'CONTRACT_DAY_COUNT', 'CONTRACT_RESET_FREQUENCY', 'CONTRACT_PAYMENT_FREQUENCY', 'CONTRACT_ROLL_DAY', 'CONTRACT_INTEREST_PAYMENT_DAY',
+  'CONTRACT_INTEREST_PAID_FROM', 'CONTRACT_EXIT_FEE_RATE', 'CONTRACT_DAY_COUNT', 'CONTRACT_RESET_FREQUENCY', 'CONTRACT_PAYMENT_FREQUENCY', 'CONTRACT_ROLL_DAY', 'CONTRACT_INTEREST_PAYMENT_DAY',
   'CONTRACT_PAYMENT_DATE', 'CONTRACT_PRINCIPAL_FREQUENCY', 'CONTRACT_PRINCIPAL_PAYMENT_DAY', 'CONTRACT_RESET_METHOD', 'CONTRACT_LOOKBACK_DAYS',
   'CONTRACT_LOOKBACK_DAY_TYPE', 'CONTRACT_AMOUNT', 'CONTRACT_AMORTIZATION_METHOD', 'CONTRACT_AMORTIZATION_RATE', 'CONTRACT_PREPAYMENT_APPLICATION',
 ];

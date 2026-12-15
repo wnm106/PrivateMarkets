@@ -242,6 +242,13 @@ export interface AccrualInput {
   market: MarketData;
   /** Interest received, by position and day: what settles interest due, so default interest on overdue amounts stops. */
   receipts?: ReadonlyArray<{ positionId: string; date: string; amount: number; within?: boolean }>;
+  /** Interest paid from the commitment that is on file (a draw that settled interest), by position and day. */
+  fundedInterest?: ReadonlyArray<{ positionId: string; eventId: string; date: string; amount: number }>;
+  /**
+   * The payments the engine already decided on an earlier pass, by position and pay date: the ledger booked
+   * what the undrawn commitment could cover (perhaps nothing), so the accrual reads the face from the lots.
+   */
+  fundingsDecided?: ReadonlyArray<{ positionId: string; date: string }>;
 }
 
 export interface AccruedDay {
@@ -263,13 +270,33 @@ export interface PikCapitalization {
   periodEnd: string;
 }
 
+/**
+ * Cash interest a contract pays from the undrawn commitment, due on a pay date with none on file for it.
+ * The ledger draws it, up to the undrawn; the rest stays in interest receivable, due in cash.
+ */
+export interface InterestFunding {
+  positionId: string;
+  /** The pay date: the day the draw is made. */
+  date: string;
+  /** The cash interest accrued for the payment period. */
+  amount: number;
+  periodStart: string;
+  periodEnd: string;
+}
+
 export interface AccrualResult {
   segments: AccrualSegment[];
   days: AccruedDay[];
   flags: LedgerFlag[];
   /** What the engine must capitalize for this accrual to hold, in date order. The ledger books them and runs again until they agree. */
   capitalizations: PikCapitalization[];
+  /** Interest the engine must pay from the commitment, in date order. The ledger books them and runs again until they agree. */
+  fundings: InterestFunding[];
 }
+
+/** Event ids of the interest the engine pays from the commitment start with this. */
+export const ENGINE_FUNDED_PREFIX = 'interest-funded:';
+export const engineFundedEventId = (positionId: string, date: string) => `${ENGINE_FUNDED_PREFIX}${positionId}:${date}`;
 
 /** Event ids of the capitalizations the engine makes start with this, so the accrual tells them from booked ones. */
 export const ENGINE_PIK_PREFIX = 'pik-capitalized:';
@@ -309,10 +336,11 @@ export function accrue(input: AccrualInput): AccrualResult {
   const segments: AccrualSegment[] = [];
   const flags: LedgerFlag[] = [];
   const capitalizations: PikCapitalization[] = [];
+  const fundings: InterestFunding[] = [];
   const flagged = new Set<string>();
   const byDay = new Map<string, AccruedDay>();
   const end = nextDay(input.through);
-  if (input.from > input.through) return { segments, days: [], flags, capitalizations };
+  if (input.from > input.through) return { segments, days: [], flags, capitalizations, fundings };
 
   const positions = new Map<string, Map<string, FaceMove[]>>();
   for (const move of input.moves) {
@@ -367,9 +395,16 @@ export function accrue(input: AccrualInput): AccrualResult {
     const rates = new Map<string, RateBuild>();
     // PIK accrued since the last payment period ended, by lot, from the first period's start.
     let pending: { start: string | null; byLot: Map<string, number> } = { start: null, byLot: new Map() };
+    // Interest paid from the commitment on file, each claimed by the payment period it pays.
+    const fundedOnFile = (input.fundedInterest || []).filter((item) => item.positionId === positionId)
+      .map((item) => ({ ...item, claimed: false })).sort((a, b) => a.date.localeCompare(b.date));
+    const decided = new Set((input.fundingsDecided || []).filter((item) => item.positionId === positionId).map((item) => item.date));
+    // Cash interest to be paid from the commitment since the last payment period ended, by lot.
+    let owed: { start: string | null; byLot: Map<string, number> } = { start: null, byLot: new Map() };
 
     spans.forEach((span, spanIndex) => {
       const pikByLot = new Map<string, number>();
+      const fundByLot = new Map<string, number>();
       for (const lot of lots) {
         const extra = added.get(lot.lotId) || [];
         const lotTerms = termsIn(terms, lot.currency);
@@ -379,6 +414,8 @@ export function accrue(input: AccrualInput): AccrualResult {
         const cuts = new Set<string>([span.start, span.end]);
         for (const day of months) if (day > span.start && day < span.end) cuts.add(day);
         for (const move of lot.moves) { const on = accruesFrom(move); if (on > span.start && on < span.end) cuts.add(on); }
+        // Face the engine added on a pay date after its period's end starts accruing that day.
+        for (const item of extra) if (item.date > span.start && item.date < span.end) cuts.add(item.date);
         for (const term of lotTerms) {
           for (const day of [term.from, term.to]) if (day > span.start && day < span.end) cuts.add(day);
         }
@@ -488,6 +525,9 @@ export function accrue(input: AccrualInput): AccrualResult {
           } : null;
           segments.push({ ...shape, allInRate: built.allIn, pikRate: built.pik, cash: segmentCash, pik: segmentPik, note: null, ...(adjustment ? { adjustment } : {}) });
           if (segmentPik) pikByLot.set(lot.lotId, money((pikByLot.get(lot.lotId) || 0) + segmentPik));
+          // On demand interest is not part of the coupon, so the commitment does not pay it.
+          const fromCommitment = term.leg.interestFromCommitment ? money(segmentCash - (adjustment?.onDemand || 0)) : 0;
+          if (fromCommitment) fundByLot.set(lot.lotId, money((fundByLot.get(lot.lotId) || 0) + fromCommitment));
         }
       }
 
@@ -497,26 +537,53 @@ export function accrue(input: AccrualInput): AccrualResult {
       if (!period) return;
       for (const [lotId, value] of pikByLot) pending.byLot.set(lotId, money((pending.byLot.get(lotId) || 0) + value));
       if (!pending.start) pending.start = period.start;
+      for (const [lotId, value] of fundByLot) owed.byLot.set(lotId, money((owed.byLot.get(lotId) || 0) + value));
+      if (!owed.start) owed.start = period.start;
       if ((period.paymentEnd || period.end) !== period.end) return;
-      const groupStart = pending.start;
-      const byLot = pending.byLot;
-      pending = { start: null, byLot: new Map() };
-      const pik = money([...byLot.values()].reduce((sum, value) => sum + value, 0));
-      if (pik <= 0 || period.end > input.through) return;
       const nextEnd = spans[spanIndex + 1]?.period?.end || nextDay(input.through);
-      const claim = booked.find((item) => !item.claimed && item.date > groupStart && item.date < nextEnd);
-      if (claim) {
-        claim.claimed = true;
-        // A period that began before the books has days of PIK the books did not accrue: no comparison.
-        if (groupStart >= input.from && Math.abs(claim.face - pik) >= 0.01) {
-          flags.push({ eventId: claim.eventId, positionId, kind: 'PIK_DIFFERS', message: `PIK capitalized on ${claim.date} is ${shown(claim.face)}; ${shown(pik)} accrued for ${groupStart} to ${period.end}, so ${shown(money(pik - claim.face))} stays in PIK receivable.` });
+      {
+        const groupStart = pending.start;
+        const byLot = pending.byLot;
+        pending = { start: null, byLot: new Map() };
+        const pik = money([...byLot.values()].reduce((sum, value) => sum + value, 0));
+        const claim = pik > 0 && period.end <= input.through ? booked.find((item) => !item.claimed && item.date > groupStart && item.date < nextEnd) : null;
+        if (claim) {
+          claim.claimed = true;
+          // A period that began before the books has days of PIK the books did not accrue: no comparison.
+          if (groupStart >= input.from && Math.abs(claim.face - pik) >= 0.01) {
+            flags.push({ eventId: claim.eventId, positionId, kind: 'PIK_DIFFERS', message: `PIK capitalized on ${claim.date} is ${shown(claim.face)}; ${shown(pik)} accrued for ${groupStart} to ${period.end}, so ${shown(money(pik - claim.face))} stays in PIK receivable.` });
+          }
+        } else if (pik > 0 && period.end <= input.through) {
+          capitalizations.push({ positionId, date: period.end, amount: pik, periodStart: groupStart, periodEnd: period.end });
+          flags.push({ eventId: enginePikEventId(positionId, period.end), positionId, kind: 'PIK_BY_ENGINE', message: `No PIK capitalization is on file for ${groupStart} to ${period.end}; the engine added the ${shown(pik)} accrued to principal on ${period.end}.` });
+          if (!engineMade.has(period.end)) {
+            for (const [lotId, face] of byLot) added.set(lotId, [...(added.get(lotId) || []), { date: period.end, face }]);
+          }
         }
-        return;
       }
-      capitalizations.push({ positionId, date: period.end, amount: pik, periodStart: groupStart, periodEnd: period.end });
-      flags.push({ eventId: enginePikEventId(positionId, period.end), positionId, kind: 'PIK_BY_ENGINE', message: `No PIK capitalization is on file for ${groupStart} to ${period.end}; the engine added the ${shown(pik)} accrued to principal on ${period.end}.` });
-      if (!engineMade.has(period.end)) {
-        for (const [lotId, face] of byLot) added.set(lotId, [...(added.get(lotId) || []), { date: period.end, face }]);
+      // Interest a contract pays from the commitment is drawn on the pay date, once that day is inside the
+      // books. One on file for the period stands; with none, the engine asks the ledger to draw it.
+      {
+        const groupStart = owed.start as string;
+        const byLot = owed.byLot;
+        owed = { start: null, byLot: new Map() };
+        const due = money([...byLot.values()].reduce((sum, value) => sum + value, 0));
+        const payDate = period.payDate && period.payDate > period.end ? period.payDate : period.end;
+        if (due <= 0 || payDate > input.through) return;
+        const claim = fundedOnFile.find((item) => !item.claimed && item.date > groupStart && item.date < nextEnd);
+        if (claim) {
+          claim.claimed = true;
+          // A period that began before the books has days of interest the books did not accrue: no comparison.
+          if (groupStart >= input.from && Math.abs(claim.amount - due) >= 0.01) {
+            flags.push({ eventId: claim.eventId, positionId, kind: 'INTEREST_FUNDING_DIFFERS', message: `Loan-funded interest on ${claim.date} is ${shown(claim.amount)}; ${shown(due)} accrued for ${groupStart} to ${period.end}, so ${shown(money(due - claim.amount))} stays in interest receivable.` });
+          }
+          return;
+        }
+        fundings.push({ positionId, date: payDate, amount: due, periodStart: groupStart, periodEnd: period.end });
+        // Until the ledger has decided the draw, later periods accrue on it as if the commitment covers it.
+        if (!decided.has(payDate)) {
+          for (const [lotId, face] of byLot) added.set(lotId, [...(added.get(lotId) || []), { date: payDate, face }]);
+        }
       }
     });
 
@@ -596,5 +663,5 @@ export function accrue(input: AccrualInput): AccrualResult {
   }
 
   const days = [...byDay.values()].sort((a, b) => a.date.localeCompare(b.date) || a.positionId.localeCompare(b.positionId) || (a.currency || '').localeCompare(b.currency || ''));
-  return { segments, days, flags, capitalizations };
+  return { segments, days, flags, capitalizations, fundings };
 }

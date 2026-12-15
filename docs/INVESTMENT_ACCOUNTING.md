@@ -1025,7 +1025,7 @@ Built in `accounting/commitments.ts`, run by the ledger beside the lots. Migrati
 - **The commitment is a memo balance.** It is the face drawn plus the undrawn, and it posts nothing: an unfunded commitment is disclosed, not booked. Each run keeps it in `accounting.commitment_segments`: per position, stretches at one commitment, face drawn, undrawn and unfunded fee rate. A stretch never crosses a month end, a draw or repayment, or a change of fee terms.
 - **Where it starts.** The undrawn is the position's `UNFUNDED_COMMITMENT_AMOUNT` on file the day before the books begin, and the commitment is that plus the face held. A position with nothing undrawn keeps no commitment rows.
 - **What moves it**, in event order:
-  - A draw takes face out of the undrawn first. This covers a purchase, a funding and loan-funded interest. Anything past the undrawn raises the commitment, so buying a fully funded loan works as before, and is flagged (`DRAW_OVER_COMMITMENT`) when there was some undrawn.
+  - A draw takes face out of the undrawn first. This covers a purchase, a funding and loan-funded interest. Loan-funded interest stops at the undrawn (below). For a purchase or a funding, anything past the undrawn raises the commitment, so buying a fully funded loan works as before, and is flagged (`DRAW_OVER_COMMITMENT`) when there was some undrawn.
   - PIK adds face and commitment together: it never uses the undrawn.
   - A paydown of a revolver (the security's `IS_REVOLVER`) leaves the commitment, so the undrawn goes back up. A paydown of a term or delayed draw loan takes the commitment down with the face.
   - A sale sells its share of the undrawn with the face.
@@ -1041,7 +1041,11 @@ Built in `accounting/commitments.ts`, run by the ledger beside the lots. Migrati
   - It opens a lot at par and uses the undrawn.
   - On GAAP it settles the interest receivable: debit cost, credit interest receivable, as PIK settles the PIK receivable.
   - On Cash it is interest income when the draw pays it.
-  - Unlike PIK, it does not raise the commitment.
+  - Unlike PIK, it does not raise the commitment, and it never takes the loan past it. The ledger cuts the draw to the position's undrawn on the day: the lot opens for what the undrawn covers, and the rest stays in interest receivable, due in cash (`INTEREST_FUNDING_SHORT`). With nothing undrawn, nothing is drawn.
+  - **The contract asks for it (2026-12-15).** An interest contract's `CONTRACT_INTEREST_PAID_FROM` (list of the same name: `CASH`, `COMMITMENT`; migration `20270451110000_contract_interest_paid_from`) is separate from the PIK election. With `COMMITMENT`, the accrual asks for a draw of each payment period's cash-pay interest on its pay date (on-demand adjustment interest is left out), and the ledger books it as an engine event (`interest-funded:` ids, flag `INTEREST_FUNDED_BY_ENGINE`), the way it books PIK with none on file. The runs repeat until the accrual asks for the same draws, since each draw earns interest from its date.
+  - A `LOAN_FUNDED_INTEREST` cash flow on file inside the payment period, or on its pay date, takes the place of the engine's draw; when its amount differs from the interest of the period the run says so (`INTEREST_FUNDING_DIFFERS`).
+  - **Posting it.** Post activity, Interest payment, Paid from: The commitment (loan-funded) books the cash flow by hand (`paidFrom: 'COMMITMENT'` on the global activity plan). The plan cannot see the undrawn, so the cap is applied when the books run.
+  - **Not yet.** The engine draws only on a basis that accrues, so a Cash-only book needs the posting on file. A first pay date whose period began before the books funds only what the books accrued. The cash flow projection (`cashflow-engine`) still shows the interest as cash and does not add it to principal.
 - **Cash flow types.** `COMMITMENT_FEE`, `LOAN_FUNDED_INTEREST`, `COMMITMENT_INCREASE` and `COMMITMENT_DECREASE` join the `CASHFLOW_TYPE` list. The non-cash ones are left off the bank rec.
 - **The roll-forward.** It gains a Fee receivable balance, which counts in the tie and in the trial balance check. The P&L build shows it only for a position that accrues a fee.
 - **On screen.**

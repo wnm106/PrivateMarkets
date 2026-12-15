@@ -809,6 +809,7 @@ export const LIST_OPTIONS: Record<string, Array<[string, string]>> = {
     ['PAYMENT_DELAY', 'Payment delay: paid the lookback after the period'],
   ],
   CONTRACT_LOOKBACK_DAY_TYPE: [['BUSINESS', 'Business days of the index'], ['CALENDAR', 'Calendar days']],
+  CONTRACT_INTEREST_PAID_FROM: [['CASH', 'Cash'], ['COMMITMENT', 'The commitment: drawn on the pay date, up to the undrawn']],
   CONTRACT_PIK_ELECTION: [['CASH', 'Cash: all paid in cash'], ['FULL', 'Full PIK: all paid in kind'], ['PARTIAL', 'Partial: the PIK rate in kind, the rest in cash'], ['MANDATORY', 'Mandatory: the PIK rate in kind on top of cash']],
 };
 

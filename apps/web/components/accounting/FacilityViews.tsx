@@ -689,7 +689,7 @@ function addDaysText(date: string, count: number) {
 const FIELD_GROUPS: Array<{ title: string; fields: Array<[string, string]> }> = [
   { title: 'Rate', fields: [['CONTRACT_RATE_TYPE', 'Rate type'], ['CONTRACT_FIXED_RATE', 'Fixed rate (%)'], ['CONTRACT_BASE_RATE', 'Base rate'], ['CONTRACT_BASE_RATE_FIXING', 'Fixing (%)'], ['CONTRACT_SPREAD_BPS', 'Spread (bps)'], ['CONTRACT_FLOOR_RATE', 'Floor (%)']] },
   { title: 'PIK', fields: [['CONTRACT_PIK_ELECTION', 'PIK election'], ['CONTRACT_PIK_RATE', 'PIK rate (%)']] },
-  { title: 'Payment schedule', fields: [['CONTRACT_PAYMENT_FREQUENCY', 'Frequency'], ['CONTRACT_PAYMENT_DATE', 'Pays on'], ['CONTRACT_INTEREST_PAYMENT_DAY', 'Interest day'], ['CONTRACT_ROLL_DAY', 'Roll day'], ['CONTRACT_RESET_FREQUENCY', 'Resets'], ['CONTRACT_PRINCIPAL_FREQUENCY', 'Principal every']] },
+  { title: 'Payment schedule', fields: [['CONTRACT_PAYMENT_FREQUENCY', 'Frequency'], ['CONTRACT_INTEREST_PAID_FROM', 'Interest paid from'], ['CONTRACT_PAYMENT_DATE', 'Pays on'], ['CONTRACT_INTEREST_PAYMENT_DAY', 'Interest day'], ['CONTRACT_ROLL_DAY', 'Roll day'], ['CONTRACT_RESET_FREQUENCY', 'Resets'], ['CONTRACT_PRINCIPAL_FREQUENCY', 'Principal every']] },
   { title: 'Convention and fees', fields: [['CONTRACT_DAY_COUNT', 'Day count'], ['CONTRACT_CURRENCY', 'Currency'], ['CONTRACT_UNFUNDED_RATE', 'Unfunded rate (%)'], ['CONTRACT_EXIT_FEE_RATE', 'Exit fee (%)'], ['CONTRACT_EFFECTIVE_DATE', 'Effective'], ['CONTRACT_END_DATE', 'Ends']] },
 ];
 const NEEDED = new Set(['CONTRACT_PAYMENT_FREQUENCY', 'CONTRACT_CURRENCY', 'CONTRACT_DAY_COUNT']);
@@ -713,7 +713,7 @@ function Contracts({ view, data, onChanged, onRoll }: { view: AccountingFacility
           {spans.map((item) => (
             <button key={item.id} type="button" role="option" aria-selected={item.id === chosen} className={`acct-contract-card${item.id === chosen ? ' is-chosen' : ''}`} onClick={() => setChosen(item.id)}>
               <span className="acct-contract-name">{item.name}<span className="acct-contract-badges"><span className={`acct-badge is-${item.openEnded ? 'warn' : item.status === 'In force' ? 'ok' : 'muted'}`}>{item.openEnded && item.status !== 'In force' ? 'No end date' : item.status}</span>{item.nameSays != null && <span className="acct-badge is-warn" title={`The name says ${item.nameSays}%; the terms are ${item.rate}. Rename it under Change terms.`}>Name says {item.nameSays}%</span>}</span></span>
-              <small>{item.from || '—'} to {item.endOnFile || (item.openEnded ? `${item.runsTo} (next contract)` : 'maturity')} · {item.rate}{item.election ? ` · ${item.election}` : ''}</small>
+              <small>{item.from || '—'} to {item.endOnFile || (item.openEnded ? `${item.runsTo} (next contract)` : 'maturity')} · {item.rate}{item.election ? ` · ${item.election}` : ''}{item.fromCommitment ? ' · interest from the commitment' : ''}</small>
             </button>
           ))}
           </div>

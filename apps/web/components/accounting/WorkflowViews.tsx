@@ -39,7 +39,7 @@ import {
   type WorkflowStep,
 } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
-import { activityOf, GLOBAL_ACTIVITIES, GLOBAL_ACTIVITY_LABELS, GLOBAL_FEE_TYPES, type GlobalActivity, type RestructureTranche, type WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import { activityOf, GLOBAL_ACTIVITIES, GLOBAL_ACTIVITY_LABELS, GLOBAL_FEE_TYPES, INTEREST_PAID_FROM, type GlobalActivity, type RestructureTranche, type WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
 import type { PlanJournal } from '@tapestrai/graphql/src/lib/accounting/workflow-journal';
 import { LOAN_FEE_TYPES } from '@tapestrai/graphql/src/lib/accounting/new-loan';
 import { FLOWS } from '@tapestrai/graphql/src/lib/onboarding/flows';
@@ -410,6 +410,7 @@ export function ActivityForm({ view, onPreview, initial, fixed }: { view: Workfl
   const [globalOutstanding, setGlobal] = useState(str(initial?.globalOutstanding));
   const [price, setPrice] = useState(str(initial?.price));
   const [feeType, setFeeType] = useState(str(initial?.feeType, GLOBAL_FEE_TYPES[0][0]));
+  const [paidFrom, setPaidFrom] = useState(str(initial?.paidFrom, INTEREST_PAID_FROM[0][0]));
   const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries((initial?.amounts as Record<string, number> | null) || {}).map(([id, value]) => [id, String(value)])));
   const [holdings, setHoldings] = useState<WorkflowHolding[] | null>(null);
   const [loadError, setLoadError] = useState('');
@@ -434,6 +435,7 @@ export function ActivityForm({ view, onPreview, initial, fixed }: { view: Workfl
       ...(positionId ? { positionId } : {}),
       ...(activity === 'DRAW' && num(price) ? { price: num(price) } : {}),
       ...(activity === 'FEE' ? { feeType } : {}),
+      ...(activity === 'INTEREST' && paidFrom !== 'CASH' ? { paidFrom } : {}),
       ...(Object.keys(byHand).length ? { amounts: byHand } : {}),
     });
   };
@@ -462,6 +464,14 @@ export function ActivityForm({ view, onPreview, initial, fixed }: { view: Workfl
           <label className="sup-field"><span>{what.label}</span><Derived name={what.label} how={() => ({ title: what.label, value: amount || (activity === 'INTEREST' ? 'What is accrued' : 'Not given'), formula: positionId ? `This position's own amount of the ${GLOBAL_ACTIVITY_LABELS[activity].toLowerCase()}.${activity === 'INTEREST' ? ' Left blank, what it has accrued and not received.' : ''}` : what.how })}><input className="text-input" type="number" step="0.01" min="0" value={amount} placeholder={activity === 'INTEREST' ? 'What is accrued' : undefined} onChange={(event) => setAmount(event.target.value)} /></Derived></label>
           {!positionId && <label className="sup-field"><span>Global outstanding</span><Derived name="Global outstanding" how={() => ({ title: 'Global outstanding', value: globalOutstanding || 'From the facility', formula: "The facility's outstanding across every lender. Left blank, the facility's Current Outstanding Amount is read; with none on file, the platform's own holdings." })}><input className="text-input" type="number" step="0.01" min="0" value={globalOutstanding} placeholder="From the facility" onChange={(event) => setGlobal(event.target.value)} /></Derived></label>}
           {activity === 'DRAW' && <label className="sup-field"><span>Price (%)</span><Derived name="Draw price" how={() => ({ title: 'Price (%)', value: price || '100', formula: 'What is paid for the face drawn, in percent of face. Left blank, the draw funds at par (100). Under 100 the difference is discount, accreted to face on a basis that amortizes.' })}><input className="text-input acct-input-sm" type="number" step="0.0001" min="0" value={price} placeholder="100" onChange={(event) => setPrice(event.target.value)} /></Derived></label>}
+          {activity === 'INTEREST' && (
+            <label className="sup-field">
+              <span>Paid from</span>
+              <select className="text-input" value={paidFrom} onChange={(event) => setPaidFrom(event.target.value)}>
+                {INTEREST_PAID_FROM.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </label>
+          )}
           {activity === 'FEE' && (
             <label className="sup-field">
               <span>Fee type</span>
@@ -1288,6 +1298,7 @@ function SetupRecap({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pl
     facts.push(['Activity', GLOBAL_ACTIVITY_LABELS[activity]]);
     facts.push([ACTIVITY_AMOUNT[activity].label, `${formatMoney(Number(params.amount) || 0)}${params.amountFrom === 'ACCRUED' ? ' (what is accrued)' : ''}`]);
     if (activity === 'DRAW') facts.push(['Price', `${Number(params.price) || 100}%`]);
+    if (activity === 'INTEREST' && params.paidFrom === 'COMMITMENT') facts.push(['Paid from', 'The commitment (loan-funded)']);
     if (activity === 'FEE') facts.push(['Fee type', GLOBAL_FEE_TYPES.find(([code]) => code === params.feeType)?.[1] || String(params.feeType || '')]);
     if (params.positionId) facts.push(['Booked on', 'This position only']);
     else facts.push(['Global outstanding', params.globalFrom === 'PLATFORM' ? 'Not on file: the platform\'s holdings' : formatMoney(Number(params.globalOutstanding) || 0)]);

@@ -53,6 +53,11 @@ export interface RateLeg {
   pikRate: number;
   /** The borrower's PIK election for the stretch: Cash, Partial, Full or Mandatory. Null means none on file. */
   pikElection?: PikElection | null;
+  /**
+   * The cash interest of the stretch is paid by a draw on the undrawn commitment (loan-funded interest):
+   * it settles the interest due and adds principal, and never takes the loan past its commitment.
+   */
+  interestFromCommitment?: boolean;
   /** A fixing already set for this stretch, used instead of the curve. */
   fixing: number | null;
   /** The contract's own day count, payment frequency and roll day. Null means the facility's. */

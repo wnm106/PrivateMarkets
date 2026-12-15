@@ -65,6 +65,8 @@ export interface ContractSpan {
   fixedPct: number | null;
   pikPct: number | null;
   election: string | null;
+  /** The contract pays its cash interest by a draw on the undrawn commitment (loan-funded interest). */
+  fromCommitment: boolean;
   dayCount: string | null;
   frequency: string | null;
   currency: string | null;
@@ -175,6 +177,7 @@ export function contractSpans(view: AccountingFacilityView, rateText: StoryInput
       fixedPct,
       pikPct,
       election: election ? ELECTION_LABELS[election] || election : null,
+      fromCommitment: attr(contract, 'CONTRACT_INTEREST_PAID_FROM').toUpperCase() === 'COMMITMENT',
       dayCount: attr(contract, 'CONTRACT_DAY_COUNT') ? DAY_COUNT_LABELS[attr(contract, 'CONTRACT_DAY_COUNT').toUpperCase()] || attr(contract, 'CONTRACT_DAY_COUNT') : null,
       frequency: attr(contract, 'CONTRACT_PAYMENT_FREQUENCY') ? FREQUENCY_LABELS[attr(contract, 'CONTRACT_PAYMENT_FREQUENCY').toUpperCase()] || attr(contract, 'CONTRACT_PAYMENT_FREQUENCY') : null,
       currency: attr(contract, 'CONTRACT_CURRENCY') || null,

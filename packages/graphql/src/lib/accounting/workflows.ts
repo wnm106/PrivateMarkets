@@ -50,6 +50,7 @@ export const WORKFLOW_FLOW_TYPES = {
   draw: 'DRAW',
   fee: 'FEE',
   commitmentFee: 'COMMITMENT_FEE',
+  fundedInterest: 'LOAN_FUNDED_INTEREST',
 } as const;
 
 /** Contract statuses a roll reads and writes. */
@@ -211,6 +212,8 @@ export const GLOBAL_ACTIVITY_LABELS: Record<GlobalActivity, string> = {
 const ACTIVITY_LEG: Record<GlobalActivity, string> = { PAYDOWN: 'Principal repaid', INTEREST: 'Interest received', DRAW: 'Principal drawn', FEE: 'Fee received' };
 /** The fee types a global fee can be booked as (CASHFLOW_TYPE). */
 export const GLOBAL_FEE_TYPES: Array<[string, string]> = [[WORKFLOW_FLOW_TYPES.fee, 'Fee'], [WORKFLOW_FLOW_TYPES.commitmentFee, 'Commitment fee']];
+/** Where an interest payment is paid from: in cash, or by a draw on the undrawn commitment (loan-funded interest). */
+export const INTEREST_PAID_FROM: Array<[string, string]> = [['CASH', 'Cash'], ['COMMITMENT', 'The commitment (loan-funded)']];
 export const activityOf = (value: unknown): GlobalActivity => ((GLOBAL_ACTIVITIES as readonly string[]).includes(String(value)) ? (value as GlobalActivity) : 'PAYDOWN');
 
 export interface PaydownInput {
@@ -234,6 +237,8 @@ export interface PaydownInput {
   price?: number | null;
   /** A fee's cash flow type: FEE or COMMITMENT_FEE. */
   feeType?: string | null;
+  /** An interest payment paid by a draw on the undrawn commitment (COMMITMENT) in place of cash. */
+  paidFrom?: string | null;
 }
 
 /**
@@ -252,11 +257,13 @@ export function planGlobalActivity(input: PaydownInput, holdings: readonly Holdi
   const global = positive(input.globalOutstanding) ? input.globalOutstanding : positive(facility.outstandingOnFile) ? facility.outstandingOnFile : platform;
   const price = activity === 'DRAW' && positive(input.price) ? input.price : 100;
   const feeType = activity === 'FEE' && GLOBAL_FEE_TYPES.some(([code]) => code === input.feeType) ? String(input.feeType) : WORKFLOW_FLOW_TYPES.fee;
+  // Interest paid by a draw on the commitment: new face at par that settles the receivable, and no cash.
+  const funded = activity === 'INTEREST' && String(input.paidFrom || '').toUpperCase() === 'COMMITMENT';
   // An interest payment with no amount given pays what each holder has accrued: its receivable on the first basis that carries one.
   const accruedOf = (holding: Holding) => money(Math.max(0, holding.bases.find((basis) => Math.abs(basis.interestReceivable) > 0.005)?.interestReceivable ?? 0));
   const fromAccrued = activity === 'INTEREST' && !positive(input.amount);
   const given = fromAccrued ? money(held.reduce((sum, holding) => sum + accruedOf(holding), 0)) : Number(input.amount) || 0;
-  const title = activity === 'PAYDOWN' ? `Paydown of ${shown(given)} on ${facility.name}` : `${label} of ${shown(given)} on ${facility.name}`;
+  const title = activity === 'PAYDOWN' ? `Paydown of ${shown(given)} on ${facility.name}` : `${funded ? 'Loan-funded interest' : label} of ${shown(given)} on ${facility.name}`;
   const plan = emptyPlan('GLOBAL_PAYDOWN', one && held[0] ? `${title}, ${held[0].bookName}` : title, input.date, {
     securityId: input.securityId, activity, amount: given, globalOutstanding: global, platformHeld: platform,
     globalFrom: positive(input.globalOutstanding) ? 'ENTERED' : positive(facility.outstandingOnFile) ? 'ON_FILE' : 'PLATFORM',
@@ -264,6 +271,7 @@ export function planGlobalActivity(input: PaydownInput, holdings: readonly Holdi
     ...(one ? { positionId: one } : {}),
     ...(activity === 'DRAW' ? { price } : {}),
     ...(activity === 'FEE' ? { feeType } : {}),
+    ...(funded ? { paidFrom: 'COMMITMENT' } : {}),
   });
   if (!isDay(input.date)) plan.blocking.push(activity === 'DRAW' ? 'Give the date of the draw.' : `Give the date the ${activity === 'PAYDOWN' ? 'paydown' : label.toLowerCase()} is received.`);
   if (!positive(given)) {
@@ -284,7 +292,7 @@ export function planGlobalActivity(input: PaydownInput, holdings: readonly Holdi
     plan.warnings.push(`No global outstanding was given or is on file, so the ${activity === 'PAYDOWN' ? 'paydown' : label.toLowerCase()} is taken as the platform's holdings only.`);
   }
   if (!one && !anyFace && !Object.values(input.amounts || {}).some(positive)) plan.blocking.push(`No fund holds face of ${facility.name} to share the draw by: give each fund's amount.`);
-  const type = activity === 'PAYDOWN' ? WORKFLOW_FLOW_TYPES.paydown : activity === 'INTEREST' ? WORKFLOW_FLOW_TYPES.interest : activity === 'DRAW' ? WORKFLOW_FLOW_TYPES.draw : feeType;
+  const type = activity === 'PAYDOWN' ? WORKFLOW_FLOW_TYPES.paydown : activity === 'INTEREST' ? (funded ? WORKFLOW_FLOW_TYPES.fundedInterest : WORKFLOW_FLOW_TYPES.interest) : activity === 'DRAW' ? WORKFLOW_FLOW_TYPES.draw : feeType;
   held.forEach((holding, index) => {
     const set = input.amounts?.[holding.positionId];
     const amount = positive(set) ? money(set) : split[index];
@@ -295,20 +303,21 @@ export function planGlobalActivity(input: PaydownInput, holdings: readonly Holdi
     if (amount <= 0) return;
     const key = `${activity === 'PAYDOWN' ? 'paydown' : activity.toLowerCase()}:${holding.positionId}`;
     // A draw is new face at its price; a repayment takes face out at par; interest and fees move none.
-    const face = activity === 'PAYDOWN' || activity === 'DRAW' ? amount : null;
+    const face = activity === 'PAYDOWN' || activity === 'DRAW' || funded ? amount : null;
     const cash = activity === 'DRAW' ? money((amount * price) / 100) : amount;
     plan.flows.push({
       key, position: { id: holding.positionId }, bookId: holding.bookId, type, date: input.date,
       amount: cash, face, currency: holding.currency, accruedInterest: null, carryFrom: null, carryShare: null,
-      label: `${activity === 'PAYDOWN' ? 'Paydown' : label} ${input.date}: ${holding.bookName}`,
+      label: `${activity === 'PAYDOWN' ? 'Paydown' : funded ? 'Loan-funded interest' : label} ${input.date}: ${holding.bookName}`,
     });
-    const after = activity === 'PAYDOWN' ? money(holding.face - amount) : activity === 'DRAW' ? money(holding.face + amount) : null;
+    const after = activity === 'PAYDOWN' ? money(holding.face - amount) : activity === 'DRAW' || funded ? money(holding.face + amount) : null;
     const accrued = accruedOf(holding);
     plan.legs.push({
       key, bookId: holding.bookId, bookName: holding.bookName, positionId: holding.positionId, positionName: holding.positionName,
-      securityName: holding.securityName, what: ACTIVITY_LEG[activity], face: holding.face, amount: cash,
+      securityName: holding.securityName, what: funded ? 'Interest paid from the commitment' : ACTIVITY_LEG[activity], face: holding.face, amount: cash,
       sharePct: one ? null : pct(holding.face, global),
-      detail: after != null ? `${shown(after)} ${activity === 'DRAW' ? 'held after' : 'left after'}${activity === 'DRAW' && price !== 100 ? `, at ${price}%` : ''}`
+      detail: funded ? `${shown(after as number)} held after · ${shown(accrued)} accrued and not received`
+        : after != null ? `${shown(after)} ${activity === 'DRAW' ? 'held after' : 'left after'}${activity === 'DRAW' && price !== 100 ? `, at ${price}%` : ''}`
         : activity === 'INTEREST' ? `${shown(accrued)} accrued and not received` : null,
     });
     for (const carrying of holding.bases) {
@@ -317,6 +326,9 @@ export function planGlobalActivity(input: PaydownInput, holdings: readonly Holdi
         plan.effects.push({ ...out, face: money(-amount), proceeds: amount, gain: money(amount + out.cost + out.amortization) });
       } else if (activity === 'DRAW') {
         plan.effects.push({ leg: key, basis: carrying.basis, face: amount, cost: cash, amortization: 0, unrealized: 0, accruedInterest: 0, proceeds: 0, gain: 0 });
+      } else if (funded) {
+        // New face at par, paid for by the interest it settles: no cash moves.
+        plan.effects.push({ leg: key, basis: carrying.basis, face: amount, cost: amount, amortization: 0, unrealized: 0, accruedInterest: 0, proceeds: 0, gain: 0, receivableBefore: money(carrying.interestReceivable) });
       } else {
         plan.effects.push({
           leg: key, basis: carrying.basis, face: 0, cost: 0, amortization: 0, unrealized: 0, accruedInterest: 0, proceeds: cash, gain: 0,
@@ -333,6 +345,7 @@ export function planGlobalActivity(input: PaydownInput, holdings: readonly Holdi
   });
   if (positive(input.amounts ? Object.values(input.amounts).find(positive) : null)) plan.warnings.push('Some holders\' amounts were set by hand rather than pro rata.');
   if (fromAccrued) plan.warnings.push('No amount was given, so each fund takes what it has accrued and not received.');
+  if (funded) plan.warnings.push('Paid from the commitment: each fund\'s interest becomes new principal, drawn on its undrawn commitment, and no cash is received. The loan never goes past its commitment: when the books run, anything the undrawn cannot cover is not drawn and stays in interest receivable, due in cash.');
   plan.bookIds = unique(plan.flows.map((flow) => flow.bookId));
   return plan;
 }

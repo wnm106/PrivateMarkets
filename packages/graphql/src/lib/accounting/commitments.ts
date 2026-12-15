@@ -6,6 +6,8 @@
  *   commitment on file the day before the books begin (UNFUNDED_COMMITMENT_AMOUNT), plus its face.
  * - A draw (a purchase, a funding, a loan-funded interest payment) takes face out of the undrawn first;
  *   anything beyond it raises the commitment, which a purchase of a fully funded loan always does.
+ *   Loan-funded interest is the exception: the ledger cuts it to the undrawn before it draws, so it
+ *   never raises the commitment.
  * - PIK adds face and commitment together: it never uses the undrawn.
  * - A paydown of a revolver can be drawn again, so the commitment stays and the undrawn goes up. A
  *   paydown of a term or delayed draw loan takes the commitment down with the face.
@@ -138,6 +140,12 @@ export class CommitmentTracker {
     held.commitment = money(held.commitment + commitment);
     held.funded = money(held.funded + funded);
     this.moves.push({ positionId: event.positionId, eventId: event.id, date, commitment: money(commitment), funded: money(funded), cause });
+  }
+
+  /** What the position may still draw now: its commitment less the face drawn; nothing when it keeps no commitment. */
+  undrawn(positionId: string): number {
+    const held = this.state.get(positionId);
+    return held ? Math.max(0, money(held.commitment - held.funded)) : 0;
   }
 
   /** Face brought in at the opening, drawn or bought, or added by PIK. */

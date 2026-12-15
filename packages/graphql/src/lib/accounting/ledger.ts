@@ -7,7 +7,7 @@
 
 import type { MarketData } from '../cashflow-engine';
 import { normalCurrency } from '../cashflow-engine';
-import { accrue, couponOn, ENGINE_PIK_PREFIX, enginePikEventId, nonAccrualStarts, onNonAccrual, type PikCapitalization, type PositionAccrualTerms } from './accruals';
+import { accrue, couponOn, ENGINE_FUNDED_PREFIX, ENGINE_PIK_PREFIX, engineFundedEventId, enginePikEventId, nonAccrualStarts, onNonAccrual, type InterestFunding, type PikCapitalization, type PositionAccrualTerms } from './accruals';
 import { amortizationMethod, amortizationRecast, Amortizer } from './amortization';
 import { accruedInterestAt, settleAfter } from './bond-trades';
 import { interestTrueUps, type InterestTrueUp, type SettlementKind } from './true-up';
@@ -150,30 +150,46 @@ const MAX_PIK_PASSES = 12;
 /** The source kind of a PIK capitalization the engine books because none is on file. */
 export const ENGINE_PIK_SOURCE = 'ENGINE_PIK';
 
-const sameCapitalizations = (a: readonly PikCapitalization[], b: readonly PikCapitalization[]) =>
+/**
+ * Interest paid by a draw on the undrawn commitment (loan-funded interest): new face at par that settles
+ * the interest due. Unlike any other draw it never takes the loan past its commitment: what the undrawn
+ * cannot cover is not drawn and stays in interest receivable, due in cash.
+ */
+export const FUNDED_INTEREST_EVENT_TYPE = 'LOAN_FUNDED_INTEREST';
+/** The source kind of loan-funded interest the engine books because the contract pays from the commitment and none is on file. */
+export const ENGINE_FUNDED_SOURCE = 'ENGINE_FUNDED_INTEREST';
+
+/** What the engine books by itself, and runs again on until the accrual asks for the same. */
+interface EngineBooked { capitalizations: PikCapitalization[]; fundings: InterestFunding[] }
+
+const sameCapitalizations = (a: ReadonlyArray<Pick<PikCapitalization, 'positionId' | 'date' | 'amount'>>, b: ReadonlyArray<Pick<PikCapitalization, 'positionId' | 'date' | 'amount'>>) =>
   a.length === b.length && a.every((item, index) => item.positionId === b[index].positionId && item.date === b[index].date && cents(item.amount) === cents(b[index].amount));
 
 /**
  * The ledger for one book on one basis. PIK accrued in an interest period is capitalized at its end:
  * where no capitalization is booked, the engine books one as a PIK event of its own and runs again,
  * because the added face changes what the later periods accrue. It stops when what the accrual needs
- * is what was booked.
+ * is what was booked. Interest a contract pays from the commitment goes the same way: with none on file
+ * for a pay date the engine draws it, up to the undrawn, and runs again.
  */
 export function computeLedger(input: LedgerInput): LedgerResult {
-  let engine: PikCapitalization[] = [];
+  let engine: EngineBooked = { capitalizations: [], fundings: [] };
   const pikType = input.eventTypes.find((type) => type.effect === 'PIK') || null;
+  const fundedType = input.eventTypes.find((type) => type.code === FUNDED_INTEREST_EVENT_TYPE && type.effect === 'BUY') || null;
   for (let pass = 1; ; pass += 1) {
-    const { result, capitalizations } = ledgerPass(input, engine, pikType);
-    if (!pikType || sameCapitalizations(capitalizations, engine)) return result;
+    const { result, asked } = ledgerPass(input, engine, pikType, fundedType);
+    const next: EngineBooked = { capitalizations: pikType ? asked.capitalizations : [], fundings: fundedType ? asked.fundings : [] };
+    if (sameCapitalizations(next.capitalizations, engine.capitalizations) && sameCapitalizations(next.fundings, engine.fundings)) return result;
     if (pass >= MAX_PIK_PASSES) {
-      result.flags.push({ eventId: null, positionId: null, kind: 'PIK_NOT_SETTLED', message: `PIK capitalized by the engine did not settle after ${MAX_PIK_PASSES} runs; the last run's figures are kept.` });
+      result.flags.push({ eventId: null, positionId: null, kind: 'PIK_NOT_SETTLED', message: `PIK capitalized and interest paid from the commitment by the engine did not settle after ${MAX_PIK_PASSES} runs; the last run's figures are kept.` });
       return result;
     }
-    engine = capitalizations;
+    engine = next;
   }
 }
 
-function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pikType: EventType | null): { result: LedgerResult; capitalizations: PikCapitalization[] } {
+function ledgerPass(input: LedgerInput, booked: EngineBooked, pikType: EventType | null, fundedType: EventType | null): { result: LedgerResult; asked: EngineBooked } {
+  const engine = booked.capitalizations;
   const { basis, bookId } = input;
   const types = new Map(input.eventTypes.map((type) => [type.code, type]));
   const resolver = new AccountResolver(input.accountMap, input.accounts);
@@ -237,6 +253,16 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
     effectiveDate: item.date, settleDate: item.date, amount: item.amount, face: item.amount, currency: '',
     source: { kind: ENGINE_PIK_SOURCE, id: null, label: `PIK for ${item.periodStart} to ${item.periodEnd}, capitalized by the engine` },
   })) : [];
+  // The engine's own draws for interest a contract pays from the commitment, on the pay date.
+  if (fundedType) {
+    engineEvents.push(...booked.fundings.map((item) => ({
+      id: engineFundedEventId(item.positionId, item.date), typeCode: fundedType.code, bookId, positionId: item.positionId,
+      effectiveDate: item.date, settleDate: item.date, amount: item.amount, face: item.amount, currency: '',
+      source: { kind: ENGINE_FUNDED_SOURCE, id: null, label: `Interest for ${item.periodStart} to ${item.periodEnd}, paid from the commitment by the engine` },
+    })));
+  }
+  // Interest paid from the commitment that is on file, for the accrual to set against the period it pays.
+  const fundedOnFile: Array<{ positionId: string; eventId: string; date: string; amount: number }> = [];
   // A bond trade with no settle date of its own settles the security's settlement cycle after the trade date.
   const withSettle = (event: AccountingEvent): AccountingEvent => {
     const held = terms?.get(event.positionId);
@@ -322,7 +348,9 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
     return posted.lines;
   };
 
-  for (const { event, date, type } of known) {
+  for (const { event: given, date, type } of known) {
+    // Interest paid from the commitment is cut to the undrawn before it books (below).
+    let event = given;
     const at = { bookId, positionId: event.positionId, date };
     const currency = currencyOf(event);
     // The position's lots carry their amortization up to the day into whatever happens on it.
@@ -359,6 +387,22 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
 
     switch (type.effect) {
       case 'BUY': {
+        // Interest paid from the commitment never takes the loan past it: what the undrawn cannot cover is
+        // not drawn, and stays in interest receivable, due in cash.
+        const funding = type.code === FUNDED_INTEREST_EVENT_TYPE;
+        if (funding) {
+          const byEngine = event.id.startsWith(ENGINE_FUNDED_PREFIX);
+          const asked = money(event.amount);
+          if (!byEngine) fundedOnFile.push({ positionId: event.positionId, eventId: event.id, date, amount: asked });
+          const funded = Math.min(asked, committed.undrawn(event.positionId));
+          if (funded < asked) {
+            flags.push({ eventId: event.id, positionId: event.positionId, kind: 'INTEREST_FUNDING_SHORT', message: `${shown(asked)} of interest is to be paid from the commitment on ${date}, and ${shown(funded)} is undrawn: ${funded > 0 ? `${shown(funded)} was drawn and ` : ''}${shown(money(asked - funded))} stays in interest receivable, due in cash.` });
+          } else if (byEngine) {
+            flags.push({ eventId: event.id, positionId: event.positionId, kind: 'INTEREST_FUNDED_BY_ENGINE', message: `No loan-funded interest is on file for the payment due on ${date}; the engine drew ${shown(funded)} on the commitment to pay it.` });
+          }
+          if (funded <= 0) break;
+          if (funded < asked) event = { ...event, amount: funded, face: event.face != null && event.face > 0 ? money((event.face * funded) / asked) : funded };
+        }
         const face = faceOf();
         const lot: Lot = { id: event.id, positionId: event.positionId, currency, openedBy: event.id, tradeDate: date, originalFace: money(face), originalCost: money(event.amount), face: money(face), cost: money(event.amount), amortized: 0 };
         lots.push(lot);
@@ -374,8 +418,14 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         const posted = postAmounts(event, { COST: event.amount }, rules, resolver, basis.code, event.id);
         flags.push(...posted.flags);
         const interest = type.accruedInterest ? tradedInterest(event, date, 'BOUGHT', face, currency, type.label) : [];
+        // What the draw took off the interest receivable is interest received: it settles the payment due.
+        if (funding && accrues && interestRole) {
+          const settled = money(-posted.lines.filter((line) => line.role === interestRole).reduce((sum, line) => sum + line.amount, 0));
+          if (settled > 0) receipts.push({ positionId: event.positionId, date, amount: settled });
+        }
         const with_ = [transfer.length ? 'the up-front fee taken into cost' : '', interest.length ? 'accrued interest bought' : ''].filter(Boolean).join(' and ');
-        entry([...posted.lines, ...transfer, ...interest], with_ ? `${type.label}, with ${with_}` : `${type.label}`);
+        const label = event.id.startsWith(ENGINE_FUNDED_PREFIX) ? `${type.label} by the engine (none on file)` : type.label;
+        entry([...posted.lines, ...transfer, ...interest], with_ ? `${label}, with ${with_}` : label);
         break;
       }
       case 'UPFRONT_FEE': {
@@ -663,6 +713,7 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
 
   let segments: AccrualSegment[] = [];
   let capitalizations: PikCapitalization[] = [];
+  let fundings: InterestFunding[] = [];
   let commitmentRows: CommitmentSegment[] = [];
   let fees: FeeDay[] = [];
   let borrowingRows: BorrowingSegment[] = [];
@@ -680,14 +731,18 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
     amortizer?.to(lots, nextDay(input.accrual.through));
     if (amortizer) flags.push(...amortizer.flags);
     // What is written off stops default interest as a receipt does.
-    const accrued = accrue({ ...input.accrual, moves: faceMoves, receipts: [...receipts, ...settlements] });
+    const accrued = accrue({ ...input.accrual, moves: faceMoves, receipts: [...receipts, ...settlements], fundedInterest: fundedOnFile, fundingsDecided: booked.fundings });
     const borrowed = accrueBorrowings({ from: input.accrual.from, through: input.accrual.through, moves: borrowMoves, terms: borrowingTermsOn, market });
     borrowingRows = borrowed.segments;
     borrowingDays = borrowed.days;
     flags.push(...borrowed.flags);
     segments = accrued.segments;
     capitalizations = accrued.capitalizations;
+    fundings = accrued.fundings;
     flags.push(...accrued.flags);
+    if (fundings.length && !fundedType) {
+      flags.push({ eventId: null, positionId: fundings[0].positionId, kind: 'UNKNOWN_TYPE', message: `A contract pays its interest from the commitment, and the books have no ${FUNDED_INTEREST_EVENT_TYPE} event type to draw it with; nothing was drawn.` });
+    }
     const lotCurrency = new Map(lots.map((lot) => [lot.id, lot.currency || bookCurrency]));
     const amortized = new Map<string, { date: string; positionId: string; currency: string; amount: number }>();
     for (const day of amortizer?.days || []) {
@@ -721,7 +776,7 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
     segments, receipts, settlements, from: input.accrual.from, through: input.accrual.through,
     groupStartOf: (positionId, paymentEnd) => (heldAtStart.has(positionId) ? terms?.get(positionId)?.periods?.find((period) => (period.paymentEnd || period.end) === paymentEnd)?.start ?? null : null),
   }) : [];
-  return { result: { entries: translated.entries, lots, reliefs, faceMoves, segments, amortization: amortizer?.segments || [], commitments: commitmentRows, borrowings: borrowingRows, sweeps, trueUps, carries, flags }, capitalizations };
+  return { result: { entries: translated.entries, lots, reliefs, faceMoves, segments, amortization: amortizer?.segments || [], commitments: commitmentRows, borrowings: borrowingRows, sweeps, trueUps, carries, flags }, asked: { capitalizations, fundings } };
 }
 
 /**
