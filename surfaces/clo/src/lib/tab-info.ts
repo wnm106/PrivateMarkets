@@ -10,7 +10,7 @@ export const INDENTURE_TAB = {
 
 export const COLLATERAL_TAB = {
   label: 'Collateral',
-  purpose: 'What the open CLO holds: every loan with its rating, spread, price and flags, and how the book splits by industry, rating, maturity and obligor.',
+  purpose: 'What the open CLO holds: every loan with its obligor, rating, spread, price and flags, and how the book splits by industry, Moody’s rating, maturity year and obligor, each chosen from the menu at the top of the tab.',
 };
 
 export const KPI_TAB = {

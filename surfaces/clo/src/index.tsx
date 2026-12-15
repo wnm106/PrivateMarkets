@@ -13,7 +13,7 @@ import { headline } from './lib/view';
 import { DerivationLayer, Empty, ErrorPanel, Loading } from './components/common';
 import { Ribbon } from './components/Ribbon';
 import { IndentureTab } from './components/IndentureTab';
-import { CollateralTab } from './components/CollateralTab';
+import { COLLATERAL_VIEWS, CollateralTab, type CollateralView } from './components/CollateralTab';
 import { KpiTab } from './components/KpiTab';
 import { DriftTab } from './components/DriftTab';
 import { LiabilitiesTab } from './components/LiabilitiesTab';
@@ -39,6 +39,8 @@ function CloManager() {
   const [tabParam, setTabParam] = useUrlState('tab');
   const [viewParam, setViewParam] = useUrlState('mview');
   const [baselineId, setBaselineId] = useUrlState('baseline');
+  const [cviewParam, setCviewParam] = useUrlState('cview');
+  const collateralView: CollateralView = (COLLATERAL_VIEWS as readonly string[]).includes(cviewParam || '') ? (cviewParam as CollateralView) : COLLATERAL_VIEWS[0];
   const modelView: ModelView = (MODEL_VIEWS as readonly string[]).includes(viewParam || '') ? (viewParam as ModelView) : MODEL_VIEWS[0];
   // The fund this surface is mounted for: a CLO fund's page hands the fund to it.
   const fundId = host.subject?.domainCode === 'FUND' ? host.subject.entityId : null;
@@ -181,7 +183,7 @@ function CloManager() {
           />
         )}
         {tab === 'indenture' && <IndentureTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} />}
-        {tab === 'collateral' && <CollateralTab key={vehicle.id} v={vehicle} />}
+        {tab === 'collateral' && <CollateralTab key={vehicle.id} v={vehicle} view={collateralView} setView={(next) => setCviewParam(next === COLLATERAL_VIEWS[0] ? null : next)} />}
         {tab === 'kpis' && <KpiTab asOf={book.asOfDate} v={vehicle} peers={peersData} peersLoading={peers.loading} peersError={peers.error} onRetry={() => void fetchPeers(vehicle.id)} />}
         {tab === 'matrix' && <MatrixTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} onChanged={() => void load()} />}
         {tab === 'drift' && <DriftTab v={vehicle} drift={driftData} loading={drift.loading} error={drift.error} onRetry={() => void fetchDrift(vehicle.id)} />}

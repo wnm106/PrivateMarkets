@@ -6,7 +6,7 @@ export const manifest: SurfaceManifest = {
   title: 'CLO Manager',
   description: 'Every CLO vehicle: while it warehouses, its model portfolio against its fills (Model, Blended and Filled, each scored on every test) with reshaping; its indenture terms and tests with drill-down, collateral with the ratings the tests use, the headline quality and coverage measures, its Moody\'s matrix point, how they have drifted, the liabilities and payment-date waterfall, and the offered loans that would improve each CLO.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '2.1.0',
+  version: '2.2.0',
   // Opened from a CLO fund's page, which the fund surface rules hand to this surface.
   listed: false,
   domains: ['FUND', 'CLO_TRANSACTION', 'CLO_NOTE_CLASS', 'CLO_ACCOUNT', 'POSITION', 'SECURITY', 'ISSUER'],
@@ -17,7 +17,8 @@ export const manifest: SurfaceManifest = {
       { title: "Reshape the model", steps: ["Open the Model tab, then Targets.", "Choose a target row. In the Reshape panel change Target par, Target price, Max price or Status (Dropped takes it out of the model).", "Choose Why, set From and type a Reason, then choose Apply change. A row marked Not in model has Add to model instead."] },
       { title: "Save or compare with a baseline", steps: ["Open the Model tab, Summary.", "Under Baselines type a name and choose Save baseline to keep the model as it stands now.", "Choose a baseline in Targets as at to read the targets as they were then, against today's fills and prices."] },
       { title: "Check a CLO's tests", steps: ["Choose the CLO.", "Open its tests. Each shows its value, the limit, the cushion left and whether it is Passing, a Warning or In breach.", "Choose a test to see what it is made of; right-click any figure for its sources."] },
-      { title: "Find a loan in the collateral", steps: ["Open the holdings and type in Loan, obligor or group."] },
+      { title: "Find a loan in the collateral", steps: ["Open the Collateral tab. Holdings opens first.", "Type in Loan, obligor or group, or use the filter under a column header such as Industry or Flags."] },
+      { title: "See the collateral by industry, rating, maturity or obligor", steps: ["Open the Collateral tab.", "Choose Industry, Moody's rating, Maturity or Obligor in the menu at the top of the tab.", "Sort by a column header; the total row adds up the rows the search and filters leave. Right-click a figure to see the holdings behind it."] },
       { title: "See what an offered loan would do", steps: ["Open the offered loans. Each shows the tests Before and After buying it, and its gain as a share of the cushion."] },
       { title: "Move a CLO to another Moody's matrix point", steps: ["Open the Matrix tab. Point in force shows the elected point and the book's WARF, spread and diversity against it.", "In the Matrix grid, green cells pass with today's book and the starred cell has the most WARF room. Choose a cell.", "Under Move to a point, set From and Reason, then choose Move to this point. The CLO's WARF, WAS and diversity limits change from that date; the old ones end the day before."] },
       { title: "See which rating a test uses for a loan", steps: ["Open the Collateral tab. The Used column shows the Moody's and S&P ratings the tests use, in bold where they differ from the facility rating.", "Right-click a rating used to see where it came from: the facility rating, else the corporate family or the other agency notched down, then a notch for a negative watch."] },
