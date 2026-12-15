@@ -18,6 +18,7 @@ import type { SourceKey } from '@/lib/data';
 import { AttributeSourcePanel } from './AttributeSourcePanel';
 import { CashFlowArray, type CashFlowLine } from './CashFlowArray';
 import { CopyTapFormula } from './CopyTapFormula';
+import { DerivedTable, type DerivedTableData } from './DerivedTable';
 import { fieldFromLineage, type FieldData, type LineageField } from './attribute-source';
 
 /**
@@ -72,6 +73,8 @@ export interface DerivedInspectTarget {
   cashFlows?: CashFlowLine[];
   /** What the cash flows are solved for, when it is not an IRR. */
   solve?: 'XIRR' | 'MOIC';
+  /** The figure's parts side by side, grouped, with a total that ties to it. Shown above the rows. */
+  table?: DerivedTableData;
   /** Reads the records or cash flows behind the figure when they were not loaded with it. */
   load?: () => Promise<{ rows?: DerivedInspectRow[]; more?: number; cashFlows?: CashFlowLine[] }>;
   /** The row the figure sits in, for Ask Assistant. Left out, the figure stands for it. */
@@ -257,6 +260,12 @@ export function selectionForView(
       value: derivation.value,
       workedOut: derivation.formula,
       parts: (derivation.rows || []).slice(0, 20).map((row) => ({ label: row.label, sub: row.sub, value: row.value })),
+      ...(derivation.table ? {
+        partsTable: {
+          columns: [derivation.table.label, ...derivation.table.columns],
+          rows: derivation.table.rows.filter((row) => row.total || (row.level ?? 0) === 0).slice(0, 40).map((row) => [row.total ? `Total: ${row.label}` : row.label, ...row.cells.map((c) => c.value)]),
+        },
+      } : {}),
       asOfDate: dates.asOfDate,
       knowledgeDate: dates.knowledgeDate,
     },
@@ -463,6 +472,16 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
   return (
     <div className="derived-inspect">
       <p className="derived-inspect-formula">{derivation.formula}</p>
+      {derivation.table && derivation.table.rows.length > 0 && (
+        <DerivedTable
+          table={derivation.table}
+          onOpen={onOpen}
+          onOpenDerived={onOpenDerived}
+          name={(row) => (row.entityId
+            ? <RecordLink entityId={row.entityId} entityName={row.label} domainCode={row.domainCode} lazy />
+            : row.label)}
+        />
+      )}
       {cashFlows.length > 0 && <CashFlowArray flows={cashFlows} solve={derivation.solve} onOpen={onOpen} onOpenDerived={onOpenDerived} />}
       {derivation.load && !read && <p className="derived-inspect-note">Reading the records…</p>}
       {read?.error && <p className="derived-inspect-note">{read.error}</p>}
@@ -503,7 +522,7 @@ function DerivedInspectBody({ derivation, onOpen, onOpenDerived }: {
         </table>
       )}
       {more ? <p className="derived-inspect-note">and {more.toLocaleString()} more</p> : null}
-      {(rows.some((row) => row.source || row.how) || cashFlows.some((flow) => flow.source || flow.dateSource || flow.how)) && <p className="derived-inspect-note">Select a figure to see its sources or how it is worked out. Closing it brings you back here.</p>}
+      {(derivation.table?.rows.some((row) => row.cells.some((c) => c.source || c.how)) || rows.some((row) => row.source || row.how) || cashFlows.some((flow) => flow.source || flow.dateSource || flow.how)) && <p className="derived-inspect-note">Select a figure to see its sources or how it is worked out. Closing it brings you back here.</p>}
     </div>
   );
 }

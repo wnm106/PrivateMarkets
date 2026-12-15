@@ -46,8 +46,22 @@ export interface Derivation {
   formula: string;
   rows?: Array<{ label: string; sub?: string; value: string; bind?: BindTarget; how?: () => Derivation }>;
   more?: number;
-  /** Reads every dated amount an IRR is solved from, when the drill-down opens. */
+  /** Reads every dated amount an IRR or multiple is solved from, when the drill-down opens. */
   load?: (host: SurfaceHost) => Promise<CashFlow[]>;
+  /** What the loaded cash flows are solved for, when it is not an IRR. */
+  solve?: 'XIRR' | 'MOIC';
+  /** The figure's parts side by side, grouped, with a total that ties to it. */
+  table?: DerivationTable;
+}
+
+/** One value in a worked-out table: shown, unrounded, and where it comes from. */
+export interface TableCell { value: string; amount?: number | null; bind?: BindTarget; how?: () => Derivation }
+
+/** A figure's parts as columns: groups (deals), members under them (securities), and a total. */
+export interface DerivationTable {
+  label: string;
+  columns: string[];
+  rows: Array<{ label: string; sub?: string; level?: 0 | 1; total?: boolean; entityId?: string; domainCode?: string; cells: TableCell[] }>;
 }
 
 export interface CashFlow { date: string; amount: number; label: string; sub?: string; bind?: BindTarget; dateBind?: BindTarget }
@@ -90,6 +104,18 @@ function toPanel(d: Derivation, host: SurfaceHost): SurfaceDerivation {
       };
     }),
     load: load ? async () => ({ cashFlows: (await load(host)).map(flowLine) }) : undefined,
+    solve: d.solve,
+    table: d.table && {
+      label: d.table.label,
+      columns: d.table.columns,
+      rows: d.table.rows.map((row) => ({
+        ...row,
+        cells: row.cells.map((c) => {
+          const how = c.how;
+          return { value: c.value, amount: c.amount, source: c.bind ? target(c.bind, c.value) : undefined, how: !c.bind && how ? () => toPanel(how(), host) : undefined };
+        }),
+      })),
+    },
   };
 }
 
