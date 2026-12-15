@@ -13,6 +13,8 @@ import { knowledgeInstant, loadWinningValues } from './temporal-attributes';
 import { loadIcStanding, type IcStanding } from './ic-memo';
 import { afterDealValueWrite, bookingSummary, isBookedStage, type DealBookingResult } from './deal-bookings';
 import { writeManualOverride } from './source-write';
+import { proceedRefusal } from './certification-store';
+import { ALLOCATION_PROCESS } from './allocation-figures';
 import { loadEntities } from './fund-surface';
 import { attributeVersionRows } from '../resolvers/lineage';
 
@@ -172,7 +174,7 @@ export async function loadDealStage(supabase: Db, dealId: string, asOfInput?: st
 }
 
 export class DealStageError extends Error {
-  constructor(public code: 'INVALID_STAGE' | 'IC_NOT_APPROVED' | 'NOT_FOUND', message: string) {
+  constructor(public code: 'INVALID_STAGE' | 'IC_NOT_APPROVED' | 'NOT_CERTIFIED' | 'NOT_FOUND', message: string) {
     super(message);
   }
 }
@@ -205,6 +207,11 @@ export async function setDealStage(supabase: Db, args: {
   }
   const [before] = await loadWinningValues(supabase as never, [args.dealId], [attribute.id], asOf, null);
   const wasBooked = isBookedStage(before?.golden_value);
+  // A client can ask that an allocation is certified before it is booked into its funds.
+  if (target.books && !wasBooked) {
+    const refusal = await proceedRefusal(supabase as never, ALLOCATION_PROCESS, args.dealId, 'The allocation');
+    if (refusal) throw new DealStageError('NOT_CERTIFIED', `${refusal} Certify it on the Allocation tab, then move the deal to ${target.label}.`);
+  }
   await writeManualOverride(supabase, {
     entityId: args.dealId,
     attribute,

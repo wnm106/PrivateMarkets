@@ -349,6 +349,21 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
       {
+        title: 'Require a second person, or a certification before confirming',
+        steps: [
+          'On the Allocation tab, the line under the banner says what your firm asks for and who saved the allocation last.',
+          'Open Certification rules. Tick A second person must certify so that the person who saved the last change cannot certify it, and Certify before confirming the allocation so that Confirm allocation, and a move to Closing or Funded, is refused until a certification is in force. Choose Save rules.',
+          'The rules apply to every deal of your firm and need the right to manage compliance. Every setting is kept with who set it and when.',
+        ],
+      },
+      {
+        title: 'See each saved version of an allocation',
+        steps: [
+          'On the Allocation tab, open Saved versions under the banner.',
+          'Each Commit allocation is one saved version, newest first, with who saved it, when, and the tranche and portfolio amounts it changed from the version before. A version that was certified says which certification was made on it.',
+        ],
+      },
+      {
         title: 'Confirm the allocation into the funds\' positions',
         steps: [
           'Commit allocation first. Then choose Confirm allocation above the grid. The deal moves to Closing, and each fund\'s saved amount in each tranche is booked into its position in the tranche\'s security: the position is created when the fund holds none, and the amount is added to it when it does.',

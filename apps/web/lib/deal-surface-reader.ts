@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js';
 import { registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { queryRunnerFor } from '@tapestrai/graphql/src/lib/run-as-caller';
 import type { DealDates, Run, SurfaceTab } from './deal-tabs/common';
-import { ALLOCATION_TAB, allocationTab, loadPreview, type Preview } from './deal-tabs/allocation';
+import { ALLOCATION_TAB, allocationTab, loadAllocationControl, loadPreview, type Preview } from './deal-tabs/allocation';
 import { loadSyndicate, SYNDICATE_TAB, syndicateBook, syndicateTab } from './deal-tabs/syndicate';
 import { CLOSING_TAB, closingFigures, closingTab, loadClosing } from './deal-tabs/closing';
 import { FUNDING_TAB, fundingTab, loadFunding } from './deal-tabs/funding';
@@ -76,12 +76,12 @@ const READERS: Record<string, DealTabReader> = {
   },
   capital: {
     info: ALLOCATION_TAB,
-    read: async ({ preview, score }) => {
-      const scored = await score();
+    read: async ({ run, dealId, preview, score }) => {
+      const [scored, control] = await Promise.all([score(), loadAllocationControl(run, dealId)]);
       const funds = preview.rows.map((row) => ({ fundId: row.fundId, fundName: row.fundName, parentFundId: row.parentFundId, level: row.level }));
       // The saved allocation and current data. A certified allocation is shown on the page under its
       // certification; that is not read here, and the tab says so through certification: null.
-      return allocationTab({ preview, holds: {}, board: 'value' in scored ? scored.value : null, funds, certification: null, pinned: false });
+      return allocationTab({ preview, holds: {}, board: 'value' in scored ? scored.value : null, funds, certification: null, pinned: false, control });
     },
   },
   syndicate: {

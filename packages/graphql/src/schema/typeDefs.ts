@@ -5421,6 +5421,31 @@ type Certification {
   revokeReason: String
 }
 
+"""A client's certification rule for a process on a record, with who last changed what it certifies."""
+type CertificationRule {
+  processCode: String!
+  subjectEntityId: ID!
+  """The person who made the last change cannot certify it. Someone else must."""
+  secondPerson: Boolean!
+  """The step after needs a certification in force. For a deal's allocation that step is confirming it."""
+  requiredToProceed: Boolean!
+  setBy: String
+  setAt: DateTime
+  """Whether the caller may change the rule (compliance.manage in the record's client)."""
+  canSet: Boolean!
+  lastChangedBy: String
+  lastChangedAt: DateTime
+  lastChangedByCaller: Boolean!
+}
+
+"""One saved change to what a process certifies, with its key figures as saved: { key: { label, value } }."""
+type CertificationChange {
+  id: ID!
+  figures: JSON!
+  changedBy: String
+  changedAt: DateTime!
+}
+
 input CertifyInput {
   processCode: String!
   subjectEntityId: ID!
@@ -5575,6 +5600,10 @@ type Query {
   certification(processCode: String!, subjectEntityId: ID!, periodEnd: Date): Certification
   """Every certification of a record, reopened ones included, newest first."""
   certificationHistory(subjectEntityId: ID!, processCode: String): [Certification!]!
+  """The certification rule in force for a process on a record: whether a second person must certify and whether the step after needs a certification. Both are off until the record's client sets them."""
+  certificationRule(processCode: String!, subjectEntityId: ID!): CertificationRule!
+  """Every saved change to what a process certifies on a record (each committed allocation of a deal), newest first, with the key figures as saved."""
+  certificationChanges(processCode: String!, subjectEntityId: ID!): [CertificationChange!]!
   """One borrower's quarter: statement lines by quarter, how the key lines moved, each covenant with its limit, our calculation and the borrower's certificate, and what is open."""
   borrowerFinancials(borrowerId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Positional cash flows matched to the fund's bank transactions, with the tie-out."""
@@ -6038,6 +6067,8 @@ type Mutation {
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
   revokeCertification(id: ID!, reason: String!): Certification!
+  """Set, for the record's client, whether a second person must certify the process and whether the step after needs a certification in force. Needs compliance.manage. Every setting is kept."""
+  setCertificationRule(processCode: String!, subjectEntityId: ID!, secondPerson: Boolean!, requiredToProceed: Boolean!): CertificationRule!
   # Run the deal performance model on the committed allocation and store its outputs as attribute values.
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   

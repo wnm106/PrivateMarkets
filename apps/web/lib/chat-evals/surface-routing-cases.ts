@@ -136,6 +136,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Allocation tab's certification control: the client's rule, who saved last, and the saved versions.
+    name: 'deal allocation certification control',
+    question: 'On Project Halyard, does a second person have to certify the allocation before it can be confirmed, who saved it last, and what did the latest saved version change?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Funding tab: each fund's split, the steps counted back from the close and each fund's free cash around it.
     name: 'deal funding',
     question: 'On Project Halyard, how is each fund paying for its share, when must the capital call and line draw notices go out, and does the deal take any fund below its cash buffer?',

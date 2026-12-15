@@ -199,6 +199,8 @@
     "entity_instances.source_attribute_values": "child:entity_instances.master_entities.entity_id",
     "golden_master.calc_invalidations": "child:entity_instances.master_entities.entity_id",
     "golden_master.certifications": "child:entity_instances.master_entities.subject_entity_id",
+    "golden_master.certification_changes": "child:entity_instances.master_entities.subject_entity_id",
+    "golden_master.certification_rules": "client",
     "golden_master.golden_source_history": "child:golden_master.entity_attribute_values.value_id",
     "golden_master.intersection_attribute_values": "child:entity_instances.intersection_instances.intersection_id",
     "golden_master.value_receipts": "child:golden_master.entity_attribute_values.value_id",
