@@ -437,6 +437,8 @@ A position can move from one book to another: a cross trade, a warehouse book pa
 
 Agent notices drive most of a loan book's activity: rate sets, rollovers, borrowings, paydowns, interest and fee payments, PIK, amendments, consents and assignments. They come from many agents, each in its own layout, and each states what happened at the global level: to the whole facility or contract, for all lenders. The process reads a notice, ties it to its facility and contract, checks it against the terms, records it as one global event, and allocates that event down to lenders of record, books, positions and lots (section 4, From global to positional).
 
+What is built so far, and how it follows this design, is in [AGENT_NOTICES.md](AGENT_NOTICES.md): Accounting > Agent notices reads, matches, checks and stages notices and drafts them into the existing workflows.
+
 | Step | What happens | Built on |
 |---|---|---|
 | 1. Arrive | By an email connection kept for notices, an SFTP or portal connection, or uploaded by a person | Inbound email and feeds ([FEEDS.md](FEEDS.md)): sender checks, DKIM, file checks, scanning. Only attachments are taken; an email's body is never read for data |

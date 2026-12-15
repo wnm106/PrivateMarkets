@@ -19,6 +19,8 @@ import {
 import { WORKFLOW_KINDS, type WorkflowInput } from '../lib/accounting/workflows';
 import { bookCurrencies, loadJournalDesk } from '../lib/accounting/journal-store';
 import { journalDeskTabs } from '../lib/accounting/journal-desk';
+import { confirmNoticeFacility, correctNotice, decideNotice, draftFromNotice, loadNoticeDesk, loadNoticeView } from '../lib/accounting/notice-store';
+import { noticeDeskTabs, noticeTabs } from '../lib/accounting/notice-desk';
 
 /**
  * Accounting: a client's investment ledger (docs/INVESTMENT_ACCOUNTING.md).
@@ -158,6 +160,14 @@ export const accountingResolvers = {
       const view = await loadJournalDesk(context.supabase, todayOf(args), args.knowledgeDate);
       return { view, tabs: journalDeskTabs(view) };
     },
+    accountingAgentNotices: async (_: unknown, args: Dates, context: Context) => {
+      const view = await loadNoticeDesk(context.supabase, args);
+      return { view, tabs: noticeDeskTabs(view) };
+    },
+    accountingAgentNotice: async (_: unknown, args: Dates & { id: string }, context: Context) => {
+      const view = await loadNoticeView(context.supabase, args.id, args);
+      return view ? { view, tabs: noticeTabs(view) } : null;
+    },
     accountingWorkflowHoldings: async (_: unknown, args: { bookId?: string | null; securityId?: string | null } & Dates, context: Context) =>
       loadHoldings(context.supabase, { bookId: args.bookId || null, securityIds: args.securityId ? [args.securityId] : null }, todayOf(args)),
     accountingWorkflowPreview: async (_: unknown, args: { kind: string; input: unknown } & Dates, context: Context) =>
@@ -255,6 +265,17 @@ export const accountingResolvers = {
         p_book_id: args.bookId, p_basis_code: args.basis, p_period_end: args.periodEnd, p_action: action, p_note: args.note || null, p_figures: figures,
       });
     },
+    confirmAgentNoticeFacility: (_: unknown, args: { id: string; securityId?: string | null }, context: Context) =>
+      attempt(async () => ({ notice: await confirmNoticeFacility(context.supabase, args.id, args.securityId || null) })),
+    correctAgentNotice: (_: unknown, args: { id: string; corrections: Record<string, unknown>; note?: string | null }, context: Context) =>
+      attempt(async () => ({ notice: await correctNotice(context.supabase, args.id, (args.corrections || {}) as Parameters<typeof correctNotice>[2], args.note) })),
+    decideAgentNotice: (_: unknown, args: { id: string; status: string; note?: string | null }, context: Context) =>
+      attempt(async () => {
+        if (!['FILED', 'REJECTED', 'RECEIVED'].includes(args.status)) throw Object.assign(new Error('Status is FILED, REJECTED or RECEIVED.'), { code: '22023' });
+        return { notice: await decideNotice(context.supabase, args.id, args.status as 'FILED' | 'REJECTED' | 'RECEIVED', args.note) };
+      }),
+    draftFromAgentNotice: (_: unknown, args: Dates & { id: string }, context: Context) =>
+      attempt(() => draftFromNotice(context.supabase, args.id, args)),
     postManualJournal: async (_: unknown, args: { bookId: string; date: string; description: string; lines: unknown; positionId?: string | null; options?: Record<string, unknown> | null }, context: Context) =>
       change(context, 'accounting_post_manual_journal', {
         p_book_id: args.bookId, p_date: args.date, p_description: args.description, p_lines: args.lines, p_position_id: args.positionId || null,
