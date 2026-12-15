@@ -362,6 +362,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The Fund tab's Cap table: borrowings, equity by owner and planned sell-downs, read from Financing, Capital and Structure.
+    name: 'accounting cap table',
+    question: 'Who owns Halyard Senior Credit Fund II, what share of its equity does each owner hold, how much debt ranks ahead of them, and is any sell-down still planned?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position the engine keeps: its P&L build and accrual terms in the book that keeps it.
     name: 'accounting position',
     question: 'In Accounting, how was the P&L on the Bluewater Marine position built this month: what accrued, what was received, and what rate is it accruing at?',

@@ -1784,6 +1784,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Read an entity\'s cap table and plan a sell-down',
+        steps: [
+          'Choose the entity in the tree (a fund, a holding company or another vehicle), then the Fund tab and Cap table. Set From and As Of to the period.',
+          'Capital structure lists what the entity has raised, most senior first: each facility from Financing, any other borrowings, then Equity (net assets), each with its Share of capitalization, and debt to equity on the total line.',
+          'Equity by owner lists each owner with its Kind, Class, Equity, Share of equity and, for an entity that holds this one, how it is Accounted for. Its share of assets and Its share of debt are the owner\'s look-through to what the entity owns and owes. Nothing is entered here: owners come from Capital, holders from Structure and borrowings from Financing.',
+          'To name a co-invest vehicle, an employee plan, the sponsor or management as an owner, add the owner under Capital and choose that Kind.',
+          'Under Planned sell-downs, choose the Owner, the Part still to sell (%), Due by, who it is Meant for and whether it is Held as a Sell-down or a Bridge, then Save plan. The plan books nothing. Share after sell-down shows the owner\'s share once it is sold, and a plan past its day reads Overdue.',
+          'When the sale happens, book it as a Transfer under Capital, then change the plan to what is left, or choose End plan.',
+        ],
+      },
+      {
         title: 'Find a fund in the tree by strategy and family',
         steps: [
           'Under Funds, the tree lists each strategy with its funds. A fund with no strategy on its record is under No strategy set; with no strategy set on any fund, the funds are one list.',
