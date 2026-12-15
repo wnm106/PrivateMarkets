@@ -55,6 +55,8 @@ export const PERF_CSS = `
 
 /* ---- tables ---- */
 .performance .acct-tablewrap { background: var(--surface); }
+/* Every investor shows in the page, not in a box that scrolls on its own. */
+.performance .x-investors-wrap { max-height: none; }
 .performance .acct-table tfoot td { background: var(--bg-alt); font-weight: 700; }
 .performance .x-compact thead th.num { min-width: 0; }
 .performance .acct-line-value { flex: none; white-space: nowrap; }
