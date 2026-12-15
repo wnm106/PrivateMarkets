@@ -1,0 +1,17 @@
+{
+  "regular": "@expo-google-fonts/inter/400Regular/Inter_400Regular.ttf",
+  "bold": "@expo-google-fonts/inter/700Bold/Inter_700Bold.ttf",
+  "italic": "@expo-google-fonts/inter/400Regular_Italic/Inter_400Regular_Italic.ttf",
+  "serif-regular": "@expo-google-fonts/source-serif-4/400Regular/SourceSerif4_400Regular.ttf",
+  "serif-bold": "@expo-google-fonts/source-serif-4/700Bold/SourceSerif4_700Bold.ttf",
+  "serif-italic": "@expo-google-fonts/source-serif-4/400Regular_Italic/SourceSerif4_400Regular_Italic.ttf",
+  "mono-regular": "@expo-google-fonts/ibm-plex-mono/400Regular/IBMPlexMono_400Regular.ttf",
+  "mono-bold": "@expo-google-fonts/ibm-plex-mono/700Bold/IBMPlexMono_700Bold.ttf",
+  "mono-italic": "@expo-google-fonts/ibm-plex-mono/400Regular_Italic/IBMPlexMono_400Regular_Italic.ttf",
+  "carlito-regular": "@expo-google-fonts/carlito/400Regular/Carlito_400Regular.ttf",
+  "carlito-bold": "@expo-google-fonts/carlito/700Bold/Carlito_700Bold.ttf",
+  "carlito-italic": "@expo-google-fonts/carlito/400Regular_Italic/Carlito_400Regular_Italic.ttf",
+  "arimo-regular": "@expo-google-fonts/arimo/400Regular/Arimo_400Regular.ttf",
+  "arimo-bold": "@expo-google-fonts/arimo/700Bold/Arimo_700Bold.ttf",
+  "arimo-italic": "@expo-google-fonts/arimo/400Regular_Italic/Arimo_400Regular_Italic.ttf"
+}

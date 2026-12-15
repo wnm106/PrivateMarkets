@@ -18,13 +18,14 @@ export { ReportAccessError };
  * set is loaded once and kept; a report in the house font unpacks and parses three font
  * files, not every shipped family (a Worker's CPU and memory are limited).
  */
-const typesetters = new Map<string, TypeSetter>();
-function typesetterFor(definition: ReportDefinition): TypeSetter {
+const typesetters = new Map<string, Promise<TypeSetter>>();
+function typesetterFor(definition: ReportDefinition): Promise<TypeSetter> {
   const names = familiesFor(definition.theme);
   const key = names.join('|');
   let ts = typesetters.get(key);
   if (!ts) {
-    ts = new TypeSetter(reportFonts(names));
+    ts = reportFonts(names).then((fonts) => new TypeSetter(fonts));
+    ts.catch(() => typesetters.delete(key));
     typesetters.set(key, ts);
   }
   return ts;
@@ -181,7 +182,7 @@ export async function previewReport(supabase: any, input: PreviewInput): Promise
   }
   const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
   const t0 = Date.now();
-  const out = renderDocument(definition, bound.data, typesetterFor(definition), HOUSE_THEME);
+  const out = renderDocument(definition, bound.data, await typesetterFor(definition), HOUSE_THEME);
   const layoutMs = Date.now() - t0;
   return {
     ...head,
@@ -249,7 +250,7 @@ export async function buildReportWorkbook(supabase: any, input: Omit<PreviewInpu
   const invalid = validateDefinition(definition);
   if (invalid.length) throw new Error(`The published template is not valid: ${invalid.join('; ')}`);
   const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
-  const out = renderDocument(definition, bound.data, typesetterFor(definition), HOUSE_THEME);
+  const out = renderDocument(definition, bound.data, await typesetterFor(definition), HOUSE_THEME);
   if (!out.workbook) throw new Error('The template wrote no sheets for this record.');
   stampWorkbook(out.workbook, { templateId: template.id, subject: bound.data.subject });
   const info = { title: `${definition.name}: ${bound.data.subject.name}`, subject: `As of ${bound.data.dates.asOfDate}` };
@@ -270,7 +271,7 @@ export async function runReport(supabase: any, input: Omit<PreviewInput, 'use' |
   const invalid = validateDefinition(definition);
   if (invalid.length) throw new Error(`The published template is not valid: ${invalid.join('; ')}`);
   const bound = await bindReport(supabase, definition, input.entityId, { asOfDate: input.asOfDate, knowledgeDate: input.knowledgeDate, params: input.params });
-  const ts = typesetterFor(definition);
+  const ts = await typesetterFor(definition);
   const out = renderDocument(definition, bound.data, ts, HOUSE_THEME);
   if (out.workbook) stampWorkbook(out.workbook, { templateId: template.id, subject: bound.data.subject });
   const info = { title: `${definition.name}: ${bound.data.subject.name}`, subject: `As of ${bound.data.dates.asOfDate}` };

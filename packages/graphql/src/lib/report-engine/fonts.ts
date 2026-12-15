@@ -1,6 +1,6 @@
 /**
  * The font families a report theme can use. Each is an open-licence family shipped
- * with the app as files (fonts-node.ts on the server, /api/reports/font/<file> in the
+ * with the app as files (fonts-node.ts on the server, /report-fonts/<slug>.ttf in the
  * browser), so a line breaks in the same place in the preview and in every output.
  * A client's own fonts come later, stored with a theme (docs/REPORT_BUILDER.md).
  * Pure: the browser reads this list for the theme designer.
@@ -14,7 +14,7 @@ export interface FontFamilyInfo {
   kind: 'sans' | 'serif' | 'mono';
   /** The CSS family the preview draws with (defined in globals.css). */
   css: string;
-  /** The file slug for each weight, served by /api/reports/font/<slug>. */
+  /** The file slug for each weight, served at /report-fonts/<slug>.ttf. */
   files: Record<FontKey, string>;
   /**
    * The Office font with the same widths, which PowerPoint, Word and Excel files name instead,
