@@ -21,6 +21,7 @@
     "@graphql-tools/schema": "^10.0.0",
     "@graphql-tools/utils": "^10.0.0",
     "@supabase/supabase-js": "^2.39.0",
+    "cheerio": "^1.0.0",
     "dataloader": "^2.2.2",
     "exceljs": "^4.4.0",
     "fontkit": "^3.0.0",
@@ -33,6 +34,7 @@
     "pdfkit": "^0.21.0",
     "pptxgenjs": "^4.0.1",
     "unpdf": "^1.4.0",
+    "xml2js": "^0.6.2",
     "zod": "^3.22.0"
   },
   "devDependencies": {
