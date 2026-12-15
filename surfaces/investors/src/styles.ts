@@ -149,9 +149,17 @@ export const INVESTOR_CSS = `
 .inv .x-masked { font-family: var(--mono, monospace); font-size: 12px; color: var(--ink-3); }
 .inv .x-linkish { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-2); text-align: left; cursor: pointer; }
 .inv .x-linkish:hover { text-decoration: underline; }
+.inv .x-decide { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 8px 16px; margin: 12px 0 0; }
+.inv .x-decide label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--ink-3); }
+.inv .x-decide select, .inv .x-decide textarea { font: inherit; font-size: 13px; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.inv .x-decide textarea { resize: vertical; min-height: 64px; }
+.inv .x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.inv .x-qline { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.inv .x-qfacts { margin: 12px 0; }
 .inv .x-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; padding: 8px 14px; border: 1px solid var(--red); border-left-width: 4px; border-radius: 6px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--red); }
 
 @media (max-width: 1100px) {
+  .inv .x-decide { grid-template-columns: minmax(0, 1fr); }
   .inv .x-two { grid-template-columns: minmax(0, 1fr); }
   .inv .x-kyc { grid-template-columns: minmax(0, 1fr); }
   .inv .x-kyctree { position: static; max-height: none; }

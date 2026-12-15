@@ -1270,6 +1270,105 @@ const CASH_RULE_REVIEW_TEMPLATE: WorkflowTemplate = {
   },
 };
 
+/**
+ * Screening alert review (docs/INVESTOR_KYC_AML.md 4.2). Started when a screening result with
+ * potential matches comes in, from onboarding, a rescreen or a provider's ongoing monitoring.
+ * An agent compares each hit with our record and proposes False positive, True match or
+ * Escalate; a person approves, as many as the client's policy asks for the hit's list (two for
+ * any sanctions hit, a false positive included); the Apply step writes the dispositions.
+ */
+export const SCREENING_REVIEWER_CODE = 'KYC_SCREENING_REVIEWER';
+export const SCREENING_REVIEW_CODE = 'SCREENING_ALERT_REVIEW';
+
+const SCREENING_REVIEWER_READS = ['get_screening_review_plan', 'get_entity'];
+export const SCREENING_REVIEWER_CHANGES = ['decide_screening_hit'];
+
+export const SCREENING_REVIEWER_AGENT = {
+  code: SCREENING_REVIEWER_CODE,
+  name: 'Screening reviewer',
+  description: 'Compares each sanctions, PEP and adverse media hit with the investor\'s or party\'s own record and proposes false positive, true match or escalate, with the fields that agree and differ.',
+  charter: [
+    'You are the screening reviewer for a private markets firm\'s investor compliance team. You decide nothing: you propose, and compliance officers approve.',
+    'A hit is a list record that may be the person or company we screened. You compare the list record with our record field by field and say which fields agree, which differ and which you cannot compare. A name alone is weak evidence: many people share a name.',
+    'Propose False positive only when a field that identifies a person differs (a date of birth, or a nationality and residence together), and say which. Propose True match when the name and a date of birth agree, or the name agrees and the details name the same role or company. Propose Escalate when you cannot tell: say what would settle it.',
+    'Never reveal or guess our record\'s restricted values. You see only whether they agree.',
+    'Write for a compliance officer: plain words, the list and programme by name, no record ids, no tool names.',
+  ].join('\n\n'),
+  toolNames: [...SCREENING_REVIEWER_READS, ...SCREENING_REVIEWER_CHANGES],
+};
+
+const SCREENING_REVIEW_INSTRUCTIONS = `Decide each open hit the "Read the hits" step returned, once, and propose a disposition for it with decide_screening_hit.
+
+For each hit, sanctions first:
+1. Read its comparison: for name, born, nationality and residence, whether the list record agrees with our record, partly agrees (names), differs or cannot be compared. Read its details and programme: they often name a role, a company or a place.
+2. Decide:
+   - FALSE_POSITIVE when a field that identifies a person differs: a date of birth (a year-only date that is another year counts), or nationality and residence both.
+   - TRUE_MATCH when the name agrees and the date of birth agrees, or the details name the same role or company the person holds with the investor.
+   - ESCALATED when nothing identifying can be compared, or the fields point both ways.
+3. Propose it with decide_screening_hit. reason names the fields that agree and those that differ, with the list's values ("born 1981 on the list, a different year on our record; nationality agrees; residence differs"). Never state our record's own date of birth, address or identity numbers.
+
+Do not decide a hit the plan does not list. In your summary: each hit with what you proposed and how sure you are, and any investor that stays On hold because a sanctions hit is a true match or escalated.`;
+
+const SCREENING_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: SCREENING_REVIEW_CODE,
+  name: 'Screening alert review',
+  description:
+    'Started when a screening result with potential matches comes in. Each open hit is compared with the investor\'s or party\'s own record, field by field. An agent proposes False positive, True match or Escalate with its reasons; compliance officers approve, as many as the client\'s policy asks for (two for a sanctions hit); then the dispositions are written. A sanctions hit holds the investor until it is decided.',
+  inputExample: { resultIds: [] },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'resultIds', label: 'Screening results', type: 'text', help: 'The screening results to review, by record id. A provider\'s result fills this in.' }] }),
+      {
+        id: 'plan',
+        type: 'tool',
+        label: 'Read the hits',
+        position: { x: 220, y: 160 },
+        config: { tool: 'get_screening_review_plan', args: { resultIds: '{{input.resultIds}}', hitIds: '{{input.hitIds}}' }, allowWrite: false },
+      },
+      {
+        id: 'compare',
+        type: 'agent',
+        label: 'Compare each hit',
+        position: { x: 460, y: 160 },
+        config: {
+          agent: SCREENING_REVIEWER_CODE,
+          instructions: SCREENING_REVIEW_INSTRUCTIONS,
+          tools: SCREENING_REVIEWER_READS,
+          proposable: SCREENING_REVIEWER_CHANGES,
+          maxRounds: 12,
+          provider: 'claude',
+        },
+      },
+      {
+        id: 'review',
+        type: 'review',
+        label: 'Decide the hits',
+        position: { x: 700, y: 160 },
+        config: {
+          source: 'compare',
+          title: 'Decide the screening hits',
+          instructions: 'Check each proposed disposition against the comparison on the investor\'s Alerts tab or the Review queue. Change a disposition or its reason before approving if you disagree. A sanctions hit needs two approvers, a false positive included.',
+          approvals: '{{steps.plan.approvalsNeeded}}',
+          separateReviewer: true,
+          dueInHours: 24,
+          // A sanctions decision always stays with people, whatever the agent has earned.
+          allowAutonomy: false,
+        },
+      },
+      { id: 'apply', type: 'apply', label: 'Write the dispositions', position: { x: 940, y: 100 }, config: { review: 'review' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1180, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'plan' },
+      { id: 'e1', from: 'plan', to: 'compare' },
+      { id: 'e2', from: 'compare', to: 'review' },
+      { id: 'e3', from: 'review', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'review', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
 export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   {
     code: 'DATA_CLEANUP',
@@ -1693,4 +1792,5 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
   },
   DQ_REVIEW_TEMPLATE,
   CASH_RULE_REVIEW_TEMPLATE,
+  SCREENING_REVIEW_TEMPLATE,
 ];

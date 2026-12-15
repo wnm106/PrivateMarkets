@@ -40,6 +40,7 @@ export interface KycCase {
 export interface KycHit {
   id: string; name: string; matchedName: string | null; listType: KycLabel; listSource: string | null; score: number | null;
   matchedOn: string[]; details: string | null; disposition: KycLabel; reason: string | null; decidedBy: string | null; decidedOn: string | null;
+  listBorn: string | null; listNationalities: KycLabel[]; listResidence: KycLabel; listOtherNames: string[]; programme: string | null;
 }
 export interface KycScreening {
   id: string; name: string; subjectId: string; subjectName: string; provider: KycLabel; providerRef: string | null; kind: KycLabel;
@@ -70,3 +71,27 @@ export interface InvestorKyc {
   policy: KycPolicy | null; cases: KycCase[]; parties: KycParty[]; ownership: KycOwnership; screenings: KycScreening[];
   openItems: { hits: number; cases: number; requirements: number };
 }
+
+/** One item waiting on a compliance decision (the kycReviewQueue query). */
+export interface KycQueueItem {
+  kind: 'HIT' | 'AML' | 'CASE' | 'REFRESH' | 'EVIDENCE';
+  investorId: string; investor: string; itemId: string; aboutId: string | null; about: string | null;
+  detailCode: string | null; detail: string | null; raisedOn: string | null; dueOn: string | null;
+  rating: string | null; ratingLabel: string | null; extra: Record<string, unknown>;
+}
+export interface KycQueue { asOf: string; items: KycQueueItem[]; onHold: number; investors: number }
+
+/** One field of a hit compared with our record: the list's value and the verdict. */
+export interface KycHitField { field: 'NAME' | 'BORN' | 'NATIONALITY' | 'RESIDENCE'; label: string; verdict: 'AGREES' | 'PARTLY' | 'DIFFERS' | 'UNKNOWN'; list: unknown }
+export interface KycHitPlan {
+  hitId: string; hit: string; resultId: string; subjectId: string; subject: string; subjectIsParty: boolean;
+  investors: Array<{ id: string; name: string }>; matchedName: string | null; listType: string | null; listSource: string | null;
+  score: number | null; matchedOn: string[]; details: string | null; programme: string | null; disposition: string;
+  fields: KycHitField[]; agrees: number; differs: number; approvals: number;
+}
+export interface KycHitReviewState {
+  reviewId: string | null; runId: string | null; status: string | null; itemId: string | null;
+  proposedDisposition: string | null; proposedReason: string | null; confidence: string | null;
+  approvalsRequired: number; approvals: Array<{ name: string | null; at: string | null }>; canReview: boolean; blocker: string | null;
+}
+export interface KycHitReview { plan: KycHitPlan | null; review: KycHitReviewState | null; workflowReady: boolean }

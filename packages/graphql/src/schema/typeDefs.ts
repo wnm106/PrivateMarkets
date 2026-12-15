@@ -4903,6 +4903,11 @@ type KycHit {
   reason: String
   decidedBy: String
   decidedOn: Date
+  listBorn: String
+  listNationalities: [KycLabel!]!
+  listResidence: KycLabel!
+  listOtherNames: [String!]!
+  programme: String
 }
 
 type KycScreening {
@@ -5040,6 +5045,113 @@ type InvestorKyc {
 type InvestorKycResult {
   kyc: InvestorKyc
   errors: [MutationError!]!
+}
+
+"""One item waiting on a compliance decision (docs/INVESTOR_KYC_AML.md 5.3)."""
+type KycQueueItem {
+  """HIT, AML, CASE, REFRESH or EVIDENCE."""
+  kind: String!
+  investorId: ID!
+  investor: String!
+  """The hit, alert, case or requirement; for a refresh, the investor."""
+  itemId: ID!
+  """The party a hit or evidence is about, when it is a party."""
+  aboutId: ID
+  about: String
+  """The list type, alert type, case type or requirement type."""
+  detailCode: String
+  """detailCode's label."""
+  detail: String
+  raisedOn: Date
+  dueOn: Date
+  """The investor's approved risk rating."""
+  rating: String
+  ratingLabel: String
+  """Kind-specific: a hit's list, score, matched name and approvals; an alert's amount and what was seen; a case's status and requirements met."""
+  extra: JSON!
+}
+
+type KycQueue {
+  asOf: Date!
+  items: [KycQueueItem!]!
+  onHold: Int!
+  investors: Int!
+}
+
+type KycQueueResult {
+  queue: KycQueue
+  errors: [MutationError!]!
+}
+
+type KycHitField {
+  """NAME, BORN, NATIONALITY or RESIDENCE."""
+  field: String!
+  label: String!
+  """AGREES, PARTLY, DIFFERS or UNKNOWN."""
+  verdict: String!
+  """The list record's value (text or a list of country codes)."""
+  list: JSON
+}
+
+type KycHitPlan {
+  hitId: ID!
+  hit: String!
+  resultId: ID!
+  subjectId: ID!
+  subject: String!
+  subjectIsParty: Boolean!
+  investors: [KycNamed!]!
+  matchedName: String
+  listType: String
+  listSource: String
+  score: Float
+  matchedOn: [String!]!
+  details: String
+  programme: String
+  disposition: String!
+  fields: [KycHitField!]!
+  agrees: Int!
+  differs: Int!
+  approvals: Int!
+}
+
+type KycNamed {
+  id: ID!
+  name: String!
+}
+
+type KycHitReviewState {
+  reviewId: ID
+  runId: ID
+  status: String
+  itemId: String
+  proposedDisposition: String
+  proposedReason: String
+  confidence: String
+  approvalsRequired: Int!
+  approvals: JSON!
+  canReview: Boolean!
+  blocker: String
+}
+
+type KycHitReview {
+  plan: KycHitPlan
+  review: KycHitReviewState
+  """The client has a Screening alert review set up."""
+  workflowReady: Boolean!
+}
+
+type KycHitReviewResult {
+  hitReview: KycHitReview
+  errors: [MutationError!]!
+}
+
+type ScreeningFeedMap {
+  provider: String!
+  label: String!
+  """False until a real result from the provider has been read through the map."""
+  confirmed: Boolean!
+  reads: String!
 }
 
 type InvestorPipelineRow {
@@ -5335,6 +5447,12 @@ type Query {
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
   """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
   investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
+  """Everything across the investors waiting on a compliance decision: open hits, AML alerts, open cases, refreshes due, expiring evidence."""
+  kycReviewQueue(asOfDate: Date, knowledgeDate: DateTime): KycQueueResult!
+  """One screening hit compared with our record, and the open review that decides it."""
+  kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!
+  """The screening providers' feed maps, and whether each is confirmed against the provider."""
+  screeningFeedMaps: [ScreeningFeedMap!]!
   """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
@@ -6046,6 +6164,10 @@ type Mutation {
   decideCashRule(fundId: ID!, ruleId: ID!, action: String!, note: String, firstPeriod: Date, asOfDate: Date): JSON!
   "Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client."
   setUpCashRuleFinder: JSON!
+  """Creates the screening reviewer agent if the client has none, and saves and publishes the Screening alert review from its template."""
+  setUpScreeningReview: JSON!
+  """Starts a Screening alert review on screening results or hits, as the signed-in person."""
+  startScreeningReview(resultIds: [ID!], hitIds: [ID!]): JSON!
   "Start a Cash rule review on the funds named, or every fund with a bank account."
   askCashRuleFinder(fundIds: [ID!], periods: Int, focus: String): JSON!
 

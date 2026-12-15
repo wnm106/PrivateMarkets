@@ -6,7 +6,7 @@
  */
 import type { BindTarget, Derivation } from '../components/common';
 import { day, pct } from './format';
-import type { InvestorKyc, KycCase, KycParty, KycRiskFactor } from './kyc-types';
+import type { InvestorKyc, KycCase, KycHit, KycHitField, KycParty, KycQueueItem, KycRiskFactor } from './kyc-types';
 
 export const kycBind = (entityId: string, entityName: string, domainCode: string, code: string, name: string): BindTarget => (
   { entityId, entityName, domainCode, code, name }
@@ -189,5 +189,57 @@ export function maskedHow(name: string, hint: string | null): Derivation {
     title: name,
     value: 'Restricted',
     formula: `${name} is on file${hint ? ` (ending ${hint})` : ''} but restricted to people who hold the KYC identity data permission (kyc.pii.read). It is never sent to the assistant.`,
+  };
+}
+
+const VERDICT_RULE: Record<KycHitField['field'], string> = {
+  NAME: 'Each of our names (legal name and other names) is set against each of the list\'s (matched name and other names), as words with case and punctuation ignored. Agrees when some pair has the same words; partly agrees when a pair shares at least half the words of the shorter name; differs otherwise.',
+  BORN: 'Our date of birth against the list\'s. A list giving only a year agrees when our year is the same; a full date must match exactly. Entities have no date of birth to compare.',
+  NATIONALITY: 'Our countries against the list\'s: agrees when any country is on both, differs when none is. For an entity, its country of incorporation.',
+  RESIDENCE: 'Our country of residence against the list\'s: agrees when the same, differs otherwise.',
+};
+
+/** How one field of a screening match was compared with our record. */
+export function verdictHow(field: KycHitField, ours: string, theirs: string, oursBind: BindTarget | null, theirsBind: BindTarget): Derivation {
+  const word = { AGREES: 'Agrees', PARTLY: 'Partly agrees', DIFFERS: 'Differs', UNKNOWN: 'Not on both records' }[field.verdict];
+  return {
+    title: `${field.label} compared`,
+    value: word,
+    formula: `${VERDICT_RULE[field.field]}${field.verdict === 'UNKNOWN' ? ' One side holds nothing, so there is nothing to compare.' : ''} Worked out by the platform when the match is read, at the As Of and Known dates.`,
+    rows: [
+      { label: 'Our record', value: ours || 'Not recorded', bind: oursBind || undefined },
+      { label: 'List record', value: theirs || 'Not given', bind: theirsBind },
+    ],
+  };
+}
+
+/** How many people must approve a decision on this match: the client's policy, by list type. */
+export function approvalsHow(kyc: InvestorKyc, hit: KycHit, approvals: number): Derivation {
+  const byList = kyc.policy?.approvalsByHitList || null;
+  return {
+    title: 'Approvals needed',
+    value: String(approvals),
+    formula: `The client's KYC policy sets how many different people must approve a decision on a match, by list type. ${hit.listType.label || 'This list type'} needs ${approvals}. ${byList && hit.listType.code && byList[hit.listType.code] != null ? '' : 'The policy names no number for it, so one approver is enough.'} The person who started the review cannot approve it.`,
+    rows: Object.entries(byList || {}).map(([list, n]) => ({ label: list.charAt(0) + list.slice(1).toLowerCase().replace(/_/g, ' '), value: String(n) })),
+  };
+}
+
+/** Why an item is on the review queue. */
+export function queueHow(item: KycQueueItem, noticeDays: number | null): Derivation {
+  const why: Record<KycQueueItem['kind'], string> = {
+    HIT: 'A screening match on the investor or one of its parties is open or escalated. A sanctions match puts the investor on hold until it is decided.',
+    AML: 'A transaction-monitoring alert on the investor is open or escalated.',
+    CASE: 'A KYC case on the investor is open, waiting on the investor, in review or awaiting approval.',
+    REFRESH: `The investor's next review date is past or within the policy's notice${noticeDays != null ? ` of ${noticeDays} days` : ''}, and no case is open for it yet.`,
+    EVIDENCE: 'Verified evidence expires within 30 days of the As Of date. The same document held on more than one case is listed once.',
+  };
+  return {
+    title: 'On the review queue',
+    value: item.detail || item.kind,
+    formula: `${why[item.kind]} Read at the As Of and Known dates.`,
+    rows: [
+      ...(item.raisedOn ? [{ label: 'Raised', value: day(item.raisedOn) || item.raisedOn }] : []),
+      ...(item.dueOn ? [{ label: item.kind === 'EVIDENCE' ? 'Expires' : item.kind === 'REFRESH' ? 'Next review' : 'Due', value: day(item.dueOn) || item.dueOn }] : []),
+    ],
   };
 }

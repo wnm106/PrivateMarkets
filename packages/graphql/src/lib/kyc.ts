@@ -157,6 +157,12 @@ export interface KycHitView {
   reason: string | null;
   decidedBy: string | null;
   decidedOn: string | null;
+  /** The list record's own profile, for comparing with our record. */
+  listBorn: string | null;
+  listNationalities: KycLabelled[];
+  listResidence: KycLabelled;
+  listOtherNames: string[];
+  programme: string | null;
 }
 
 export interface KycScreeningView {
@@ -333,6 +339,8 @@ export const KYC_LISTS: Record<string, string> = {
   SCREEN_OUTCOME: 'SCREENING_OUTCOME',
   SCRHIT_LIST_TYPE: 'SCREENING_LIST_TYPE',
   SCRHIT_DISPOSITION: 'SCREENING_DISPOSITION',
+  SCRHIT_LIST_NATIONALITY: 'COUNTRY',
+  SCRHIT_LIST_RESIDENCE: 'COUNTRY',
 };
 
 /** The KYC attributes the loader reads, on the investor and on each KYC record. */
@@ -352,6 +360,7 @@ export const KYC_CODES = [
   'SCREEN_PROVIDER', 'SCREEN_PROVIDER_REF', 'SCREEN_LISTS', 'SCREEN_RUN_AT', 'SCREEN_KIND', 'SCREEN_NAME_USED', 'SCREEN_HIT_COUNT', 'SCREEN_OUTCOME',
   'SCRHIT_MATCHED_NAME', 'SCRHIT_LIST_TYPE', 'SCRHIT_LIST_SOURCE', 'SCRHIT_SCORE', 'SCRHIT_MATCHED_ON', 'SCRHIT_DETAILS', 'SCRHIT_DISPOSITION',
   'SCRHIT_REASON', 'SCRHIT_DECIDED_BY', 'SCRHIT_DECIDED_ON',
+  'SCRHIT_LIST_BORN', 'SCRHIT_LIST_NATIONALITY', 'SCRHIT_LIST_RESIDENCE', 'SCRHIT_LIST_OTHER_NAMES', 'SCRHIT_PROGRAMME',
 ] as const;
 
 /* ------------------------------------------------------------- arithmetic */
@@ -546,6 +555,11 @@ export function buildKycBook(input: KycInput): KycBook {
       reason: firstOf(hit, 'SCRHIT_REASON'),
       decidedBy: firstOf(hit, 'SCRHIT_DECIDED_BY'),
       decidedOn: dayOf(firstOf(hit, 'SCRHIT_DECIDED_ON')),
+      listBorn: firstOf(hit, 'SCRHIT_LIST_BORN'),
+      listNationalities: allOf(hit, 'SCRHIT_LIST_NATIONALITY').map((code) => lab('SCRHIT_LIST_NATIONALITY', code)),
+      listResidence: lab('SCRHIT_LIST_RESIDENCE', firstOf(hit, 'SCRHIT_LIST_RESIDENCE')),
+      listOtherNames: allOf(hit, 'SCRHIT_LIST_OTHER_NAMES'),
+      programme: firstOf(hit, 'SCRHIT_PROGRAMME'),
     })),
   })).sort((a, b) => (b.runAt || '').localeCompare(a.runAt || ''));
   const openHit = (hit: KycHitView) => hit.disposition.code === 'OPEN' || hit.disposition.code === 'ESCALATED';
@@ -819,7 +833,7 @@ async function readValues(supabase: SupabaseClient, ids: string[], asOf: string,
   return out;
 }
 
-async function readLabels(supabase: SupabaseClient): Promise<KycInput['labels']> {
+export async function readLabels(supabase: SupabaseClient): Promise<KycInput['labels']> {
   const codes = [...new Set([...Object.values(KYC_LISTS), 'INVESTOR_TYPE'])];
   const { data: lists, error } = await supabase.from('reference_lists').select('id, list_code').in('list_code', codes);
   if (error) throw new Error(error.message);

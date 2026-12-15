@@ -16,6 +16,7 @@ import { registerDQTools } from './tools/dq-tools';
 import { registerDQRuleTools } from './tools/dq-rule-tools';
 import { registerDqReviewerTools } from './tools/dq-reviewer-tools';
 import { registerCashRuleTools } from './tools/cash-rule-tools';
+import { registerKycTools } from './tools/kyc-tools';
 import { registerWorkflowTools } from './tools/workflow-tools';
 import { registerImportMapTools } from './tools/import-map-tools';
 import { registerPositionFileTools } from './tools/position-file-tools';
@@ -54,6 +55,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerDQRuleTools(registry);
   registerDqReviewerTools(registry);
   registerCashRuleTools(registry);
+  registerKycTools(registry);
   registerWorkflowTools(registry);
   registerImportMapTools(registry);
   registerPositionFileTools(registry);

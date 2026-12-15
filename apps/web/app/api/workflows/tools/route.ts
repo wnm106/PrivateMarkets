@@ -15,6 +15,7 @@ import { registerPositionFileTools } from '@tapestrai/mcp-server/src/tools/posit
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerRecTools } from '@tapestrai/mcp-server/src/tools/rec-tools';
 import { registerCashRuleTools } from '@tapestrai/mcp-server/src/tools/cash-rule-tools';
+import { registerKycTools } from '@tapestrai/mcp-server/src/tools/kyc-tools';
 import { registerNavReportTools } from '@tapestrai/mcp-server/src/tools/nav-report-tools';
 import { registerSelectionTools } from '@tapestrai/mcp-server/src/tools/selection-tools';
 import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reporting-tools';
@@ -45,6 +46,7 @@ registerListTools(registry);
 registerDqCheckTools(registry);
 registerRecTools(registry);
 registerCashRuleTools(registry);
+registerKycTools(registry);
 registerNavReportTools(registry);
 registerSelectionTools(registry);
 registerDocumentTools(registry);

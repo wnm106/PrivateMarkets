@@ -34,7 +34,8 @@ describe('templates and the records they run on', () => {
   // A run of these works on one stored file, not on records chosen by filters.
   const onAFile = new Set(['FILE_INTAKE']);
   // The issuer is found from the file, so the run starts with the file and not with a selection.
-  const findsItsRecordsInTheFile = new Set(['BORROWER_FINANCIALS']);
+  // The Screening alert review starts from the screening results that came in, not a selection.
+  const findsItsRecordsInTheFile = new Set(['BORROWER_FINANCIALS', 'SCREENING_ALERT_REVIEW']);
 
   it('start a template that works on a file with that file, and with no filters', () => {
     for (const template of real.filter((candidate) => onAFile.has(candidate.code))) {

@@ -26,6 +26,9 @@
 -- Sterling; and Pioneer OC: Overseas Feeder's administrator runs KYC on its
 -- investors, so each has an Administrator report case for that fund.
 --
+-- Each hit carries the list record's profile (born, nationality, residence,
+-- other names, programme) so it can be compared with the party.
+--
 -- Every value is stamped with the date it became known, so an earlier
 -- Knowledge date shows the investor as it stood then. Identity details are
 -- invented.
@@ -352,6 +355,9 @@ BEGIN
         ('KYC-HIT-peter-brandt-2023', 'SCRHIT_SCORE', '71', DATE '2023-08-28', NULL),
         ('KYC-HIT-peter-brandt-2023', 'SCRHIT_MATCHED_ON', 'Name', DATE '2023-08-28', NULL),
         ('KYC-HIT-peter-brandt-2023', 'SCRHIT_DETAILS', 'Born 1979, resident in Oregon, named in a 2019 report of a contractor fraud.', DATE '2023-08-28', NULL),
+        ('KYC-HIT-peter-brandt-2023', 'SCRHIT_LIST_BORN', '1979', DATE '2023-08-28', NULL),
+        ('KYC-HIT-peter-brandt-2023', 'SCRHIT_LIST_RESIDENCE', 'US', DATE '2023-08-28', NULL),
+        ('KYC-HIT-peter-brandt-2023', 'SCRHIT_PROGRAMME', 'Contractor fraud report, 2019', DATE '2023-08-28', NULL),
         ('KYC-HIT-peter-brandt-2023', 'SCRHIT_DISPOSITION', 'OPEN', DATE '2023-08-28', DATE '2023-09-05'),
         ('KYC-HIT-peter-brandt-2023', 'SCRHIT_DISPOSITION', 'FALSE_POSITIVE', DATE '2023-09-05', NULL),
         ('KYC-HIT-peter-brandt-2023', 'SCRHIT_REASON', 'Born 1979 in Oregon; our Peter Brandt was born 1961 and lives in Connecticut.', DATE '2023-09-05', NULL),
@@ -369,6 +375,10 @@ BEGIN
         ('KYC-HIT-henry-marlow-2023', 'SCRHIT_MATCHED_ON', 'Name', DATE '2022-12-23', NULL),
         ('KYC-HIT-henry-marlow-2023', 'SCRHIT_MATCHED_ON', 'Date of birth', DATE '2022-12-23', NULL),
         ('KYC-HIT-henry-marlow-2023', 'SCRHIT_DETAILS', 'Minister of State, UK Department for Business, 2015-2019. Born 5 September 1958.', DATE '2022-12-23', NULL),
+        ('KYC-HIT-henry-marlow-2023', 'SCRHIT_LIST_BORN', '1958-09-05', DATE '2022-12-23', NULL),
+        ('KYC-HIT-henry-marlow-2023', 'SCRHIT_LIST_NATIONALITY', 'GB', DATE '2022-12-23', NULL),
+        ('KYC-HIT-henry-marlow-2023', 'SCRHIT_LIST_RESIDENCE', 'GB', DATE '2022-12-23', NULL),
+        ('KYC-HIT-henry-marlow-2023', 'SCRHIT_PROGRAMME', 'Minister of State, UK Department for Business (2015-2019)', DATE '2022-12-23', NULL),
         ('KYC-HIT-henry-marlow-2023', 'SCRHIT_DISPOSITION', 'OPEN', DATE '2022-12-23', DATE '2023-01-06'),
         ('KYC-HIT-henry-marlow-2023', 'SCRHIT_DISPOSITION', 'TRUE_MATCH', DATE '2023-01-06', NULL),
         ('KYC-HIT-henry-marlow-2023', 'SCRHIT_REASON', 'Same name and date of birth as his passport. Relationship accepted under enhanced due diligence.', DATE '2023-01-06', NULL),
@@ -397,6 +407,11 @@ BEGIN
         ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_MATCHED_ON', 'Name', DATE '2026-12-10', NULL),
         ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_MATCHED_ON', 'Nationality', DATE '2026-12-10', NULL),
         ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_DETAILS', 'Designated December 2026. Born 1981. Nationality Singapore. Director of a shipping agent named in the designation.', DATE '2026-12-10', NULL),
+        ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_LIST_BORN', '1981', DATE '2026-12-10', NULL),
+        ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_LIST_NATIONALITY', 'SG', DATE '2026-12-10', NULL),
+        ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_LIST_RESIDENCE', 'MY', DATE '2026-12-10', NULL),
+        ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_LIST_OTHER_NAMES', 'LIM Wei-Chieh', DATE '2026-12-10', NULL),
+        ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_PROGRAMME', 'OFAC SDGT, shipping agent designation', DATE '2026-12-10', NULL),
         ('KYC-HIT-wei-lim-2026-12', 'SCRHIT_DISPOSITION', 'OPEN', DATE '2026-12-10', NULL);
     INSERT INTO t_rel VALUES
         ('KYC-SCR-wei-lim-2026-12', 'KYC-PARTY-wei-lim', 'SCREEN_SUBJECT_PARTY', DATE '2026-12-10'),
@@ -472,6 +487,8 @@ BEGIN
         ('KYC-HIT-henry-marlow-2026', 'SCRHIT_SCORE', '92', DATE '2026-11-09', NULL),
         ('KYC-HIT-henry-marlow-2026', 'SCRHIT_MATCHED_ON', 'Name', DATE '2026-11-09', NULL),
         ('KYC-HIT-henry-marlow-2026', 'SCRHIT_DETAILS', 'Named as a director of a company under investigation for a failed government contract, 2017.', DATE '2026-11-09', NULL),
+        ('KYC-HIT-henry-marlow-2026', 'SCRHIT_LIST_NATIONALITY', 'GB', DATE '2026-11-09', NULL),
+        ('KYC-HIT-henry-marlow-2026', 'SCRHIT_PROGRAMME', 'Article on a failed government contract, October 2026', DATE '2026-11-09', NULL),
         ('KYC-HIT-henry-marlow-2026', 'SCRHIT_DISPOSITION', 'OPEN', DATE '2026-11-09', NULL);
     INSERT INTO t_rel VALUES
         ('KYC-SCR-henry-marlow-2026', 'KYC-PARTY-henry-marlow', 'SCREEN_SUBJECT_PARTY', DATE '2026-11-09'),

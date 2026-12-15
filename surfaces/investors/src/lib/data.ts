@@ -5,7 +5,7 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { DocumentRow, Investor, ListValue, Pipeline } from './types';
-import type { InvestorKyc } from './kyc-types';
+import type { InvestorKyc, KycHitReview, KycQueue } from './kyc-types';
 
 const PROFILE = 'id code name typeCode typeLabel domicileCode domicileLabel taxStatusCode taxStatusLabel aum pmTargetPct since kycStatusCode kycStatusLabel consultant commitmentPctOfAum gaps';
 const TOTALS = 'investments funds commitment called distributed nav unfunded gain dpi rvpi tvpi netIrr irrNote calledPct estimatedPct estimatedInvestments pastDue lastStatementDate missingStatements coInvestCommitment';
@@ -123,7 +123,7 @@ const KYC = `query InvestorKyc($investorId: ID!, $asOfDate: Date, $knowledgeDate
       ownership { identifiedPct gaps { ofId ofName missingPct } layers thresholdPct seniorOfficialNamed beneficialOwners beneficialOwnersVerified
         tree { key section parentKey depth partyId roleId label role { ${L} } directPct effectivePct gap } }
       screenings { id name subjectId subjectName provider { ${L} } providerRef kind { ${L} } runAt lists outcome { ${L} } hitCount caseId
-        hits { id name matchedName listType { ${L} } listSource score matchedOn details disposition { ${L} } reason decidedBy decidedOn } }
+        hits { id name matchedName listType { ${L} } listSource score matchedOn details disposition { ${L} } reason decidedBy decidedOn listBorn listNationalities { ${L} } listResidence { ${L} } listOtherNames programme } }
       openItems { hits cases requirements }
     }
     errors { message }
@@ -180,4 +180,86 @@ export async function writeAttribute(host: SurfaceHost, entityId: string, attrib
   if (result.error) return result.error.message;
   const out = result.data?.submitManualOverride;
   return out?.success ? null : out?.errors?.[0]?.message || 'The change was not saved.';
+}
+
+const QUEUE = `query KycReviewQueue($asOfDate: Date, $knowledgeDate: DateTime) {
+  kycReviewQueue(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    queue { asOf onHold investors items { kind investorId investor itemId aboutId about detailCode detail raisedOn dueOn rating ratingLabel extra } }
+    errors { message }
+  }
+}`;
+
+/** Everything across the investors that waits on a compliance decision, for holders of kyc.read. */
+export async function loadQueue(host: SurfaceHost): Promise<{ data: KycQueue | null; error: string | null }> {
+  const result = await host.query<{ kycReviewQueue: { queue: KycQueue | null; errors: Array<{ message: string }> } }>(QUEUE, dates(host), 'network-only');
+  const failed = result.error?.message || result.data?.kycReviewQueue.errors[0]?.message;
+  if (failed || !result.data?.kycReviewQueue.queue) return { data: null, error: failed || 'Nothing came back.' };
+  return { data: result.data.kycReviewQueue.queue, error: null };
+}
+
+const HIT_REVIEW = `query KycHitReview($hitId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
+  kycHitReview(hitId: $hitId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    hitReview {
+      workflowReady
+      plan { hitId hit resultId subjectId subject subjectIsParty investors { id name } matchedName listType listSource score matchedOn details programme disposition
+        fields { field label verdict list } agrees differs approvals }
+      review { reviewId runId status itemId proposedDisposition proposedReason confidence approvalsRequired approvals canReview blocker }
+    }
+    errors { message }
+  }
+}`;
+
+/** One hit set beside our record, field by field, and the review deciding it when one is open. */
+export async function loadHitReview(host: SurfaceHost, hitId: string): Promise<{ data: KycHitReview | null; error: string | null }> {
+  const result = await host.query<{ kycHitReview: { hitReview: KycHitReview | null; errors: Array<{ message: string }> } }>(HIT_REVIEW, { hitId, ...dates(host) }, 'network-only');
+  const failed = result.error?.message || result.data?.kycHitReview.errors[0]?.message;
+  if (failed || !result.data?.kycHitReview.hitReview) return { data: null, error: failed || 'Nothing came back.' };
+  return { data: result.data.kycHitReview.hitReview, error: null };
+}
+
+const CHOOSE = `mutation KycChoose($reviewId: ID!, $items: JSON!) {
+  chooseWorkflowReviewItems(reviewId: $reviewId, items: $items) { review { id status draft proposal } errors { message } }
+}`;
+const DECIDE = `mutation KycDecide($input: DecideWorkflowReviewInput!) {
+  decideWorkflowReview(input: $input) { review { id status approvals approvalsRequired } errors { message } }
+}`;
+
+type Choice = { decision: 'APPROVE' | 'REJECT'; args?: Record<string, unknown>; note?: string };
+
+/**
+ * Record a reviewer's choice on one hit of a review. Once every hit in the review has a choice the
+ * review is decided with them: approved when any change is approved, else rejected. A review that
+ * needs two approvers stays open after the first. Returns what went wrong, or null.
+ */
+export async function chooseOnReview(host: SurfaceHost, reviewId: string, itemId: string, choice: Choice): Promise<{ error: string | null; decided: boolean; waiting: number }> {
+  const chosen = await host.mutate<{ chooseWorkflowReviewItems: { review: { status: string; draft: Record<string, Choice> | null; proposal: { items?: Array<{ id: string }> } | null } | null; errors: Array<{ message: string }> } }>(CHOOSE, { reviewId, items: { [itemId]: choice } });
+  const failed = chosen.error?.message || chosen.data?.chooseWorkflowReviewItems.errors[0]?.message;
+  const review = chosen.data?.chooseWorkflowReviewItems.review;
+  if (failed || !review) return { error: failed || 'The choice was not saved.', decided: false, waiting: 0 };
+  const draft = review.draft || {};
+  const items = review.proposal?.items || [];
+  const waiting = items.filter((item) => !draft[item.id]).length;
+  if (waiting) return { error: null, decided: false, waiting };
+  const choices = Object.fromEntries(items.map((item) => [item.id, { decision: draft[item.id].decision, args: draft[item.id].args, note: draft[item.id].note }]));
+  const anyApproved = Object.values(choices).some((one) => one.decision === 'APPROVE');
+  const decided = await host.mutate<{ decideWorkflowReview: { review: { status: string } | null; errors: Array<{ message: string }> } }>(DECIDE, {
+    input: { reviewId, outcome: anyApproved ? 'APPROVED' : 'REJECTED', decision: { items: choices } },
+  });
+  const decideFailed = decided.error?.message || decided.data?.decideWorkflowReview.errors[0]?.message;
+  return { error: decideFailed || null, decided: !decideFailed, waiting: 0 };
+}
+
+const SET_UP = `mutation KycSetUpReview { setUpScreeningReview }`;
+const START = `mutation KycStartReview($resultIds: [ID!], $hitIds: [ID!]) { startScreeningReview(resultIds: $resultIds, hitIds: $hitIds) }`;
+
+/** Set up the client's Screening alert review (agent and workflow) from its template. Returns what went wrong, or null. */
+export async function setUpScreeningReview(host: SurfaceHost): Promise<string | null> {
+  const result = await host.mutate<{ setUpScreeningReview: unknown }>(SET_UP, {});
+  return result.error?.message || null;
+}
+
+/** Start a review of one screening result's hits. Returns what went wrong, or null. */
+export async function startScreeningReview(host: SurfaceHost, resultId: string): Promise<string | null> {
+  const result = await host.mutate<{ startScreeningReview: unknown }>(START, { resultIds: [resultId] });
+  return result.error?.message || null;
 }

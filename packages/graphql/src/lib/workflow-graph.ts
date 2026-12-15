@@ -407,7 +407,9 @@ export function validateGraph(graph: WorkflowGraph, toolNames?: ReadonlySet<stri
         problems.push({ nodeId: node.id, message: 'The time to review must be a number of hours above zero, or left blank.' });
       }
       const approvals = node.config.approvals;
-      if (approvals !== undefined && approvals !== null && approvals !== '' && !(Number.isInteger(Number(approvals)) && Number(approvals) >= 1 && Number(approvals) <= 5)) {
+      // A placeholder ({{steps.plan.approvalsNeeded}}) is read when the review opens, and kept between 1 and 5 there.
+      const approvalsFromRun = typeof approvals === 'string' && WHOLE.test(approvals.trim());
+      if (approvals !== undefined && approvals !== null && approvals !== '' && !approvalsFromRun && !(Number.isInteger(Number(approvals)) && Number(approvals) >= 1 && Number(approvals) <= 5)) {
         problems.push({ nodeId: node.id, message: 'Approvals needed must be a whole number from 1 to 5.' });
       }
       if (node.config.reassignWhenOverdue === true && (!Array.isArray(node.config.escalateRoles) || node.config.escalateRoles.length === 0 || !node.config.dueInHours)) {
