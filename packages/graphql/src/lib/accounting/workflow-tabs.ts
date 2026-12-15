@@ -1,5 +1,5 @@
 /**
- * The Accounting page's Workflows item: tabs Inbox, Global paydown, Contract roll, Cross transfer,
+ * The Accounting page's Workflows item: tabs Inbox, Global activity, Contract roll, Cross transfer,
  * Restructuring and History. Each workflow goes Set up, Check, Approve, Booked, with what it will book
  * and its checks beside it. One builder: the page publishes every tab, and read_surface calls it
  * (docs/SURFACE_TABS.md).
@@ -7,7 +7,8 @@
 import { money } from './money';
 import { isOpenBatch, type InboxSignal, type WorkflowInbox } from './workflow-inbox';
 import type { WorkflowApproval, WorkflowApprover, WorkflowBatch } from './workflow-store';
-import { WORKFLOW_LABELS, type BatchKind, type RollCandidate, type WorkflowKind, type WorkflowPlan } from './workflows';
+import { activityOf, GLOBAL_ACTIVITY_LABELS, WORKFLOW_LABELS, type BatchKind, type RollCandidate, type WorkflowKind, type WorkflowPlan } from './workflows';
+import { journalTotals, type PlanJournal } from './workflow-journal';
 
 export type WorkflowItem = 'INBOX' | WorkflowKind | 'BATCHES';
 export const WORKFLOW_ITEMS: WorkflowItem[] = ['INBOX', 'NEW_LOAN', 'GLOBAL_PAYDOWN', 'CONTRACT_ROLL', 'CROSS_TRANSFER', 'RESTRUCTURING', 'INTEREST_SHORTFALL', 'NON_ACCRUAL', 'BATCHES'];
@@ -26,7 +27,7 @@ export const WORKFLOW_ITEM_LABELS: Record<WorkflowItem, string> = {
 export const WORKFLOW_ITEM_SUBTITLES: Record<WorkflowItem, string> = {
   INBOX: 'Book the events that touch every holder of a facility at once, check them before they post, and roll them back if needed.',
   NEW_LOAN: 'Book a loan into a fund in one go: its facility and borrower, pricing periods (cash or PIK), price, fees and what has happened since.',
-  GLOBAL_PAYDOWN: 'Repay principal across every book that holds a facility.',
+  GLOBAL_PAYDOWN: 'Post interest, a principal draw, a principal payment or a fee across every book that holds a facility.',
   CONTRACT_ROLL: 'Reset floating contracts as their periods end, across every book that holds them.',
   CROSS_TRANSFER: 'Move face between funds with its carrying value, accrued interest and lot history handled together.',
   RESTRUCTURING: 'Replace a note with new tranches, carrying cost, mark, accrued interest and lot history.',
@@ -79,8 +80,8 @@ const WHAT: Record<WorkflowKind, { purpose: string; howToRead: string }> = {
     howToRead: "Price is in percent of face: under 100 the difference is OID. Each pricing period runs from its From day to the next period's, paid in cash (Cash) or added to principal at the period's end (PIK, a toggle election); the last runs to maturity. Book past interest and PIK works each period paid by today out with the ledger's own accrual on these contracts (the base rate read from the curve on file at each reset): cash interest received on the pay date, PIK capitalized at the period's end, so the books find each one settled. On a basis that amortizes (GAAP) the OID and fees go into the lot's cost and accrete to face over the life; on Cash the fees are income when received and the discount is realized as principal is repaid. The borrower is an issuer picked on file, or a new one set up with the Issuer template's required fields, as New security asks for it (docs/ONBOARDING.md); More security fields are the facility's other template fields.",
   },
   GLOBAL_PAYDOWN: {
-    purpose: 'A principal repayment on a whole facility, split over every fund that holds it by its share of the global outstanding.',
-    howToRead: "Each holder's share is its face over the facility's global outstanding (entered, else the facility's Current Outstanding Amount, else what the platform holds), so the platform takes only its part of a paydown made to all lenders. Cents go to the largest holders. Each holder gets a Principal repayment cash flow at par; each basis relieves face from its lots by its paydown relief policy and realizes the difference from what that face carries.",
+    purpose: 'An activity on a whole facility (an interest payment, a principal draw, a principal payment or a fee), split over every fund that holds it by its share of the global outstanding, with the journal entries each fund\'s books will take.',
+    howToRead: "Each holder's share is its face over the facility's global outstanding (entered, else the facility's Current Outstanding Amount, else what the platform holds), so the platform takes only its part of an amount paid to or drawn from all lenders. Cents go to the largest holders, and a holder's amount can be set by hand. A principal payment is a Principal repayment cash flow at par: each basis relieves face from its lots by its paydown relief policy and realizes the difference from what that face carries. An interest payment is an Interest cash flow: on a basis that accrues it settles the interest receivable, on a cash basis it is income; left with no amount, each fund takes what it has accrued and not received, and Accrued and Over (short) set the payment against the receivable. A principal draw is new face at its price (100 unless given), a purchase in each fund. A fee is a Fee or Commitment fee cash flow. Journal entries lists the debit and credit lines each fund's books take on each basis, by the posting rules on Setup; later days' accruals are worked out again by the run. The same activity is posted from a facility's or a position's own page with Post activity.",
   },
   CONTRACT_ROLL: {
     purpose: 'The floating rate contracts whose period ends in the window, rolled into the next period on the same terms with a new base rate fixing, or into a new version with terms changed.',
@@ -208,10 +209,15 @@ export function previewOf(plan: WorkflowPlan) {
     },
     flows: plan.flows.map((flow) => ({ key: flow.key, type: flow.type, date: flow.date, amount: flow.amount, face: flow.face, accruedInterest: flow.accruedInterest, carryFrom: flow.carryFrom, carryShare: flow.carryShare, label: flow.label })),
     contracts: plan.contracts.map((contract) => ({ name: contract.name, attributes: contract.attributes })),
+    journal: journalOf(plan),
+    journalByAccount: journalOf(plan) ? journalTotals(journalOf(plan) as PlanJournal) : null,
     warnings: plan.warnings,
     blocking: plan.blocking,
   };
 }
+
+/** The journal entries worked out with a checked plan, if any. */
+const journalOf = (plan: WorkflowPlan) => (plan as WorkflowPlan & { journal?: PlanJournal | null }).journal || null;
 
 const ofKind = (batches: readonly WorkflowBatch[], kind: BatchKind) => batches.filter((batch) => batch.kind === kind && !isOpenBatch(batch)).map(batchRow);
 
@@ -287,7 +293,7 @@ export function checksOf(plan: WorkflowPlan, view: WorkflowsView): WorkflowCheck
     const interest = plan.flows.filter((flow) => flow.type === 'INTEREST' || flow.type === 'PIK');
     if (interest.length) out.push({ level: 'ok', text: `${interest.length} past ${interest.length === 1 ? 'payment is' : 'payments are'} booked at what the ledger accrues for ${interest.length === 1 ? 'it' : 'them'}, so each settles with no break.` });
   }
-  if (plan.kind === 'GLOBAL_PAYDOWN' && !plan.blocking.length) {
+  if (plan.kind === 'GLOBAL_PAYDOWN' && activityOf((plan.params as { activity?: string }).activity) === 'PAYDOWN' && !plan.blocking.length) {
     const amount = Number((plan.params as { amount?: number }).amount) || 0;
     const held = plan.legs.reduce((sum, leg) => sum + (leg.face ?? 0), 0);
     if (amount && held) out.push({ level: 'ok', text: `${shownMoney(amount)} is within the ${shownMoney(Math.abs(held))} face the books hold before it.` });
@@ -307,14 +313,17 @@ export function checksOf(plan: WorkflowPlan, view: WorkflowsView): WorkflowCheck
 export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
   const bases = [...new Set(plan.effects.map((effect) => effect.basis))];
   const sumOn = (basis: string, pick: (effect: WorkflowPlan['effects'][number]) => number) => money(plan.effects.filter((effect) => effect.basis === basis).reduce((total, effect) => total + pick(effect), 0));
-  const cashIn = money(plan.flows.filter((flow) => flow.type === 'PAYDOWN').reduce((total, flow) => total + flow.amount, 0));
+  const activity = plan.kind === 'GLOBAL_PAYDOWN' ? activityOf((plan.params as { activity?: string }).activity) : null;
+  const cash = money(plan.flows.reduce((total, flow) => total + flow.amount, 0));
   const funded = plan.kind === 'NEW_LOAN' ? plan.flows.find((flow) => flow.type === 'PURCHASE') || null : null;
   const loanIn = (types: string[]) => money(plan.flows.filter((flow) => types.includes(flow.type)).reduce((total, flow) => total + flow.amount, 0));
   const firstLock = view.locks.filter((row) => plan.bookIds.includes(row.bookId)).map((row) => row.lockedThrough).filter(Boolean).sort().pop() || null;
   return {
     effectiveDate: plan.effectiveDate,
     booksTouched: plan.bookIds.length,
-    cashIn: plan.kind === 'GLOBAL_PAYDOWN' ? cashIn : null,
+    activity: activity ? { code: activity, label: GLOBAL_ACTIVITY_LABELS[activity] } : null,
+    cashIn: activity && activity !== 'DRAW' ? cash : null,
+    cashOut: activity === 'DRAW' ? cash : null,
     loan: funded ? {
       face: funded.face ?? 0,
       paid: funded.amount,
@@ -405,6 +414,7 @@ function setupData(view: WorkflowsView, kind: WorkflowKind): TabData {
     case 'NEW_LOAN':
       return { date: view.date, funds: view.books.map((book) => ({ fund: book.bookName, bases: book.bases, lockedThrough: book.lockedThrough })) };
     case 'GLOBAL_PAYDOWN':
+      return { date: view.date, activities: Object.values(GLOBAL_ACTIVITY_LABELS), facilities: view.facilities };
     case 'RESTRUCTURING':
       return { date: view.date, facilities: view.facilities };
     case 'CONTRACT_ROLL':

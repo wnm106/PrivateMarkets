@@ -17343,6 +17343,7 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .acct-split > .resp-detail > .da-tabs { position: sticky; top: calc(var(--da-stick-h, 0px) - 1px); z-index: 6; margin-inline: -16px; padding-inline: 16px; background: var(--surface); }
 .acct-split .acct-tablewrap { max-height: none; overflow: visible; }
 .acct-split .acct-tablewrap.is-wide { overflow-x: auto; }
+.acct-split .acct-tablewrap.is-wide .acct-table thead th { top: 0; }
 .acct-split .acct-table thead th { top: calc(var(--da-stick-h, 0px) + var(--acct-tabs-h, 0px) - 2px); z-index: 3; }
 .acct-split .acct-wf-rail { top: calc(var(--da-stick-h, 0px) + var(--acct-tabs-h, 0px) + 8px); }
 @media (max-width: 1100px) { .acct-split > .resp-pane:first-child { position: static; max-height: 40vh; } }
@@ -17363,6 +17364,22 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .acct-filter { display: inline-flex; align-items: center; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--bg-alt); font: inherit; font-size: 12px; cursor: pointer; }
 .acct-filter.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .acct-callout { margin: 0; padding: 8px 12px; border: 1px solid #f0d49a; border-radius: 6px; background: #fdf6e6; font-size: 13px; }
+/* Posting on the page: the Post activity menu in a header, and the panel that takes the place of the tabs. */
+.acct-post-menu { position: relative; margin-left: auto; }
+.acct-post-list { position: absolute; right: 0; top: calc(100% + 4px); z-index: 30; min-width: 280px; padding: 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); box-shadow: var(--shadow-lg); }
+.acct-post-group { padding: 6px 8px 4px; color: var(--ink-2); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; }
+.acct-post-item { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; width: 100%; padding: 7px 8px; border: 0; border-radius: 6px; background: none; font: inherit; font-size: 13px; text-align: left; white-space: nowrap; cursor: pointer; }
+.acct-post-item:hover, .acct-post-item:focus-visible { background: var(--bg-alt); }
+.acct-post-item small { color: var(--ink-2); font-size: 12px; }
+.acct-post { display: flex; flex-direction: column; gap: 12px; }
+.acct-post-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--line-strong); border-left: 4px solid var(--accent); border-radius: 8px; background: var(--bg-alt); }
+.acct-post-title { font-size: 16px; font-weight: 700; }
+.acct-post-title > .acct-sub { margin-top: 2px; font-weight: 500; }
+.acct-post .acct-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.acct-post-note { margin: 0; }
+.acct-booked { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px; }
+.acct-booked > span { flex: 1 1 320px; }
+.acct-table tr.acct-journal-first > td { border-top: 2px solid var(--line-strong); }
 .acct-cal-band { fill: var(--bg-alt); stroke: var(--line); }
 .acct-cal-today { stroke: var(--ink, #1e293b); stroke-width: 1.5; }
 .acct-cal-dot { fill: var(--accent); }
