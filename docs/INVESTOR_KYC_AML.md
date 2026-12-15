@@ -596,7 +596,7 @@ The KYC entry becomes three read-only values, each answering right-click:
 | `kyc.sar` | See SAR fields and escalated alerts | MLRO only |
 
 - The surface shows the three KYC investor tabs and the two new top-level tabs only when `host.permissions` includes `kyc.read`; the manifest's `requiredPermissions` stays as it is, so a person without it sees the surface as today. Row-level security is still what keeps the data from them.
-- The assistant receives no restricted field and nothing about SARs, whatever the reader's permissions. "Tipping off" is a criminal offence in most regimes; no screen or published tab says an investor has been reported.
+- The assistant receives no restricted field and nothing about SARs, whatever the reader's permissions. Which restricted values the assistant may read is data: `tenancy.permissions.assistant_may_read` is true only on `kyc.read`, so for a person who holds it the assistant reads standing, cases, parties and hits, and never identity fields (`kyc.pii.read`) or SAR fields (`kyc.sar`). "Tipping off" is a criminal offence in most regimes; no screen or published tab says an investor has been reported.
 - Retention: a case and its evidence are kept for the policy's years after the investor's last commitment ends (a `kyc.policies` column); nothing is deleted by the platform.
 
 ## 8. Guide
