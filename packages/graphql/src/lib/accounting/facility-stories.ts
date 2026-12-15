@@ -308,7 +308,11 @@ export function facilityStories(input: StoryInput) {
     const pikMove = (input.transactions?.transactions || []).find((item) => item.positionId === holder.positionId && item.face != null && cents(item.face) === cents(difference));
     if (pikMove) return `It matches the ${pikMove.type.toLowerCase()} of ${pikMove.date}: the par on file looks to be from before it.`;
     const grown = sum(lots.filter((lot) => lot.positionId === holder.positionId).map((lot) => Number(lot.face) - Number(lot.originalFace)));
-    if (cents(grown) === cents(difference)) return 'It matches what was added to the lot\'s face since it opened (PIK capitalized or add-ons): the par on file looks to be from before that.';
+    if (cents(grown) !== 0 && cents(grown) === cents(difference)) {
+      return grown > 0
+        ? 'It matches what was added to the lot\'s face since it opened (PIK capitalized or add-ons): the par on file looks to be from before that.'
+        : 'It matches what came off the lot\'s face since it opened (paydowns or sales): the par on file looks to be from before that.';
+    }
     return null;
   };
   for (const item of parBreaks) {

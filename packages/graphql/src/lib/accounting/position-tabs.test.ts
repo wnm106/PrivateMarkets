@@ -242,6 +242,23 @@ describe('the facility view', () => {
     expect(facilityTabs({ ...view, global: { outstanding: null, commitment: null, role: null, history: [] } }).overview.data!.issues.map((issue) => issue.key)).toContain('global:none');
   });
 
+  it('names a paydown or sale, not an add-on, when the par on file is from before face came off', () => {
+    const one = reads([{ bookId: 'B1', result: book('B1', 1) }]);
+    const stale = facilityTabs({
+      ...view,
+      holders: [view.holders[0]],
+      rollforward: one.roll,
+      segments: one.activity.segments,
+      onFile: { P1: { FUNDED_PAR_AMOUNT: { code: 'FUNDED_PAR_AMOUNT', name: 'Funded par', value: 1_000_000 } } },
+      ledger: { lines: one.activity.lines, broughtForward: one.activity.broughtForward, accrualDays: [], lots: one.activity.lots, reliefs: [] },
+    });
+    const breaks = stale.positions.data!.parBreaks;
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0]).toMatchObject({ ours: 500_000, onFile: 1_000_000, difference: -500_000 });
+    expect(breaks[0].likelyCause).toContain('came off the lot');
+    expect(breaks[0].likelyCause).not.toContain('added');
+  });
+
   it('the facility ledger adds up its holders across their books', () => {
     const holder = (bookId: string) => partsOf({
       bookId, bookName: `Fund ${bookId}`, basis: 'GAAP', from: FROM, to: TO, canManage: true,
