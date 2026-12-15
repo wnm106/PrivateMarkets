@@ -123,6 +123,7 @@
     "ops.responsibilities": "client",
     "ops.support_requests": "client",
     "ops.workflow_forms": "client",
+    "ops.workflow_form_files": "child:ops.workflow_forms.form_id",
     "ops.workflow_reviews": "client",
     "ops.workflow_runs": "client",
     "ops.workflow_service_accounts": "client",

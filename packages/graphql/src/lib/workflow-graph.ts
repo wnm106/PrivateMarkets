@@ -365,7 +365,11 @@ export function validateGraph(graph: WorkflowGraph, toolNames?: ReadonlySet<stri
         if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(key)) problems.push({ nodeId: node.id, message: `"${key}" is not a usable field key. Use letters, digits, and _.` });
         else if (keys.has(key)) problems.push({ nodeId: node.id, message: `Two fields share the key "${key}".` });
         keys.add(key);
-        if (!['text', 'number', 'date', 'choice', 'yesno', 'longtext'].includes(String(field.type || 'text'))) problems.push({ nodeId: node.id, message: `"${key}" has a type the form does not know.` });
+        if (!['text', 'number', 'date', 'choice', 'yesno', 'longtext', 'file'].includes(String(field.type || 'text'))) problems.push({ nodeId: node.id, message: `"${key}" has a type the form does not know.` });
+        // A file sent in from outside, such as an identity document, is uploaded only after the person signs in.
+        if (field.type === 'file' && node.config.external === true && node.config.signInRequired !== true) {
+          problems.push({ nodeId: node.id, message: `"${key}" asks for a file from outside the firm. Tick "Sign-in required" so only the person the link was sent to can upload it.` });
+        }
         if (field.type === 'choice' && !(Array.isArray(field.options) && field.options.length > 0)) problems.push({ nodeId: node.id, message: `"${key}" is a choice with nothing to choose from.` });
       }
       if (node.config.external === true && !String(node.config.externalEmail || '').trim()) {

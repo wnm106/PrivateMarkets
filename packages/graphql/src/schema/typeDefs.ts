@@ -5202,8 +5202,13 @@ type Query {
   workflowStageScreens: [WorkflowStageScreen!]!
   """The runs a run was split into, one per record: [{ id, status, input, createdAt, finishedAt, openReviews }]."""
   workflowRunChildren(runId: ID!): JSON!
-  """A form by its private link, for someone outside the firm. Null when the link is wrong, used, or expired. Needs no sign-in."""
-  workflowPortalForm(token: String!): JSON
+  """
+  A form by its private link, for someone outside the firm. Null when the link is wrong, used, or expired. Needs no sign-in.
+  A form that requires sign-in shows only its title, sender, due date and the masked mailbox the code goes to
+  until session (from verifyWorkflowPortalCode) is given: { title, from, dueAt, signInRequired, signedIn, codeTo, codeSent }
+  then { …, instructions, fields, files }.
+  """
+  workflowPortalForm(token: String!, session: String): JSON
   """Places files arrive from, for the caller's clients. Stored credentials are never returned."""
   feedConnections: [FeedConnection!]!
   feeds: [Feed!]!
@@ -5791,8 +5796,12 @@ type Mutation {
   """Answers a form, or declines it. The run goes on down the submitted or declined path."""
   submitWorkflowForm(id: ID!, outcome: String!, answers: JSON, note: String): WorkflowFormResult!
   completeWorkflowStage(id: ID!, outcome: String!, result: JSON): WorkflowStageResult!
-  """Answers a form by its private link. Needs no sign-in. The link stops working once used."""
-  submitWorkflowPortalForm(token: String!, outcome: String!, answers: JSON, note: String): MutationResult!
+  """Answers a form by its private link. Needs no account; a form that requires sign-in needs the session from verifyWorkflowPortalCode. The link stops working once used."""
+  submitWorkflowPortalForm(token: String!, outcome: String!, answers: JSON, note: String, session: String): MutationResult!
+  """Asks for a sign-in code for a form that requires one. The worker emails it to the form's address. At most one a minute."""
+  requestWorkflowPortalCode(token: String!): WorkflowPortalCodeResult!
+  """Checks a sign-in code. A right one returns a session for the form, good for two hours."""
+  verifyWorkflowPortalCode(token: String!, code: String!): WorkflowPortalSignInResult!
 
   # Feeds: files that arrive on their own
   saveFeedConnection(input: SaveFeedConnectionInput!): FeedConnectionResult!
@@ -8164,7 +8173,7 @@ type WorkflowForm {
   workflowName: String
   title: String!
   instructions: String
-  """[{ key, label, type: text|longtext|number|date|choice|yesno, required, options }]"""
+  """[{ key, label, type: text|longtext|number|date|choice|yesno|file, required, options, documentType, links }]. A file field's answer is the list of document ids uploaded for it."""
   fields: JSON!
   """OPEN, SUBMITTED, DECLINED, or CANCELLED."""
   status: String!
@@ -8174,6 +8183,12 @@ type WorkflowForm {
   externalEmail: String
   """The private link still works."""
   linkActive: Boolean!
+  """The person outside the firm must type a code emailed to them before the form opens."""
+  signInRequired: Boolean!
+  """When they last signed in with a code."""
+  signedInAt: DateTime
+  """Files uploaded for the form's file fields: [{ field, documentId, fileName, uploadedAt }]."""
+  files: JSON!
   assignees: JSON!
   canAnswer: Boolean!
   blocker: String
@@ -8185,6 +8200,21 @@ type WorkflowForm {
 
 type WorkflowFormResult {
   form: WorkflowForm
+  errors: [MutationError!]!
+}
+
+type WorkflowPortalCodeResult {
+  """Where the code was sent, masked, such as a***@example.com."""
+  codeTo: String
+  errors: [MutationError!]!
+}
+
+type WorkflowPortalSignInResult {
+  signedIn: Boolean!
+  """Kept by the page for this form; give it to workflowPortalForm and submitWorkflowPortalForm."""
+  session: String
+  """Why the code was not taken."""
+  problem: String
   errors: [MutationError!]!
 }
 
