@@ -130,7 +130,9 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
   if (!Component) return <div className="xp-empty">Loading…</div>;
   return (
     <SurfaceHostProvider host={host}>
-      <Component />
+      {/* A new view scope mounts the surface again, so it reads its lists with the scope in force.
+          Most surfaces read again only when their dates change; what they keep in the URL stays. */}
+      <Component key={viewScopeVersion} />
     </SurfaceHostProvider>
   );
 }

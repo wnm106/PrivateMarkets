@@ -15,6 +15,11 @@
  * set". A child fund (FUND_PARENT) carries its parent's id and sits in the group of the fund at
  * the top of its family, so the list can nest it under its parent. Reads are batched across funds
  * and use the caller's As Of and Knowledge dates.
+ *
+ * The caller's view scope narrows which funds are listed (`inScope`, docs/VIEW_SCOPES.md), and so the
+ * group and firm totals, which add the funds listed. A listed fund's own figures are not narrowed: its
+ * NAV, positions and tests are all of its own. A child whose parent the scope leaves out is listed at
+ * the top of its own family.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -88,8 +93,23 @@ export interface FundSummaryBook {
   totals: FundSummaryFigures;
   /** When the breach counts were last scored: the newest stored result among them. */
   resultsAsOf: string | null;
+  /** The view scope that narrowed the list, or null when every fund is listed. */
+  scope: FundSummaryScope | null;
   errors: string[];
 }
+
+export interface FundSummaryScope {
+  /** The scope's name as the top bar shows it (scopes in force joined with " + "). */
+  name: string;
+  /** Funds the scope leaves out of the list and the totals. */
+  outside: number;
+}
+
+/**
+ * Which of the funds the caller's view scope keeps, and its name, or null when it narrows nothing.
+ * The resolver passes it; the matcher is compliance.entity_matches_condition_set, through idsInViewScope.
+ */
+export type FundScopeCheck = (fundIds: string[], dates: { asOfDate: string; knowledgeDate: string }) => Promise<{ name: string; kept: Set<string> } | null>;
 
 const sumOrNull = (items: Array<number | null>) => (items.some((x) => x != null) ? items.reduce<number>((t, x) => t + (x ?? 0), 0) : null);
 
@@ -198,7 +218,13 @@ async function latestBreaches(supabase: SupabaseClient, fundIds: string[]): Prom
 export async function loadFundSummaries(
   supabase: SupabaseClient,
   /** `handoffs` may be a promise, so the caller can read them while the funds are read. */
-  args: { asOfDate?: string | null; knowledgeDate?: string | null; handoffs?: readonly CatalogHandoff[] | Promise<readonly CatalogHandoff[]> },
+  args: {
+    asOfDate?: string | null;
+    knowledgeDate?: string | null;
+    handoffs?: readonly CatalogHandoff[] | Promise<readonly CatalogHandoff[]>;
+    /** The caller's view scope. Left out, every fund is listed. */
+    inScope?: FundScopeCheck;
+  },
 ): Promise<FundSummaryBook> {
   const asOf = asOfDate(args.asOfDate);
   const knowledge = knowledgeInstant(args.knowledgeDate);
@@ -210,8 +236,16 @@ export async function loadFundSummaries(
   const defsRead = defsFor(supabase, [...FUND_CODES, ...POSITION_CODES, ...ACTIVITY_CODES, ...FACILITY_CODES]);
   const handoffsRead = Promise.resolve(args.handoffs ?? []).catch(failSoft('Fund types', [] as readonly CatalogHandoff[]));
 
-  const funds = (await loadEntitiesOfDomain(supabase, 'FUND')).sort((a, b) => a.entity_name.localeCompare(b.entity_name));
+  const everyFund = (await loadEntitiesOfDomain(supabase, 'FUND')).sort((a, b) => a.entity_name.localeCompare(b.entity_name));
+  const scoped = args.inScope && everyFund.length
+    ? await args.inScope(everyFund.map((f) => f.id), { asOfDate: asOf, knowledgeDate: knowledge }).catch(failSoft('View scope', null))
+    : null;
+  const funds = scoped ? everyFund.filter((f) => scoped.kept.has(f.id)) : everyFund;
+  const scope: FundSummaryScope | null = scoped ? { name: scoped.name, outside: everyFund.length - funds.length } : null;
   const fundIds = funds.map((f) => f.id);
+  if (scope && !funds.length) {
+    return { asOfDate: asOf, knowledgeDate: knowledge, funds: [], groups: [], totals: totalFigures([]), resultsAsOf: null, scope, errors };
+  }
 
   // Reads that need only the fund ids start now, alongside the links.
   const cloCashRead = loadCloPrincipalCash(supabase, fundIds, ...tie).catch(failSoft('CLO cash', new Map<string, number>()));
@@ -343,5 +377,5 @@ export async function loadFundSummaries(
     return { key, label: members[0].groupLabel, source: members[0].groupSource, ...totalFigures(members) };
   });
 
-  return { asOfDate: asOf, knowledgeDate: knowledge, funds: rows, groups, totals: totalFigures(rows), resultsAsOf: breaches.latest, errors };
+  return { asOfDate: asOf, knowledgeDate: knowledge, funds: rows, groups, totals: totalFigures(rows), resultsAsOf: breaches.latest, scope, errors };
 }

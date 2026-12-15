@@ -4449,7 +4449,16 @@ type FundSummaryBook {
   groups: [FundSummaryGroup!]!
   totals: FundSummaryFigures!
   resultsAsOf: String
+  """The view scope that narrowed the list and its totals; null when every fund is listed."""
+  scope: FundSummaryScope
   errors: [String!]!
+}
+
+type FundSummaryScope {
+  """The scope's name as the top bar shows it."""
+  name: String!
+  """Funds the scope leaves out of the list and the totals."""
+  outside: Int!
 }
 
 type FundSurface {

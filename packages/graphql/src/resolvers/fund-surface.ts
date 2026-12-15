@@ -1,6 +1,7 @@
 import type { Context } from '../context';
 import { loadFundSurface, type FundSurface } from '../lib/fund-surface';
-import { loadFundSummaries } from '../lib/fund-summaries';
+import { loadFundSummaries, type FundScopeCheck } from '../lib/fund-summaries';
+import { callerViewScope, idsInViewScope } from '../lib/view-scope';
 import { surfaceHandoffs } from './surface';
 
 function empty(fundId: string, message: string): FundSurface & { errors: Array<{ field: string; message: string; code: string }> } {
@@ -96,7 +97,14 @@ export const fundSurfaceResolvers = {
       // The fund surface's handoffs group funds that have no Structure (a CLO fund, say).
       // Read while the funds are read, not before.
       const handoffs = surfaceHandoffs(context, 'FUND_SURFACE').catch(() => []);
-      return loadFundSummaries(context.supabase, { ...args, handoffs });
+      // The caller's view scope narrows the funds listed, and so the totals (docs/VIEW_SCOPES.md).
+      const inScope: FundScopeCheck = async (fundIds, dates) => {
+        const kept = await idsInViewScope(context, 'FUND', fundIds, dates);
+        if (!kept) return null;
+        const { scopes } = await callerViewScope(context);
+        return { name: scopes.map((s) => s.scopeName).join(' + ') || 'Your scope', kept };
+      };
+      return loadFundSummaries(context.supabase, { ...args, handoffs, inScope });
     },
   },
 };
