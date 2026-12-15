@@ -141,12 +141,12 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readDocumentsTabs(run, entityId, { asOfDate, knowledgeDate }),
     covers: (_supabase, entityId, run) => coversDocuments(run, entityId),
   },
-  // The Tapestrai Loom page under Domains (/knowledge-graph) and the Tapestrai Loom tab on a record: the entity model's
+  // The Knowledge graph page under Domains (/knowledge-graph) and the Knowledge graph tab on a record: the entity model's
   // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
   KNOWLEDGE_GRAPH: {
-    name: 'Tapestrai Loom',
+    name: 'Knowledge graph',
     tabs: { recordGraph: RECORD_GRAPH_TAB_INFO, ...KNOWLEDGE_GRAPH_TAB_INFO },
-    // The record's own graph (its Tapestrai Loom tab), then the client's entity types and tables (the Tapestrai Loom page).
+    // The record's own graph (its Knowledge graph tab), then the client's entity types and tables (the Knowledge graph page).
     read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
       const [record, types] = await Promise.all([
         loadKnowledgeGraph(supabase, { asOfDate, knowledgeDate, focusEntityId: entityId }),

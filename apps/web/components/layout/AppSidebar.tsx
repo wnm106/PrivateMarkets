@@ -530,7 +530,7 @@ export function AppSidebar({
                 <circle cx="12" cy="18" r="2.4" />
                 <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
               </svg>
-              <span className="sidebar-label">Tapestrai Loom</span>
+              <span className="sidebar-label">Knowledge graph</span>
             </Link>
             {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
             {domainRows.map(({ domain, depth, showGroup }) => (

@@ -386,9 +386,9 @@ export function GoldenRecordSections({
             onClick={() => setTab('access')}
           />
         )}
-        {/* Tapestrai Loom sits second to last, just before Activity. */}
+        {/* Knowledge graph sits second to last, just before Activity. */}
         <SectionTab
-          label="Tapestrai Loom"
+          label="Knowledge graph"
           active={tab === 'graph'}
           onClick={() => setTab('graph')}
         />

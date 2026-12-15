@@ -16,7 +16,7 @@ import {
 import { groupIndex, hex, nodeColor, relationshipColor, type ColorBy, type SizeBy, type ViewMode } from './palette';
 
 /**
- * The three.js scene behind the Tapestrai Loom pop-out. It draws one KnowledgeGraph in
+ * The three.js scene behind the Knowledge graph pop-out. It draws one KnowledgeGraph in
  * three projections of the same records and links:
  *
  * - network: a force-directed graph in true 3D, links coloured by relationship type;

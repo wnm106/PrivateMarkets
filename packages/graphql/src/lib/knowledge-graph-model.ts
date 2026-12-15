@@ -3,10 +3,10 @@
  * tables a two-dimensional design would use.
  *
  * It comes at two levels, both the one KnowledgeGraph shape:
- * - `types`: the Tapestrai Loom page. A node is an entity type (Fund, Position, Security) and a
+ * - `types`: the Knowledge graph page. A node is an entity type (Fund, Position, Security) and a
  *   line is a relationship type between two of them, placed where the data puts them: on the plane
  *   of the source behind most of its values, at the height of the date its first link began.
- * - `records`: the Tapestrai Loom tab on a record. A node is an actual record and a line an actual
+ * - `records`: the Knowledge graph tab on a record. A node is an actual record and a line an actual
  *   link, centred on that one record.
  *
  * Plain functions of one load, no React and no database, so three readers agree: the screens draw
@@ -742,7 +742,7 @@ export const KNOWLEDGE_GRAPH_TAB_INFO: Record<KnowledgeTabKey, Omit<KgTab, 'data
       'This is a typical design drawn from this client\'s own record types, attributes and relationship types, not tables the database holds. In the diagram each box is a record type and each line a relationship type; the markers at the ends say how many of one side go with the other. A relationship that is many to one or one to many becomes a foreign key; any other becomes a bridge table. Attributes that change over time move to a history table. Values from several sources and both kinds of date need a table of their own (attribute_value). perSourceColumns is what a wide table would need if each source kept its own column: attributes times sources. question.joins counts the joins needed to list everything linked to one record of the type, one query per link table that names it. Rows are records per type across the client.',
   },
   knowledgeGraph: {
-    label: 'Tapestrai Loom',
+    label: 'Knowledge graph',
     purpose: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together, on the date chosen on the time slider.',
     howToRead:
       'A node is an entity type, not a single record, and a line is a relationship type between two types. Each type sits where the data puts it: on the plane of the source that supplied most of the values sampled for it, and at the height of the date its first link began. entityTypes and relationshipTypes are counted on the slider date (at); a relationship type is live from its first link to its last. linksOnDate counts the individual links of those relationship types live that day. Sources are read from a sample of records per type (sampledRecords), as the winning value of each attribute, so shares are indicative, not exact. timeline gives the counts at each stop of the slider, oldest first. Records are counted across the client, only links recorded by the Known date are read. Line ends follow each relationship type\'s declared cardinality: the many end splits into a fork (a crow\'s foot) where it meets the node, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; in relationshipList twoWay marks it and ends gives what each end holds.',
@@ -750,7 +750,7 @@ export const KNOWLEDGE_GRAPH_TAB_INFO: Record<KnowledgeTabKey, Omit<KgTab, 'data
 };
 
 export const RECORD_GRAPH_TAB_INFO: Omit<KgTab, 'data'> = {
-  label: 'Tapestrai Loom',
+  label: 'Knowledge graph',
   purpose: 'This record\'s own links to other records, the sources behind their values and the dates the links were true, as one graph centred on it.',
   howToRead:
     'The graph shown is only this record, the records it links to directly and the links that touch it; nothing unrelated to it is drawn, and links among the other records are left out. Totals across the client are under clientWide. A link is live on a date when its valid dates include it, and only links recorded by the Known date are read. entities and links are counted on the slider date (at). sources lists the sources behind the records shown, with the winning values each supplied (a record takes each attribute\'s value from its best-ranked source); multiSourceRecords are records whose winning values came from more than one source. timeline gives the counts at each stop of the slider, oldest first, and newLinks is links that began since the stop before. Line ends follow the relationship type\'s declared cardinality: the many end splits into a fork where it meets the record, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; byRelationship gives each one\'s ends and twoWay.',
@@ -950,7 +950,7 @@ export function schemaStory(graph: KnowledgeGraph, at: string): Record<string, u
 }
 
 /**
- * Both tabs of the Tapestrai Loom page for the assistant. Null while the graph has not loaded,
+ * Both tabs of the Knowledge graph page for the assistant. Null while the graph has not loaded,
  * so the assistant says so and does not guess.
  */
 export function knowledgeGraphTabs(graph: KnowledgeGraph | null, at: string | null): Record<KnowledgeTabKey, KgTab> {
@@ -961,7 +961,7 @@ export function knowledgeGraphTabs(graph: KnowledgeGraph | null, at: string | nu
   };
 }
 
-/** The Tapestrai Loom tab on a record. */
+/** The Knowledge graph tab on a record. */
 export function recordGraphTab(graph: KnowledgeGraph | null, at: string | null): KgTab {
   return { ...RECORD_GRAPH_TAB_INFO, data: graph ? recordGraphStory(graph, at ?? graph.asOfDate) : null };
 }
