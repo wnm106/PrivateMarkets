@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  KNOWLEDGE_GRAPH_TAB_INFO,
+  DATA_FABRIC_TAB_INFO,
   RECORD_GRAPH_TAB_INFO,
   recordGraphTab,
   relationshipSentence,
@@ -8,17 +8,17 @@ import {
   linkShapes,
   linkShapeSentence,
   addMonths,
-  knowledgeGraphTabs,
+  dataFabricTabs,
   pickNeighbourhood,
   previousPoint,
   quarterEnd,
   schemaModel,
   sliceGraph,
   timePoints,
-  type KnowledgeGraph,
-} from './knowledge-graph-model';
+  type DataFabric,
+} from './data-fabric-model';
 
-function graph(): KnowledgeGraph {
+function graph(): DataFabric {
   return {
     level: 'records',
     asOfDate: '2026-12-05',
@@ -161,7 +161,7 @@ describe('table schema', () => {
 });
 
 /** The same model at the types level: a node is an entity type and a line a relationship type. */
-function typeGraph(): KnowledgeGraph {
+function typeGraph(): DataFabric {
   const base = graph();
   const counts = (live: boolean[]) => live.map((on) => (on ? 3 : 0));
   return {
@@ -183,19 +183,19 @@ function typeGraph(): KnowledgeGraph {
 
 describe('tabs for the assistant', () => {
   it('publishes both tabs of the page, table schema first, with their purpose before the graph has loaded', () => {
-    const tabs = knowledgeGraphTabs(null, null);
-    expect(Object.keys(tabs)).toEqual(['tableSchema', 'knowledgeGraph']);
+    const tabs = dataFabricTabs(null, null);
+    expect(Object.keys(tabs)).toEqual(['tableSchema', 'dataFabric']);
     for (const key of Object.keys(tabs) as Array<keyof typeof tabs>) {
       expect(tabs[key].data).toBeNull();
-      expect(tabs[key].purpose).toBe(KNOWLEDGE_GRAPH_TAB_INFO[key].purpose);
+      expect(tabs[key].purpose).toBe(DATA_FABRIC_TAB_INFO[key].purpose);
       expect(tabs[key].howToRead).toBeTruthy();
     }
-    expect(recordGraphTab(null, null)).toMatchObject({ label: 'Knowledge graph', data: null, purpose: RECORD_GRAPH_TAB_INFO.purpose });
+    expect(recordGraphTab(null, null)).toMatchObject({ label: 'Data Fabric', data: null, purpose: RECORD_GRAPH_TAB_INFO.purpose });
   });
 
   it('tells the entity types story for the date chosen, from the same slice the screen draws', () => {
-    const tabs = knowledgeGraphTabs(typeGraph(), '2026-12-05');
-    const story = tabs.knowledgeGraph.data as Record<string, any>;
+    const tabs = dataFabricTabs(typeGraph(), '2026-12-05');
+    const story = tabs.dataFabric.data as Record<string, any>;
     expect(story).toMatchObject({ entityTypes: 3, relationshipTypes: 2, linksOnDate: 6, newRelationshipTypes: 1, records: 57, sampledRecords: 12 });
     expect(story.relationshipList[0]).toMatchObject({ from: 'Position', to: 'Fund', cardinality: 'MANY_TO_ONE' });
     expect(story.entityTypeList[0]).toMatchObject({ entityType: 'Position', records: 40 });
@@ -207,7 +207,7 @@ describe('tabs for the assistant', () => {
   });
 
   it('puts the table schema story beside it, with each relationship in a sentence', () => {
-    const schema = knowledgeGraphTabs(typeGraph(), '2026-12-05').tableSchema.data as Record<string, any>;
+    const schema = dataFabricTabs(typeGraph(), '2026-12-05').tableSchema.data as Record<string, any>;
     expect(schema.figures.bridgeTables).toBe(1);
     expect(schema.relationships.find((row: any) => row.relationship === 'Position in fund').meaning).toBe('Many Position records belong to one Fund.');
     expect(schema.tables.find((row: any) => row.table === 'fund')).toMatchObject({ kind: 'entity', rows: 5 });

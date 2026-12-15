@@ -10,8 +10,8 @@ import {
   relationshipSentence,
   type KgEdge,
   type KgNode,
-  type KnowledgeGraph,
-} from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+  type DataFabric,
+} from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { Derived } from '@/components/detail/DerivedValue';
 import { domainHref } from '@/lib/domain-routes';
 import { nodeColor, relationshipColor } from './palette';
@@ -29,11 +29,11 @@ function n(value: number): string {
   return value.toLocaleString('en-US');
 }
 
-function sourceLabel(graph: KnowledgeGraph, code: string): string {
+function sourceLabel(graph: DataFabric, code: string): string {
   return graph.sources.find((source) => source.code === code)?.name ?? code;
 }
 
-function typeName(graph: KnowledgeGraph, code: string): string {
+function typeName(graph: DataFabric, code: string): string {
   return graph.nodes.find((node) => node.id === code)?.name ?? code;
 }
 
@@ -42,14 +42,14 @@ function cardinalityText(value: string): string {
 }
 
 /** How a relationship type's line ends read on the graph, worked out from its cardinality and any inverse type. */
-function endsText(graph: KnowledgeGraph, edge: KgEdge): string {
+function endsText(graph: DataFabric, edge: KgEdge): string {
   const shape = linkShape(linkShapes(graph.linkTypes), edge.code);
   const inverse = shape.inverse ? graph.linkTypes.find((type) => type.code === shape.inverse)?.name ?? shape.inverse : undefined;
   return linkShapeSentence(shape, typeName(graph, edge.parentId), typeName(graph, edge.childId), inverse);
 }
 
 /** How an entity type's sources were worked out, for a right-click on its node. */
-export function typeNodeDerivation(graph: KnowledgeGraph, id: string): PlainDerivation {
+export function typeNodeDerivation(graph: DataFabric, id: string): PlainDerivation {
   const node = graph.nodes.find((item) => item.id === id);
   if (!node) return { title: 'Entity type', formula: 'This entity type is not in the graph.' };
   return {
@@ -63,7 +63,7 @@ export function typeNodeDerivation(graph: KnowledgeGraph, id: string): PlainDeri
 }
 
 /** What a relationship type is and how many links it holds, for a right-click on its line. */
-export function typeEdgeDerivation(graph: KnowledgeGraph, id: string, index: number): PlainDerivation {
+export function typeEdgeDerivation(graph: DataFabric, id: string, index: number): PlainDerivation {
   const edge = graph.edges.find((item) => item.id === id);
   if (!edge) return { title: 'Relationship type', formula: 'This relationship type is not in the graph.' };
   const type = graph.linkTypes.find((item) => item.code === edge.code);
@@ -82,7 +82,7 @@ export function typeEdgeDerivation(graph: KnowledgeGraph, id: string, index: num
 }
 
 interface NodeProps {
-  graph: KnowledgeGraph;
+  graph: DataFabric;
   node: KgNode;
   index: number;
   previous: string;
@@ -197,7 +197,7 @@ export function TypeNodeDetail({ graph, node, index, previous, edges, onClose, o
 }
 
 interface EdgeProps {
-  graph: KnowledgeGraph;
+  graph: DataFabric;
   edge: KgEdge;
   index: number;
   points: readonly string[];

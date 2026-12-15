@@ -21,7 +21,7 @@ import { recordSurfaceResolvers } from './record-surfaces';
 import { calculationResolvers } from './calculation';
 import { reconciliationResolvers } from './reconciliation';
 import { entityResolutionResolvers } from './entity-resolution';
-import { knowledgeGraphResolvers } from './knowledge-graph';
+import { dataFabricResolvers } from './data-fabric';
 import { allocationResolvers } from './allocation';
 import { fundSurfaceResolvers } from './fund-surface';
 import { investorSurfaceResolvers } from './investor-surface';
@@ -90,7 +90,7 @@ export const resolvers = {
     mergeCandidates: entityResolutionResolvers.Query.mergeCandidates,
     mergePreview: entityResolutionResolvers.Query.mergePreview,
     entityGraph: entityResolutionResolvers.Query.entityGraph,
-    ...knowledgeGraphResolvers.Query,
+    ...dataFabricResolvers.Query,
     previewAllocation: allocationResolvers.Query.previewAllocation,
     periodReturns: allocationResolvers.Query.periodReturns,
     performanceBook: allocationResolvers.Query.performanceBook,

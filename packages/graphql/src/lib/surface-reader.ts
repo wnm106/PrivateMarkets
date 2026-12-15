@@ -18,8 +18,8 @@ import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
 import { DOCUMENTS_TAB_INFO, coversDocuments, readDocumentsTabs } from './documents-tabs';
 import { countEdges } from '../resolvers/entity-resolution';
-import { loadEntityTypeGraph, loadKnowledgeGraph } from './knowledge-graph';
-import { KNOWLEDGE_GRAPH_TAB_INFO, RECORD_GRAPH_TAB_INFO, knowledgeGraphTabs, recordGraphTab } from './knowledge-graph-model';
+import { loadEntityTypeGraph, loadDataFabric } from './data-fabric';
+import { DATA_FABRIC_TAB_INFO, RECORD_GRAPH_TAB_INFO, dataFabricTabs, recordGraphTab } from './data-fabric-model';
 
 /**
  * A surface's tabs for a record the user may not have open.
@@ -151,18 +151,18 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readDocumentsTabs(run, entityId, { asOfDate, knowledgeDate }),
     covers: (_supabase, entityId, run) => coversDocuments(run, entityId),
   },
-  // The Knowledge graph page under Tools > Domains (/knowledge-graph) and the Knowledge graph tab on a record: the entity model's
+  // The Data Fabric page under Tools > Domains (/data-fabric) and the Data Fabric tab on a record: the entity model's
   // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
-  KNOWLEDGE_GRAPH: {
-    name: 'Knowledge graph',
-    tabs: { recordGraph: RECORD_GRAPH_TAB_INFO, ...KNOWLEDGE_GRAPH_TAB_INFO },
-    // The record's own graph (its Knowledge graph tab), then the client's entity types and tables (the Knowledge graph page).
+  DATA_FABRIC: {
+    name: 'Data Fabric',
+    tabs: { recordGraph: RECORD_GRAPH_TAB_INFO, ...DATA_FABRIC_TAB_INFO },
+    // The record's own graph (its Data Fabric tab), then the client's entity types and tables (the Data Fabric page).
     read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
       const [record, types] = await Promise.all([
-        loadKnowledgeGraph(supabase, { asOfDate, knowledgeDate, focusEntityId: entityId }),
+        loadDataFabric(supabase, { asOfDate, knowledgeDate, focusEntityId: entityId }),
         loadEntityTypeGraph(supabase, { asOfDate, knowledgeDate }),
       ]);
-      return { recordGraph: recordGraphTab(record, record.asOfDate), ...knowledgeGraphTabs(types, types.asOfDate) };
+      return { recordGraph: recordGraphTab(record, record.asOfDate), ...dataFabricTabs(types, types.asOfDate) };
     },
     covers: async (supabase, entityId) => (await countEdges(supabase, entityId).catch(() => 0)) > 0,
   },

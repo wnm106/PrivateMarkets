@@ -1,12 +1,12 @@
 /**
- * The knowledge graph: a client's entity model read as one graph, and the same model as the
+ * The data fabric: a client's entity model read as one graph, and the same model as the
  * tables a two-dimensional design would use.
  *
- * It comes at two levels, both the one KnowledgeGraph shape:
- * - `types`: the Knowledge graph page. A node is an entity type (Fund, Position, Security) and a
+ * It comes at two levels, both the one DataFabric shape:
+ * - `types`: the Data Fabric page. A node is an entity type (Fund, Position, Security) and a
  *   line is a relationship type between two of them, placed where the data puts them: on the plane
  *   of the source behind most of its values, at the height of the date its first link began.
- * - `records`: the Knowledge graph tab on a record. A node is an actual record and a line an actual
+ * - `records`: the Data Fabric tab on a record. A node is an actual record and a line an actual
  *   link, centred on that one record.
  *
  * Plain functions of one load, no React and no database, so three readers agree: the screens draw
@@ -108,7 +108,7 @@ export interface KgLinkType {
   links: number;
 }
 
-export interface KnowledgeGraph {
+export interface DataFabric {
   level: GraphLevel;
   asOfDate: string;
   knowledgeDate: string | null;
@@ -299,7 +299,7 @@ export function linkLiveAt(edge: Pick<KgEdge, 'validFrom' | 'validTo'>, date: st
  * The graph as it stood on a valid date. A node is in the slice when it has a link live that
  * day (or, with `includeEnded`, one that ended since the previous stop).
  */
-export function sliceGraph(graph: KnowledgeGraph, at: string, previous: string, includeEnded = false): GraphSlice {
+export function sliceGraph(graph: DataFabric, at: string, previous: string, includeEnded = false): GraphSlice {
   const edges: SliceEdge[] = [];
   for (const edge of graph.edges) {
     if (linkLiveAt(edge, at)) edges.push({ ...edge, status: edge.validFrom > previous ? 'new' : 'live' });
@@ -324,7 +324,7 @@ export function previousPoint(points: readonly string[], index: number): string 
 
 export const ENTITY_TYPE_UNKNOWN = 'Unknown type';
 
-function domainName(graph: KnowledgeGraph, code: string | null): string {
+function domainName(graph: DataFabric, code: string | null): string {
   if (!code) return ENTITY_TYPE_UNKNOWN;
   return graph.domains.find((domain) => domain.code === code)?.name ?? code;
 }
@@ -533,7 +533,7 @@ const BITEMPORAL: SchemaColumn[] = [
  * follow the relationship's declared cardinality and each attribute's data type, so the picture
  * is this client's model, not a generic one.
  */
-export function schemaModel(graph: KnowledgeGraph, at: string): SchemaModel {
+export function schemaModel(graph: DataFabric, at: string): SchemaModel {
   const tableOf = new Map(graph.domains.map((domain) => [domain.code, snake(domain.code)]));
   const nameOf = (code: string | null) => (code ? tableOf.get(code) ?? snake(code) : 'entity');
   const foreignKeys = new Map<string, SchemaColumn[]>();
@@ -731,18 +731,18 @@ export function schemaModel(graph: KnowledgeGraph, at: string): SchemaModel {
 // What the assistant reads
 // ---------------------------------------------------------------------------
 
-export type KnowledgeTabKey = 'tableSchema' | 'knowledgeGraph';
+export type KnowledgeTabKey = 'tableSchema' | 'dataFabric';
 
 /** Table schema first: it is the plain picture the graph is then read against. */
-export const KNOWLEDGE_GRAPH_TAB_INFO: Record<KnowledgeTabKey, Omit<KgTab, 'data'>> = {
+export const DATA_FABRIC_TAB_INFO: Record<KnowledgeTabKey, Omit<KgTab, 'data'>> = {
   tableSchema: {
     label: 'Table schema',
     purpose: 'The client\'s entity types and relationships as the tables a two-dimensional design would need, drawn as an entity relationship diagram, and what that design costs to ask one question.',
     howToRead:
       'This is a typical design drawn from this client\'s own record types, attributes and relationship types, not tables the database holds. In the diagram each box is a record type and each line a relationship type; the markers at the ends say how many of one side go with the other. A relationship that is many to one or one to many becomes a foreign key; any other becomes a bridge table. Attributes that change over time move to a history table. Values from several sources and both kinds of date need a table of their own (attribute_value). perSourceColumns is what a wide table would need if each source kept its own column: attributes times sources. question.joins counts the joins needed to list everything linked to one record of the type, one query per link table that names it. Rows are records per type across the client.',
   },
-  knowledgeGraph: {
-    label: 'Knowledge graph',
+  dataFabric: {
+    label: 'Data Fabric',
     purpose: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together, on the date chosen on the time slider.',
     howToRead:
       'A node is an entity type, not a single record, and a line is a relationship type between two types. Each type sits where the data puts it: on the plane of the source that supplied most of the values sampled for it, and at the height of the date its first link began. entityTypes and relationshipTypes are counted on the slider date (at); a relationship type is live from its first link to its last. linksOnDate counts the individual links of those relationship types live that day. Sources are read from a sample of records per type (sampledRecords), as the winning value of each attribute, so shares are indicative, not exact. timeline gives the counts at each stop of the slider, oldest first. Records are counted across the client, only links recorded by the Known date are read. Line ends follow each relationship type\'s declared cardinality: the many end splits in two where it meets the node, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; in relationshipList twoWay marks it and ends gives what each end holds.',
@@ -750,7 +750,7 @@ export const KNOWLEDGE_GRAPH_TAB_INFO: Record<KnowledgeTabKey, Omit<KgTab, 'data
 };
 
 export const RECORD_GRAPH_TAB_INFO: Omit<KgTab, 'data'> = {
-  label: 'Knowledge graph',
+  label: 'Data Fabric',
   purpose: 'This record\'s own links to other records, the sources behind their values and the dates the links were true, as one graph centred on it.',
   howToRead:
     'The graph shown is only this record, the records it links to directly and the links that touch it; nothing unrelated to it is drawn, and links among the other records are left out. Totals across the client are under clientWide. A link is live on a date when its valid dates include it, and only links recorded by the Known date are read. entities and links are counted on the slider date (at). sources lists the sources behind the records shown, with the winning values each supplied (a record takes each attribute\'s value from its best-ranked source); multiSourceRecords are records whose winning values came from more than one source. timeline gives the counts at each stop of the slider, oldest first, and newLinks is links that began since the stop before. Line ends follow the relationship type\'s declared cardinality: the many end splits in two where it meets the record, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; byRelationship gives each one\'s ends and twoWay.',
@@ -768,7 +768,7 @@ function stopIndex(points: readonly string[], at: string): number {
 }
 
 /** The records-level story for one date: the figures the screen shows, as the screen derives them. */
-export function recordGraphStory(graph: KnowledgeGraph, at: string): Record<string, unknown> {
+export function recordGraphStory(graph: DataFabric, at: string): Record<string, unknown> {
   const points = timePoints(graph.asOfDate);
   const index = stopIndex(points, at);
   const slice = sliceGraph(graph, at, previousPoint(points, index));
@@ -846,7 +846,7 @@ export function recordGraphStory(graph: KnowledgeGraph, at: string): Record<stri
 }
 
 /** The types-level story for one date: entity types, relationship types, sources and time. */
-export function typeGraphStory(graph: KnowledgeGraph, at: string): Record<string, unknown> {
+export function typeGraphStory(graph: DataFabric, at: string): Record<string, unknown> {
   const points = timePoints(graph.asOfDate);
   const index = stopIndex(points, at);
   const slice = sliceGraph(graph, at, previousPoint(points, index));
@@ -921,7 +921,7 @@ export function typeGraphStory(graph: KnowledgeGraph, at: string): Record<string
 }
 
 /** The table schema tab's story: the tables, how each relationship is stored, and what the question costs. */
-export function schemaStory(graph: KnowledgeGraph, at: string): Record<string, unknown> {
+export function schemaStory(graph: DataFabric, at: string): Record<string, unknown> {
   const model = schemaModel(graph, at);
   return {
     asOf: graph.asOfDate,
@@ -950,19 +950,19 @@ export function schemaStory(graph: KnowledgeGraph, at: string): Record<string, u
 }
 
 /**
- * Both tabs of the Knowledge graph page for the assistant. Null while the graph has not loaded,
+ * Both tabs of the Data Fabric page for the assistant. Null while the graph has not loaded,
  * so the assistant says so and does not guess.
  */
-export function knowledgeGraphTabs(graph: KnowledgeGraph | null, at: string | null): Record<KnowledgeTabKey, KgTab> {
+export function dataFabricTabs(graph: DataFabric | null, at: string | null): Record<KnowledgeTabKey, KgTab> {
   const when = graph ? (at ?? graph.asOfDate) : null;
   return {
-    tableSchema: { ...KNOWLEDGE_GRAPH_TAB_INFO.tableSchema, data: graph && when ? schemaStory(graph, when) : null },
-    knowledgeGraph: { ...KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph, data: graph && when ? typeGraphStory(graph, when) : null },
+    tableSchema: { ...DATA_FABRIC_TAB_INFO.tableSchema, data: graph && when ? schemaStory(graph, when) : null },
+    dataFabric: { ...DATA_FABRIC_TAB_INFO.dataFabric, data: graph && when ? typeGraphStory(graph, when) : null },
   };
 }
 
-/** The Knowledge graph tab on a record. */
-export function recordGraphTab(graph: KnowledgeGraph | null, at: string | null): KgTab {
+/** The Data Fabric tab on a record. */
+export function recordGraphTab(graph: DataFabric | null, at: string | null): KgTab {
   return { ...RECORD_GRAPH_TAB_INFO, data: graph ? recordGraphStory(graph, at ?? graph.asOfDate) : null };
 }
 

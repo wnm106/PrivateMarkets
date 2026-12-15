@@ -24,7 +24,7 @@ import { EntityAccessPanel, useCanManageEntityAccess } from '@/components/securi
 import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
-import { RecordGraphPanel, useRecordGraph } from '@/components/knowledge-graph/RecordGraph';
+import { RecordGraphPanel, useRecordGraph } from '@/components/data-fabric/RecordGraph';
 import { scrollUnderStick } from '@/components/layout/StickHeight';
 
 export interface TemplateAttribute {
@@ -388,9 +388,9 @@ export function GoldenRecordSections({
             onClick={() => setTab('access')}
           />
         )}
-        {/* Knowledge graph sits second to last, just before Activity. */}
+        {/* Data Fabric sits second to last, just before Activity. */}
         <SectionTab
-          label="Knowledge graph"
+          label="Data Fabric"
           active={tab === 'graph'}
           onClick={() => setTab('graph')}
         />
