@@ -7313,23 +7313,28 @@ button.pillar.active {
   margin-bottom: 18px;
 }
 
-.dq-type + .dq-type { border-top: 1px solid var(--line); }
+/* Three levels that read apart: the type band (accent edge, tinted), its column heads
+   (small muted labels over a heavier rule), then the rows (white, light separators). */
+.dq-type + .dq-type { margin-top: 16px; }
 
 .dq-type-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 15px 10px;
-  background: var(--bg-alt);
+  padding: 12px 15px 12px 16px;
+  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
+  border-top: 1px solid color-mix(in srgb, var(--accent) 25%, var(--surface));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 25%, var(--surface));
+  box-shadow: inset 4px 0 0 var(--accent);
 }
 
 .dq-type-head h2 {
   margin: 0;
   font-family: var(--font-ibm-plex-sans), sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--accent);
 }
 
 .dq-type-head span {
@@ -7368,8 +7373,9 @@ button.pillar.active {
 .dq-grid {
   display: grid;
   gap: 12px;
-  padding: 10px 15px;
+  padding: 7px 15px 6px;
   background: var(--bg);
+  border-bottom: 2px solid var(--line);
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0;
@@ -7381,7 +7387,8 @@ button.pillar.active {
   display: grid;
   gap: 12px;
   padding: 0;
-  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 50%, var(--surface));
   align-items: center;
 }
 
@@ -7401,7 +7408,8 @@ button.pillar.active {
   align-items: center;
 }
 
-.dq-line button.dq-open:hover { background: var(--bg-alt); }
+/* Hover stays lighter than the type band so a row never reads as a heading. */
+.dq-line button.dq-open:hover { background: var(--bg); }
 
 .dq-name {
   font-weight: 600;
@@ -7853,7 +7861,7 @@ a.ex-rule:hover { text-decoration: underline; }
 }
 .dq-line .dq-hand { padding: 10px 15px; }
 .dq-hand-row { cursor: pointer; }
-.dq-line .dq-hand-row:hover { background: var(--bg-alt); }
+.dq-line .dq-hand-row:hover { background: var(--bg); }
 .dq-detail .dq-source-table {
   --sa-drill-cols: 28px minmax(110px, 1.1fr) minmax(80px, 1fr) 88px 108px minmax(150px, 1.3fr);
 }
