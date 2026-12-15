@@ -62,6 +62,12 @@
  *    its three change triggers, so a kept answer cannot miss a write
  *    (20270101140000). Register a new table with kept.watch or kept.unwatched.
  *
+ * 11. A function the authenticated role can call, that calls a function with its
+ *    own statement_timeout, carries a statement_timeout too (time-limits.sql).
+ *    PostgREST applies only the called function's own limit; without one the
+ *    call keeps the role's 8 s and the inner function's longer limit never
+ *    starts (20270400100000: the Data quality page timed out this way).
+ *
  * An entry in any list that no longer matches fails the check, so no list can
  * go stale. A pro forma coverage entry is judged only where its rule is scored.
  */
@@ -282,6 +288,14 @@ async function keptSources(db: Client, problems: string[]) {
   return rows.filter((row) => row.watched).length;
 }
 
+async function timeLimits(db: Client, problems: string[]) {
+  const { rows } = await db.query<{ caller: string; callee: string; timeout: string }>(read('time-limits.sql'), [SUPABASE_SCHEMAS]);
+  for (const row of rows) {
+    problems.push(`${row.caller} calls ${row.callee}, which sets statement_timeout ${row.timeout}, but has no statement_timeout of its own, so a signed-in call stops at the role's limit. Add SET statement_timeout = '${row.timeout}' to ${row.caller}`);
+  }
+  return rows.length;
+}
+
 async function main() {
   const url = process.env.DATABASE_URL;
   if (!url) throw new Error('Set DATABASE_URL to a database built from supabase/migrations.');
@@ -290,7 +304,7 @@ async function main() {
   const problems: string[] = [];
   let counts: number[];
   try {
-    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await registeredIndustryResults(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems), await keptSources(db, problems)];
+    counts = [await hardcodes(db, problems), await provisional(db, problems), await directReads(db, problems), await requiredParents(db, problems), await registeredIndustry(db, problems), await registeredIndustryResults(db, problems), await restrictedReaders(db, problems), await proformaCoverage(db, problems), await tableClasses(db, problems), await scopeWriters(db, problems), await keptSources(db, problems), await timeLimits(db, problems)];
   } finally {
     await db.end();
   }
@@ -299,7 +313,7 @@ async function main() {
     for (const problem of problems) console.error(`  ${problem}`);
     process.exit(2);
   }
-  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; every industry concentration result groups on the industry list; definer functions mask restricted values (${counts[6]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[7]} listed exception(s)); all ${counts[8]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings; kept answers watch ${counts[10]} source tables.`);
+  console.log(`Guardrails (database): no function names a rule, client or entity by code (${counts[0]} allowed); provisional rows are read only by the ${counts[1]} listed reader(s); ${counts[2]} direct read(s) left to move onto the shared readers; no record is missing a parent its entity type requires; every industry value is on the industry list; every industry concentration result groups on the industry list; definer functions mask restricted values (${counts[6]} listed that return none); a pro forma buy fills every attribute a scored position rule measures (${counts[7]} listed exception(s)); all ${counts[8]} tables have a class for moving a client; only the caller scope functions set tenancy.* settings; kept answers watch ${counts[10]} source tables; every signed-in wrapper of a time-limited function carries its limit.`);
 }
 
 main().catch((error) => { console.error(error); process.exit(1); });
