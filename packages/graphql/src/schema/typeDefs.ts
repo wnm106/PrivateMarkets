@@ -3427,6 +3427,8 @@ type MergeEntityRef {
   relationshipCount: Int!
   # The record's direct children, used to plan which children move and which collide.
   children: [MergeChildRecord!]!
+  "Where the record sits: its parent chain and identifier. Null where it was not read (a merge preview)."
+  context: RecordContext
 }
 
 # A direct child of a merge candidate.
@@ -3445,6 +3447,8 @@ type MergeCandidate {
   ruleCode: String!
   ruleName: String!
   reasons: [MergeReason!]!
+  "The two records' identifier and matched fields side by side, differences first. survivorValue is left's, retiredValue right's."
+  fields: [MergeFieldComparison!]!
   left: MergeEntityRef!
   right: MergeEntityRef!
 }
@@ -3457,6 +3461,8 @@ type MergeCandidateResult {
 
 type MergeFieldComparison {
   attributeCode: String!
+  "The field's name where it was read with the record's identifier."
+  attributeName: String
   survivorValue: String
   retiredValue: String
   status: String!

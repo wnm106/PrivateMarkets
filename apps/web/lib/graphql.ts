@@ -3419,8 +3419,9 @@ export const MERGE_CANDIDATES_QUERY = `
         ruleCode
         ruleName
         reasons { clauseCode algorithm label leftValue rightValue leftAttribute rightAttribute similarity deterministic }
-        left { id entityCode entityName domainCode createdAt relationshipCount children { id entityCode entityName domainCode createdAt descendantCount } }
-        right { id entityCode entityName domainCode createdAt relationshipCount children { id entityCode entityName domainCode createdAt descendantCount } }
+        fields { attributeCode attributeName survivorValue retiredValue status }
+        left { id entityCode entityName domainCode createdAt relationshipCount children { id entityCode entityName domainCode createdAt descendantCount } context { parentDomainCode path { id entityCode entityName domainCode } otherParents key { attributeCode attributeName value } } }
+        right { id entityCode entityName domainCode createdAt relationshipCount children { id entityCode entityName domainCode createdAt descendantCount } context { parentDomainCode path { id entityCode entityName domainCode } otherParents key { attributeCode attributeName value } } }
       }
     }
   }
@@ -3447,7 +3448,7 @@ export const MERGE_PREVIEW_QUERY = `
       reasons { label leftValue rightValue similarity deterministic }
       survivor { id entityCode entityName domainCode }
       retired { id entityCode entityName domainCode }
-      fields { attributeCode survivorValue retiredValue status }
+      fields { attributeCode attributeName survivorValue retiredValue status }
     }
   }
 `;
