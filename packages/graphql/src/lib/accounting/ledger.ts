@@ -760,15 +760,20 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         const costs = scaled((item) => item.cost);
         const amortized = scaled((item) => item.amortized);
         const unrealizedIn = total((item) => item.unrealized);
+        // An exercise: a carry in whose rules take cash (AMOUNT) is also a purchase. What is paid goes into
+        // the cost of the lots it opens, by shares, and they are held from this day, not the warrant's.
+        const buys = rules.some((rule) => rule.amountKey === 'AMOUNT');
+        const paid = buys ? money(event.amount) : 0;
+        const paidParts = cents(paid) ? allocate(paid, faces.map((value) => Math.max(0, value))) : faces.map(() => 0);
         slices.forEach((item, index) => {
           if (faces[index] <= 0) return;
           const lot: Lot = {
-            id: `${event.id}:${item.lotId}`, positionId: event.positionId, currency: item.currency || currency, openedBy: event.id, tradeDate: item.tradeDate,
-            originalFace: faces[index], originalCost: costs[index], face: faces[index], cost: costs[index], amortized: amortized[index],
+            id: `${event.id}:${item.lotId}`, positionId: event.positionId, currency: item.currency || currency, openedBy: event.id, tradeDate: buys ? date : item.tradeDate,
+            originalFace: faces[index], originalCost: money(costs[index] + paidParts[index]), face: faces[index], cost: money(costs[index] + paidParts[index]), amortized: amortized[index],
           };
           lots.push(lot);
           amortizer?.open(lot, date);
-          faceMoves.push({ lotId: lot.id, positionId: event.positionId, eventId: event.id, date, face: faces[index], cost: costs[index], cause: 'TRANSFER_IN', currency: lot.currency });
+          faceMoves.push({ lotId: lot.id, positionId: event.positionId, eventId: event.id, date, face: faces[index], cost: lot.cost, cause: 'TRANSFER_IN', currency: lot.currency });
           committed.add(event, date, faces[index], 'BUY');
         });
         if (unrealizedIn) unrealized.set(event.positionId, money((unrealized.get(event.positionId) || 0) + unrealizedIn));
@@ -776,11 +781,11 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         const amortizedIn = money(amortized.reduce((sum, value) => sum + value, 0));
         noRules();
         const posted = postAmounts(event, {
-          PROCEEDS: money(costIn + amortizedIn + unrealizedIn), COST: costIn, AMORTIZATION: amortizedIn, UNREALIZED: unrealizedIn,
+          PROCEEDS: money(costIn + amortizedIn + unrealizedIn), COST: costIn, AMORTIZATION: amortizedIn, UNREALIZED: unrealizedIn, AMOUNT: paid,
         }, rules, resolver, basis.code);
         flags.push(...posted.flags);
         const interest = carriedInterest(event, 'IN');
-        entry([...posted.lines, ...interest], interest.length ? `${type.label}, with accrued interest` : `${type.label}`);
+        entry([...posted.lines, ...interest], interest.length ? `${type.label}, with accrued interest` : cents(paid) ? `${type.label}, for ${shown(paid)} paid` : `${type.label}`);
         break;
       }
       case 'MANUAL': {

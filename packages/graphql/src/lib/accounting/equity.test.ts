@@ -321,6 +321,62 @@ describe('share classes: each is a position, and one converts into another at ca
   });
 });
 
+describe('warrants', () => {
+  const warrantTerms = new Map([['WARRANT', equityTerms('WARRANT', { security: security('WARRANT') })], ['COMMON', equityTerms('COMMON')]]);
+  const held = [
+    event('common', 'BUY', '2026-01-15', 2_000_000, { face: 400_000 }),
+    event('warrant', 'BUY', '2026-01-15', 300_000, { positionId: 'WARRANT', face: 100_000 }),
+  ];
+  const go = (events: AccountingEvent[], basis = GAAP) => run(events, basis, { terms: warrantTerms });
+
+  it('an exercise for cash puts the warrant\'s cost and the strike into the shares received, held from the exercise, and leaves the other lots alone', () => {
+    const result = go([
+      ...held,
+      event('mark', 'MARK', '2026-06-30', 500_000, { positionId: 'WARRANT' }),
+      event('out', 'EXERCISE_OUT', '2026-09-01', 0, { positionId: 'WARRANT', face: 100_000 }),
+      event('in', 'EXERCISE_IN', '2026-09-01', 1_000_000, { carryFrom: 'out', face: 100_000 }),
+    ]);
+    expect(lotsOf(result, 'WARRANT')).toEqual([{ id: 'warrant', shares: 0, cost: 0 }]);
+    expect(lotsOf(result)).toEqual([{ id: 'common', shares: 400_000, cost: 2_000_000 }, { id: 'in:warrant', shares: 100_000, cost: 1_300_000 }]);
+    expect(result.lots.find((lot) => lot.id === 'in:warrant')?.tradeDate).toBe('2026-09-01');
+    expect(balance(result, '1200', 'COMMON')).toBe(3_300_000);
+    expect(balance(result, '1300', 'COMMON')).toBe(200_000);
+    expect(balance(result, '1000')).toBe(-(2_000_000 + 300_000 + 1_000_000));
+    expect(balance(result, '1190')).toBe(0);
+    expect(balance(result, '4500')).toBe(0);
+    expect(balanced(result)).toBe(true);
+    expect(kinds(result)).toEqual([]);
+  });
+
+  it('a cashless exercise carries the cost into fewer shares and pays nothing; its cash flows need no amount', () => {
+    const flow = (id: string, type: string, extra: Partial<CashFlowFact>): CashFlowFact => ({ id, code: id, positionId: 'COMMON', bookId: 'B1', date: '2026-09-01', type, amount: Number.NaN, currency: 'USD', ...extra });
+    const made = eventsFromCashFlows([flow('o', 'EXERCISE_OUT', { positionId: 'WARRANT', face: 100_000 }), flow('i', 'EXERCISE_IN', { face: 60_000, carryFrom: 'o' })], STANDARD_EVENT_TYPES);
+    expect(made.skipped).toEqual([]);
+    const result = go([...held, ...made.events]);
+    expect(lotsOf(result)).toEqual([{ id: 'common', shares: 400_000, cost: 2_000_000 }, { id: 'cf:i:warrant', shares: 60_000, cost: 300_000 }]);
+    expect(balance(result, '1000')).toBe(-2_300_000);
+  });
+
+  it('part of the warrants can be exercised, and the rest expire worthless', () => {
+    const result = go([
+      ...held,
+      event('out', 'EXERCISE_OUT', '2026-09-01', 0, { positionId: 'WARRANT', face: 40_000 }),
+      event('in', 'EXERCISE_IN', '2026-09-01', 400_000, { carryFrom: 'out', face: 40_000 }),
+      event('expired', 'WRITE_OFF', '2026-12-01', 0, { positionId: 'WARRANT' }),
+    ]);
+    expect(lotsOf(result).at(-1)).toEqual({ id: 'in:warrant', shares: 40_000, cost: 520_000 });
+    expect(lotsOf(result, 'WARRANT')).toEqual([{ id: 'warrant', shares: 0, cost: 0 }]);
+    expect(balance(result, '4500')).toBe(180_000);
+    expect(balanced(result)).toBe(true);
+  });
+
+  it('a conversion still keeps the original trade date, and Cash books the exercise the same way', () => {
+    const cash = go([...held, event('out', 'EXERCISE_OUT', '2026-09-01', 0, { positionId: 'WARRANT', face: 100_000 }), event('in', 'EXERCISE_IN', '2026-09-01', 1_000_000, { carryFrom: 'out', face: 100_000 })], CASH);
+    expect(lotsOf(cash).at(-1)).toEqual({ id: 'in:warrant', shares: 100_000, cost: 1_300_000 });
+    expect(balance(cash, '1200', 'COMMON')).toBe(3_300_000);
+  });
+});
+
 describe('preferred equity that accrues by a contract', () => {
   const contract = (attributes: Record<string, string>) => ({ id: 'C1', attributes: { CONTRACT_EFFECTIVE_DATE: '2026-01-01', CONTRACT_DAY_COUNT: 'ACT_360', ...attributes } });
   const pref = (contracts: ReturnType<typeof contract>[]) => new Map([['PREF', equityTerms('PREF', { security: security('PREFERRED_EQUITY'), contracts })]]);

@@ -87,7 +87,9 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'EARNOUT', 'Earn-out received', 'POSITION', 'INCOME', '{EARNOUT,EARN_OUT,CONTINGENT_CONSIDERATION}', FALSE),
     (NULL, 'SALE_COST', 'Cost of a sale', 'POSITION', 'INCOME', '{SALE_COST,SELLING_COST}', FALSE),
     (NULL, 'CONVERSION_OUT', 'Converted out', 'POSITION', 'CARRY_OUT', '{CONVERSION_OUT}', FALSE),
-    (NULL, 'CONVERSION_IN', 'Converted into', 'POSITION', 'CARRY_IN', '{CONVERSION_IN}', FALSE)
+    (NULL, 'CONVERSION_IN', 'Converted into', 'POSITION', 'CARRY_IN', '{CONVERSION_IN}', FALSE),
+    (NULL, 'EXERCISE_OUT', 'Exercised', 'POSITION', 'CARRY_OUT', '{EXERCISE_OUT,WARRANT_EXERCISED}', FALSE),
+    (NULL, 'EXERCISE_IN', 'Shares from an exercise', 'POSITION', 'CARRY_IN', '{EXERCISE_IN,WARRANT_EXERCISE}', FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, level = EXCLUDED.level, effect = EXCLUDED.effect, cashflow_types = EXCLUDED.cashflow_types,
               accrued_interest = EXCLUDED.accrued_interest;
@@ -319,6 +321,10 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'CONVERSION_OUT', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'TRANSFER_OUT'),
     (NULL, 'CONVERSION_OUT', NULL, 3, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
     (NULL, 'CONVERSION_OUT', NULL, 4, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
+    (NULL, 'EXERCISE_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'PROCEEDS', 'TRANSFER_OUT'),
+    (NULL, 'EXERCISE_OUT', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'EXERCISE_OUT', NULL, 3, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'EXERCISE_OUT', NULL, 4, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_IN', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'TRANSFER_IN'),
     (NULL, 'TRANSFER_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
     (NULL, 'TRANSFER_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
@@ -331,6 +337,10 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'CONVERSION_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
     (NULL, 'CONVERSION_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
     (NULL, 'CONVERSION_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
+    (NULL, 'EXERCISE_IN', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'TRANSFER_IN'),
+    (NULL, 'EXERCISE_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
+    (NULL, 'EXERCISE_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
+    (NULL, 'EXERCISE_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
     (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
     (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
     (NULL, 'INTEREST_RESERVE', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_RESERVED'),
@@ -416,7 +426,9 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'EARNOUT', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'EARNOUT'),
     (NULL, 'EARNOUT', NULL, 2, 'REALIZED_GAIN', 'CREDIT', 'INCOME', 'REALIZED_GAIN'),
     (NULL, 'SALE_COST', NULL, 1, 'REALIZED_GAIN', 'DEBIT', 'INCOME', 'REALIZED_GAIN'),
-    (NULL, 'SALE_COST', NULL, 2, 'CASH', 'CREDIT', 'INCOME', 'SALE_COST');
+    (NULL, 'SALE_COST', NULL, 2, 'CASH', 'CREDIT', 'INCOME', 'SALE_COST'),
+    (NULL, 'EXERCISE_IN', NULL, 5, 'INVESTMENT_COST', 'DEBIT', 'AMOUNT', 'PURCHASE'),
+    (NULL, 'EXERCISE_IN', NULL, 6, 'CASH', 'CREDIT', 'AMOUNT', 'PURCHASE');
 
 -- The cash flow types the event types above take that the CASHFLOW_TYPE list did not have: a
 -- commitment fee received, interest paid by a draw (loan-funded interest), and a commitment raised or
@@ -465,7 +477,9 @@ JOIN (VALUES
     ('EARNOUT', 'Earn-out received', 43, '["Earn out", "Contingent consideration"]'),
     ('SALE_COST', 'Cost of a sale', 44, '["Selling cost", "Exit cost", "Sale expenses"]'),
     ('CONVERSION_OUT', 'Converted out', 45, '["Conversion out", "Converted from this share class"]'),
-    ('CONVERSION_IN', 'Converted into', 46, '["Conversion in", "Converted into this share class"]')
+    ('CONVERSION_IN', 'Converted into', 46, '["Conversion in", "Converted into this share class"]'),
+    ('EXERCISE_OUT', 'Warrant exercised', 47, '["Warrant exercised", "Option exercised", "Exercise out"]'),
+    ('EXERCISE_IN', 'Shares from an exercise', 48, '["Warrant exercise", "Exercise in", "Strike paid", "Shares received on exercise"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
 ON CONFLICT (list_id, value_code) DO UPDATE

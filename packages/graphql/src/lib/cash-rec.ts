@@ -304,6 +304,8 @@ const CASH_OUT = new Set([
   'PURCHASE', 'FUNDING', 'DRAW', 'CAPITAL_CALL', 'EXPENSE', 'LEVERAGE', 'LEVERAGE_PAYMENT',
   // Equity: costs of a holding, of a deal that did not close, and of a sale.
   'TRANSACTION_COST', 'DEAL_COST', 'CAPITALIZED_COST', 'PRICE_ADJUSTMENT_PAID', 'DEAL_EXPENSE', 'BROKEN_DEAL_COST', 'SALE_COST', 'SELLING_COST',
+  // The strike paid when a warrant is exercised.
+  'EXERCISE_IN', 'WARRANT_EXERCISE',
 ]);
 
 /** Valuation and non-cash accruals. They stay on the roll-forward and off the bank rec. */
@@ -317,7 +319,7 @@ const NON_CASH = new Set([
   // as tax, escrow and holdings written off, and one share class converted into another.
   'STOCK_SPLIT', 'STOCK_DIVIDEND', 'BONUS_ISSUE', 'REVERSE_SPLIT', 'SHARE_CONSOLIDATION', 'DIVIDEND_DECLARED', 'DIVIDEND_WRITE_OFF',
   'PIK_DIVIDEND', 'DIVIDEND_IN_KIND', 'WITHHOLDING_TAX', 'DIVIDEND_TAX', 'ESCROW_WRITE_OFF', 'ESCROW_CLAIM', 'WRITE_OFF', 'WORTHLESS',
-  'CONVERSION_OUT', 'CONVERSION_IN',
+  'CONVERSION_OUT', 'CONVERSION_IN', 'EXERCISE_OUT', 'WARRANT_EXERCISED',
 ]);
 
 export const CASH_RULE_LABEL: Record<CashRuleKind, string> = {

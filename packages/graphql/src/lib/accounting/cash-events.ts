@@ -30,8 +30,11 @@ export interface CashFlowFact {
   deferredProceeds?: number | null;
 }
 
-/** Effects an event may have with no cash: shares that change with no cost, and a holding written off for nothing. */
-export const CASHLESS_EFFECTS: ReadonlySet<EventEffect> = new Set<EventEffect>(['SPLIT', 'REVERSE_SPLIT', 'WRITE_OFF']);
+/**
+ * Effects an event may have with no cash: shares that change with no cost, a holding written off for
+ * nothing, and a carry (a conversion or a cashless exercise moves what the lots already hold).
+ */
+export const CASHLESS_EFFECTS: ReadonlySet<EventEffect> = new Set<EventEffect>(['SPLIT', 'REVERSE_SPLIT', 'WRITE_OFF', 'CARRY_OUT', 'CARRY_IN']);
 
 export interface SkippedFlow {
   id: string;

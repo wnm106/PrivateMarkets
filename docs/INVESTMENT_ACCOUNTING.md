@@ -1215,7 +1215,10 @@ The engine books a private equity holding from its first close to its exit with 
 | EARNOUT | INCOME | EARNOUT, EARN_OUT, CONTINGENT_CONSIDERATION | Dr Cash, Cr Realized gain |
 | SALE_COST | INCOME | SALE_COST, SELLING_COST | Dr Realized gain, Cr Cash |
 | CONVERSION_OUT, CONVERSION_IN | CARRY_OUT, CARRY_IN | the same codes | One share class into another at carrying value, through clearing |
+| EXERCISE_OUT, EXERCISE_IN | CARRY_OUT, CARRY_IN | EXERCISE_OUT, WARRANT_EXERCISED; EXERCISE_IN, WARRANT_EXERCISE | A warrant exercised: its cost carries into the shares received, and the strike in the in cash flow's Amount is Dr Investments at cost, Cr Cash |
 | PREFERRED_DIVIDEND_ACCRUAL, PREFERRED_PIK_ACCRUAL | INCOME | made by the engine | The day's accrual on preferred equity with a contract |
+
+**Warrants.** A warrant is an equity holding in units (INSTRUMENT_TYPE WARRANT): it is marked and sold as any other, and one that expires is a Write-off. An exercise is a carry with a purchase in it: Exercised (EXERCISE_OUT) on the warrant takes out the units exercised, all or part, and Shares from an exercise (EXERCISE_IN) on the share position names it, with the shares received in Face Amount and the strike paid in Amount. The new lot's cost is the warrant's cost carried in plus the strike, no gain is booked, the warrant's unrealized moves with it, and other lots of the same shares are left alone. A cashless exercise leaves Amount blank and gives the smaller number of shares. Because the engine treats any carry in whose rules take AMOUNT as a purchase, the lot is held from the exercise day, not the warrant's; a conversion's rules take none, so its lots keep their original dates.
 
 **Escrow on a sale.** A sale or redemption's cash flow carries the cash in Amount and what was held back in Deferred Proceeds (`CASHFLOW_DEFERRED_PROCEEDS`). On a basis whose sale rules have a DEFERRED_PROCEEDS line (GAAP), the gain is on the two together and the held-back part is Dr Escrow receivable. On Cash the gain is on the cash, and the release is gain when it comes in, so both bases reach the same total.
 
@@ -1239,6 +1242,7 @@ Not yet:
 - Screens still label the lot's face Par or Face for an equity holding, and the Unamortized Discount figure (funded par less amortized cost) has no meaning for one.
 - Non-accrual reverses interest and PIK receivable, not dividends receivable, and the opening balance brings accrued income into interest receivable. For an accruing preferred, move either by a position adjustment.
 - Shares are kept to two decimal places, as face is.
+- The cost of a loan bought with detachable warrants is not split between the two; each comes in at the cost on its own purchase.
 - A liquidation preference per share, so an accruing preferred can be held in shares; cash in lieu of fractional shares on a split; and a fund interest's capital calls and distributions read from the investee's notices.
 
 ### Later: fund accounting

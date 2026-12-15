@@ -107,6 +107,10 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   // One share class converted into another at carrying value: the in names the out and takes its lots, with its own number of shares.
   { code: 'CONVERSION_OUT', label: 'Converted out', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: ['CONVERSION_OUT'] },
   { code: 'CONVERSION_IN', label: 'Converted into', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: ['CONVERSION_IN'] },
+  // A warrant or option exercised: its cost carries into the shares received, with the strike paid (the
+  // in cash flow's amount; none for a cashless exercise). The shares are held from the exercise.
+  { code: 'EXERCISE_OUT', label: 'Exercised', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: ['EXERCISE_OUT', 'WARRANT_EXERCISED'] },
+  { code: 'EXERCISE_IN', label: 'Shares from an exercise', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: ['EXERCISE_IN', 'WARRANT_EXERCISE'] },
 ];
 
 /** The event type an approved cash rec pair is recorded as. */
@@ -367,13 +371,13 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   // A carry at carrying value, on every basis: out of cost, amortization and unrealized into clearing, and
   // back out of clearing into the same on the in side. Lines that come to nothing (a cash basis has no
   // amortization or unrealized) are left out.
-  ...['TRANSFER_OUT', 'RESTRUCTURE_OUT', 'CONVERSION_OUT'].flatMap((code) => [
+  ...['TRANSFER_OUT', 'RESTRUCTURE_OUT', 'CONVERSION_OUT', 'EXERCISE_OUT'].flatMap((code) => [
     rule(code, 1, 'DEBIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'TRANSFER_OUT'),
     rule(code, 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'TRANSFER_OUT'),
     rule(code, 3, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
     rule(code, 4, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
   ]),
-  ...['TRANSFER_IN', 'RESTRUCTURE_IN', 'CONVERSION_IN'].flatMap((code) => [
+  ...['TRANSFER_IN', 'RESTRUCTURE_IN', 'CONVERSION_IN', 'EXERCISE_IN'].flatMap((code) => [
     rule(code, 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'TRANSFER_IN'),
     rule(code, 2, 'DEBIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION', 'TRANSFER_IN'),
     rule(code, 3, 'DEBIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED', 'TRANSFER_IN'),
@@ -475,6 +479,9 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('EARNOUT', 2, 'CREDIT', 'REALIZED_GAIN', 'INCOME', 'REALIZED_GAIN'),
   rule('SALE_COST', 1, 'DEBIT', 'REALIZED_GAIN', 'INCOME', 'REALIZED_GAIN'),
   rule('SALE_COST', 2, 'CREDIT', 'CASH', 'INCOME', 'SALE_COST'),
+  // The strike paid on an exercise is cost of the shares received, beside the warrant's cost carried in.
+  rule('EXERCISE_IN', 5, 'DEBIT', 'INVESTMENT_COST', 'AMOUNT', 'PURCHASE'),
+  rule('EXERCISE_IN', 6, 'CREDIT', 'CASH', 'AMOUNT', 'PURCHASE'),
 ];
 
 /** The cash flow types the standard OID event type takes: a discount to the price, into cost on every basis. */
