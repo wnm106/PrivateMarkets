@@ -7,18 +7,20 @@ import { manifest } from './manifest';
 import { OPS_CSS } from './styles';
 import { loadBook, scoreFacilities, type OperationsBook } from './lib/data';
 import { buildTabs } from './lib/publish';
-import { DUE_TAB, TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
-import { buildTree, Ctx, dueToday, facilityView, parseScope, recFundOf, scopeKey, type Scope } from './lib/view';
+import { DUE_TAB, RENAMED_TABS, TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
+import { buildTree, Ctx, facilityView, parseScope, recFundOf, scopeKey, type Scope } from './lib/view';
 import { loadCashRec, type CashRec } from './lib/cash-rec';
 import { loadCashRules, type FinderStatus, type RuleBook } from './lib/cash-rules';
 import { fmtDay, fmtUsd, label } from './lib/format';
 import { ScopeTree } from './components/Tree';
-import { CashRecTab, CashTab, FinancingTab, FundingTab, InvestorsTab, PaymentsTab, PositionsTab } from './components/HubTabs';
+import { CashRecTab, CashTab, FinancingTab, PaymentsTab, PositionsTab } from './components/HubTabs';
+import { FundingsTab } from './components/FundingsTab';
+import { CallsTab, type CallChoices } from './components/CallsTab';
 import { CalendarTab, CashLadderTab } from './components/PlanningTabs';
 import { BorrowingBaseTab, CertificatesTab, ConcentrationTab, CovenantsTab, DrawsTab, EligibilityTab } from './components/FacilityTabs';
 import { DueTodayTab } from './components/DueTodayTab';
 import { CashRulesTab, FirmRulesList } from './components/CashRulesTab';
-import { Derived, Spinner } from './components/common';
+import { Spinner } from './components/common';
 import { recordHref } from './lib/routes';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
@@ -58,7 +60,8 @@ function Operations() {
   const scope = useMemo(() => (book ? parseScope(book, item) : { kind: 'firm' as const }), [book, item]);
   const onFacility = scope.kind === 'facility';
   const tabs = tabsFor(onFacility);
-  const tab = (tabs as string[]).includes(tabParam || '') ? (tabParam as TabKey) : tabs[0];
+  const asked = RENAMED_TABS[tabParam || ''] ?? tabParam;
+  const tab = (tabs as string[]).includes(asked || '') ? (asked as TabKey) : tabs[0];
   const facility = onFacility && ctx ? ctx.facility.get(scope.id) ?? null : null;
   const editable = host.permissions.includes('entity.write');
 
@@ -115,11 +118,11 @@ function Operations() {
   useEffect(() => { setCashRec(null); setCashRules(null); void loadRec(); void loadRules(); }, [recFund, host.asOfDate, host.knowledgeDate]);
   const recSaved = useCallback(async () => { await Promise.all([loadRec(), loadRules()]); void load(); }, [loadRec, loadRules, load]);
 
-  const published = useMemo(() => buildTabs({ book, scope, cashRec, cashRules }), [book, scope, cashRec, cashRules]);
+  const [callOptions, setCallOptions] = useState<CallChoices | null>(null);
+  const published = useMemo(() => buildTabs({ book, scope, cashRec, cashRules, callOptions }), [book, scope, cashRec, cashRules, callOptions]);
   host.usePublishTabs(published);
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
-  const due = useMemo(() => (ctx ? dueToday(ctx, scope) : []), [ctx, scope]);
   const select = (key: string | null) => { setItem(key); if (Boolean(key?.startsWith('facility:')) !== onFacility) setTabParam(null); };
   const openTab = (next: string, nextItem: string | null) => { if (nextItem !== scopeKey(scope)) setItem(nextItem); setTabParam(next === DUE_TAB ? null : next); };
 
@@ -148,11 +151,7 @@ function Operations() {
             <div className="da-tabs x-tabs" role="tablist">
               {tabs.map((t) => (
                 <button key={t} role="tab" className={tab === t ? 'on' : ''} aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === tabs[0] ? null : t)}>
-                  {TAB_INFO[t].label}{t === DUE_TAB && due.length > 0 && (
-                    <Derived name="Items due" how={() => ({ title: 'Items due', value: String(due.length), formula: `Everything due for ${ctx.scopeLabel(scope)} at ${fmtDay(ctx.asOf)}, blocking first. Red when any item is blocking.`, rows: due.slice(0, 40).map((d) => ({ label: d.text, sub: TAB_INFO[d.tab as TabKey]?.label ?? d.tab, value: d.tone === 'breach' ? 'Blocking' : 'To watch' })), more: Math.max(0, due.length - 40) })}>
-                      <span className={`x-count${due.some((d) => d.tone === 'breach') ? ' breach' : ''}`} aria-label={`${due.length} items`}>{due.length}</span>
-                    </Derived>
-                  )}
+                  {TAB_INFO[t].label}
                 </button>
               ))}
             </div>
@@ -163,10 +162,10 @@ function Operations() {
             {tab === DUE_TAB && <DueTodayTab ctx={ctx} scope={scope} onOpen={openTab} />}
             {tab === 'cash' && <CashTab ctx={ctx} scope={scope} />}
             {tab === 'positions' && <PositionsTab ctx={ctx} scope={scope} />}
-            {tab === 'funding' && <FundingTab ctx={ctx} scope={scope} />}
+            {tab === 'funding' && <FundingsTab ctx={ctx} scope={scope} editable={editable} onSaved={() => void load()} />}
+            {tab === 'calls' && <CallsTab ctx={ctx} scope={scope} editable={editable} options={callOptions} onOptions={setCallOptions} onSelectFund={(id) => setItem(`fund:${id}`)} onSaved={() => void load()} />}
             {tab === 'forecast' && <CashLadderTab ctx={ctx} scope={scope} editable={editable} onSaved={() => void load()} />}
             {tab === 'calendar' && <CalendarTab ctx={ctx} scope={scope} onOpen={(t, at) => openTab(t, at ?? scopeKey(scope))} />}
-            {tab === 'investors' && <InvestorsTab ctx={ctx} scope={scope} />}
             {tab === 'financing' && <FinancingTab ctx={ctx} scope={scope} onOpen={(id) => { setItem(`facility:${id}`); setTabParam(null); }} />}
             {tab === 'payments' && <PaymentsTab ctx={ctx} scope={scope} />}
             {tab === 'cashRules' && (recFund

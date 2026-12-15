@@ -208,7 +208,7 @@ export function CashLadderTab({ ctx, scope, editable, onSaved }: { ctx: Ctx; sco
 
 function LadderChart({ buckets, buffer, picked, onPick }: { buckets: Bucket[]; buffer: number; picked: number | null; onPick: (i: number) => void }) {
   return (
-    <ChartFrame className="x-chart" label="Closing free cash by day, week and month against the buffer" ratio={0.22} min={200} max={260}>
+    <div className="x-chart"><ChartFrame label="Closing free cash by day, week and month against the buffer" ratio={0.22} min={200} max={260}>
       {({ width, height }) => {
         const pad = { l: 64, r: 56, t: 12, b: 28 };
         const values = [...buckets.map((b) => b.closing), buffer, 0];
@@ -242,7 +242,7 @@ function LadderChart({ buckets, buffer, picked, onPick }: { buckets: Bucket[]; b
           </g>
         );
       }}
-    </ChartFrame>
+    </ChartFrame></div>
   );
 }
 
@@ -271,7 +271,7 @@ export function CommitmentsSection({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
       {v.later > 0 && <><span> · after the year </span><Derived name="Fundings after 12 months" how={() => ({ title: 'Fundings dated after the 12 months', value: fmtUsd(v.later), formula: 'Fundings dated after the last month shown.' })}>{fmtUsd(v.later)}</Derived></>}
       {v.undated > 0 && <><span> · undated </span><Derived name="Undated fundings" how={() => ({ title: 'Fundings with no date', value: fmtUsd(v.undated), formula: 'Funding plans whose deal has no target close date.' })}>{fmtUsd(v.undated)}</Derived></>}
     </>}>
-      <ChartFrame className="x-chart" label="Fundings by month and source" ratio={0.2} min={180} max={240}>
+      <div className="x-chart"><ChartFrame label="Fundings by month and source" ratio={0.2} min={180} max={240}>
         {({ width, height }) => {
           const pad = { l: 64, r: 16, t: 12, b: 28 };
           const hi = Math.max(1, ...v.months.map((m) => m.total));
@@ -302,7 +302,7 @@ export function CommitmentsSection({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
             </g>
           );
         }}
-      </ChartFrame>
+      </ChartFrame></div>
       <div className="x-legend">
         {PARTS.map((p) => (
           <span key={p.key}><i style={{ background: p.color }} />{p.label}{' '}
