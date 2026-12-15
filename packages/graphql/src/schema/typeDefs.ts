@@ -2077,6 +2077,9 @@ type EntityRelationship {
   relationshipType: String!
   relationshipCode: String!
   isPrimary: Boolean!
+  # The link type's cardinality from relationship metadata (ONE_TO_MANY, MANY_TO_ONE, ONE_TO_ONE).
+  # Read on a single record only; the record page uses it to place the link as parent or child.
+  cardinality: String
   # Constituents of a composite related entity, such as a position's fund and security.
   members: [RelationshipMember!]!
 }

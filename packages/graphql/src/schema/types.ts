@@ -30,6 +30,7 @@ export interface EntityRelationship {
   relationshipType: string;
   relationshipCode: string;
   isPrimary: boolean;
+  cardinality?: string | null;
   members: RelationshipMember[];
 }
 
