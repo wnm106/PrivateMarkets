@@ -5,13 +5,14 @@ import { useParams, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
-import { AnswerView, askDocuments, type DocumentAnswer } from '@/components/documents/AnswerView';
+import { AnswerView, askDocuments, citedSections, type DocumentAnswer } from '@/components/documents/AnswerView';
 import {
   Chip, DOCUMENT_FIELDS, DocumentStatus, RecordName, Tabs, EntityLinksEditor, SECTION_FIELDS, TEMPLATE_FIELDS, TYPE_FIELDS, danger, field, fieldLabel,
   formBox, formRow, hint, sectionHead, sectionTitle, shortDate, splitList, tagLabel,
   type DocumentRow, type DocumentSectionRow, type DocumentTypeRow, type EntityLink, type TemplateRow,
 } from '@/components/documents/shared';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
+import { Derived } from '@/components/detail/DerivedValue';
 
 const DOCUMENT_QUERY = `
   query Document($id: ID!) {
@@ -333,11 +334,14 @@ export default function DocumentPage() {
   const selected = sections.find((section) => section.id === sectionId) || null;
 
   // Sections whose name, or whose template section's name, contains what was typed. A top heading stays when one under it matches.
-  const needle = find.trim().toLowerCase();
+  // Once the typed text has been asked, it is a question, not a filter: every section shows, with the answer's sources marked.
+  const asked = answer !== null && find.trim() === answer.query;
+  const needle = asked ? '' : find.trim().toLowerCase();
   const nameMatches = (section: DocumentSectionRow) =>
     section.heading.toLowerCase().includes(needle) || (templateTitle(section.templateSectionCode) || '').toLowerCase().includes(needle);
   const shownSections = !needle ? sections : sections.filter((section) =>
     nameMatches(section) || sections.some((child) => child.parentSeq === section.seq && nameMatches(child)));
+  const cited = citedSections(answer);
   const unmatched = template ? sections.filter((section) => !section.templateSectionCode) : [];
   const differing = template
     ? sections.filter((section) => section.templateSectionCode && !sameHeading(section.heading, templateTitle(section.templateSectionCode) || '')).length
@@ -387,7 +391,7 @@ export default function DocumentPage() {
           <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', alignItems: 'flex-start', margin: '8px 0 4px' }}>
             <DocumentStatus document={document} explain />
             <div>
-              <div style={{ ...hint, textTransform: 'uppercase', fontSize: 11 }}>Linked records</div>
+              <div style={{ ...hint, textTransform: 'uppercase', fontSize: 12 }}>Linked records</div>
               {document.entities.length === 0 ? <span style={hint}>None yet. Add them on the Details tab.</span> : document.entities.map((entity) => (
                 <div key={`${entity.entityId}:${entity.role}`}><RecordName link={entity} /> <span style={hint}>{entity.role.toLowerCase()}</span></div>
               ))}
@@ -471,7 +475,9 @@ export default function DocumentPage() {
                 {(find || answer !== null) && <button type="button" className="btn" onClick={() => { askTicket.current += 1; setFind(''); setAnswer(null); setFinding(false); }}>Clear</button>}
               </div>
               <div style={hint}>
-                {find.trim()
+                {asked
+                  ? (answer?.sections.length ? 'The sections the answer rests on are numbered in the list, matching its sources.' : 'Edit the question and ask again, or clear it to filter sections by name.')
+                  : find.trim()
                   ? `${shownSections.length} of ${sections.length} section names match as you type. Ask to have the question answered from the text.`
                   : 'Typing narrows the list of sections by name. Ask answers the question, then shows the sections it used.'}
               </div>
@@ -501,10 +507,11 @@ export default function DocumentPage() {
                     {differing > 0 && !mapping ? ` ${differing} matched under a different name, shown beneath the heading.` : ''}
                   </div>
                 )}
-                {find.trim() && shownSections.length === 0 && <div style={hint}>No section name contains &quot;{find.trim()}&quot;.</div>}
+                {needle && shownSections.length === 0 && <div style={hint}>No section name contains &quot;{find.trim()}&quot;.</div>}
                 <div style={{ maxHeight: '70vh', overflowY: 'auto', borderTop: '1px solid var(--line, #e5e5e5)' }}>
                   {shownSections.map((section) => {
                     const active = section.id === sectionId;
+                    const source = cited.get(section.id);
                     const mappedTitle = templateTitle(section.templateSectionCode);
                     // Worth saying only when the template calls the section something else, or does not have it.
                     const sameName = mappedTitle !== null && sameHeading(section.heading, mappedTitle);
@@ -512,8 +519,27 @@ export default function DocumentPage() {
                       <div key={section.id} style={{ padding: '6px 6px 6px 0', paddingLeft: section.level > 1 ? 16 : 0, borderBottom: '1px solid var(--line, #e5e5e5)', background: active ? 'var(--surface-2, rgba(0,0,0,0.03))' : undefined }}>
                         <button type="button" onClick={() => { setSectionId(section.id); setAnswer(null); }} aria-current={active} ref={active ? activeSection : undefined}
                           style={{ display: 'flex', justifyContent: 'space-between', gap: 8, width: '100%', textAlign: 'left', background: 'transparent', border: 0, padding: 0, cursor: 'pointer', fontSize: 13, fontWeight: section.level === 1 ? 600 : 400, color: active ? 'var(--accent)' : 'inherit' }}>
-                          <span>{section.heading}</span>
-                          <span style={{ ...hint, fontWeight: 400, whiteSpace: 'nowrap' }} title={`${section.chunkCount} passages`}>{section.chunkCount || ''}</span>
+                          <span>
+                            {source !== undefined && (
+                              <span className="dw-cited">
+                                <Derived name={`Source ${source}`} how={() => ({
+                                  title: `Source ${source} of the answer`,
+                                  formula: 'The answer rests on this section. Its number matches the numbered source under the answer, where its passages are quoted.',
+                                  rows: [{ label: 'Section', value: section.heading }, { label: 'Question', value: answer?.query || '' }],
+                                })}>{source}</Derived>
+                              </span>
+                            )}
+                            {section.heading}
+                          </span>
+                          <span style={{ ...hint, fontWeight: 400, whiteSpace: 'nowrap' }}>
+                            {section.chunkCount > 0 && (
+                              <Derived name={`Passages in ${section.heading}`} how={() => ({
+                                title: `Passages in ${section.heading}`,
+                                formula: 'The passages the document was split into when it was read that sit under this heading, before any heading beneath it.',
+                                rows: [{ label: 'Section', value: section.heading }, { label: 'Passages', value: String(section.chunkCount) }],
+                              })}>{section.chunkCount}</Derived>
+                            )}
+                          </span>
                         </button>
                         {template && !mapping && mappedTitle === null && (
                           <div style={{ fontSize: 12, color: 'var(--amber, #9a6700)', marginTop: 2 }}>Not in the template</div>
@@ -545,13 +571,8 @@ export default function DocumentPage() {
               <div>
                 {answer !== null ? (
                   <>
-                    <div style={sectionHead}>
-                      <h2 style={sectionTitle}>
-                        {answer.summary ? 'Answer' : answer.sections.length === 0 ? 'Nothing in the text answered that' : 'Sections'}
-                      </h2>
-                      <button type="button" className="btn btn-sm" onClick={() => setAnswer(null)}>Back to the passages</button>
-                    </div>
-                    <AnswerView query={answer.query} answer={answer} titled={false} onOpen={jumpTo} />
+                    <AnswerView query={answer.query} answer={answer} onOpen={jumpTo}
+                      actions={<button type="button" className="dw-linkbtn" onClick={() => setAnswer(null)}>Back to the passages</button>} />
                   </>
                 ) : (
                   <>

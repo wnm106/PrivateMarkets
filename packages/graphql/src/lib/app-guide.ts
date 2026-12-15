@@ -787,6 +787,10 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['Open the Ask tab, or choose Ask beside a document or Ask about these above a group.', 'Under Asking across, choose all documents, a document type or a record.', 'Type the question and press Enter. Answer with sources gives a short answer and the numbered passages it rests on; Passages only gives the passages without a summary.', 'Each source shows the document, section and page, quoted in the document\'s own words. Choose Open at page to open the document at that spot.', 'To search only some kinds of passage, choose Narrow by tag and pick the tags.'],
       },
       {
+        title: 'Ask one document a question',
+        steps: ['Open the document and stay on Sections and passages.', 'Type the question in the search box and choose Ask. Typing alone only narrows the section list by name.', 'Your question shows in a bubble, with the answer in a card under it and the sections it rests on as numbered Sources. The same numbers mark those sections in the Sections list.', 'Choose Show in the document under a source to read it in place, or Back to the passages to leave the answer. Clear empties the question.'],
+      },
+      {
         title: 'Read a document again or delete it',
         steps: ['Choose the document in the tree.', 'At the foot of its card, choose Read again to read the file again, or Delete to remove it with its sections and passages.'],
       },

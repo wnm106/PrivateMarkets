@@ -17492,3 +17492,6 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .list-prop-table tr.list-prop-old td { color: var(--ink-3); text-decoration: line-through; }
 .list-prop-cell { font: inherit; background: none; border: 1px solid transparent; border-radius: 4px; padding: 1px 4px; color: inherit; cursor: pointer; min-width: 32px; text-align: inherit; }
 .list-prop-cell:hover, .list-prop-cell.on { border-color: var(--accent-2); }
+/* A document's answer: section names in the list that the answer cites, numbered as its sources. */
+.dw-srcname { font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.dw-cited { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #0b5d73; color: #fff; font-size: 12px; font-weight: 700; vertical-align: 1px; }
