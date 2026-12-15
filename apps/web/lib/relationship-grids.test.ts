@@ -103,6 +103,38 @@ describe('classifyRecordRelationships', () => {
     assert.deepEqual(placed.children.map((row) => row.entityId), ['sec', 'stmt']);
   });
 
+  it('keeps a one-to-many link on its stored side: a CLO fund owns its accounts, note classes and transaction', () => {
+    // FUND_CLO_ACCOUNT and friends are stored fund -> account and marked ONE_TO_MANY;
+    // POSITION_FUND is stored position -> fund and marked MANY_TO_ONE.
+    const placed = classifyRecordRelationships(
+      'FUND',
+      [
+        { entityId: 'pos', domainCode: 'POSITION', relationshipCode: 'POSITION_FUND', cardinality: 'MANY_TO_ONE' },
+        { entityId: 'warehouse', domainCode: 'FUND', relationshipCode: 'CLO_WAREHOUSE_FUND', cardinality: 'ONE_TO_MANY' },
+      ],
+      [
+        { entityId: 'acct', domainCode: 'CLO_ACCOUNT', relationshipCode: 'FUND_CLO_ACCOUNT', cardinality: 'ONE_TO_MANY' },
+        { entityId: 'note', domainCode: 'CLO_NOTE_CLASS', relationshipCode: 'FUND_CLO_NOTE_CLASS', cardinality: 'one_to_many' },
+        { entityId: 'txn', domainCode: 'CLO_TRANSACTION', relationshipCode: 'FUND_CLO_TRANSACTION', cardinality: 'ONE_TO_MANY' },
+      ],
+    );
+    assert.deepEqual(placed.parents.map((row) => row.entityId), ['warehouse']);
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['pos', 'acct', 'note', 'txn']);
+  });
+
+  it('places a position\'s cash flows under it and its fund above it', () => {
+    const placed = classifyRecordRelationships(
+      'POSITION',
+      [],
+      [
+        { entityId: 'fund', domainCode: 'FUND', relationshipCode: 'POSITION_FUND', cardinality: 'MANY_TO_ONE' },
+        { entityId: 'cf', domainCode: 'CASH_FLOW', relationshipCode: 'POSITION_CASHFLOW', cardinality: 'ONE_TO_MANY' },
+      ],
+    );
+    assert.deepEqual(placed.parents.map((row) => row.entityId), ['fund']);
+    assert.deepEqual(placed.children.map((row) => row.entityId), ['cf']);
+  });
+
   it('does not list a composite\'s other members on a record that references it', () => {
     const placed = classifyRecordRelationships(
       'SECURITY',

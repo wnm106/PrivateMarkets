@@ -200,6 +200,7 @@ export const ENTITY_QUERY = `
         relationshipType
         relationshipCode
         isPrimary
+        cardinality
         members { entityId entityCode entityName domainCode }
       }
       childRelationships {
@@ -210,6 +211,7 @@ export const ENTITY_QUERY = `
         relationshipType
         relationshipCode
         isPrimary
+        cardinality
         members { entityId entityCode entityName domainCode }
       }
       metadata
