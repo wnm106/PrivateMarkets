@@ -13,8 +13,19 @@ import { type DealDates, type Loaded, type Run, type SurfaceTab } from './common
 /** What the Financials tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const FINANCIALS_TAB = {
   label: 'Financials',
-  purpose: 'The borrower\'s financial statements by period: actuals and the projection, for the open statement section.',
+  purpose: 'The borrower\'s financial statements by period: actuals and the borrower\'s forecast, our underwritten case, and actuals against the underwritten case by quarter and for the last twelve months.',
 };
+
+/** What the statement grid shows: what was reported then the borrower's forecast, our underwritten case, or the one against the other. */
+export type FinancialsShow = 'reported' | 'underwritten' | 'against';
+export const SHOW_LABELS: Array<[FinancialsShow, string]> = [
+  ['reported', 'Actual and forecast'],
+  ['underwritten', 'Underwritten'],
+  ['against', 'Against underwriting'],
+];
+/** The basis of our underwritten case: plan statements of the borrower, kept apart from its reports and its forecast. */
+export const UNDERWRITTEN_BASIS = 'UNDERWRITTEN';
+export const CASE_DATE_FIELD = 'STATEMENT_CASE_DATE';
 
 export interface Rel {
   childEntityId: string;
@@ -28,13 +39,13 @@ export interface Node {
   childRelationships: Rel[];
 }
 
-// Only the borrower's statements: the periods linked to it as their issuer, and its plans (budgets and forecasts).
+// Only the borrower's statements: the periods linked to it as their issuer, and its plans (budgets, forecasts and our underwritten case).
 export const BOOK = `
   query StatementBook($borrowerId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
     periods: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_ISSUER" } }, pagination: { first: 800 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
     }
-    plans: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_PLAN_ISSUER" } }, pagination: { first: 200 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    plans: entities(filter: { domainCode: "STATEMENT_PERIOD", isActive: true, hasChild: { entityId: $borrowerId, relationshipCode: "STATEMENT_PLAN_ISSUER" } }, pagination: { first: 400 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       edges { node { id entityName attributes childRelationships { childEntityId relationshipCode } } }
     }
     attributeRegister(domainCode: "STATEMENT_PERIOD") {
@@ -188,6 +199,10 @@ export interface FinancialsLoad {
   layoutName: string | null;
   sections: RegisterSection[];
   periods: StatementPeriod[];
+  /** Our underwritten case: the borrower's plan statements with basis UNDERWRITTEN, as known at the Known date. */
+  underwritten: StatementPeriod[];
+  /** The day the case in force was set (the latest STATEMENT_CASE_DATE on it), or null. */
+  caseDate: string | null;
 }
 
 /**
@@ -235,6 +250,15 @@ export async function loadFinancials(
     const forecastEdges = (result.data?.plans?.edges || []).filter((edge) => text(edge.node.attributes[BASIS_FIELD]).toUpperCase() === 'FORECAST');
     const next = withForecastQuarters(reported, periodsOf(forecastEdges, PLAN_STATEMENT_LINK), asOfDate || new Date().toISOString().slice(0, 10));
     const shown = borrowerId ? next : [];
+    // Our underwritten case: plan statements with basis UNDERWRITTEN. The key allows one per quarter, so
+    // re-underwriting replaces the figures and the Known date reads the case as it stood then.
+    const caseEdges = (result.data?.plans?.edges || []).filter((edge) => text(edge.node.attributes[BASIS_FIELD]).toUpperCase() === UNDERWRITTEN_BASIS);
+    const underwritten = borrowerId ? periodsOf(caseEdges, PLAN_STATEMENT_LINK).sort((a, b) => a.end.localeCompare(b.end)) : [];
+    const caseDate = caseEdges
+      .map((edge) => text(edge.node.attributes[CASE_DATE_FIELD]).slice(0, 10))
+      .filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day))
+      .sort()
+      .pop() || null;
 
     // The statement lists the lines its template assigns. Periods that changed
     // template are merged, with the latest period setting wording and order.
@@ -264,46 +288,153 @@ export async function loadFinancials(
       layoutName: layout?.name || null,
       sections: result.data?.attributeSections || [],
       periods: shown,
+      underwritten,
+      caseDate,
     } };
 }
 
-/** What the tab draws for the grain and section picked: the statement book, its columns and the lines shown. */
+/**
+ * One column of the grid. Against underwriting, a column holds actual less underwritten for each line,
+ * with both sides kept so a cell can show how it is worked out; in the Statement view the twelve months
+ * are four columns: actual, underwritten, the variance and the variance as a percent.
+ */
+export interface FinancialsColumn extends StatementColumn {
+  kind?: 'actual' | 'case' | 'variance' | 'percent';
+  actualValues?: Record<string, number | null>;
+  caseValues?: Record<string, number | null>;
+  /** The underwritten statement behind the column, for its sources. */
+  caseEntityId?: string;
+  caseEntityName?: string;
+}
+
+/** Actual less underwritten for one line, or null when either is missing. */
+export function varianceOf(actual: number | null | undefined, underwritten: number | null | undefined): number | null {
+  if (actual == null || underwritten == null || !Number.isFinite(actual) || !Number.isFinite(underwritten)) return null;
+  return actual - underwritten;
+}
+
+/** The variance as a share of the underwritten figure, in the line's own sign, or null when the case is zero. */
+export function variancePercentOf(attr: StatementAttribute, actual: number | null | undefined, underwritten: number | null | undefined): number | null {
+  const variance = varianceOf(actual, underwritten);
+  if (variance == null || !underwritten || isRatioLine(attr)) return null;
+  return (variance * attr.sign) / Math.abs(underwritten);
+}
+
+export function isRatioLine(attr: StatementAttribute): boolean {
+  return attr.displayFormat === 'ratio' || attr.displayFormat === 'multiple' || attr.dataType === 'PERCENTAGE';
+}
+
+/** A variance as the grid shows it: money in the line's sign, a margin in points, a multiple in turns. */
+export function formatVariance(attr: StatementAttribute, value: number | null): string {
+  if (attr.role === 'section') return '';
+  if (value == null || !Number.isFinite(value)) return '—';
+  const signed = value * attr.sign;
+  const plus = signed > 0 ? '+' : '';
+  if (attr.displayFormat === 'multiple') return `${plus}${signed.toFixed(1)}x`;
+  if (attr.displayFormat === 'ratio' || attr.dataType === 'PERCENTAGE') return `${plus}${(signed * 100).toFixed(1)} pts`;
+  return money(signed, attr.blankZero);
+}
+
+export function formatVariancePercent(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return `${value > 0 ? '+' : ''}${(value * 100).toFixed(1)}%`;
+}
+
+export const SHOW_NOTE: Record<FinancialsShow, string | null> = {
+  reported: null,
+  underwritten: 'Our underwritten case. The first column is its twelve months to the latest actual quarter.',
+  against: 'Actual less underwritten. On the income statement a positive figure is better than the case. Margins are in points.',
+};
+
+/** What the tab draws for the grain, section and view picked: the statement book, its columns and the lines shown. */
 export function financialsView(input: {
   periods: StatementPeriod[]; attributes: StatementAttribute[]; sections: RegisterSection[];
   asOfDate: string; grain: 'quarter' | 'month' | 'statement'; section: string;
+  underwritten?: StatementPeriod[]; caseDate?: string | null; show?: FinancialsShow;
 }) {
   const { periods, attributes, sections, asOfDate, grain, section } = input;
+  const underwritten = input.underwritten || [];
+  const show: FinancialsShow = input.show || 'reported';
   const book = projectStatementBook(periods, attributes, asOfDate, grain);
   const shownSections = gridSections(attributes, sections);
   const openSection = section !== 'all' && shownSections.includes(section) ? section : 'all';
   const headlines = headlineAttributes(attributes);
   const byCode = new Map(attributes.map((attr) => [attr.code, attr]));
-  const columns = grain === 'statement'
-    ? (book.pinned ? [book.pinned] : [])
-    : [...(book.pinned ? [book.pinned] : []), ...book.columns];
   const pinned = book.pinned;
-  const labelColumn = pinned || [...columns].reverse().find((column) => column.entityId) || null;
   const visibleLines = shownSections
     .filter((name) => openSection === 'all' || name === openSection)
     .flatMap((name) => linesForSection(attributes, name, grain))
     .filter((line) => line.role !== 'section');
-  return { book, shownSections, openSection, headlines, byCode, columns, pinned, labelColumn, visibleLines };
+
+  // The case is projected the way the reports are, cut at the latest actual quarter, so its twelve
+  // months end on the same quarter as the reported twelve months and its quarters line up by key.
+  const caseBook = projectStatementBook(underwritten, attributes, pinned?.end || asOfDate, grain);
+  const asCase = (column: StatementColumn): FinancialsColumn => ({ ...column, kind: 'case', sublabel: column.pinned ? '' : 'Underwritten' });
+  const caseColumns: FinancialsColumn[] = [
+    ...(caseBook.pinned ? [asCase(caseBook.pinned)] : []),
+    ...(grain === 'statement' ? [] : caseBook.columns.map(asCase)),
+  ];
+  const caseByKey = new Map(caseColumns.map((column) => [column.key, column]));
+  const reportedColumns: FinancialsColumn[] = grain === 'statement'
+    ? (pinned ? [pinned] : [])
+    : [...(pinned ? [pinned] : []), ...book.columns];
+
+  // Against the case: every actual column the case also has.
+  const compared = reportedColumns
+    .filter((column) => column.actual && caseByKey.has(column.key))
+    .map((column): FinancialsColumn => {
+      const other = caseByKey.get(column.key)!;
+      const values: Record<string, number | null> = {};
+      for (const attr of attributes) values[attr.code] = varianceOf(column.values[attr.code], other.values[attr.code]);
+      return {
+        ...column,
+        kind: 'variance',
+        sublabel: column.pinned ? '' : 'vs underwritten',
+        forecastStart: false,
+        values,
+        actualValues: column.values,
+        caseValues: other.values,
+        caseEntityId: other.entityId,
+        caseEntityName: other.entityName,
+      };
+    });
+  const ltm = compared.find((column) => column.pinned) || null;
+  const againstColumns: FinancialsColumn[] = grain === 'statement'
+    ? (ltm ? [
+      { ...ltm, key: 'ltm-actual', label: 'Actual', sublabel: 'LTM', kind: 'actual', values: ltm.actualValues || {} },
+      { ...ltm, key: 'ltm-case', label: 'Underwritten', sublabel: 'LTM', kind: 'case', values: ltm.caseValues || {}, entityId: ltm.caseEntityId, entityName: ltm.caseEntityName },
+      { ...ltm, key: 'ltm-variance', label: 'Variance', sublabel: 'LTM', kind: 'variance' },
+      { ...ltm, key: 'ltm-percent', label: 'Variance %', sublabel: 'LTM', kind: 'percent' },
+    ] : [])
+    : compared;
+
+  const columns: FinancialsColumn[] = show === 'underwritten' ? caseColumns : show === 'against' ? againstColumns : reportedColumns;
+  const labelColumn = show === 'underwritten'
+    ? caseColumns[0] || null
+    : pinned || [...reportedColumns].reverse().find((column) => column.entityId) || null;
+  return {
+    book, caseBook, show, caseDate: input.caseDate || null, hasCase: underwritten.length > 0,
+    shownSections, openSection, headlines, byCode, columns, pinned, labelColumn, visibleLines, compared,
+  };
 }
 
-/** The tab as the assistant reads it. */
+/** The tab as the assistant reads it: every view, whichever is open. */
 export function financialsTab(input: {
   view: ReturnType<typeof financialsView>; loading: boolean; borrowerName?: string | null;
   grain: 'quarter' | 'month' | 'statement'; layoutName: string | null;
 }): SurfaceTab {
   const { loading, borrowerName, grain, layoutName } = input;
-  const { book, openSection, pinned, headlines, columns, visibleLines } = input.view;
+  const { book, caseBook, openSection, pinned, headlines, visibleLines, compared, show, caseDate, hasCase } = input.view;
+  const reported = [...(pinned ? [pinned] : []), ...book.columns];
+  const lineValues = (values: Record<string, number | null>) => Object.fromEntries(visibleLines.map((line) => [line.name, values[line.code] ?? null]));
   return {
   ...FINANCIALS_TAB,
-  howToRead: 'Each column is a period. actual is true for reported periods and false for projected ones, which are the borrower\'s forecast for the quarters after its last report. headlines are the latest reported figures. Only the open section\'s lines are included.',
+  howToRead: 'columns are the periods: actual is true for reported periods and false for the borrower\'s forecast for the quarters after its last report. headlines are the latest reported figures. underwritten is our underwritten case (the plan statements with basis Underwritten), dated caseDate; its first column is its twelve months to the latest actual quarter. againstUnderwriting sets each actual period the case also has beside the case: variance is actual less underwritten in stored figures (costs are stored positive, so a cost above the case is a positive variance); variancePercent is in the line\'s displayed sign, so on the income statement positive is better than the case. Ratios have no percent. Only the open section\'s lines are included. shownAs is the view open on the page.',
   data: loading ? null : {
     borrower: borrowerName || null,
     grain,
     section: openSection,
+    shownAs: show,
     layout: layoutName,
     from: book.firstEnd,
     through: book.lastEnd,
@@ -312,12 +443,30 @@ export function financialsTab(input: {
       name: attr.name,
       value: pinned ? pinned.values[attr.code] ?? null : null,
     })),
-    columns: columns.slice(0, 16).map((column) => ({
+    columns: reported.slice(0, 16).map((column) => ({
       label: column.label,
       end: column.end,
       actual: column.actual,
-      values: Object.fromEntries(visibleLines.map((line) => [line.name, column.values[line.code] ?? null])),
+      values: lineValues(column.values),
     })),
+    underwritten: hasCase ? {
+      caseDate,
+      columns: [...(caseBook.pinned ? [caseBook.pinned] : []), ...caseBook.columns].slice(0, 16).map((column) => ({
+        label: column.label,
+        end: column.end,
+        values: lineValues(column.values),
+      })),
+    } : null,
+    againstUnderwriting: compared.length ? compared.slice(0, 9).map((column) => ({
+      label: column.label,
+      end: column.end,
+      lines: Object.fromEntries(visibleLines.map((line) => [line.name, {
+        actual: column.actualValues?.[line.code] ?? null,
+        underwritten: column.caseValues?.[line.code] ?? null,
+        variance: column.values[line.code] ?? null,
+        variancePercent: variancePercentOf(line, column.actualValues?.[line.code], column.caseValues?.[line.code]),
+      }])),
+    })) : null,
   },
 };
 }

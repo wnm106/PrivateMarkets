@@ -13783,6 +13783,7 @@ button.da-track:hover i:not(.on) { background: var(--line-strong); }
 .da-sec { margin-top: 8px; }
 .da-stmt .da-sechead h2 { font-size: 18px; font-weight: 600; color: #1c242e; }
 .da-stmt .da-sechead p { font-size: 13px; color: #7a868f; }
+.da-stmt td .da-stmt-share { display: block; font-size: 12px; font-weight: 400; color: #7a868f; line-height: 1.2; }
 .da-sechead { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
 .da-sechead h2 { margin: 0; font-size: 17px; }
 .da-sechead p { margin: 0; color: var(--da-muted); font-size: 13px; }

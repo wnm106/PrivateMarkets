@@ -158,6 +158,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Financials tab against our underwritten case: the plan statements with basis Underwritten, set beside the reported quarters and LTM.
+    name: 'deal financials underwritten',
+    question: 'On Project Brightwater, how did revenue and EBITDA for the last twelve months come in against our underwritten case, and in which quarter did the gap open up?',
+    recordName: 'Project Brightwater',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Narrative tab: the latest written report on the deal (the IC credit update), its as-of date and schedule.
     name: 'deal narrative',
     question: 'What did the latest credit update on Project Brightwater conclude, when was it written, and is it scheduled to run again?',

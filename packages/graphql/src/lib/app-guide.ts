@@ -379,6 +379,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Compare a borrower with our underwritten case',
+        steps: [
+          'Open the Financials tab. Show sets what the statements hold: Actual and forecast is what the borrower reported, then its own forecast; Underwritten is our underwritten case; Against underwriting sets each reported period the case covers beside the case.',
+          'Against underwriting, each figure is actual less underwritten, with the percent under it. On the income statement a positive figure is better than the case; margins are in points. The first column is the last twelve months. Statement shows those twelve months as Actual, Underwritten, Variance and Variance %, and the boxes at the top add the percent against the case.',
+          'The case shown is the latest one in force at the Known date: set Known earlier to see the case as it stood then. The line under the title names the day the case was set.',
+          'Right-click a variance for how it is worked out; each side opens its own sources.',
+          'To load a case, run the Borrower financials workflow on the underwriting model and set its columns\' basis to Underwritten. A column headed Underwriting case, IC case or Base case is read that way.',
+        ],
+      },
+      {
         title: 'Read the operating statement of a property',
         steps: [
           'On a real estate credit deal, open the Property financials tab. The figures at the top add up every property.',
