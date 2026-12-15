@@ -54,6 +54,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's KPIs tab: "Across every CLO" lists the open CLO first (thisClo), then the others.
+    name: 'clo kpis across clos',
+    question: 'How does Granite Peak CLO 2023-1 compare with our other CLOs on WARF, WAS and the senior OC test?',
+    recordName: 'Granite Peak CLO 2023-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
     name: 'clo model',
     question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',

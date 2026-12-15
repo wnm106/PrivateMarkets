@@ -88,6 +88,12 @@ export function juniorOc(v: Vehicle): Kpi | null {
   return oc[0] ?? null;
 }
 
+/** Every CLO for a comparison, the open one first and the rest in the order given. */
+export function orderOpenFirst<T extends { id: string }>(list: readonly T[], openId: string): T[] {
+  const own = list.filter((x) => x.id === openId);
+  return [...own, ...list.filter((x) => x.id !== openId)];
+}
+
 export const kpiKey = (k: Pick<Kpi, 'metric' | 'rank'>) => `${k.metric}${k.rank ?? ''}`;
 
 /** The Collateral tab's menu: every holding, then the four splits of the book. */

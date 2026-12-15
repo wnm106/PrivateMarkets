@@ -16,17 +16,6 @@ export const CLO_CSS = `
 .clo .x-mut { color: var(--ink-3); }
 .clo .x-up { color: #1b6f46; }
 .clo .x-dn { color: #b3261e; }
-.clo .x-pop { position: fixed; z-index: 60; width: 380px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 8px; font-size: 13px; color: var(--ink); text-align: left; }
-.clo .x-pop p { margin: 8px 0; color: var(--ink-2); line-height: 1.4; }
-.clo .x-pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.clo .x-pophead small { display: block; font-size: 12px; color: var(--ink-3); }
-.clo .x-pophead b { font-weight: 600; }
-.clo .x-pophead b span { font-weight: 400; color: var(--ink-2); }
-.clo .x-poprows { width: 100%; border-collapse: collapse; }
-.clo .x-poprows td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.clo .x-poprows td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
-.clo .x-poprows small { display: block; font-size: 12px; color: var(--ink-3); }
-.clo .x-pop .x-popmore { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 
 /* ---- header, vehicle picker, ribbon, tabs ---- */
 .clo .x-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
@@ -93,6 +82,10 @@ export const CLO_CSS = `
 .clo .x-table tr.x-click:hover td { background: var(--bg-alt); }
 .clo .x-table tr.x-on td { background: #e7f1f4; }
 .clo .x-table tr.x-group td { background: var(--bg-alt); font-weight: 600; color: var(--ink-2); }
+.clo .x-table th.x-self, .clo .x-table td.x-self { background: #e7f1f4; box-shadow: inset 2px 0 0 #0b5d73, inset -2px 0 0 #0b5d73; font-weight: 600; }
+.clo .x-table thead th.x-self { box-shadow: inset 2px 0 0 #0b5d73, inset -2px 0 0 #0b5d73, inset 0 3px 0 #0b5d73; color: #0b5d73; }
+.clo .x-table tbody tr:last-child td.x-self { box-shadow: inset 2px 0 0 #0b5d73, inset -2px 0 0 #0b5d73, inset 0 -2px 0 #0b5d73; }
+.clo .x-selftag { display: block; font-size: 12px; font-weight: 600; color: #0b5d73; }
 .clo .x-table .x-sep { border-left: 1px solid var(--line); }
 .clo .x-namebox { display: flex; flex-direction: column; min-width: 0; }
 .clo .x-namebox > a, .clo .x-namebox > b { overflow-wrap: anywhere; }

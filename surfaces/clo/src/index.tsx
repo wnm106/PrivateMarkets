@@ -10,7 +10,7 @@ import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
 import { recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
 import { headline } from './lib/view';
-import { DerivationLayer, Empty, ErrorPanel, Loading } from './components/common';
+import { Empty, ErrorPanel, Loading } from './components/common';
 import { Ribbon } from './components/Ribbon';
 import { IndentureTab } from './components/IndentureTab';
 import { COLLATERAL_VIEWS, CollateralTab, type CollateralView } from './components/CollateralTab';
@@ -190,21 +190,19 @@ function CloManager() {
   return (
     <div className="view-fade da clo">
       <style>{CLO_CSS}</style>
-      <DerivationLayer>
-        <header className="page-header x-head">
-          <div className="page-title-block">
-            <span className="page-title">{vehicle ? vehicle.name : 'CLO'}</span>{' '}
-            <span className="page-meta">{vehicle ? `· CLO${book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}` : ''}</span>
-          </div>
-          {fundId && (
-            <a className="btn btn-sm" href={host.href(recordPath.fund(fundId))} title="The fund page: NAV, investors, capital activity and certification">
-              Open fund page
-            </a>
-          )}
-          {loading && book && <span className="x-note" role="status">Refreshing…</span>}
-        </header>
-        {body}
-      </DerivationLayer>
+      <header className="page-header x-head">
+        <div className="page-title-block">
+          <span className="page-title">{vehicle ? vehicle.name : 'CLO'}</span>{' '}
+          <span className="page-meta">{vehicle ? `· CLO${book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}` : ''}</span>
+        </div>
+        {fundId && (
+          <a className="btn btn-sm" href={host.href(recordPath.fund(fundId))} title="The fund page: NAV, investors, capital activity and certification">
+            Open fund page
+          </a>
+        )}
+        {loading && book && <span className="x-note" role="status">Refreshing…</span>}
+      </header>
+      {body}
     </div>
   );
 }
