@@ -183,6 +183,7 @@ export const resolvers = {
     ...agentResolvers.Mutation,
     ...dqReviewerResolvers.Mutation,
     ...cashRuleResolvers.Mutation,
+    ...investorSurfaceResolvers.Mutation,
     ...covenantResolvers.Mutation,
     ...excelResolvers.Mutation,
     ...viewResolvers.Mutation,

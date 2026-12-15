@@ -33,4 +33,11 @@ describe('workflow forms', () => {
     const raw = cleanRaw(fields, { nav: '125,000,000.50', asOf: '2026-09-30', basis: 'Final', audited: 'no', notes: '  ' });
     assert.deepEqual(normalizeAnswers(fields, raw), { nav: 125000000.5, asOf: '2026-09-30', basis: 'Final', audited: false });
   });
+
+  it('sends a file field as the list of documents uploaded for it, and asks for one when it is required', () => {
+    const withFile = asFields([{ key: 'passport', label: 'Passport', type: 'file', required: true }]);
+    assert.equal(withFile[0].type, 'file');
+    assert.deepEqual(answerProblems(withFile, {}), { passport: 'Upload a file.' });
+    assert.deepEqual(normalizeAnswers(withFile, { passport: 'a1, b2' }), { passport: ['a1', 'b2'] });
+  });
 });

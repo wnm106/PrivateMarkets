@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo } from 'react';
-import { dueToday, type Ctx, type DueItem, type Scope } from '../lib/view';
+import type { Ctx, DueItem, Scope } from '../lib/view';
+import { dueToday } from '../lib/due';
 import { TAB_INFO, type TabKey } from '../lib/tab-info';
 import { fmtCount, fmtDay } from '../lib/format';
 import { Derived, Facts, Table, type Derivation } from './common';

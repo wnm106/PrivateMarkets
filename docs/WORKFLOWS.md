@@ -25,7 +25,7 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Checklist | `packages/graphql/src/lib/workflow-checklist.ts`, `apps/web/components/workflows/RunChecklist.tsx` | Every decision a run needs, numbered in order, and the screen for the open one |
 | Step by step | `packages/graphql/src/lib/workflow-story.ts`, `packages/graphql/src/lib/workflow-step-detail.ts`, `apps/web/components/workflows/RunChecklist.tsx`, `apps/web/components/workflows/StepPane.tsx` | What each step of a run did, in a line and a few figures, what a step shows when it is opened, and what the run leaves open |
 | Tasks | `packages/graphql/src/lib/workflow-tasks.ts`, `apps/web/lib/tasks.ts`, `apps/web/components/layout/TaskCenter.tsx` | The decisions waiting on you, counted once, in the top bar, the inbox, the sidebar and the tab |
-| Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `packages/worker/src/workflow/outbound.ts`, `apps/web/app/portal` | Ask for information, the portal, one run per record, Call a connection, Send a message |
+| Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `20270450100000_portal_sign_in.sql`, `packages/worker/src/workflow/outbound.ts`, `packages/worker/src/portal-code.ts`, `apps/web/app/portal`, `apps/web/app/api/workflows/form-files` | Ask for information, the portal, one run per record, Call a connection, Send a message |
 | Analytics | `supabase/migrations/20261117080000_workflow_analytics.sql`, `apps/web/app/workflows/analytics` | How each workflow is doing |
 | Triggers | `supabase/migrations/20261117030000_workflow_triggers.sql`, `apps/web/components/workflows/WorkflowTriggers.tsx` | Starting a workflow when a feed event arrives or a data quality scan finds new failures |
 | Data quality reviewer | `supabase/migrations/20261129210000_dq_reviewer.sql`, `packages/mcp-server/src/tools/dq-reviewer-tools.ts`, `packages/graphql/src/resolvers/dq-reviewer.ts`, `apps/web/components/quality/DqReviewerPanel.tsx` | The agent on the data quality screen, where an attribute is used, and rule suggestions. See [The data quality reviewer](#the-data-quality-reviewer) |
@@ -669,14 +669,25 @@ Approving records the decision and the run continues down its `approved` path. R
 
 ## Asking for information
 
-**Ask for information** puts a form in front of a person and waits. A field is text, long text, number, date, a choice, or yes or no, and can be required. Later steps read the answers as `{{steps.<step>.answers.<key>}}`. The step has two outcomes, submitted and declined; a decline needs a note.
+**Ask for information** puts a form in front of a person and waits. A field is text, long text, number, date, a choice, yes or no, or a file, and can be required. Later steps read the answers as `{{steps.<step>.answers.<key>}}`. The step has two outcomes, submitted and declined; a decline needs a note.
 
 | Who answers | How |
 |---|---|
 | People or roles in the client | The form shows under Forms waiting on `/workflows` and on the run's page, for those people. Blank means anyone with `workflow.review` |
 | Someone outside the firm | A private link to `/portal/<token>`, emailed to the address the step names when the worker can send email. Otherwise the link is kept in the run's history for someone in the firm to pass on. Someone who manages workflows can also answer for them |
 
-The portal needs no sign-in: the link is the key. Its token is random, only its SHA-256 is stored, it expires in 14 days, and it stops working once the form is answered. It shows the form's title, instructions, fields, due date, and the client's name, and nothing else. Answers are checked against the fields in the page and again in the database. Cancelling the run closes its forms.
+The portal needs no account: the link is the key. Its token is random, only its SHA-256 is stored, it expires in 14 days, and it stops working once the form is answered. It shows the form's title, instructions, fields, due date, and the client's name, and nothing else. Answers are checked against the fields in the page and again in the database. Cancelling the run closes its forms.
+
+**Sign-in required.** A form sent outside can also require sign-in (`signInRequired` on the step; the editor's "Sign-in required" box). Then the link shows only the title, the sender, the due date and the masked mailbox (a***@example.com) until the person proves they hold that mailbox:
+
+1. They choose **Email me a code**. The portal records the ask and queues `workflow.portal_code`; at most one a minute and 10 a form.
+2. The worker makes a six-digit code, hands the database only its SHA-256 (`workflow_worker_portal_code`), and emails the code to the form's address through Resend. The code is never stored in plain text, in the job or the form.
+3. They type it. A right code (`workflow_portal_verify_code`) gives a session token for the form, kept by the browser for that tab, whose SHA-256 is stored; it lasts two hours. Five wrong tries spend the code.
+4. With the session the form shows its instructions and fields, files can be uploaded, and it can be answered. Without it every portal call is refused.
+
+Signing in, asking for a code and spending one are written to the run's history. A form kept inside the firm never requires sign-in.
+
+**File fields.** A field of type `file` takes uploads (`app/api/workflows/form-files`). Each file is stored like any document, in the client's own folder, with the field's `documentType` (default Form upload) and linked to the records the field's `links` name (placeholders are filled from the run, such as `[{ "entityId": "{{input.investorId}}" }]`). The form remembers what was uploaded for which field (`ops.workflow_form_files`), and an answer may name only those documents. Later steps read the answer as the list of document ids. A form sent outside that has a file field must require sign-in; publishing refuses one that does not, so an identity document is never uploaded by whoever a link was forwarded to. Someone in the firm who answers a form (or answers for the person outside) uploads the same way.
 
 ## Stages
 

@@ -52,6 +52,12 @@ BEGIN
         SELECT signature FROM project_functions
         WHERE prosecdef AND anon_can_execute
           AND signature NOT IN ('workflow_portal_get(text)', 'workflow_portal_submit(text,text,jsonb,text)',
+                                -- The portal's sign-in (20270450100000): a form's link holder asks for an
+                                -- emailed code, proves it, then opens, answers and uploads with the session
+                                -- it gets. Each checks the link token and the code session itself.
+                                'workflow_portal_request_code(text)', 'workflow_portal_verify_code(text,text)',
+                                'workflow_portal_open(text,text)', 'workflow_portal_answer(text,text,text,jsonb,text)',
+                                'workflow_form_upload_target(text,text,text,uuid)',
                                 -- PostgREST's db_pre_request hook runs for anonymous requests too
                                 'request_guard()')
         ORDER BY signature
@@ -60,7 +66,7 @@ BEGIN
         PERFORM tests.fail('SECURITY DEFINER function executable by anon: ' || r.signature, 'revoke it from anon (and PUBLIC)');
     END LOOP;
     IF n = 0 THEN
-        PERFORM tests.pass('No SECURITY DEFINER function is executable by anon except workflow_portal_get/submit and request_guard');
+        PERFORM tests.pass('No SECURITY DEFINER function is executable by anon except the workflow portal functions and request_guard');
     END IF;
 
     n := 0;

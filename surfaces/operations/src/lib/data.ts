@@ -34,7 +34,16 @@ export interface OpsCertificate { id: string; name: string; facilityId: string; 
 export interface OpsAffiliation { id: string; name: string; upperId: string; lowerId: string; type: string | null; allowsContribution: boolean; allowsDistribution: boolean; allowsReturnOfCapital: boolean }
 export interface OpsTransfer { id: string; name: string; fromId: string; toId: string; affiliationId: string | null; kind: string; amount: number; date: string; status: string; reason: string }
 export interface OpsPayment { id: string; name: string; accountId: string; reference: string; kind: string; amount: number; currency: string; date: string; cutoff: string; status: string; statusAt: string; beneficiary: string; failure: string; source: { kind: string; id: string; name: string } | null }
-export interface OpsCashRec { fundId: string; periodEnd: string; matched: number; proposed: number; approved: number; openFlows: number; openFlowAmount: number; openTxns: number; openTxnAmount: number; residual: number; tied: boolean; error: string | null }
+export interface OpsCashRec { fundId: string; periodEnd: string; matched: number; proposed: number; approved: number; openFlows: number; openFlowAmount: number; openTxns: number; openTxnAmount: number; residual: number; tied: boolean; error: string | null;
+  /** The oldest open item, how many open items are dated before agedCutoff and their size, and the newest bank transaction. Absent in a book read before they were added. */
+  oldestOpen?: string | null; agedCutoff?: string; aged?: number; agedAmount?: number; lastBankDate?: string | null }
+/**
+ * One fund's share of a deal as the deal page saved it (its proposal positions, added up). confirmed is
+ * the deal at a stage whose allocation is booked; atClose is funded at close, unfunded is left undrawn.
+ */
+export interface OpsAllocation { dealId: string; dealName: string; dealStage: string | null; closeDate: string; confirmed: boolean; fundId: string; atClose: number; unfunded: number; proposals: string[] }
+/** An investor's commitment to a fund. */
+export interface OpsCommitment { id: string; name: string; fundId: string; investorId: string | null; investor: string; amount: number; status: string; pastDue: number; date: string }
 export interface OpsTest {
   facilityId: string; resultId: string; ruleId: string; ruleCode: string; ruleName: string; description: string; test: string; groupLabel: string; valueFormat: string | null;
   unit: string | null; direction: string | null; group: string | null; rank: number | null;
@@ -78,6 +87,10 @@ export interface OperationsBook {
   affiliations: OpsAffiliation[];
   transfers: OpsTransfer[];
   payments: OpsPayment[];
+  /** Absent in a book read before allocations were added. */
+  allocations?: OpsAllocation[];
+  /** Absent in a book read before commitments were added. */
+  commitments?: OpsCommitment[];
   cashRec: OpsCashRec[];
   facilityRules: OpsFacilityRule[];
   tests: OpsTest[];

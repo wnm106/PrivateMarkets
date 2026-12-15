@@ -630,7 +630,8 @@ export function flows(ctx: Ctx, scope: Scope, horizonEnd = addDays(weekStart(ctx
     }
     add(row.date, { label: `${row.deal} funding`, amount: -row.amount, kind: 'Deal funding', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
     add(row.date, { label: `${row.deal}: from the leverage line`, amount: row.line, kind: 'Funding from line', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
-    add(row.date, { label: `${row.deal}: from a capital call`, amount: row.call, kind: 'Funding from call', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
+    const plan = ctx.book.fundings.find((x) => x.id === row.id);
+    if (!(plan && callCovering(ctx, plan))) add(row.date, { label: `${row.deal}: from a capital call`, amount: row.call, kind: 'Funding from call', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
   }
   for (const m of ctx.book.facilityMoves) {
     const fac = ctx.facility.get(m.facilityId);
@@ -799,6 +800,63 @@ function surplusOwn(ctx: Ctx, fundId: string): number {
   return Math.min(f.opening, ...f.weeks.map((w) => w.closing)) - f.buffer;
 }
 
+// ---------- who calls capital for a fund ----------
+
+/** Funds with investor commitment records. */
+function fundsWithCommitments(ctx: Ctx): Set<string> {
+  return new Set((ctx.book.commitments ?? []).filter((c) => c.amount > 0).map((c) => c.fundId));
+}
+
+/**
+ * What a fund's investors have committed: its commitment records added up, or, where no fund in its
+ * family or above it records any, the fund's Total Commitments.
+ */
+export function commitTotal(ctx: Ctx, fundId: string): number {
+  const records = (ctx.book.commitments ?? []).filter((c) => c.fundId === fundId);
+  if (records.length) return sum(records, (c) => c.amount);
+  const withRecords = fundsWithCommitments(ctx);
+  const related = [...ctx.family(fundId)];
+  for (let at = ctx.fund.get(fundId)?.parentId ?? null; at && ctx.fund.has(at); at = ctx.fund.get(at)?.parentId ?? null) related.push(at);
+  if (related.some((id) => withRecords.has(id))) return 0;
+  return ctx.fund.get(fundId)?.commitments ?? 0;
+}
+
+/** Funds that call capital from investors: those with commitments of their own (commitTotal above zero). */
+export function callingFunds(ctx: Ctx): string[] {
+  return ctx.book.funds.filter((f) => commitTotal(ctx, f.id) > 0).map((f) => f.id);
+}
+
+/**
+ * Which funds call the capital for an amount that sits on a fund, and each one's share: the fund
+ * itself when it has commitments; else its vehicles that have them, in proportion to what each has
+ * committed; else the nearest fund above it that has them. Empty when no fund in reach has any.
+ */
+export function callersOf(ctx: Ctx, fundId: string): Array<{ fundId: string; share: number }> {
+  if (commitTotal(ctx, fundId) > 0) return [{ fundId, share: 1 }];
+  const below = ctx.family(fundId).filter((id) => id !== fundId).map((id) => ({ id, total: commitTotal(ctx, id) })).filter((x) => x.total > 0);
+  const all = sum(below, (x) => x.total);
+  if (all > 0) return below.map((x) => ({ fundId: x.id, share: x.total / all }));
+  for (let at = ctx.fund.get(fundId)?.parentId ?? null; at && ctx.fund.has(at); at = ctx.fund.get(at)?.parentId ?? null) {
+    if (commitTotal(ctx, at) > 0) return [{ fundId: at, share: 1 }];
+  }
+  return [];
+}
+
+/** A capital call still to come in: issued, scheduled or projected. */
+export const isUpcomingCall = (a: OpsActivity) => a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status);
+
+/**
+ * The capital call that pays a funding plan's call part, when one is recorded: a call of a fund that
+ * calls for the plan's fund, dated from the plan's call notice date to its close date. Its amount
+ * then counts on the ladder, not the plan's call part, so the money is not counted twice.
+ */
+export function callCovering(ctx: Ctx, plan: { fundId: string; callNotice: string; closeDate: string }): OpsActivity | null {
+  if (!plan.callNotice) return null;
+  const callers = new Set(callersOf(ctx, plan.fundId).map((c) => c.fundId));
+  return ctx.book.activities.find((a) => a.kind === 'CAPITAL_CALL' && a.status !== 'CANCELLED' && callers.has(a.fundId)
+    && a.date >= plan.callNotice && (!plan.closeDate || a.date <= plan.closeDate)) ?? null;
+}
+
 // ---------- Investor capital ----------
 
 export interface InvestorView {
@@ -866,11 +924,20 @@ export function paymentsView(ctx: Ctx, scope: Scope): PaymentsView {
 
 // ---------- Cash reconciliation ----------
 
-export interface CashRecView { rows: Array<{ rec: OpsCashRec; fund: string }>; openItems: number; openAmount: number; residual: number; untied: number; proposed: number }
+export interface CashRecView {
+  rows: Array<{ rec: OpsCashRec; fund: string; staleFeed: boolean }>; openItems: number; openAmount: number; residual: number; untied: number; proposed: number;
+  /** Open items dated before the aged cut-off (five business days back), and their size. */
+  aged: number; agedAmount: number;
+  /** Funds whose newest bank transaction is before the prior business day (or that have none). */
+  staleFeeds: number;
+}
 
 export function cashRecView(ctx: Ctx, scope: Scope): CashRecView {
   const funds = ctx.funds(scope);
-  const rows = ctx.book.cashRec.filter((r) => funds.has(r.fundId)).map((rec) => ({ rec, fund: ctx.fundName(rec.fundId) })).sort((a, b) => Number(a.rec.tied) - Number(b.rec.tied) || a.fund.localeCompare(b.fund));
+  const feedCutoff = staleBefore(ctx.asOf);
+  const rows = ctx.book.cashRec.filter((r) => funds.has(r.fundId))
+    .map((rec) => ({ rec, fund: ctx.fundName(rec.fundId), staleFeed: !rec.error && (!rec.lastBankDate || rec.lastBankDate < feedCutoff) }))
+    .sort((a, b) => Number(a.rec.tied) - Number(b.rec.tied) || (b.rec.aged ?? 0) - (a.rec.aged ?? 0) || a.fund.localeCompare(b.fund));
   return {
     rows,
     openItems: sum(rows, (r) => r.rec.openFlows + r.rec.openTxns),
@@ -878,6 +945,9 @@ export function cashRecView(ctx: Ctx, scope: Scope): CashRecView {
     residual: sum(rows, (r) => r.rec.residual),
     untied: rows.filter((r) => !r.rec.tied).length,
     proposed: sum(rows, (r) => r.rec.proposed),
+    aged: sum(rows, (r) => r.rec.aged ?? 0),
+    agedAmount: sum(rows, (r) => r.rec.agedAmount ?? 0),
+    staleFeeds: rows.filter((r) => r.staleFeed).length,
   };
 }
 
@@ -1306,9 +1376,9 @@ export function calendarView(ctx: Ctx, scope: Scope, opts: { dealId?: string | n
     for (const a of ctx.book.activities) {
       if (!funds.has(a.fundId) || !inWindow(a.date)) continue;
       if (a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status)) {
-        events.push({ id: a.id, date: a.date, kind: 'Capital call', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'investors', steps: [noticeStep('Send the capital call notice', a.fundId, CALL_TERM, a.date, a.status === 'ISSUED', 'The call is issued.')] });
+        events.push({ id: a.id, date: a.date, kind: 'Capital call', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'calls', steps: [noticeStep('Send the capital call notice', a.fundId, CALL_TERM, a.date, a.status === 'ISSUED', 'The call is issued.')] });
       } else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status)) {
-        events.push({ id: a.id, date: a.date, kind: 'Distribution', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'investors', steps: [paymentStep(a.date, a.id)] });
+        events.push({ id: a.id, date: a.date, kind: 'Distribution', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'calls', steps: [paymentStep(a.date, a.id)] });
       }
     }
     for (const m of ctx.book.facilityMoves) {

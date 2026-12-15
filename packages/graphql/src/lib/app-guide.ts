@@ -1026,7 +1026,17 @@ export const PAGE_GUIDES: PageGuide[] = [
     title: 'Designing a workflow',
     paths: ['/workflows/:id', '/workflows/analytics'],
     summary: 'The steps of one workflow and how its runs have gone.',
-    tasks: [{ title: 'Change a step', steps: ['Choose the step on the canvas and edit it.', 'Publish this version. Runs already started keep the version they began with.'] }],
+    tasks: [
+      { title: 'Change a step', steps: ['Choose the step on the canvas and edit it.', 'Publish this version. Runs already started keep the version they began with.'] },
+      {
+        title: 'Ask someone outside the firm for documents',
+        steps: [
+          'Add an Ask for information step and give it a field of type file.',
+          'Tick Send it to someone outside the firm and enter Their email.',
+          'Tick Sign-in required. The link then opens only after they type a code emailed to that address, and their uploads are filed as documents.',
+        ],
+      },
+    ],
   },
   {
     id: 'profile',

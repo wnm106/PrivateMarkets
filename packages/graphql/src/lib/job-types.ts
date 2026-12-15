@@ -183,6 +183,15 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     schedulable: false,
   },
   {
+    code: 'workflow.portal_code',
+    label: 'Email a form sign-in code',
+    description:
+      'Emails a one-time sign-in code to the person outside the firm a workflow form was sent to, when the form requires sign-in and they asked for a code. Only the code\'s hash is stored. Queued by the portal. Needs RESEND_API_KEY and NOTIFY_EMAIL_FROM on the worker.',
+    scope: 'CLIENT',
+    payloadExample: { formId: '' },
+    schedulable: false,
+  },
+  {
     code: 'email.screen',
     label: 'Screen an email',
     description:

@@ -70,6 +70,16 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The investor surface: an investor is covered (listed under alsoOn). Its KYC tab says why the
+    // investor stands where it does, and its Alerts tab carries the sanctions match behind a hold.
+    // Read only for a caller with kyc.read; the published stories carry no personal details.
+    name: 'investor kyc',
+    question: 'Is Tamarind Capital Partners cleared for KYC? If not, what is holding it and who is the match on?',
+    recordName: 'Tamarind Capital Partners',
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
     // The BDC surface: a fund whose structure is Public BDC opens on it. Coverage is on its Dividends tab.
     name: 'bdc',
     question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',
@@ -217,6 +227,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // Cash reconciliation is worked on the Operations hub (not the close): a fund's tie-out, proposed pairs and open items.
     name: 'operations cash reconciliation',
     question: 'In operations, does Halyard Senior Credit Fund II\'s cash tie to the bank this period, and which bank transactions are still unmatched or waiting for a proposed pair to be approved?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // Fundings by deal: confirmed allocations, each fund's share and whether its funding plan is set up and ready.
+    name: 'operations fundings by deal',
+    question: 'In operations, which deals with confirmed allocations still need a funding plan for Halyard Senior Credit Fund II, and how would each share be paid between cash, the line and a capital call?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // Capital calls: the next consolidated call for a fund, what it pays for and each investor's share.
+    name: 'operations capital call',
+    question: 'In operations, what should Halyard Senior Credit Fund II\'s next capital call be, which fundings, fees and expenses does it cover, when must the notice go out, and what does each investor owe?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Operations',

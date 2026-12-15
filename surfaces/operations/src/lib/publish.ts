@@ -9,10 +9,13 @@ import { cashRecDeskData, type CashRec } from './cash-rec';
 import { cashRulesData, type FinderStatus, type RuleBook } from './cash-rules';
 import { DUE_TAB, FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab, type TabKey } from './tab-info';
 import {
-  calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, dueToday, eligibilityView, facilityView,
-  financingView, forecastView, fundingView, investorView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
+  calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, eligibilityView, facilityView,
+  financingView, forecastView, investorView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
 } from './view';
 import { label } from './format';
+import { dueToday } from './due';
+import { dealFundingDesk, LINE_STATE_TEXT } from './deal-funding';
+import { CALL_PART_LABEL, callsDesk, callPlan, type CallOptions, type CallPlan } from './calls';
 
 export { TAB_INFO, HUB_TABS, FACILITY_TABS, DUE_TAB } from './tab-info';
 
@@ -95,7 +98,22 @@ export function calendarData(v: CalendarView, limit = 60): Record<string, unknow
   };
 }
 
-export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, unknown> {
+/** One fund's call as the Capital calls tab builds it. */
+export function callData(p: CallPlan): Record<string, unknown> {
+  const investors = cap(p.investors, 40);
+  return {
+    fund: p.fund, callDate: p.callDate, why: p.callDateWhy, noticeDays: p.noticeDays, noticeBy: p.noticeDate, noticeLate: p.noticeLate, earliestCallDateWithNotice: p.earliestCallDate,
+    coversThrough: p.coversThrough,
+    parts: p.parts.map((x) => ({ part: x.label, amount: r0(x.amount), included: x.included, items: p.lines.filter((l) => l.part === x.part).slice(0, 12).map((l) => ({ what: l.label, date: l.date, amount: r0(l.amount), shareOfSource: l.share < 0.9999 ? r2(l.share * 100) : undefined })) })),
+    paysFor: r0(p.gross), cashOnHand: r0(p.cashApplied), freeCashLeft: r0(p.freeCash), alreadyScheduled: p.scheduled.map((a) => ({ call: a.name, date: a.date, amount: r0(a.amount), status: label(a.status) })),
+    toCall: r0(p.amount), status: p.state, commitments: r0(p.commitments), called: r0(p.called), uncalled: r0(p.uncalled), overCommitted: p.overCommitted,
+    investors: investors.shown.map((i) => ({ investor: i.commitment.investor, commitment: r0(i.commitment.amount), sharePct: r2(i.sharePct), thisCall: r0(i.amount), uncalled: r0(i.unfunded), pastDue: i.pastDue ? r0(i.commitment.pastDue) || true : false })),
+    moreInvestors: investors.more,
+    gaps: p.gaps,
+  };
+}
+
+export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab, callOptions?: (CallOptions & { fundId: string }) | null): Record<string, unknown> {
   const inView = ctx.scopeLabel(scope);
   if (key === 'cash') {
     const v = cashView(ctx, scope);
@@ -120,12 +138,25 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, 
     };
   }
   if (key === 'funding') {
-    const v = fundingView(ctx, scope);
-    const list = cap(v.rows, 60);
+    const desk = dealFundingDesk(ctx, scope);
+    const list = cap(desk.deals, 30);
     return {
-      inView, due7: r0(v.due7), due30: r0(v.due30), due90: r0(v.due90), committed: r0(v.committed), planned: r0(v.planned), notReady: v.notReady, undated: v.undated, stalePlans: v.stale,
-      fundings: list.shown.map((r) => ({ date: r.date || null, deal: r.deal, fund: r.fund, kind: r.kind === 'NEW_DEAL' ? 'Deal funding' : 'Delayed draw', amount: r0(r.amount), cash: r0(r.cash), line: r0(r.line), call: r0(r.call), status: label(r.status), ready: r.ready, stale: r.stale, failing: r.checks.filter((c) => !c.ok).map((c) => c.note), payment: r.payment ? `${r.payment.reference || r.payment.name} ${r.payment.status.toLowerCase()}` : null })),
-      moreFundings: list.more,
+      inView, sharesToSetUp: desk.toSetUp, sharesToSetUpBlocking: desk.toSetUpBlocking, plansNotReady: desk.notReady, closingIn7Days: r0(desk.closing7), closingIn30Days: r0(desk.closing30), plannedFundingsIn7Days: r0(desk.due7), plannedFundingsIn30Days: r0(desk.due30),
+      pipeline: { deals: desk.pipelineDeals, allocated: r0(desk.pipeline) },
+      deals: list.shown.map((d) => ({
+        deal: d.deal, stage: label(d.stage, '') || null, confirmed: d.confirmed, closeDate: d.closeDate || null, businessDaysToClose: d.daysToClose,
+        allocated: r0(d.allocated), planned: r0(d.planned), status: LINE_STATE_TEXT[d.state],
+        funds: d.lines.map((l) => ({
+          fund: l.fund, paysFor: l.holders.length && !(l.holders.length === 1 && l.holders[0].fundId === l.fundId) ? l.holders.map((h) => h.fund) : undefined,
+          allocated: r0(l.allocated), unfundedLater: r0(l.unfunded) || undefined,
+          plan: l.plan ? { status: label(l.plan.status), cash: r0(l.plan.cash), line: r0(l.plan.line), call: r0(l.plan.call), callNotice: l.plan.callNotice || null, lineNotice: l.plan.lineNotice || null } : null,
+          notCovered: r0(l.plan ? l.gap : l.allocated), state: LINE_STATE_TEXT[l.state],
+          failing: l.row?.checks.filter((c) => !c.ok).map((c) => c.note) ?? [],
+          proposal: l.proposal ? { cash: r0(l.proposal.cash), line: r0(l.proposal.line), call: r0(l.proposal.call), freeCashLeft: r0(l.proposal.freeCash), lineAvailableLeft: r0(l.proposal.lineAvailable), canCall: l.proposal.canCall } : undefined,
+        })),
+      })),
+      moreDeals: list.more,
+      delayedDraws: cap(desk.delayedDraws, 30).shown.map((r) => ({ date: r.date || null, deal: r.deal, fund: r.fund, amount: r0(r.amount), status: label(r.status), ready: r.ready, failing: r.checks.filter((c) => !c.ok).map((c) => c.note) })),
       commitments: commitmentsData(commitmentsView(ctx, scope)),
     };
   }
@@ -143,14 +174,23 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, 
     };
   }
   if (key === 'calendar') return { inView, ...calendarData(calendarView(ctx, scope)) };
-  if (key === 'investors') {
+  if (key === 'calls') {
+    const desk = callsDesk(ctx, scope);
     const v = investorView(ctx, scope);
-    const list = cap(v.rows, 60);
+    const list = cap(v.rows, 40);
+    const single = desk.plans.length === 1 ? desk.plans[0].fundId : null;
+    const options = single && callOptions && callOptions.fundId === single ? callOptions : {};
     return {
-      inView, called: r0(v.called), distributed: r0(v.distributed), outstanding: r0(v.outstanding), upcomingCalls: r0(v.upcomingCalls), declaredDistributions: r0(v.declared),
-      pastDue: v.rows.filter((r) => r.pastDue).map((r) => ({ call: r.activity.name, fund: r.fund, date: r.activity.date, outstanding: r0(r.activity.outstanding) })),
-      activity: list.shown.map((r) => ({ date: r.activity.date, what: r.activity.name, fund: r.fund, kind: label(r.activity.kind), status: label(r.activity.status), amount: r0(r.activity.amount), outstanding: r0(r.activity.outstanding) })),
-      moreActivity: list.more,
+      inView, toCall: r0(desk.toCall), fundsToSchedule: desk.toSchedule, noticesDueSoon: desk.noticeSoon, alreadyScheduled: r0(desk.scheduledAmount), outstandingFromInvestors: r0(desk.outstanding),
+      ...(single
+        ? { call: callData(callPlan(ctx, single, options)) }
+        : { nextCallByFund: desk.plans.map((p) => ({ fund: p.fund, callDate: p.callDate, why: p.callDateWhy, noticeBy: p.noticeDate, noticeLate: p.noticeLate, parts: Object.fromEntries(p.parts.filter((x) => x.amount).map((x) => [CALL_PART_LABEL[x.part], r0(x.amount)])), cashOnHand: r0(p.cashApplied), alreadyScheduled: r0(p.scheduledAmount), toCall: r0(p.amount), status: p.state })) }),
+      history: {
+        called: r0(v.called), distributed: r0(v.distributed), outstanding: r0(v.outstanding), upcomingCalls: r0(v.upcomingCalls), declaredDistributions: r0(v.declared),
+        pastDue: v.rows.filter((r) => r.pastDue).map((r) => ({ call: r.activity.name, fund: r.fund, date: r.activity.date, outstanding: r0(r.activity.outstanding) })),
+        activity: list.shown.map((r) => ({ date: r.activity.date, what: r.activity.name, fund: r.fund, kind: label(r.activity.kind), status: label(r.activity.status), amount: r0(r.activity.amount), outstanding: r0(r.activity.outstanding) })),
+        moreActivity: list.more,
+      },
     };
   }
   if (key === 'financing') {
@@ -175,7 +215,8 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab): Record<string, 
   const v = cashRecView(ctx, scope);
   return {
     inView, openItems: v.openItems, openAmount: r0(v.openAmount), residual: r0(v.residual), fundsNotTied: v.untied, proposedPairsToReview: v.proposed,
-    funds: v.rows.map((r) => ({ fund: r.fund, periodEnd: r.rec.periodEnd || null, matched: r.rec.matched, proposed: r.rec.proposed, openCashFlows: r.rec.openFlows, openBankTransactions: r.rec.openTxns, residual: r0(r.rec.residual), tied: r.rec.tied, error: r.rec.error })),
+    aged: v.aged, agedAmount: r0(v.agedAmount), bankFeedsBehind: v.staleFeeds,
+    funds: v.rows.map((r) => ({ fund: r.fund, periodEnd: r.rec.periodEnd || null, matched: r.rec.matched, proposed: r.rec.proposed, openCashFlows: r.rec.openFlows, openBankTransactions: r.rec.openTxns, residual: r0(r.rec.residual), tied: r.rec.tied, aged: r.rec.aged ?? null, agedCutoff: r.rec.agedCutoff || null, oldestOpen: r.rec.oldestOpen ?? null, lastBankDate: r.rec.lastBankDate ?? null, staleFeed: r.staleFeed, error: r.rec.error })),
   };
 }
 
@@ -247,6 +288,8 @@ export function buildTabs(input: {
   cashRec?: CashRec | null;
   /** That fund's match rules and the client's rule finder, once read (loadCashRules). */
   cashRules?: { fundId: string; book: RuleBook; finder: FinderStatus | null } | null;
+  /** The Capital calls tab's choices for the fund it is building a call for (call date, window, parts left out, cash). */
+  callOptions?: (CallOptions & { fundId: string }) | null;
 }): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
   if (!input.book) {
@@ -256,7 +299,7 @@ export function buildTabs(input: {
   const ctx = new Ctx(input.book);
   out[DUE_TAB] = tab(DUE_TAB, { asOf: ctx.asOf, ...dueTodayData(ctx, input.scope) });
   const hubScope: Scope = input.scope.kind === 'facility' ? { kind: 'fund', id: ctx.facility.get(input.scope.id)?.fundId ?? '' } : input.scope;
-  for (const key of HUB_TABS) out[key] = tab(key, { asOf: ctx.asOf, ...hubTabData(ctx, hubScope, key) });
+  for (const key of HUB_TABS) out[key] = tab(key, { asOf: ctx.asOf, ...hubTabData(ctx, hubScope, key, input.callOptions) });
   // A fund or account selection shows the fund's own reconciliation: published once it is read.
   const recFund = recFundOf(ctx, hubScope);
   if (recFund) {

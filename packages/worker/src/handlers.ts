@@ -3,6 +3,7 @@ import { ENGINE_OFF, engineState, runBook, runCoveredBooks } from '@tapestrai/gr
 import { jobScopeProblem, jobType } from '@tapestrai/graphql/src/lib/job-types';
 import { mapFileLoader } from './feed-loader';
 import { notifyDeliverHandler } from './notify';
+import { portalCodeHandler } from './portal-code';
 import { assistantBriefHandler, assistantSweepHandler, assistantWatchHandler, workflowReviewsDueHandler } from './assistant';
 import { documentProcessHandler } from './documents';
 import { emailScreenHandler, scannerFromEnv } from './email';
@@ -385,6 +386,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'assistant.watch': assistantWatchHandler(supabase),
     'workflow.reviews_due': workflowReviewsDueHandler(supabase),
     'notify.deliver': notifyDeliverHandler(supabase),
+    'workflow.portal_code': portalCodeHandler(supabase),
     'document.process': documentProcessHandler(supabase),
     'email.screen': emailScreenHandler({ supabase, scan: scannerFromEnv(), requireScan: process.env.EMAIL_REQUIRE_SCAN === 'true' }),
     'workflow.advance': workflowAdvanceHandler(engineDeps(supabase, tools)),

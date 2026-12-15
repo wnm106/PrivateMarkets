@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { FormFields } from '@/components/workflows/FormFields';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
-import { asFields } from '@/lib/workflow-forms';
+import { asFields, uploadFormFile, type UploadedFile } from '@/lib/workflow-forms';
 import { assigneeText, dueText, statusOf, when, type Assignee, type MutationErrors } from '@/lib/workflows';
 
 /**
@@ -26,6 +26,9 @@ export interface FormView {
   note: string | null;
   externalEmail: string | null;
   linkActive: boolean;
+  signInRequired: boolean;
+  signedInAt: string | null;
+  files: UploadedFile[];
   assignees: Assignee[];
   canAnswer: boolean;
   blocker: string | null;
@@ -35,12 +38,23 @@ export interface FormView {
   createdAt: string;
 }
 
-const FIELDS = 'id runId nodeId workflowName title instructions fields status answers note externalEmail linkActive assignees canAnswer blocker submittedByName submittedAt dueAt createdAt';
+const FIELDS = 'id runId nodeId workflowName title instructions fields status answers note externalEmail linkActive signInRequired signedInAt files assignees canAnswer blocker submittedByName submittedAt dueAt createdAt';
 export const FORMS_QUERY = `query WorkflowForms($status: String, $runId: ID) { workflowForms(status: $status, runId: $runId) { ${FIELDS} } }`;
 const SUBMIT = `mutation SubmitWorkflowForm($id: ID!, $outcome: String!, $answers: JSON, $note: String) {
   submitWorkflowForm(id: $id, outcome: $outcome, answers: $answers, note: $note) { form { id } errors { message } }
 }`;
 const CHILDREN = `query WorkflowRunChildren($runId: ID!) { workflowRunChildren(runId: $runId) }`;
+
+/** An answer as it is shown: a file field names its files. */
+function answerText(form: FormView, key: string, type: string): string {
+  const value = form.answers?.[key];
+  if (value === undefined || value === null) return '—';
+  if (type === 'file' && Array.isArray(value)) {
+    const names = value.map((id) => (form.files || []).find((file) => file.documentId === id)?.fileName || 'File');
+    return names.length ? names.join(', ') : '—';
+  }
+  return String(value);
+}
 
 const card: CSSProperties = { border: '1px solid var(--line-strong)', borderRadius: 8, background: 'var(--surface)', padding: 14, display: 'grid', gap: 8 };
 
@@ -113,7 +127,9 @@ export function FormCard({ form, inRun, expanded, onExpand, onAnswered }: CardPr
         <strong>{form.title}</strong>
         {!inRun && form.workflowName && <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>{form.workflowName}</span>}
         <span style={{ fontSize: 12, color: 'var(--ink-3)' }}>
-          {form.externalEmail ? `Sent to ${form.externalEmail}${form.status === 'OPEN' ? (form.linkActive ? ' · link works' : ' · link expired') : ''}` : `For ${assigneeText(form.assignees)}`}
+          {form.externalEmail
+            ? `Sent to ${form.externalEmail}${form.signInRequired ? ', who signs in with an emailed code' : ''}${form.status === 'OPEN' ? (form.linkActive ? ' · link works' : ' · link expired') : ''}`
+            : `For ${assigneeText(form.assignees)}`}
         </span>
         {due && <span style={{ fontSize: 12, fontWeight: 600 }}>{due}</span>}
         {form.status !== 'OPEN' && (
@@ -137,7 +153,7 @@ export function FormCard({ form, inRun, expanded, onExpand, onAnswered }: CardPr
           {asFields(form.fields).map((field) => (
             <div key={field.key} style={{ display: 'contents' }}>
               <dt style={{ color: 'var(--ink-3)' }}>{field.label}</dt>
-              <dd style={{ margin: 0 }}>{form.answers?.[field.key] === undefined ? '—' : String(form.answers[field.key])}</dd>
+              <dd style={{ margin: 0 }}>{answerText(form, field.key, field.type)}</dd>
             </div>
           ))}
         </dl>
@@ -146,6 +162,8 @@ export function FormCard({ form, inRun, expanded, onExpand, onAnswered }: CardPr
       {form.status === 'OPEN' && form.canAnswer && expanded && (
         <FormFields
           fields={asFields(form.fields)}
+          files={form.files || []}
+          upload={(field, file) => uploadFormFile({ formId: form.id }, field, file)}
           onSubmit={async (outcome, answers, note) => {
             const { data, error } = await graphqlMutation<{ submitWorkflowForm: { errors: MutationErrors } }>(SUBMIT, { id: form.id, outcome, answers, note });
             const problem = error?.message || data?.submitWorkflowForm.errors[0]?.message;

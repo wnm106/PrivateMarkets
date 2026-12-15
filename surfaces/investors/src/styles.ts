@@ -120,7 +120,55 @@ export const INVESTOR_CSS = `
 .inv .x-bar-in { fill: var(--accent-2); }
 .inv .x-bar-in.est { fill-opacity: 0.55; }
 
+/* ---- KYC and Parties: a tree of cases or parties beside one panel ---- */
+.inv .x-kyc { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 12px; align-items: start; margin-top: 12px; }
+.inv .x-kyctree { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); max-height: calc(100vh - var(--da-stick-h, 0px) - 24px); overflow: auto; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.inv .x-kyctree h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.inv .x-kyctree h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.inv .x-kyctree ul { margin: 0; padding: 0; list-style: none; }
+.inv .x-kyctree li { margin: 0; }
+.inv .x-kyctree button { display: block; width: 100%; padding: 6px 8px; border: 0; border-left: 3px solid transparent; border-radius: 4px; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.inv .x-kyctree button:hover { background: var(--bg-alt); }
+.inv .x-kyctree button.on { border-left-color: var(--accent-2); background: var(--bg-alt); }
+.inv .x-kyctree button b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.inv .x-kyctree button span { display: block; font-size: 12px; color: var(--ink-3); }
+.inv .x-kycgap { display: block; padding: 6px 8px; border: 1px dashed var(--amber); border-radius: 4px; font-size: 12px; color: var(--amber); }
+.inv .x-kycbo { color: var(--gold); }
+.inv .x-kycpanel { min-width: 0; }
+.inv .x-kycdl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; margin: 8px 0 0; }
+.inv .x-kycdl div { min-width: 0; }
+.inv .x-kycdl .x-wide { grid-column: 1 / -1; }
+.inv .x-kycdl dt { font-size: 12px; color: var(--ink-3); }
+.inv .x-kycdl dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.inv .x-kycdl dd small { display: block; font-size: 12px; color: var(--ink-3); }
+.inv .x-kycst { display: inline-block; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--ink-2); }
+.inv .x-kycst.ok { border-color: var(--green); color: var(--green); }
+.inv .x-kycst.warn { border-color: var(--amber); color: var(--amber); }
+.inv .x-kycst.bad { border-color: var(--red); background: var(--red); color: #fff; }
+.inv .x-kyc-past { color: var(--red); font-weight: 600; }
+.inv .x-kyc-soon { color: var(--amber); font-weight: 600; }
+.inv .x-kycnote { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
+.inv .x-kyclist { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+.inv .x-kyclist .x-ended { color: var(--ink-3); text-decoration: line-through; }
+.inv .x-masked { font-family: var(--mono, monospace); font-size: 12px; color: var(--ink-3); }
+.inv .x-linkish { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-2); text-align: left; cursor: pointer; }
+.inv .x-linkish:hover { text-decoration: underline; }
+.inv .x-decide { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 8px 16px; margin: 12px 0 0; }
+.inv .x-decide label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--ink-3); }
+.inv .x-decide :is(select, textarea) { font: inherit; font-size: 13px; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.inv .x-decide textarea { resize: vertical; min-height: 64px; }
+.inv .x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.inv .x-qline { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.inv .x-qfacts { margin: 12px 0; }
+/* The register's standing and risk filters: own tokens, so an active chip reads white on the accent whichever page tokens are set. */
+.inv .x-rtools { --p-on: #fff; --p-hover: var(--surface-2); margin: 12px 0 8px; }
+.inv .x-rtools .pipe-chip .x-derived, .inv .x-rtools .pipe-chip .x-bound { color: inherit; font-weight: 600; }
+.inv .x-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; padding: 8px 14px; border: 1px solid var(--red); border-left-width: 4px; border-radius: 6px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--red); }
+
 @media (max-width: 1100px) {
+  .inv .x-decide { grid-template-columns: minmax(0, 1fr); }
   .inv .x-two { grid-template-columns: minmax(0, 1fr); }
+  .inv .x-kyc { grid-template-columns: minmax(0, 1fr); }
+  .inv .x-kyctree { position: static; max-height: none; }
 }
 `;

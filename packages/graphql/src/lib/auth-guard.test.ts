@@ -25,7 +25,7 @@ function signedIn() {
 describe('signed-in guard on root fields', () => {
   it('allows exactly the workflow portal fields without a session', () => {
     expect([...PUBLIC_ROOT_FIELDS.Query]).toEqual(['workflowPortalForm']);
-    expect([...PUBLIC_ROOT_FIELDS.Mutation]).toEqual(['submitWorkflowPortalForm']);
+    expect([...PUBLIC_ROOT_FIELDS.Mutation]).toEqual(['submitWorkflowPortalForm', 'requestWorkflowPortalCode', 'verifyWorkflowPortalCode']);
     expect([...PUBLIC_ROOT_FIELDS.Subscription]).toEqual([]);
   });
 

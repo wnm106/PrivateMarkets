@@ -50,8 +50,16 @@ export const OPS_CSS = `
 .operations .x-sp { display: inline-block; flex: none; width: 22px; }
 
 /* ---- the Due today tab's count ---- */
-.operations .x-count { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--amber, #b7791f); color: #fff; font-size: 12px; font-weight: 600; line-height: 18px; text-align: center; }
-.operations .x-count.breach { background: #b3261e; }
+/* Fundings and Capital calls */
+.operations .x-quiet { color: var(--muted, #5b6472); font-size: 13px; }
+.operations .x-callopts { justify-content: flex-start; flex-wrap: wrap; gap: 16px; margin: 0 0 10px; padding: 0 16px; }
+.operations .x-callopts label { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted, #5b6472); }
+.operations .x-callopts input[type="date"] { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border, #d0d5dd); border-radius: 4px; color: var(--text, #1f2937); }
+.operations .x-callbuild tr.x-off td { color: var(--muted, #5b6472); }
+.operations .x-callbuild tr.x-off .x-name b { font-weight: 500; text-decoration: line-through; }
+.operations .x-callbuild tr.x-sub td { border-top: 1px solid var(--border, #d0d5dd); font-weight: 600; }
+.operations .x-callbuild tr.x-total td { border-top: 2px solid var(--text, #1f2937); font-size: 14px; }
+.operations .x-callbuild td:first-child { width: 44px; text-align: center; }
 .operations .x-date { white-space: nowrap; }
 
 /* ---- facts, sections, tables ---- */
@@ -108,7 +116,7 @@ export const OPS_CSS = `
 .operations .x-table { font-variant-numeric: tabular-nums; }
 .operations .x-table thead th { position: sticky; top: 0; z-index: 2; white-space: nowrap; background: var(--surface); }
 .operations .x-table td.num { white-space: nowrap; }
-.operations .x-name { display: flex; flex-direction: column; min-width: 0; }
+.operations .x-name { display: flex; flex-direction: column; justify-content: center; min-width: 0; line-height: 1.35; }
 .operations .x-name small { font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .operations .x-rec { color: inherit; text-decoration: none; overflow-wrap: anywhere; }
 .operations .x-rec:hover { text-decoration: underline; }
@@ -195,7 +203,7 @@ export const OPS_CSS = `
 .operations .x-formgrid label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
 .operations .x-formgrid .x-wide { grid-column: 1 / -1; }
 .operations .x-formgrid select, .operations .x-formgrid input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; min-width: 0; }
-.operations .x-money { min-width: 120px; }
+.operations .x-money { min-width: 120px; max-width: 160px; text-align: right; font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; }
 .operations .x-checks { list-style: none; margin: 0; padding: 0 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
 .operations .x-form .x-note, .operations .x-form .x-error { margin: 8px 12px 0; }
 .operations .x-acts { display: flex; gap: 8px; padding: 12px; }

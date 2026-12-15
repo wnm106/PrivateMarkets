@@ -4775,6 +4775,475 @@ type InvestorSurfaceResult {
   errors: [MutationError!]!
 }
 
+"""A coded value and its list label."""
+type KycLabel {
+  code: String
+  label: String
+}
+
+type KycRiskFactor {
+  factor: String!
+  label: String!
+  """An investor attribute code, or a measure: COUNTRY_RISK, PEP_AMONG_PARTIES, OWNERSHIP_LAYERS, BEARER_SHARES, CONFIRMED_ADVERSE_MEDIA, CONFIRMED_SANCTIONS."""
+  reads: String!
+  value: String
+  valueLabel: String
+  points: Float!
+  """The band of the client's risk factor the value fell in."""
+  band: JSON
+  """What the measure read: countries, parties, hits."""
+  readFrom: JSON
+  prohibits: Boolean!
+}
+
+"""An investor's AML risk from kyc.assess_risk, the one interpreter."""
+type KycRisk {
+  score: Float!
+  rating: String!
+  ratingLabel: String
+  prohibitedBy: [String!]!
+  factors: [KycRiskFactor!]!
+  bands: JSON
+  hasPolicy: Boolean!
+}
+
+type KycStanding {
+  """Cleared, In review, Refresh due, Not started, Rejected or On hold, from kyc.investor_standing."""
+  standing: KycLabel!
+  """The status the last decision wrote."""
+  stored: KycLabel!
+  """What overrode it: SANCTIONS_HIT or REVIEW_PAST."""
+  because: String
+  reason: String
+  nextReview: Date
+  """OK, SOON (within the policy's notice days), PAST or NONE."""
+  reviewState: String!
+  holdHitId: ID
+  holdSubject: String
+  holdList: String
+  caseId: ID
+  fundId: ID
+  fundName: String
+  byAdministrator: Boolean!
+}
+
+type KycPolicyView {
+  uboThresholdPct: Float!
+  highRiskUboThresholdPct: Float!
+  reviewNoticeDays: Int!
+  refreshMonths: JSON
+  approvalsByRating: JSON
+  approvalsByHitList: JSON
+  dueLevelByRating: JSON
+}
+
+type KycProfile {
+  rating: KycLabel!
+  approvedOn: Date
+  nextReview: Date
+  legalForm: KycLabel!
+  fatca: KycLabel!
+  crs: KycLabel!
+  giin: String
+  lei: String
+  registrationNo: String
+  eligibility: [KycLabel!]!
+  ongoingMonitoring: Boolean
+  sourceOfWealth: String
+}
+
+type KycRequirement {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  """As stored, except Expired once the evidence has expired by the As Of date."""
+  status: KycLabel!
+  storedStatus: String
+  rule: String
+  partyId: ID
+  partyName: String
+  requestedOn: Date
+  receivedOn: Date
+  verifiedOn: Date
+  verifiedBy: String
+  expiresOn: Date
+  expiringSoon: Boolean!
+  waiverReason: String
+}
+
+type KycCoverage {
+  total: Int!
+  met: Int!
+  outstanding: Int!
+  received: Int!
+  expired: Int!
+  blocked: Int!
+}
+
+type KycCase {
+  id: ID!
+  code: String!
+  name: String!
+  type: KycLabel!
+  trigger: KycLabel!
+  status: KycLabel!
+  open: Boolean!
+  level: KycLabel!
+  openedOn: Date
+  dueOn: Date
+  overdue: Boolean!
+  decidedOn: Date
+  decidedBy: String
+  score: Float
+  proposedRating: KycLabel!
+  approvedRating: KycLabel!
+  overrideReason: String
+  decisionNote: String
+  conditions: String
+  sourceOfFunds: String
+  runId: String
+  fundId: ID
+  fundName: String
+  approvalsNeeded: Int
+  requirements: [KycRequirement!]!
+  coverage: KycCoverage!
+}
+
+type KycHit {
+  id: ID!
+  name: String!
+  matchedName: String
+  listType: KycLabel!
+  listSource: String
+  score: Float
+  matchedOn: [String!]!
+  details: String
+  disposition: KycLabel!
+  reason: String
+  decidedBy: String
+  decidedOn: Date
+  listBorn: String
+  listNationalities: [KycLabel!]!
+  listResidence: KycLabel!
+  listOtherNames: [String!]!
+  programme: String
+}
+
+type KycScreening {
+  id: ID!
+  name: String!
+  subjectId: ID!
+  subjectName: String!
+  provider: KycLabel!
+  providerRef: String
+  kind: KycLabel!
+  runAt: String
+  lists: [String!]!
+  outcome: KycLabel!
+  hitCount: Int
+  caseId: ID
+  hits: [KycHit!]!
+}
+
+type KycRole {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  ownershipPct: Float
+  throughId: ID
+  throughName: String
+  controlBasis: String
+  start: Date
+  end: Date
+}
+
+type KycMasked {
+  code: String!
+  hint: String
+}
+
+type KycChain {
+  """The parties the share passes through, from the investor down."""
+  via: [String!]!
+  pct: Float!
+}
+
+type KycLatestScreening {
+  id: ID!
+  runAt: String
+  outcome: KycLabel!
+  provider: KycLabel!
+}
+
+type KycParty {
+  id: ID!
+  code: String!
+  name: String!
+  kind: KycLabel!
+  naturalPerson: Boolean!
+  legalName: String
+  otherNames: [String!]!
+  country: KycLabel!
+  nationalities: [KycLabel!]!
+  pep: KycLabel!
+  pepPosition: String
+  bearerShares: Boolean
+  verified: KycLabel!
+  idType: KycLabel!
+  idExpiresOn: Date
+  """Restricted to kyc.pii.read: null when the caller may not read it (see masked)."""
+  birthDate: Date
+  address: String
+  idNumber: String
+  taxId: String
+  masked: [KycMasked!]!
+  effectivePct: Float
+  chains: [KycChain!]!
+  beneficialOwner: Boolean!
+  """OWNERSHIP, CONTROL or SENIOR_MANAGING_OFFICIAL."""
+  beneficialBecause: String
+  roles: [KycRole!]!
+  latestScreening: KycLatestScreening
+  openHits: Int!
+}
+
+type KycTreeRow {
+  key: String!
+  """OWNERSHIP, CONTROL or SIGNATORIES."""
+  section: String!
+  parentKey: String
+  depth: Int!
+  partyId: ID
+  roleId: ID
+  label: String!
+  role: KycLabel!
+  directPct: Float
+  effectivePct: Float
+  gap: Boolean!
+}
+
+type KycGap {
+  ofId: ID
+  ofName: String!
+  missingPct: Float!
+}
+
+type KycOwnership {
+  identifiedPct: Float
+  gaps: [KycGap!]!
+  layers: Int!
+  thresholdPct: Float!
+  seniorOfficialNamed: Boolean!
+  beneficialOwners: Int!
+  beneficialOwnersVerified: Int!
+  tree: [KycTreeRow!]!
+}
+
+type KycOpenItems {
+  hits: Int!
+  cases: Int!
+  requirements: Int!
+  alerts: Int!
+}
+
+"""One investor's KYC: standing, risk, cases and requirements, parties and ownership, screenings. docs/INVESTOR_KYC_AML.md."""
+type InvestorKyc {
+  asOf: Date!
+  investorId: ID!
+  investorName: String!
+  profile: KycProfile!
+  standing: KycStanding
+  risk: KycRisk
+  policy: KycPolicyView
+  cases: [KycCase!]!
+  parties: [KycParty!]!
+  ownership: KycOwnership!
+  screenings: [KycScreening!]!
+  """AML alerts on the investor. SAR fields are never returned here."""
+  alerts: [KycAlert!]!
+  openItems: KycOpenItems!
+}
+
+"""One investor's row on the KYC register. Every figure is read off the investor's KYC book, as its KYC tab draws it."""
+type KycRegisterRow {
+  investorId: ID!
+  investor: String!
+  standing: KycLabel!
+  """Why the standing differs from the stored status (a sanctions hold, a review date passed)."""
+  standingReason: String
+  byAdministrator: Boolean!
+  """The approved rating; the rating the score proposes when none is approved yet (ratingApproved false)."""
+  rating: KycLabel!
+  ratingApproved: Boolean!
+  score: Float
+  approvedOn: Date
+  nextReview: Date
+  """OK, SOON (within the policy's notice days), PAST or NONE."""
+  reviewState: String!
+  identifiedPct: Float
+  ownershipGaps: Int!
+  beneficialOwners: Int!
+  beneficialOwnersVerified: Int!
+  """The newest screening of the investor or one of its beneficial owners."""
+  lastScreened: String
+  """The investor and beneficial owners with no screening on file."""
+  unscreened: Int!
+  openHits: Int!
+  openCases: Int!
+  openRequirements: Int!
+  openAlerts: Int!
+  openItems: Int!
+  fatca: KycLabel!
+  crs: KycLabel!
+  eligibility: [KycLabel!]!
+}
+
+type KycCount {
+  code: String!
+  label: String!
+  count: Int!
+}
+
+type KycRegister {
+  asOf: Date!
+  investors: Int!
+  standings: [KycCount!]!
+  ratings: [KycCount!]!
+  rows: [KycRegisterRow!]!
+}
+
+type KycRegisterResult {
+  register: KycRegister
+  errors: [MutationError!]!
+}
+
+"""One transaction-monitoring alert on an investor (docs/INVESTOR_KYC_AML.md 4.5)."""
+type KycAlert {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  raisedOn: Date
+  amount: Float
+  """What the rule that raised it saw."""
+  detail: String
+  """Open, cleared, escalated or reported."""
+  status: KycLabel!
+  reason: String
+  open: Boolean!
+}
+
+type InvestorKycResult {
+  kyc: InvestorKyc
+  errors: [MutationError!]!
+}
+
+"""One item waiting on a compliance decision (docs/INVESTOR_KYC_AML.md 5.3)."""
+type KycQueueItem {
+  """HIT, AML, CASE, REFRESH or EVIDENCE."""
+  kind: String!
+  investorId: ID!
+  investor: String!
+  """The hit, alert, case or requirement; for a refresh, the investor."""
+  itemId: ID!
+  """The party a hit or evidence is about, when it is a party."""
+  aboutId: ID
+  about: String
+  """The list type, alert type, case type or requirement type."""
+  detailCode: String
+  """detailCode's label."""
+  detail: String
+  raisedOn: Date
+  dueOn: Date
+  """The investor's approved risk rating."""
+  rating: String
+  ratingLabel: String
+  """Kind-specific: a hit's list, score, matched name and approvals; an alert's amount and what was seen; a case's status and requirements met."""
+  extra: JSON!
+}
+
+type KycQueue {
+  asOf: Date!
+  items: [KycQueueItem!]!
+  onHold: Int!
+  investors: Int!
+}
+
+type KycQueueResult {
+  queue: KycQueue
+  errors: [MutationError!]!
+}
+
+type KycHitField {
+  """NAME, BORN, NATIONALITY or RESIDENCE."""
+  field: String!
+  label: String!
+  """AGREES, PARTLY, DIFFERS or UNKNOWN."""
+  verdict: String!
+  """The list record's value (text or a list of country codes)."""
+  list: JSON
+}
+
+type KycHitPlan {
+  hitId: ID!
+  hit: String!
+  resultId: ID!
+  subjectId: ID!
+  subject: String!
+  subjectIsParty: Boolean!
+  investors: [KycNamed!]!
+  matchedName: String
+  listType: String
+  listSource: String
+  score: Float
+  matchedOn: [String!]!
+  details: String
+  programme: String
+  disposition: String!
+  fields: [KycHitField!]!
+  agrees: Int!
+  differs: Int!
+  approvals: Int!
+}
+
+type KycNamed {
+  id: ID!
+  name: String!
+}
+
+type KycHitReviewState {
+  reviewId: ID
+  runId: ID
+  status: String
+  itemId: String
+  proposedDisposition: String
+  proposedReason: String
+  confidence: String
+  approvalsRequired: Int!
+  approvals: JSON!
+  canReview: Boolean!
+  blocker: String
+}
+
+type KycHitReview {
+  plan: KycHitPlan
+  review: KycHitReviewState
+  """The client has a Screening alert review set up."""
+  workflowReady: Boolean!
+}
+
+type KycHitReviewResult {
+  hitReview: KycHitReview
+  errors: [MutationError!]!
+}
+
+type ScreeningFeedMap {
+  provider: String!
+  label: String!
+  """False until a real result from the provider has been read through the map."""
+  confirmed: Boolean!
+  reads: String!
+}
+
 type InvestorPipelineRow {
   profile: InvestorProfile!
   totals: InvestorTotals!
@@ -5066,6 +5535,18 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
+  """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
+  investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
+  """Every investor's KYC standing for an audit or a regulator: standing, rating, approval and next review, ownership identified, beneficial owners verified and screened, open items, tax and eligibility classifications. Needs kyc.read."""
+  kycRegister(asOfDate: Date, knowledgeDate: DateTime): KycRegisterResult!
+  """Everything across the investors waiting on a compliance decision: open hits, AML alerts, open cases, refreshes due, expiring evidence."""
+  kycReviewQueue(asOfDate: Date, knowledgeDate: DateTime): KycQueueResult!
+  """One screening hit compared with our record, and the open review that decides it."""
+  kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!
+  """Whether the caller's client has every KYC workflow published and every KYC agent: { ready, missing, screeningReady, amlReady }."""
+  kycWorkflowSetup: JSON!
+  """The screening providers' feed maps, and whether each is confirmed against the provider."""
+  screeningFeedMaps: [ScreeningFeedMap!]!
   """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
@@ -5225,8 +5706,13 @@ type Query {
   workflowStageScreens: [WorkflowStageScreen!]!
   """The runs a run was split into, one per record: [{ id, status, input, createdAt, finishedAt, openReviews }]."""
   workflowRunChildren(runId: ID!): JSON!
-  """A form by its private link, for someone outside the firm. Null when the link is wrong, used, or expired. Needs no sign-in."""
-  workflowPortalForm(token: String!): JSON
+  """
+  A form by its private link, for someone outside the firm. Null when the link is wrong, used, or expired. Needs no sign-in.
+  A form that requires sign-in shows only its title, sender, due date and the masked mailbox the code goes to
+  until session (from verifyWorkflowPortalCode) is given: { title, from, dueAt, signInRequired, signedIn, codeTo, codeSent }
+  then { …, instructions, fields, files }.
+  """
+  workflowPortalForm(token: String!, session: String): JSON
   """Places files arrive from, for the caller's clients. Stored credentials are never returned."""
   feedConnections: [FeedConnection!]!
   feeds: [Feed!]!
@@ -5776,6 +6262,12 @@ type Mutation {
   decideCashRule(fundId: ID!, ruleId: ID!, action: String!, note: String, firstPeriod: Date, asOfDate: Date): JSON!
   "Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client."
   setUpCashRuleFinder: JSON!
+  """Creates every KYC agent the client lacks, and saves and publishes the five KYC workflows (Screening alert review, Investor KYC review, KYC refresh, AML alert review, Administrator KYC report) from their templates."""
+  setUpScreeningReview: JSON!
+  """Starts an AML alert review on the alerts named, as the signed-in person."""
+  startAmlAlertReview(alertIds: [ID!]!): JSON!
+  """Starts a Screening alert review on screening results or hits, as the signed-in person."""
+  startScreeningReview(resultIds: [ID!], hitIds: [ID!]): JSON!
   "Start a Cash rule review on the funds named, or every fund with a bank account."
   askCashRuleFinder(fundIds: [ID!], periods: Int, focus: String): JSON!
 
@@ -5814,8 +6306,12 @@ type Mutation {
   """Answers a form, or declines it. The run goes on down the submitted or declined path."""
   submitWorkflowForm(id: ID!, outcome: String!, answers: JSON, note: String): WorkflowFormResult!
   completeWorkflowStage(id: ID!, outcome: String!, result: JSON): WorkflowStageResult!
-  """Answers a form by its private link. Needs no sign-in. The link stops working once used."""
-  submitWorkflowPortalForm(token: String!, outcome: String!, answers: JSON, note: String): MutationResult!
+  """Answers a form by its private link. Needs no account; a form that requires sign-in needs the session from verifyWorkflowPortalCode. The link stops working once used."""
+  submitWorkflowPortalForm(token: String!, outcome: String!, answers: JSON, note: String, session: String): MutationResult!
+  """Asks for a sign-in code for a form that requires one. The worker emails it to the form's address. At most one a minute."""
+  requestWorkflowPortalCode(token: String!): WorkflowPortalCodeResult!
+  """Checks a sign-in code. A right one returns a session for the form, good for two hours."""
+  verifyWorkflowPortalCode(token: String!, code: String!): WorkflowPortalSignInResult!
 
   # Feeds: files that arrive on their own
   saveFeedConnection(input: SaveFeedConnectionInput!): FeedConnectionResult!
@@ -8195,7 +8691,7 @@ type WorkflowForm {
   workflowName: String
   title: String!
   instructions: String
-  """[{ key, label, type: text|longtext|number|date|choice|yesno, required, options }]"""
+  """[{ key, label, type: text|longtext|number|date|choice|yesno|file, required, options, documentType, links }]. A file field's answer is the list of document ids uploaded for it."""
   fields: JSON!
   """OPEN, SUBMITTED, DECLINED, or CANCELLED."""
   status: String!
@@ -8205,6 +8701,12 @@ type WorkflowForm {
   externalEmail: String
   """The private link still works."""
   linkActive: Boolean!
+  """The person outside the firm must type a code emailed to them before the form opens."""
+  signInRequired: Boolean!
+  """When they last signed in with a code."""
+  signedInAt: DateTime
+  """Files uploaded for the form's file fields: [{ field, documentId, fileName, uploadedAt }]."""
+  files: JSON!
   assignees: JSON!
   canAnswer: Boolean!
   blocker: String
@@ -8216,6 +8718,21 @@ type WorkflowForm {
 
 type WorkflowFormResult {
   form: WorkflowForm
+  errors: [MutationError!]!
+}
+
+type WorkflowPortalCodeResult {
+  """Where the code was sent, masked, such as a***@example.com."""
+  codeTo: String
+  errors: [MutationError!]!
+}
+
+type WorkflowPortalSignInResult {
+  signedIn: Boolean!
+  """Kept by the page for this form; give it to workflowPortalForm and submitWorkflowPortalForm."""
+  session: String
+  """Why the code was not taken."""
+  problem: String
   errors: [MutationError!]!
 }
 
