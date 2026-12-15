@@ -6,7 +6,7 @@ import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { PERF_CSS } from './styles';
 import { loadBook, loadFundIds, loadIncome, type Book } from './lib/data';
-import { incomeStory, type IncomeData } from './lib/income';
+import { incomeGroupBy, incomeStory, type IncomeData } from './lib/income';
 import { contextFor } from './lib/view';
 import { buildTabs } from './lib/publish';
 import { TAB_INFO, TAB_MOVED, TABS, type TabKey } from './lib/tab-info';
@@ -47,6 +47,8 @@ function Performance() {
   const [lpParam, setLpParam] = useUrlState('lp');
   const [scopeParam, setScopeParam] = useUrlState('scope');
   const [basisParam, setBasisParam] = useUrlState('basis');
+  const [incomeByParam, setIncomeByParam] = useUrlState('incomeBy');
+  const incomeBy = incomeGroupBy(incomeByParam);
   const moved = tabParam ? TAB_MOVED[tabParam] : undefined;
   const tab: TabKey = moved ?? ((TABS as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'overview');
   const groupBy: PortfolioGroupBy = groupParam === 'fund' || groupParam === 'sector' ? groupParam : 'deal';
@@ -165,7 +167,7 @@ function Performance() {
     });
   }, [incomeKey]);
   const incomeData = income?.key === incomeKey ? income.data : null;
-  const story = useMemo(() => (book && incomeData ? incomeStory(book, incomeData, basisParam) : null), [book, incomeData, basisParam]);
+  const story = useMemo(() => (book && incomeData ? incomeStory(book, incomeData, basisParam, incomeBy) : null), [book, incomeData, basisParam, incomeBy]);
 
   const dealId = tab === 'portfolio' && dealParam && ctx?.group('DEAL', dealParam) ? dealParam : null;
   const fundId = tab === 'funds' && fundParam && ctx && (ctx.group('FUND', fundParam) || ctx.group('FAMILY', fundParam)) ? fundParam : null;
@@ -189,7 +191,7 @@ function Performance() {
     ...(sub ? [{ label: sub }] : []),
   ]);
   host.usePublishFocus(null);
-  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', netBook, dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) }, overview: { scope: where.key, book: scopedBook }, income: { data: incomeData, basis: basisParam } }), [book, window, netBook, dealId, fundId, adhocResult, applied, spec, where.key, scopedBook, incomeData, basisParam]);
+  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', netBook, dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) }, overview: { scope: where.key, book: scopedBook }, income: { data: incomeData, basis: basisParam, groupBy: incomeBy } }), [book, window, netBook, dealId, fundId, adhocResult, applied, spec, where.key, scopedBook, incomeData, basisParam, incomeBy]);
   host.usePublishTabs(tabs);
 
   const exclude = lpParam === 'ex' && Boolean(netCtx);
@@ -220,7 +222,8 @@ function Performance() {
           {tab === 'income' && (
             <IncomeTab story={story} loading={!incomeData && !income?.error} error={income?.key === incomeKey ? income.error : null}
               onRetry={() => setIncomeRetry((n) => n + 1)}
-              onBasis={(code) => setBasisParam(story?.bases[0] && code === (story.bases.find((b) => b.kind === 'GAAP') ?? story.bases[0]).code ? null : code)} />
+              onBasis={(code) => setBasisParam(story?.bases[0] && code === (story.bases.find((b) => b.kind === 'GAAP') ?? story.bases[0]).code ? null : code)}
+              onGroupBy={(g) => setIncomeByParam(g === 'deal' ? null : g)} />
           )}
           {tab === 'investors' && <InvestorsTab ctx={investorCtx} story={investorStory(investorCtx, new Set(exclude ? [] : heldFunds), heldOut)} exclude={exclude} onExclude={(on) => setLpParam(on ? 'ex' : null)} />}
         </div>

@@ -10,7 +10,7 @@ import { FLAG_INFO, FLAG_ORDER, heldOutFundIds } from './signals';
 import { dealStory, fundsStory, investorStory, overviewStory, portfolioStory, vehicleStory, type NetScope } from './stories';
 import { TAB_INFO, type TabKey } from './tab-info';
 import { resolveScope, type OverviewScope } from './scope';
-import { differsWhy, incomeStory, type IncomeData } from './income';
+import { differsWhy, INCOME_GROUP_BY, incomeStory, type IncomeData, type IncomeGroupBy } from './income';
 
 export { TAB_INFO, TABS, type TabKey } from './tab-info';
 
@@ -249,33 +249,33 @@ function exploreData(book: Book, spec: AdhocSpec, base: Book) {
   };
 }
 
-function incomeData(book: Book, data: IncomeData, basis: string | null) {
-  const s = incomeStory(book, data, basis);
+function incomeData(book: Book, data: IncomeData, basis: string | null, by: IncomeGroupBy = 'deal') {
+  const s = incomeStory(book, data, basis, by);
   const label = (code: string | null) => s.bases.find((b) => b.code === code)?.label ?? code;
   const byBasis = (values: Record<string, number>) => Object.fromEntries(s.bases.map((b) => [b.label, usd(values[b.code] ?? 0)]));
-  const list = cap(s.deals, 40);
+  const list = cap(s.groups, 40);
+  const one = INCOME_GROUP_BY.find((g) => g.key === s.groupBy)?.one ?? 'deal';
   return {
     period: { from: s.from ?? 'each book\'s first day', to: s.to },
     bases: s.bases.map((b) => b.label),
-    dealsShownOn: label(s.basis),
+    shownOn: label(s.basis),
     comparedWith: label(s.other),
+    groupedBy: one,
     coverage: {
       fundsKeepingBooks: s.fundsWithBooks,
       fundsOnPage: s.fundsMeasured,
-      books: s.books.map((b) => ({ fund: b.name, bases: b.bases.map((x) => ({ basis: x.label, read: x.status, firstDay: x.startsOn, lastRun: x.lastRunAt?.slice(0, 10) ?? null, ...(x.reason ? { note: x.reason } : {}) })) })),
       ...(s.unmatchedCount ? { leftOutNotOnAMeasuredPosition: byBasis(s.unmatched) } : {}),
     },
-    byLine: s.lines.map((line) => ({ line: line.label, ...byBasis(line.byBasis), ...(line.diff != null ? { difference: usd(line.diff) } : {}) })),
     total: { ...byBasis(s.totals), ...(s.diff != null ? { difference: usd(s.diff) } : {}) },
-    whereTheBasesDiffer: s.differs.map((d) => ({ deal: d.label, difference: usd(d.diff), why: differsWhy(d, label(s.basis) ?? '', label(s.other) ?? '') })),
-    deals: list.shown.map((d) => ({
-      deal: d.label,
-      positions: d.holdings.length,
-      onShownBasis: Object.fromEntries(Object.entries(d.byBasis[s.basis ?? ''] ?? {}).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => [k, usd(v)])),
-      total: byBasis(d.totals),
-      ...(d.diff != null ? { difference: usd(d.diff) } : {}),
+    totalByLine: Object.fromEntries(s.lines.filter((l) => Math.abs(l.byBasis[s.basis ?? ''] ?? 0) >= 0.5).map((l) => [l.label, usd(l.byBasis[s.basis ?? ''])])),
+    rows: list.shown.map((g) => ({
+      [one]: g.label,
+      positions: g.holdings.length,
+      onShownBasis: Object.fromEntries(Object.entries(g.byBasis[s.basis ?? ''] ?? {}).filter(([, v]) => Math.abs(v) >= 0.5).map(([k, v]) => [k, usd(v)])),
+      total: byBasis(g.totals),
+      ...(g.diff != null ? { difference: usd(g.diff), ...(Math.abs(g.diff) >= 0.5 ? { why: differsWhy(g, label(s.basis) ?? '', label(s.other) ?? '') } : {}) } : {}),
     })),
-    moreDeals: list.more,
+    moreRows: list.more,
   };
 }
 
@@ -297,9 +297,10 @@ export interface BuildInput {
   overview?: { scope: string | null; book: Book | null };
   /**
    * Income by basis from the ledger, read over the same window (performanceIncome), and the basis the
-   * deals are shown on (`basis=` in the URL). Null until it loads; absent where it is not read.
+   * rows are shown on (`basis=` in the URL), grouped by deal, fund or sector (`incomeBy=`). Null until it
+   * loads; absent where it is not read.
    */
-  income?: { data: IncomeData | null; basis: string | null; note?: string } | null;
+  income?: { data: IncomeData | null; basis: string | null; groupBy?: IncomeGroupBy; note?: string } | null;
 }
 
 /**
@@ -345,8 +346,8 @@ export function buildTabs(input: BuildInput): Record<TabKey, SurfaceTabPayload> 
     },
     income: {
       ...TAB_INFO.income,
-      howToRead: `Amounts are dollars from the accounting ledger, not from cash flows and marks: each position's journal lines over the period summed by cause, the way Accounting's roll-forward groups them, income and gains positive. byLine and total give each basis side by side and difference is the dealsShownOn basis less the comparedWith basis. The basis decides when income is recognized, not what is earned: on GAAP a discount (OID, an origination fee, a purchase below par) is taken into cost and accretes into income month by month at the effective yield (the "OID and discount accretion" line), and GAAP also carries marks (change in unrealized); on Cash nothing accretes and there are no marks, so the same discount shows up as realized gain when principal is repaid or the loan is sold. Over a loan's whole life the two add to the same; in a period they differ by what has accreted and not yet been repaid, plus the marks. Returns on the other tabs (IRR, MOIC) come from cash flows and fair value, so they are the same on every basis. Only funds whose books Accounting keeps have figures here (coverage); a book read as of an earlier Known that is still being worked out adds nothing until it is. Lines booked on no position the page measures (book-level lines, facility borrowing costs) are left out and counted under coverage.`,
-      data: book && input.income?.data ? { ...scoped, ...(input.income.note ? { note: input.income.note } : {}), ...incomeData(book, input.income.data, input.income.basis) } : null,
+      howToRead: `Amounts are dollars from the accounting ledger, not from cash flows and marks: each position's journal lines over the period summed by cause, the way Accounting's roll-forward groups them, income and gains positive. rows are grouped by groupedBy (deal, fund or sector, the Group by control; incomeBy= in the URL), each with its lines on the shownOn basis, its total on every basis, and difference, the shownOn basis less the comparedWith basis, with why it differs; total and totalByLine add up every row. A position on no deal is its own row when grouped by deal; a position whose issuer and deal carry no sector sits under "No sector on file". The basis decides when income is recognized, not what is earned: on GAAP a discount (OID, an origination fee, a purchase below par) is taken into cost and accretes into income month by month at the effective yield (the "OID and discount accretion" line), and GAAP also carries marks (change in unrealized); on Cash nothing accretes and there are no marks, so the same discount shows up as realized gain when principal is repaid or the loan is sold. Over a loan's whole life the two add to the same; in a period they differ by what has accreted and not yet been repaid, plus the marks. Returns on the other tabs (IRR, MOIC) come from cash flows and fair value, so they are the same on every basis. Only funds whose books Accounting keeps have figures here (coverage); a book read as of an earlier Known that is still being worked out adds nothing until it is. Lines booked on no position the page measures (book-level lines, facility borrowing costs) are left out and counted under coverage.`,
+      data: book && input.income?.data ? { ...scoped, ...(input.income.note ? { note: input.income.note } : {}), ...incomeData(book, input.income.data, input.income.basis, input.income.groupBy) } : null,
     },
     explore: {
       ...TAB_INFO.explore,

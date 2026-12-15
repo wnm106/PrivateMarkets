@@ -116,11 +116,12 @@ describe('performance surface, read off-page', () => {
     expect(overview.grossToNet.map((row) => row.vehicle)).toEqual(['Fund III-A', 'Fund III-B']);
     // Income by basis over the same window, from the family's books, at the Known asked for.
     expect(store.incomeCalls).toEqual([{ fundIds: ['fam-1', 'fund-a', 'fund-b'], from: null, to: '2026-09-30', knowledgeDate: '2026-10-05' }]);
-    const income = read.tabs!.income.data as { dealsShownOn: string; total: Record<string, number>; whereTheBasesDiffer: Array<{ deal: string; why: string }> };
-    expect(income.dealsShownOn).toBe('GAAP');
+    const income = read.tabs!.income.data as { shownOn: string; groupedBy: string; total: Record<string, number>; rows: Array<{ deal: string; why?: string }> };
+    expect(income.shownOn).toBe('GAAP');
+    expect(income.groupedBy).toBe('deal');
     expect(income.total).toEqual({ Cash: 1_000, GAAP: 1_250, difference: 250 });
-    expect(income.whereTheBasesDiffer[0].deal).toBe('Acme');
-    expect(income.whereTheBasesDiffer[0].why).toContain('GAAP accreted $300 of discount');
+    expect(income.rows[0].deal).toBe('Acme');
+    expect(income.rows[0].why).toContain('GAAP accreted $300 of discount');
   });
 
   it('names only the tabs asked for, with their rows', async () => {

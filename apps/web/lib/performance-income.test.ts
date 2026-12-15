@@ -5,13 +5,13 @@ import { defaultIncomeBasis, differsWhy, incomeStory, type IncomeData } from '@s
 import { buildTabs, TABS } from '@surfaces/performance/src/lib/publish';
 import { DEFAULT_SPEC } from '@surfaces/performance/src/lib/adhoc';
 
-const position = (id: string, fundId: string, dealId: string | null) => ({ id, name: `Loan ${id}`, fundId, dealId, trancheId: null, securityId: null, issuerId: null, issuerName: null, sector: null, sectorFrom: null, flows: [], marks: [] });
+const position = (id: string, fundId: string, dealId: string | null, sector: string | null = null) => ({ id, name: `Loan ${id}`, fundId, dealId, trancheId: null, securityId: null, issuerId: null, issuerName: null, sector, sectorFrom: sector ? 'ISSUER' : null, flows: [], marks: [] });
 const book = {
   asOfDate: '2026-12-13', knowledgeDate: '2026-12-13T23:59:59.999Z', sectors: [], unmeasuredPositions: 0,
   windows: [{ key: 'ITD', label: 'Inception to date', startDate: null, endDate: '2026-12-13', netExcluded: false, total: { dimension: 'TOTAL', key: 'TOTAL', label: 'Firm', entityId: null, parentKey: null, gross: null, net: null, positionIds: [], accountIds: [] }, groups: [] }],
   funds: [{ id: 'F1', code: 'F1', name: 'Fund One', familyId: 'F1', isFamily: true, vintage: null, strategy: null, reportedNetIrr: null, reportedGrossIrr: null, nav: null }, { id: 'F2', code: 'F2', name: 'Fund Two', familyId: 'F2', isFamily: true, vintage: null, strategy: null, reportedNetIrr: null, reportedGrossIrr: null, nav: null }],
-  positions: [position('P1', 'F1', 'D1'), position('P2', 'F1', 'D2')],
-  deals: [{ id: 'D1', name: 'Osprey', sector: null }, { id: 'D2', name: 'Kestrel', sector: null }], tranches: [], investors: [], accounts: [],
+  positions: [position('P1', 'F1', 'D1', 'Aerospace'), position('P2', 'F1', 'D2'), position('P3', 'F2', 'D2')],
+  deals: [{ id: 'D1', name: 'Osprey', sector: null }, { id: 'D2', name: 'Kestrel', sector: 'Healthcare' }], tranches: [], investors: [], accounts: [],
 } as unknown as Book;
 
 const live = (bookId: string) => ({ bookId, bookName: 'Fund One', status: 'LIVE' as const, startsOn: '2026-01-01', lastRunAt: '2026-12-13T10:00:00Z', lockedThrough: null, reason: null });
@@ -49,10 +49,24 @@ describe('Performance Income by basis', () => {
     assert.deepEqual(s.totals, { CASH: 95_000, GAAP: 105_000 });
     assert.equal(s.diff, 10_000);
     // A fully repaid loan books the same on both bases: accretion on GAAP equals the gain Cash realized.
-    const kestrel = s.deals.find((d) => d.label === 'Kestrel')!;
+    const kestrel = s.groups.find((d) => d.label === 'Kestrel')!;
     assert.equal(kestrel.diff, 0);
-    assert.deepEqual(s.differs.map((d) => d.label), ['Osprey']);
-    assert.match(differsWhy(s.differs[0], 'GAAP', 'Cash'), /GAAP accreted \$12,000 of discount/);
+    const osprey = s.groups.find((d) => d.label === 'Osprey')!;
+    assert.equal(osprey.diff, 10_000);
+    assert.match(differsWhy(osprey, 'GAAP', 'Cash'), /GAAP accreted \$12,000 of discount/);
+  });
+
+  it('groups by deal, fund or sector, and every grouping adds to the same total', () => {
+    const two: IncomeData = { ...data, bases: data.bases.map((b) => ({ ...b, positions: [...b.positions, { bookId: 'F2', positionId: 'P3', pnl: { interest: 1_000 }, total: 1_000 }] })) };
+    const byDeal = incomeStory(book, two, null, 'deal');
+    assert.equal(byDeal.groupBy, 'deal');
+    assert.deepEqual(byDeal.groups.map((g) => [g.label, g.holdings.length, g.path]), [['Osprey', 1, '/deals/D1'], ['Kestrel', 2, '/deals/D2']]);
+    const byFund = incomeStory(book, two, null, 'fund');
+    assert.deepEqual(byFund.groups.map((g) => [g.label, g.totals.GAAP, g.path]), [['Fund One', 105_000, '/funds/F1/overview?view=fund'], ['Fund Two', 1_000, '/funds/F2/overview?view=fund']]);
+    // Sector: the position's issuer industry first, else the deal's own sector.
+    const bySector = incomeStory(book, two, null, 'sector');
+    assert.deepEqual(bySector.groups.map((g) => [g.label, g.totals.GAAP]), [['Aerospace', 90_000], ['Healthcare', 16_000]]);
+    for (const s of [byDeal, byFund, bySector]) assert.deepEqual(s.totals, { CASH: 96_000, GAAP: 106_000 });
   });
 
   it('leaves out ledger lines on no measured position, and counts them', () => {
@@ -70,10 +84,14 @@ describe('Performance Income by basis', () => {
     const before = buildTabs({ ...base, income: { data: null, basis: null } });
     assert.equal(before.income.data, null);
     const tabs = buildTabs({ ...base, income: { data, basis: null } });
-    const income = tabs.income.data as { dealsShownOn: string; total: Record<string, number>; whereTheBasesDiffer: Array<{ deal: string }> };
-    assert.equal(income.dealsShownOn, 'GAAP');
+    const income = tabs.income.data as { shownOn: string; groupedBy: string; total: Record<string, number>; rows: Array<{ deal: string; why?: string }> };
+    assert.equal(income.shownOn, 'GAAP');
+    assert.equal(income.groupedBy, 'deal');
     assert.deepEqual(income.total, { Cash: 95_000, GAAP: 105_000, difference: 10_000 });
-    assert.deepEqual(income.whereTheBasesDiffer.map((d) => d.deal), ['Osprey']);
+    assert.deepEqual(income.rows.filter((r) => r.why).map((r) => r.deal), ['Osprey']);
+    const bySector = buildTabs({ ...base, income: { data, basis: null, groupBy: 'sector' } }).income.data as { groupedBy: string; rows: Array<Record<string, unknown>> };
+    assert.equal(bySector.groupedBy, 'sector');
+    assert.equal(bySector.rows[0].sector, 'Aerospace');
     assert.ok(tabs.income.howToRead?.includes('accretes'));
   });
 });
