@@ -37,7 +37,7 @@ describe('population tools', () => {
     const out = await run('list_populations', {}, db);
     expect(db.seen.certifiedOnly).toBe(true);
     expect(out.populations.map((p: any) => p.code)).toEqual(['ACTIVE_FUNDS']);
-    expect(out.populations[0].definition).toBe('STATUS equals ACTIVE.');
+    expect(out.populations[0].definition).toBe('STATUS = ACTIVE.');
   });
 
   it('give a certified population in full', async () => {
