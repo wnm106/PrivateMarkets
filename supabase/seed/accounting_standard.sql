@@ -11,7 +11,8 @@
 -- 20261208100000_accounting_currency_fees, 20261209100000_accounting_borrowings,
 -- 20261212100000_accounting_bond_coupons, 20261213120000_accounting_position_figures,
 -- 20261213130000_accounting_watch, 20261213140000_accounting_elections, 20261215100000_accounting_workflows
--- and 20270240100000_accounting_engine_switch (CASH_SETTLED, the cash rec pair).
+-- 20270240100000_accounting_engine_switch (CASH_SETTLED, the cash rec pair) and
+-- 20270460100000_accounting_equity (the equity effects, amount keys and CASHFLOW_DEFERRED_PROCEEDS).
 -- Safe to run again.
 
 INSERT INTO accounting.bases (client_id, code, label, kind, engine_ready) VALUES
@@ -67,7 +68,26 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'NON_ACCRUAL_REVERSAL', 'Accrued interest reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
     (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'Accrued PIK reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
     (NULL, 'INTEREST_ON_NON_ACCRUAL', 'Interest received on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
-    (NULL, 'CASH_SETTLED', 'Cash confirmed by the bank', 'GLOBAL', 'CASH_SETTLED', '{}', FALSE)
+    (NULL, 'CASH_SETTLED', 'Cash confirmed by the bank', 'GLOBAL', 'CASH_SETTLED', '{}', FALSE),
+    (NULL, 'TRANSACTION_COST', 'Transaction cost capitalized', 'POSITION', 'COST_ADJUSTMENT', '{TRANSACTION_COST,DEAL_COST,CAPITALIZED_COST,PRICE_ADJUSTMENT_PAID}', FALSE),
+    (NULL, 'DEAL_EXPENSE', 'Deal cost expensed', 'POSITION', 'INCOME', '{DEAL_EXPENSE,BROKEN_DEAL_COST}', FALSE),
+    (NULL, 'RETURN_OF_CAPITAL', 'Return of capital', 'POSITION', 'RETURN_OF_CAPITAL', '{RETURN_OF_CAPITAL,CAPITAL_DISTRIBUTION,PRICE_ADJUSTMENT_RECEIVED}', FALSE),
+    (NULL, 'REDEMPTION', 'Shares redeemed', 'POSITION', 'SELL', '{SHARE_REDEMPTION,SHARE_BUYBACK,TENDER_OFFER}', FALSE),
+    (NULL, 'WRITE_OFF', 'Investment written off', 'POSITION', 'WRITE_OFF', '{WRITE_OFF,WORTHLESS}', FALSE),
+    (NULL, 'STOCK_SPLIT', 'Stock split', 'POSITION', 'SPLIT', '{STOCK_SPLIT,STOCK_DIVIDEND,BONUS_ISSUE}', FALSE),
+    (NULL, 'REVERSE_SPLIT', 'Reverse stock split', 'POSITION', 'REVERSE_SPLIT', '{REVERSE_SPLIT,SHARE_CONSOLIDATION}', FALSE),
+    (NULL, 'DIVIDEND_DECLARED', 'Dividend declared', 'POSITION', 'DECLARED', '{DIVIDEND_DECLARED}', FALSE),
+    (NULL, 'DIVIDEND_WRITE_OFF', 'Declared dividend written off', 'POSITION', 'INCOME', '{DIVIDEND_WRITE_OFF}', FALSE),
+    (NULL, 'PIK_DIVIDEND', 'Dividend paid in shares', 'POSITION', 'PIK', '{PIK_DIVIDEND,DIVIDEND_IN_KIND}', FALSE),
+    (NULL, 'PREFERRED_DIVIDEND_ACCRUAL', 'Preferred dividend accrued', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'PREFERRED_PIK_ACCRUAL', 'Preferred dividend in kind accrued', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'WITHHOLDING_TAX', 'Tax withheld on a dividend', 'POSITION', 'INCOME', '{WITHHOLDING_TAX,DIVIDEND_TAX}', FALSE),
+    (NULL, 'ESCROW_RELEASE', 'Escrow released', 'POSITION', 'INCOME', '{ESCROW_RELEASE,HOLDBACK_RELEASE,DEFERRED_CONSIDERATION}', FALSE),
+    (NULL, 'ESCROW_WRITE_OFF', 'Escrow written off', 'POSITION', 'INCOME', '{ESCROW_WRITE_OFF,ESCROW_CLAIM}', FALSE),
+    (NULL, 'EARNOUT', 'Earn-out received', 'POSITION', 'INCOME', '{EARNOUT,EARN_OUT,CONTINGENT_CONSIDERATION}', FALSE),
+    (NULL, 'SALE_COST', 'Cost of a sale', 'POSITION', 'INCOME', '{SALE_COST,SELLING_COST}', FALSE),
+    (NULL, 'CONVERSION_OUT', 'Converted out', 'POSITION', 'CARRY_OUT', '{CONVERSION_OUT}', FALSE),
+    (NULL, 'CONVERSION_IN', 'Converted into', 'POSITION', 'CARRY_IN', '{CONVERSION_IN}', FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, level = EXCLUDED.level, effect = EXCLUDED.effect, cashflow_types = EXCLUDED.cashflow_types,
               accrued_interest = EXCLUDED.accrued_interest;
@@ -99,7 +119,12 @@ INSERT INTO accounting.account_roles (code, label, description) VALUES
     ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.'),
     ('INTEREST_RESERVE', 'Reserve for uncollectible interest', 'Interest owed and not received, held against the receivable out of income until it is collected, written off or released. A control account: only the Write off interest workflow posts here.'),
     ('CASH_AWAITING_BANK', 'Cash awaiting bank', 'Cash a position cash flow moved that the bank has not yet confirmed: where a cash flow''s cash posts from the day the client''s cash waits for the bank. An approved cash rec pair moves it to Cash. A control account: only cash flows and pairs post here.'),
-    ('CASH_DIFFERENCE', 'Bank and cash differences', 'What the bank paid less what the cash flows in an approved cash rec pair expected.')
+    ('CASH_DIFFERENCE', 'Bank and cash differences', 'What the bank paid less what the cash flows in an approved cash rec pair expected.'),
+    ('DIVIDEND_RECEIVABLE', 'Dividends receivable', 'Dividends declared, or accrued on preferred equity by its contract, and not yet received. A control account: only declarations, accruals and receipts post here.'),
+    ('ESCROW_RECEIVABLE', 'Escrow and deferred proceeds receivable', 'Proceeds of a sale held in escrow or deferred, until they are released or written off. A control account: only sales and escrow events post here.'),
+    ('PIK_DIVIDEND_INCOME', 'Dividend income paid in kind', 'Dividends paid in more shares, or accrued in kind on preferred equity and added to what is held.'),
+    ('WITHHOLDING_TAX', 'Tax withheld on investment income', 'Tax withheld at source from a dividend: the dividend is income gross and the tax an expense.'),
+    ('DEAL_EXPENSE', 'Deal and transaction costs', 'Costs of a deal that are expensed rather than capitalized into the cost of a holding, such as a deal that did not close.')
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
 
 INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header) VALUES
@@ -111,6 +136,8 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '1100', 'Interest receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1105', 'Reserve for uncollectible interest', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1120', 'Fee receivable', 'ASSET', '11', TRUE, FALSE),
+    (NULL, '1130', 'Dividends receivable', 'ASSET', '11', TRUE, FALSE),
+    (NULL, '1140', 'Escrow and deferred sale proceeds receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1150', 'PIK interest receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1190', 'Transfers and exchanges clearing', 'ASSET', '11', FALSE, FALSE),
     (NULL, '12', 'Investments', 'ASSET', '1', FALSE, TRUE),
@@ -134,6 +161,7 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '4100', 'Fee income', 'INCOME', '41', FALSE, FALSE),
     (NULL, '4110', 'Commitment fee income', 'INCOME', '41', FALSE, FALSE),
     (NULL, '4200', 'Dividend income', 'INCOME', '41', FALSE, FALSE),
+    (NULL, '4210', 'Dividend income paid in kind', 'INCOME', '41', FALSE, FALSE),
     (NULL, '45', 'Net realized and unrealized gain (loss)', 'INCOME', NULL, FALSE, TRUE),
     (NULL, '4500', 'Realized gain (loss) on investments', 'INCOME', '45', FALSE, FALSE),
     (NULL, '4510', 'Realized foreign exchange gain (loss)', 'INCOME', '45', FALSE, FALSE),
@@ -143,7 +171,9 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '5000', 'Fund expenses', 'EXPENSE', '5', FALSE, FALSE),
     (NULL, '5100', 'Interest expense on borrowings', 'EXPENSE', '5', FALSE, FALSE),
     (NULL, '5110', 'Unused fees on credit facilities', 'EXPENSE', '5', FALSE, FALSE),
-    (NULL, '5600', 'Bank and cash differences', 'EXPENSE', '5', FALSE, FALSE)
+    (NULL, '5600', 'Bank and cash differences', 'EXPENSE', '5', FALSE, FALSE),
+    (NULL, '5700', 'Tax withheld on investment income', 'EXPENSE', '5', FALSE, FALSE),
+    (NULL, '5710', 'Deal and transaction costs', 'EXPENSE', '5', FALSE, FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET name = EXCLUDED.name, account_type = EXCLUDED.account_type, parent_code = EXCLUDED.parent_code, is_control = EXCLUDED.is_control, is_header = EXCLUDED.is_header;
 
@@ -174,7 +204,12 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190'),
     (NULL, NULL, NULL, 'INTEREST_RESERVE', '1105'),
     (NULL, NULL, NULL, 'CASH_AWAITING_BANK', '1010'),
-    (NULL, NULL, NULL, 'CASH_DIFFERENCE', '5600')
+    (NULL, NULL, NULL, 'CASH_DIFFERENCE', '5600'),
+    (NULL, NULL, NULL, 'DIVIDEND_RECEIVABLE', '1130'),
+    (NULL, NULL, NULL, 'ESCROW_RECEIVABLE', '1140'),
+    (NULL, NULL, NULL, 'PIK_DIVIDEND_INCOME', '4210'),
+    (NULL, NULL, NULL, 'WITHHOLDING_TAX', '5700'),
+    (NULL, NULL, NULL, 'DEAL_EXPENSE', '5710')
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), (COALESCE(basis_code, '')),
              (COALESCE(book_id, '00000000-0000-0000-0000-000000000000'::UUID)), role_code)
 DO UPDATE SET account_code = EXCLUDED.account_code;
@@ -237,6 +272,7 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'SELL', 'GAAP', 4, 'UNREALIZED_GAIN', 'DEBIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
     (NULL, 'SELL', 'GAAP', 5, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
     (NULL, 'SELL', 'GAAP', 6, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'SALE'),
+    (NULL, 'SELL', 'GAAP', 7, 'ESCROW_RECEIVABLE', 'DEBIT', 'DEFERRED_PROCEEDS', 'SALE_PROCEEDS_DEFERRED'),
     (NULL, 'PAYDOWN', 'GAAP', 1, 'CASH', 'DEBIT', 'PROCEEDS', 'PAYDOWN'),
     (NULL, 'PAYDOWN', 'GAAP', 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'PAYDOWN'),
     (NULL, 'PAYDOWN', 'GAAP', 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
@@ -279,6 +315,10 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'RESTRUCTURE_OUT', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'TRANSFER_OUT'),
     (NULL, 'RESTRUCTURE_OUT', NULL, 3, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
     (NULL, 'RESTRUCTURE_OUT', NULL, 4, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
+    (NULL, 'CONVERSION_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'PROCEEDS', 'TRANSFER_OUT'),
+    (NULL, 'CONVERSION_OUT', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'CONVERSION_OUT', NULL, 3, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
+    (NULL, 'CONVERSION_OUT', NULL, 4, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_IN', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'TRANSFER_IN'),
     (NULL, 'TRANSFER_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
     (NULL, 'TRANSFER_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
@@ -287,6 +327,10 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'RESTRUCTURE_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
     (NULL, 'RESTRUCTURE_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
     (NULL, 'RESTRUCTURE_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
+    (NULL, 'CONVERSION_IN', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'TRANSFER_IN'),
+    (NULL, 'CONVERSION_IN', NULL, 2, 'INVESTMENT_AMORTIZATION', 'DEBIT', 'AMORTIZATION', 'TRANSFER_IN'),
+    (NULL, 'CONVERSION_IN', NULL, 3, 'UNREALIZED_APPRECIATION', 'DEBIT', 'UNREALIZED', 'TRANSFER_IN'),
+    (NULL, 'CONVERSION_IN', NULL, 4, 'TRANSFER_CLEARING', 'CREDIT', 'PROCEEDS', 'TRANSFER_IN'),
     (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
     (NULL, 'INTEREST_WRITE_OFF', 'GAAP', 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'INCOME', 'INTEREST_WRITTEN_OFF'),
     (NULL, 'INTEREST_RESERVE', 'GAAP', 1, 'INTEREST_INCOME', 'DEBIT', 'INCOME', 'INTEREST_RESERVED'),
@@ -316,7 +360,63 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'EXCHANGE_SALE', 'GAAP', 5, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
     (NULL, 'EXCHANGE_SALE', 'GAAP', 6, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'SALE'),
     (NULL, 'EXCHANGE_PURCHASE', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'PURCHASE'),
-    (NULL, 'EXCHANGE_PURCHASE', NULL, 2, 'TRANSFER_CLEARING', 'CREDIT', 'COST', 'PURCHASE');
+    (NULL, 'EXCHANGE_PURCHASE', NULL, 2, 'TRANSFER_CLEARING', 'CREDIT', 'COST', 'PURCHASE'),
+    (NULL, 'TRANSACTION_COST', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'COST_CAPITALIZED'),
+    (NULL, 'TRANSACTION_COST', NULL, 2, 'CASH', 'CREDIT', 'COST', 'COST_CAPITALIZED'),
+    (NULL, 'DEAL_EXPENSE', NULL, 1, 'DEAL_EXPENSE', 'DEBIT', 'INCOME', 'DEAL_EXPENSE'),
+    (NULL, 'DEAL_EXPENSE', NULL, 2, 'CASH', 'CREDIT', 'INCOME', 'DEAL_EXPENSE'),
+    (NULL, 'RETURN_OF_CAPITAL', NULL, 1, 'CASH', 'DEBIT', 'PROCEEDS', 'RETURN_OF_CAPITAL'),
+    (NULL, 'RETURN_OF_CAPITAL', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'RETURN_OF_CAPITAL'),
+    (NULL, 'RETURN_OF_CAPITAL', NULL, 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'REDEMPTION', NULL, 1, 'CASH', 'DEBIT', 'PROCEEDS', 'SALE'),
+    (NULL, 'REDEMPTION', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'SALE'),
+    (NULL, 'REDEMPTION', NULL, 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'REDEMPTION', 'GAAP', 1, 'CASH', 'DEBIT', 'PROCEEDS', 'SALE'),
+    (NULL, 'REDEMPTION', 'GAAP', 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'SALE'),
+    (NULL, 'REDEMPTION', 'GAAP', 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'REDEMPTION', 'GAAP', 4, 'UNREALIZED_GAIN', 'DEBIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
+    (NULL, 'REDEMPTION', 'GAAP', 5, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
+    (NULL, 'REDEMPTION', 'GAAP', 6, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'SALE'),
+    (NULL, 'REDEMPTION', 'GAAP', 7, 'ESCROW_RECEIVABLE', 'DEBIT', 'DEFERRED_PROCEEDS', 'SALE_PROCEEDS_DEFERRED'),
+    (NULL, 'WRITE_OFF', NULL, 1, 'CASH', 'DEBIT', 'PROCEEDS', 'WRITTEN_OFF'),
+    (NULL, 'WRITE_OFF', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'WRITTEN_OFF'),
+    (NULL, 'WRITE_OFF', NULL, 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'WRITE_OFF', 'GAAP', 1, 'CASH', 'DEBIT', 'PROCEEDS', 'WRITTEN_OFF'),
+    (NULL, 'WRITE_OFF', 'GAAP', 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'WRITTEN_OFF'),
+    (NULL, 'WRITE_OFF', 'GAAP', 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
+    (NULL, 'WRITE_OFF', 'GAAP', 4, 'UNREALIZED_GAIN', 'DEBIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
+    (NULL, 'WRITE_OFF', 'GAAP', 5, 'UNREALIZED_APPRECIATION', 'CREDIT', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED'),
+    (NULL, 'WRITE_OFF', 'GAAP', 6, 'INVESTMENT_AMORTIZATION', 'CREDIT', 'AMORTIZATION_RELIEVED', 'WRITTEN_OFF'),
+    (NULL, 'WRITE_OFF', 'GAAP', 7, 'ESCROW_RECEIVABLE', 'DEBIT', 'DEFERRED_PROCEEDS', 'SALE_PROCEEDS_DEFERRED'),
+    (NULL, 'DIVIDEND_DECLARED', 'GAAP', 1, 'DIVIDEND_RECEIVABLE', 'DEBIT', 'INCOME', 'DIVIDEND_INCOME'),
+    (NULL, 'DIVIDEND_DECLARED', 'GAAP', 2, 'DIVIDEND_INCOME', 'CREDIT', 'INCOME', 'DIVIDEND_INCOME'),
+    (NULL, 'DIVIDEND', 'GAAP', 1, 'CASH', 'DEBIT', 'INCOME', 'DIVIDEND_RECEIVED'),
+    (NULL, 'DIVIDEND', 'GAAP', 2, 'DIVIDEND_RECEIVABLE', 'CREDIT', 'RECEIVABLE_SETTLED', 'DIVIDEND_RECEIVED'),
+    (NULL, 'DIVIDEND', 'GAAP', 3, 'DIVIDEND_INCOME', 'CREDIT', 'INCOME_UNDECLARED', 'DIVIDEND_INCOME'),
+    (NULL, 'DIVIDEND_WRITE_OFF', 'GAAP', 1, 'DIVIDEND_INCOME', 'DEBIT', 'RECEIVABLE_SETTLED', 'DIVIDEND_WRITTEN_OFF'),
+    (NULL, 'DIVIDEND_WRITE_OFF', 'GAAP', 2, 'DIVIDEND_RECEIVABLE', 'CREDIT', 'RECEIVABLE_SETTLED', 'DIVIDEND_WRITTEN_OFF'),
+    (NULL, 'WITHHOLDING_TAX', NULL, 1, 'WITHHOLDING_TAX', 'DEBIT', 'INCOME', 'TAX_WITHHELD'),
+    (NULL, 'WITHHOLDING_TAX', NULL, 2, 'DIVIDEND_INCOME', 'CREDIT', 'INCOME', 'DIVIDEND_INCOME'),
+    (NULL, 'WITHHOLDING_TAX', 'GAAP', 1, 'WITHHOLDING_TAX', 'DEBIT', 'INCOME', 'TAX_WITHHELD'),
+    (NULL, 'WITHHOLDING_TAX', 'GAAP', 2, 'DIVIDEND_RECEIVABLE', 'CREDIT', 'RECEIVABLE_SETTLED', 'DIVIDEND_RECEIVED'),
+    (NULL, 'WITHHOLDING_TAX', 'GAAP', 3, 'DIVIDEND_INCOME', 'CREDIT', 'INCOME_UNDECLARED', 'DIVIDEND_INCOME'),
+    (NULL, 'PREFERRED_DIVIDEND_ACCRUAL', 'GAAP', 1, 'DIVIDEND_RECEIVABLE', 'DEBIT', 'INCOME', 'DIVIDEND_INCOME'),
+    (NULL, 'PREFERRED_DIVIDEND_ACCRUAL', 'GAAP', 2, 'DIVIDEND_INCOME', 'CREDIT', 'INCOME', 'DIVIDEND_INCOME'),
+    (NULL, 'PREFERRED_PIK_ACCRUAL', 'GAAP', 1, 'PIK_RECEIVABLE', 'DEBIT', 'INCOME', 'PIK_DIVIDEND_INCOME'),
+    (NULL, 'PREFERRED_PIK_ACCRUAL', 'GAAP', 2, 'PIK_DIVIDEND_INCOME', 'CREDIT', 'INCOME', 'PIK_DIVIDEND_INCOME'),
+    (NULL, 'PIK_DIVIDEND', 'GAAP', 1, 'INVESTMENT_COST', 'DEBIT', 'INCOME', 'PIK_DIVIDEND'),
+    (NULL, 'PIK_DIVIDEND', 'GAAP', 2, 'PIK_DIVIDEND_INCOME', 'CREDIT', 'INCOME', 'PIK_DIVIDEND'),
+    (NULL, 'ESCROW_RELEASE', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'ESCROW_RELEASED'),
+    (NULL, 'ESCROW_RELEASE', NULL, 2, 'REALIZED_GAIN', 'CREDIT', 'INCOME', 'REALIZED_GAIN'),
+    (NULL, 'ESCROW_RELEASE', 'GAAP', 1, 'CASH', 'DEBIT', 'INCOME', 'ESCROW_RELEASED'),
+    (NULL, 'ESCROW_RELEASE', 'GAAP', 2, 'ESCROW_RECEIVABLE', 'CREDIT', 'RECEIVABLE_SETTLED', 'ESCROW_RELEASED'),
+    (NULL, 'ESCROW_RELEASE', 'GAAP', 3, 'REALIZED_GAIN', 'CREDIT', 'INCOME_UNDECLARED', 'REALIZED_GAIN'),
+    (NULL, 'ESCROW_WRITE_OFF', 'GAAP', 1, 'REALIZED_GAIN', 'DEBIT', 'RECEIVABLE_SETTLED', 'REALIZED_GAIN'),
+    (NULL, 'ESCROW_WRITE_OFF', 'GAAP', 2, 'ESCROW_RECEIVABLE', 'CREDIT', 'RECEIVABLE_SETTLED', 'ESCROW_WRITTEN_OFF'),
+    (NULL, 'EARNOUT', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'EARNOUT'),
+    (NULL, 'EARNOUT', NULL, 2, 'REALIZED_GAIN', 'CREDIT', 'INCOME', 'REALIZED_GAIN'),
+    (NULL, 'SALE_COST', NULL, 1, 'REALIZED_GAIN', 'DEBIT', 'INCOME', 'REALIZED_GAIN'),
+    (NULL, 'SALE_COST', NULL, 2, 'CASH', 'CREDIT', 'INCOME', 'SALE_COST');
 
 -- The cash flow types the event types above take that the CASHFLOW_TYPE list did not have: a
 -- commitment fee received, interest paid by a draw (loan-funded interest), and a commitment raised or
@@ -346,7 +446,26 @@ JOIN (VALUES
     ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]'),
     -- OID and an origination fee are a discount to the price, kept apart from other up-front fees (event type OID).
     ('OID', 'OID', 28, '["Original issue discount", "Original issue discount fee"]'),
-    ('ORIGINATION_FEE', 'Origination fee', 29, '["Origination fees", "Loan origination fee"]')
+    ('ORIGINATION_FEE', 'Origination fee', 29, '["Origination fees", "Loan origination fee"]'),
+    -- Equity (docs/INVESTMENT_ACCOUNTING.md, "Equity investments"): what a shareholding needs beyond a
+    -- purchase, a sale and a dividend.
+    ('TRANSACTION_COST', 'Transaction cost capitalized', 30, '["Deal cost", "Capitalized cost", "Acquisition cost", "Price adjustment paid"]'),
+    ('DEAL_EXPENSE', 'Deal cost expensed', 31, '["Broken deal cost", "Dead deal cost", "Abort cost"]'),
+    ('RETURN_OF_CAPITAL', 'Return of capital', 32, '["Capital distribution", "Return of cost", "Price adjustment received"]'),
+    ('SHARE_REDEMPTION', 'Shares redeemed', 33, '["Share buyback", "Tender offer", "Redemption of shares"]'),
+    ('WRITE_OFF', 'Investment written off', 34, '["Worthless", "Written off", "Full write-off"]'),
+    ('STOCK_SPLIT', 'Stock split', 35, '["Stock dividend", "Bonus issue", "Share split"]'),
+    ('REVERSE_SPLIT', 'Reverse stock split', 36, '["Share consolidation", "Reverse split"]'),
+    ('DIVIDEND_DECLARED', 'Dividend declared', 37, '["Declared dividend", "Dividend receivable"]'),
+    ('DIVIDEND_WRITE_OFF', 'Declared dividend written off', 38, '["Dividend write-off", "Dividend cancelled"]'),
+    ('PIK_DIVIDEND', 'Dividend paid in shares', 39, '["Dividend in kind", "PIK dividend", "Scrip dividend"]'),
+    ('WITHHOLDING_TAX', 'Tax withheld on a dividend', 40, '["Dividend tax", "Withholding tax", "Tax withheld at source"]'),
+    ('ESCROW_RELEASE', 'Escrow released', 41, '["Holdback release", "Deferred consideration", "Escrow receipt"]'),
+    ('ESCROW_WRITE_OFF', 'Escrow written off', 42, '["Escrow claim", "Escrow forfeited", "Holdback lost"]'),
+    ('EARNOUT', 'Earn-out received', 43, '["Earn out", "Contingent consideration"]'),
+    ('SALE_COST', 'Cost of a sale', 44, '["Selling cost", "Exit cost", "Sale expenses"]'),
+    ('CONVERSION_OUT', 'Converted out', 45, '["Conversion out", "Converted from this share class"]'),
+    ('CONVERSION_IN', 'Converted into', 46, '["Conversion in", "Converted into this share class"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
 ON CONFLICT (list_id, value_code) DO UPDATE
@@ -532,6 +651,8 @@ FROM (VALUES
     ('1100', 'NAV_BS_RECEIVABLE'),
     ('1105', 'NAV_BS_RECEIVABLE'),
     ('1120', 'NAV_BS_RECEIVABLE'),
+    ('1130', 'NAV_BS_RECEIVABLE'),
+    ('1140', 'NAV_BS_RECEIVABLE'),
     ('1150', 'NAV_BS_RECEIVABLE'),
     ('1190', 'NAV_BS_OTHER_ASSETS'),
     ('1195', 'NAV_BS_OTHER_ASSETS'),
@@ -561,6 +682,7 @@ FROM (VALUES
     ('4100', 'NAV_OP_FEE_INCOME'),
     ('4110', 'NAV_OP_FEE_INCOME'),
     ('4200', 'NAV_OP_CASH_INTEREST'),
+    ('4210', 'NAV_OP_PIK'),
     ('4300', 'NAV_OP_PIK'),
     ('4400', 'NAV_OP_FEE_INCOME'),
     ('4500', 'NAV_OP_REALIZED'),
@@ -577,7 +699,9 @@ FROM (VALUES
     ('5310', 'NAV_OP_PROFESSIONAL'),
     ('5400', 'NAV_OP_INCENTIVE_FEE'),
     ('5500', 'NAV_OP_OTHER'),
-    ('5600', 'NAV_OP_OTHER')
+    ('5600', 'NAV_OP_OTHER'),
+    ('5700', 'NAV_OP_OTHER'),
+    ('5710', 'NAV_OP_OTHER')
 ) AS s(code, line)
 WHERE a.client_id IS NULL AND a.code = s.code;
 
@@ -585,4 +709,4 @@ WHERE a.client_id IS NULL AND a.code = s.code;
 -- line, which a person may move for one position at a time with a reason. Cost, amortization and
 -- unrealized are worked out from lots and marks and stay closed to them.
 UPDATE accounting.accounts SET adjustable = TRUE
-WHERE client_id IS NULL AND code IN ('1100', '1105', '1120', '1150');
+WHERE client_id IS NULL AND code IN ('1100', '1105', '1120', '1130', '1140', '1150');

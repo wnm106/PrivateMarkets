@@ -26,7 +26,10 @@ export interface RollforwardData {
 }
 
 export type BalanceKey = 'par' | 'cost' | 'amortization' | 'amortizedCost' | 'interestReceivable' | 'interestReserve' | 'pikReceivable' | 'feeReceivable' | 'deferredFee' | 'unrealized' | 'fairValue'
-  | 'borrowings' | 'interestPayable';
+  | 'borrowings' | 'interestPayable' | 'dividendReceivable' | 'escrowReceivable';
+
+/** Balances only some holdings have (fees, borrowings, equity): a view leaves their rows out while they are nothing. */
+export const OCCASIONAL_BALANCES: readonly BalanceKey[] = ['feeReceivable', 'deferredFee', 'borrowings', 'interestPayable', 'dividendReceivable', 'escrowReceivable'];
 export type MoveColumn = 'broughtIn' | 'added' | 'relieved' | 'amortized' | 'accrued' | 'received' | 'revalued' | 'other';
 
 export const BALANCE_LABELS: Record<BalanceKey, string> = {
@@ -43,6 +46,8 @@ export const BALANCE_LABELS: Record<BalanceKey, string> = {
   fairValue: 'Fair value',
   borrowings: 'Borrowings',
   interestPayable: 'Interest and fees payable',
+  dividendReceivable: 'Dividends receivable',
+  escrowReceivable: 'Escrow and deferred proceeds receivable',
 };
 
 export const MOVE_LABELS: Record<MoveColumn, string> = {
@@ -73,6 +78,9 @@ export const BALANCE_ROLES: Partial<Record<BalanceKey, string>> = {
   // Liabilities are kept as their ledger balances: a credit is negative.
   borrowings: 'BORROWINGS',
   interestPayable: 'BORROWING_INTEREST_PAYABLE',
+  // Equity: dividends declared or accrued and not received, and sale proceeds held in escrow.
+  dividendReceivable: 'DIVIDEND_RECEIVABLE',
+  escrowReceivable: 'ESCROW_RECEIVABLE',
 };
 
 /** The role transfers and exchanges settle through between books or tranches, and the causes of a carry at carrying value. */
@@ -106,6 +114,17 @@ const COLUMN_OF: Record<string, MoveColumn> = {
   AMORTIZATION: 'amortized',
   UPFRONT_FEE: 'received',
   OID: 'received',
+  // Equity: a cost capitalized, a distribution off cost, a write-off, and a dividend paid in shares.
+  COST_CAPITALIZED: 'added',
+  PIK_DIVIDEND: 'added',
+  RETURN_OF_CAPITAL: 'relieved',
+  WRITTEN_OFF: 'relieved',
+  // Dividends declared or accrued, received and written off; sale proceeds left in escrow, released and written off.
+  DIVIDEND_INCOME: 'accrued',
+  PIK_DIVIDEND_INCOME: 'accrued',
+  DIVIDEND_RECEIVED: 'received',
+  SALE_PROCEEDS_DEFERRED: 'added',
+  ESCROW_RELEASED: 'received',
   BORROWED: 'added',
   BORROWING_REPAID: 'relieved',
   INTEREST_EXPENSE: 'accrued',
@@ -131,9 +150,9 @@ export function columnFor(balance: BalanceKey, cause: string): MoveColumn {
 /** P&L causes, grouped as a fund accountant reads them. */
 export const PNL_GROUPS: Array<{ key: string; label: string; causes: string[] }> = [
   { key: 'interest', label: 'Interest income', causes: ['INTEREST_INCOME', 'INTEREST_PURCHASED', 'INTEREST_SOLD', 'INTEREST_WRITTEN_OFF', 'INTEREST_RESERVED', 'RESERVE_RELEASED', 'NON_ACCRUAL_REVERSED', 'INTEREST_ON_NON_ACCRUAL'] },
-  { key: 'pik', label: 'PIK income', causes: ['PIK_INCOME', 'PIK_NON_ACCRUAL_REVERSED'] },
+  { key: 'pik', label: 'PIK income', causes: ['PIK_INCOME', 'PIK_NON_ACCRUAL_REVERSED', 'PIK_DIVIDEND', 'PIK_DIVIDEND_INCOME'] },
   { key: 'amortization', label: 'Accretion and amortization', causes: ['AMORTIZATION'] },
-  { key: 'fees', label: 'Fee and dividend income', causes: ['FEE_INCOME', 'COMMITMENT_FEE_INCOME', 'UPFRONT_FEE', 'EXIT_FEE', 'DIVIDEND_INCOME'] },
+  { key: 'fees', label: 'Fee and dividend income', causes: ['FEE_INCOME', 'COMMITMENT_FEE_INCOME', 'UPFRONT_FEE', 'EXIT_FEE', 'DIVIDEND_INCOME', 'DIVIDEND_WRITTEN_OFF'] },
   { key: 'realized', label: 'Realized gain', causes: ['REALIZED_GAIN'] },
   { key: 'unrealized', label: 'Change in unrealized', causes: ['UNREALIZED', 'UNREALIZED_REVERSED'] },
   { key: 'fx', label: 'FX gain (loss)', causes: ['FX_REALIZED', 'FX_REVALUATION', 'FX_UNREALIZED_REVERSED'] },
@@ -245,7 +264,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
   }
   for (const face of data.faceMoves) {
     const target = row(rollOf(face.bookId, face.positionId), 'par');
-    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' ? 'added' : 'relieved';
+    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' || face.cause === 'SPLIT' ? 'added' : 'relieved';
     target.moves[column] = money(target.moves[column] + Number(face.face));
   }
 
@@ -267,7 +286,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
 
     const held = (balance: BalanceRow) => balance.closing - balance.opening - balance.moves.broughtIn;
     const change = held(cost) + held(amortization) + held(unrealized) + held(row(roll, 'interestReceivable')) + held(row(roll, 'interestReserve')) + held(row(roll, 'pikReceivable')) + held(row(roll, 'feeReceivable')) + held(row(roll, 'deferredFee'))
-      + held(row(roll, 'borrowings')) + held(row(roll, 'interestPayable'));
+      + held(row(roll, 'borrowings')) + held(row(roll, 'interestPayable')) + held(row(roll, 'dividendReceivable')) + held(row(roll, 'escrowReceivable'));
     roll.untied = money(roll.pnlTotal - (change + roll.netCash));
   }
 

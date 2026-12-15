@@ -4,21 +4,21 @@ import { describe, expect, it } from 'vitest';
 import { AMORTIZATION_METHODS } from './amortization';
 import { RELIEF_METHODS } from './lots';
 import { POLICY_KEYS } from './policies';
-import { EVENT_EFFECTS } from './types';
+import { AMOUNT_KEYS, EVENT_EFFECTS, FACE_MOVE_CAUSES } from './types';
 import {
   STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES, STANDARD_STATEMENT_LINES,
 } from './standard-setup';
 
 const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accounting_standard.sql'), 'utf8');
 // The newest migration that sets the allowed amount keys.
-const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
+const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270460100000_accounting_equity.sql'), 'utf8');
 // The newest migration that sets the policy setter.
 // The policy setter as it stands now.
 const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261213140000_accounting_elections.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
-const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270460100000_accounting_equity.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
-const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
+const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270460100000_accounting_equity.sql'), 'utf8');
 
 /** The value tuples of one INSERT INTO <table> in the seed, as lists of SQL literals. */
 function rows(table: string): string[][] {
@@ -86,13 +86,13 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
   it('the migration allows every amount key the rules use', () => {
     const allowed = migration.match(/amount_key IN \(([^)]*)\)/)?.[1] || '';
     for (const rule of STANDARD_POSTING_RULES) expect(allowed).toContain(`'${rule.amountKey}'`);
+    expect(allowed.split(',').map((item) => item.trim().replace(/'/g, '')).sort()).toEqual([...AMOUNT_KEYS].sort());
   });
 
   it('the migration allows every effect the engine knows, and every face move cause', () => {
     const list = (pattern: RegExp, sql = effectsMigration) => (sql.match(pattern)?.[1] || '').split(',').map((item) => item.trim().replace(/'/g, '')).filter(Boolean);
     expect(list(/event_types_effect_check\s+CHECK \(effect IN \(([^)]*)\)/).sort()).toEqual([...EVENT_EFFECTS].sort());
-    expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toContain('FEE');
-    expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toEqual(expect.arrayContaining(['TRANSFER_IN', 'TRANSFER_OUT']));
+    expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration).sort()).toEqual([...FACE_MOVE_CAUSES].sort());
     for (const type of STANDARD_EVENT_TYPES) expect(EVENT_EFFECTS, type.code).toContain(type.effect);
   });
 

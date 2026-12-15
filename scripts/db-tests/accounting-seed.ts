@@ -20,6 +20,8 @@ const NEEDED: Array<{ file: string; probe: string }> = [
   { file: '20270240100000_accounting_engine_switch.sql', probe: `SELECT 1 FROM information_schema.tables WHERE table_schema = 'accounting' AND table_name = 'engine_settings'` },
   // The seed marks the control accounts a position adjustment may post to (accounts.adjustable).
   { file: '20270270100000_accounting_journals.sql', probe: `SELECT 1 FROM information_schema.columns WHERE table_schema = 'accounting' AND table_name = 'accounts' AND column_name = 'adjustable'` },
+  // Equity: the effects, amount keys and face move causes the equity event types and rules use.
+  { file: '20270460100000_accounting_equity.sql', probe: `SELECT 1 FROM pg_constraint WHERE conname = 'event_types_effect_check' AND pg_get_constraintdef(oid) LIKE '%RETURN_OF_CAPITAL%'` },
   { file: '20261213150000_accounting_known_run_none.sql', probe: `SELECT 1 FROM pg_proc WHERE proname = 'accounting_request_known_run' AND prosrc LIKE '%NONE%'` },
 ];
 

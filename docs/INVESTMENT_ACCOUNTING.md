@@ -1182,6 +1182,65 @@ When a payment comes in short or late, the GAAP receivable (1100) holds what is 
 
 Not yet: cash on non-accrual applied to cost (cost recovery) by policy; a write-off of principal; the cash rec posting or expecting cash from the schedule.
 
+### Equity investments (built 2026-12-15)
+
+The engine books a private equity holding from its first close to its exit with the same events, lots and posting rules as a loan. Nothing about a client or a deal is in code: an equity holding is one whose security's `INSTRUMENT_TYPE` is an equity type (`EQUITY_INSTRUMENT_TYPES` in `accruals.ts`: EQUITY, COMMON_EQUITY, COMMON_STOCK, PREFERRED_EQUITY, PREFERRED_STOCK, WARRANT, LP_INTEREST, FUND_INTEREST), and every difference is an event type, a role, an account or a rule in `supabase/seed/accounting_standard.sql`.
+
+**How it is held.**
+
+- **Shares are the lot's face.** A cash flow's Face Amount is the number of shares. A purchase that gives none is flagged (FACE_ASSUMED_PAR, in words about shares).
+- **Each close is a lot.** A first close, a second close and a follow-on are each a Purchase cash flow, so each is a lot with its own date, shares and cost. A sale relieves them by the book's Lot relief election, or the closes named on it (Specific lots). Shares still to be bought at a later close are an unfunded commitment (Commitment increase), drawn down by the purchase.
+- **Each share class is a security, so a position.** Series A preferred and common sit side by side under the deal with their own lots, marks and income. One class converts into another at carrying value (CONVERSION_OUT and CONVERSION_IN, a carry): the lots keep their cost, trade dates and unrealized and take the new number of shares from the in cash flow.
+- **Cost does not amortize.** An equity holding's amortization method defaults to None, so cost never accretes towards the share count and no maturity is asked for. The Amortization method election still overrides it for one security (a mandatorily redeemable preferred bought at a discount).
+- **Nothing accrues without a contract**, and that is not flagged. Preferred equity is the exception: see below.
+
+**Event types.** A close is BUY and a partial realization SELL, as for a loan. Equity adds:
+
+| Event type | Effect | Cash flow types | What it books |
+|---|---|---|---|
+| TRANSACTION_COST | COST_ADJUSTMENT | TRANSACTION_COST, DEAL_COST, CAPITALIZED_COST, PRICE_ADJUSTMENT_PAID | Dr Investments at cost, Cr Cash. The cost goes into the open lots by shares; paid before the first close, it goes into that close's lot (COST_PENDING until then) |
+| DEAL_EXPENSE | INCOME | DEAL_EXPENSE, BROKEN_DEAL_COST | Dr Deal and transaction costs (5710), Cr Cash |
+| RETURN_OF_CAPITAL | RETURN_OF_CAPITAL | RETURN_OF_CAPITAL, CAPITAL_DISTRIBUTION, PRICE_ADJUSTMENT_RECEIVED | Dr Cash, Cr Investments at cost, Cr Realized gain for what a lot receives beyond its cost. Shares do not move |
+| REDEMPTION | SELL | SHARE_REDEMPTION, SHARE_BUYBACK, TENDER_OFFER | A sale to the issuer |
+| WRITE_OFF | WRITE_OFF | WRITE_OFF, WORTHLESS | Lots relieved for what is received, usually nothing: a realized loss, with the unrealized reversed. All the shares when it names none; needs no amount |
+| STOCK_SPLIT | SPLIT | STOCK_SPLIT, STOCK_DIVIDEND, BONUS_ISSUE | Face Amount is the shares added, to each lot pro rata. Nothing posts; needs no amount |
+| REVERSE_SPLIT | REVERSE_SPLIT | REVERSE_SPLIT, SHARE_CONSOLIDATION | Face Amount is the shares taken out, pro rata. Nothing posts |
+| DIVIDEND_DECLARED | DECLARED | DIVIDEND_DECLARED | GAAP: Dr Dividends receivable (1130), Cr Dividend income. Cash: nothing |
+| DIVIDEND | INCOME | DIVIDEND | GAAP: Dr Cash, Cr Dividends receivable for what was declared, Cr Dividend income for the rest. Cash: Dr Cash, Cr Dividend income |
+| DIVIDEND_WRITE_OFF | INCOME | DIVIDEND_WRITE_OFF | GAAP: Dr Dividend income, Cr Dividends receivable, up to what is still owed. Cash: nothing |
+| PIK_DIVIDEND | PIK | PIK_DIVIDEND, DIVIDEND_IN_KIND | Face Amount is the shares added. GAAP: Dr Investments at cost, Cr Dividend income paid in kind (4210). Cash: the shares only |
+| WITHHOLDING_TAX | INCOME | WITHHOLDING_TAX, DIVIDEND_TAX | Dr Tax withheld on investment income (5700), Cr Dividends receivable or Dividend income: the dividend is income gross |
+| ESCROW_RELEASE | INCOME | ESCROW_RELEASE, HOLDBACK_RELEASE, DEFERRED_CONSIDERATION | GAAP: Dr Cash, Cr Escrow receivable (1140), and Realized gain for anything beyond it. Cash: Dr Cash, Cr Realized gain |
+| ESCROW_WRITE_OFF | INCOME | ESCROW_WRITE_OFF, ESCROW_CLAIM | GAAP: Dr Realized gain, Cr Escrow receivable. Cash: nothing |
+| EARNOUT | INCOME | EARNOUT, EARN_OUT, CONTINGENT_CONSIDERATION | Dr Cash, Cr Realized gain |
+| SALE_COST | INCOME | SALE_COST, SELLING_COST | Dr Realized gain, Cr Cash |
+| CONVERSION_OUT, CONVERSION_IN | CARRY_OUT, CARRY_IN | the same codes | One share class into another at carrying value, through clearing |
+| PREFERRED_DIVIDEND_ACCRUAL, PREFERRED_PIK_ACCRUAL | INCOME | made by the engine | The day's accrual on preferred equity with a contract |
+
+**Escrow on a sale.** A sale or redemption's cash flow carries the cash in Amount and what was held back in Deferred Proceeds (`CASHFLOW_DEFERRED_PROCEEDS`). On a basis whose sale rules have a DEFERRED_PROCEEDS line (GAAP), the gain is on the two together and the held-back part is Dr Escrow receivable. On Cash the gain is on the cash, and the release is gain when it comes in, so both bases reach the same total.
+
+**Declared income.** A DECLARED event's debit is remembered by position and role. An income event whose rules carry the amount key RECEIVABLE_SETTLED settles what is owed there first, up to its amount, and takes the rest by INCOME_UNDECLARED. That one mechanism serves a dividend received, tax withheld, a dividend written off, an escrow release and an escrow write-off; the receivable never goes below nothing.
+
+**Preferred equity with a contract.** A preferred whose security has interest contracts (or rate terms of its own) accrues on them exactly as a loan does: the same rate types, day counts, periods and PIK capitalization. The differences are where it posts and what does not happen:
+
+- The day's cash accrual posts by PREFERRED_DIVIDEND_ACCRUAL (Dr Dividends receivable, Cr Dividend income) and its accrual in kind by PREFERRED_PIK_ACCRUAL (Dr PIK receivable, Cr Dividend income paid in kind), in place of the interest types. A basis with no rules for them falls back to the interest types, so nothing is left unposted.
+- A dividend received settles Dividends receivable in full, as interest received settles interest receivable, and counts as a receipt for the payment true-up.
+- In-kind dividends are capitalized at each payment period's end by the engine's PIK event: into cost and into face.
+- The accrual base is the lot's face. Hold an accruing preferred at its liquidation preference (face = the amount the rate applies to), not at a share count, so the contract rate applies to the right amount and capitalized dividends add to it.
+- Cost does not accrete to the liquidation preference unless the Amortization method election says so for that security.
+
+**Chart, roles and statements.** Five roles and accounts are added to the shared chart: DIVIDEND_RECEIVABLE 1130 and ESCROW_RECEIVABLE 1140 (control accounts, open to a position adjustment), PIK_DIVIDEND_INCOME 4210, WITHHOLDING_TAX 5700 and DEAL_EXPENSE 5710, each with its NAV chart line. Cost stays in Investments at cost (1200), unrealized in 1300, dividends in 4200 and gains in 4500, shared with debt. The position roll-forward has two more balances, Dividends receivable and Escrow and deferred proceeds receivable, shown when a holding has them and included in the tie.
+
+**The cash rec.** The cash flow types that move no cash (splits, declarations, write-offs, dividends in kind, tax withheld, conversions) are off the bank rec, and costs paid are cash out.
+
+Not yet:
+
+- No workflow books an equity investment in one step. A close, a realization or a corporate action is a cash flow on the position, loaded or entered, as any other; the securities and positions for each share class are created as records.
+- Screens still label the lot's face Par or Face for an equity holding, and the Unamortized Discount figure (funded par less amortized cost) has no meaning for one.
+- Non-accrual reverses interest and PIK receivable, not dividends receivable, and the opening balance brings accrued income into interest receivable. For an accruing preferred, move either by a position adjustment.
+- Shares are kept to two decimal places, as face is.
+- A liquidation preference per share, so an accruing preferred can be held in shares; cash in lieu of fractional shares on a split; and a fund interest's capital calls and distributions read from the investee's notices.
+
 ### Later: fund accounting
 
 Built on these books once they are in place: fund-level expense accruals, management fees and carry (moving the calculation in `nav-pack.ts` to one shared module), investor allocation and capital accounts, capital calls and distributions, and the fund's trial balance against its administrator's in the NAV pack.

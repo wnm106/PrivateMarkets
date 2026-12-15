@@ -81,6 +81,15 @@ export interface PositionAccrualTerms {
   coupons?: CouponSchedule | null;
   /** Business days a trade in it settles after, from the security's settlement cycle. */
   settlementDays?: number | null;
+  /** The position holds equity (the security's INSTRUMENT_TYPE): its lots are shares, and cost does not amortize to them. */
+  equity?: boolean;
+}
+
+/** The instrument types (INSTRUMENT_TYPE) held as shares or units, not as face that is repaid. */
+export const EQUITY_INSTRUMENT_TYPES: ReadonlySet<string> = new Set(['EQUITY', 'COMMON_EQUITY', 'COMMON_STOCK', 'PREFERRED_EQUITY', 'PREFERRED_STOCK', 'WARRANT', 'LP_INTEREST', 'FUND_INTEREST']);
+
+export function isEquityInstrument(instrumentType: unknown): boolean {
+  return EQUITY_INSTRUMENT_TYPES.has(String(instrumentType ?? '').trim().toUpperCase().replace(/[\s-]+/g, '_'));
 }
 
 /** A stretch on non-accrual: from its first day to the day it came off (excluded), null while it is still on. */
@@ -165,8 +174,9 @@ export function positionAccrualTerms(records: PositionTermRecords): PositionAccr
   const exit = exitFeeOf(records.contracts);
   const exitFee = { exitFeeRate: exit?.rate ?? null, exitFeeContractId: exit?.contractId ?? null };
   const securityId = records.security?.id ?? null;
-  const none = (note: string): PositionAccrualTerms => ({ positionId: records.positionId, rateTerms: [], dayCount: 'ACT_360', termsFrom: null, nonAccrual: records.nonAccrual, ...(records.nonAccrualPeriods?.length ? { nonAccrualPeriods: records.nonAccrualPeriods } : {}), note, maturity, securityId, ...exitFee });
-  if (!termsFrom) return none('No coupon or terms on file; nothing accrues.');
+  const equity = isEquityInstrument(records.security?.attributes.INSTRUMENT_TYPE) ? { equity: true } : {};
+  const none = (note: string): PositionAccrualTerms => ({ positionId: records.positionId, rateTerms: [], dayCount: 'ACT_360', termsFrom: null, nonAccrual: records.nonAccrual, ...(records.nonAccrualPeriods?.length ? { nonAccrualPeriods: records.nonAccrualPeriods } : {}), note, maturity, securityId, ...exitFee, ...equity });
+  if (!termsFrom) return none(equity.equity ? 'Equity: no coupon on file, so nothing accrues. Dividends are booked when declared or received.' : 'No coupon or terms on file; nothing accrues.');
   // The resolver ends the terms at the security's maturity, else at the last contract's end: give it the
   // position's maturity when the security has none, so a dated contract rolls on instead of stopping.
   const security = maturity && !records.security?.attributes.MATURITY_DATE
@@ -207,6 +217,7 @@ export function positionAccrualTerms(records: PositionTermRecords): PositionAccr
     ...(terms.adjustments?.length ? { adjustments: terms.adjustments } : {}),
     ...(terms.couponSchedule ? { coupons: terms.couponSchedule } : {}),
     ...(terms.settlementDays != null ? { settlementDays: terms.settlementDays } : {}),
+    ...equity,
   };
 }
 
@@ -407,7 +418,8 @@ export function accrue(input: AccrualInput): AccrualResult {
           const term = lotTerms.find((item) => item.from <= startsOn && startsOn < item.to) || null;
           if (!terms || !term) {
             const note = terms?.note || (terms?.rateTerms.length ? 'Past the last term on file; nothing accrues.' : 'No coupon or terms on file; nothing accrues.');
-            flagOnce(`terms:${positionId}`, { eventId: null, positionId, kind: 'NO_TERMS', message: `${note} From ${startsOn}.` });
+            // Equity with no contract accrues nothing by design: its dividends are booked when declared or received.
+            if (!(terms?.equity && !terms.rateTerms.length)) flagOnce(`terms:${positionId}`, { eventId: null, positionId, kind: 'NO_TERMS', message: `${note} From ${startsOn}.` });
             segments.push({
               ...base, kind: 'NONE', indexRate: null, indexFrom: null, index: null, spread: null, floor: null, allInRate: null, pikRate: 0,
               dayCount: terms?.dayCount || 'ACT_360', yearFraction: 0, cash: 0, pik: 0, contractId: null, termLabel: '', note,

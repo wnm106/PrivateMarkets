@@ -130,6 +130,7 @@ export function eventsToRecord(facts: Pick<BookFacts, 'flows' | 'openings'> & Pa
         ...(event.accruedInterest != null ? { accruedInterest: event.accruedInterest } : {}),
         ...(event.carryFrom ? { carryFrom: event.carryFrom } : {}),
         ...(event.carryShare != null ? { carryShare: event.carryShare } : {}),
+        ...(event.deferredProceeds != null ? { deferredProceeds: event.deferredProceeds } : {}),
         ...(event.settlement ? { settlement: event.settlement } : {}),
       },
       sourceKind: event.source.kind,
@@ -269,6 +270,7 @@ export function asInputEvent(event: RecordedEvent, bookId: string): AccountingEv
     accruedInterest: typeof event.detail.accruedInterest === 'number' ? event.detail.accruedInterest : null,
     ...(typeof event.detail.carryFrom === 'string' ? { carryFrom: event.detail.carryFrom } : {}),
     ...(typeof event.detail.carryShare === 'number' ? { carryShare: event.detail.carryShare } : {}),
+    ...(typeof event.detail.deferredProceeds === 'number' ? { deferredProceeds: event.detail.deferredProceeds } : {}),
     ...(event.detail.settlement ? { settlement: settlementFromDetail(event.detail) } : {}),
     source: { kind: event.sourceKind, id: event.sourceId, label: event.sourceLabel },
   };
@@ -279,7 +281,7 @@ export function asInputEvent(event: RecordedEvent, bookId: string): AccountingEv
  * from what is on file, by key.
  */
 export function withCarryFields(events: readonly AccountingEvent[], recorded: readonly RecordedEvent[]): AccountingEvent[] {
-  const byKey = new Map(recorded.filter((event) => event.detail.carryFrom || event.detail.carryShare != null || event.detail.settlement).map((event) => [event.key, event]));
+  const byKey = new Map(recorded.filter((event) => event.detail.carryFrom || event.detail.carryShare != null || event.detail.settlement || event.detail.deferredProceeds != null).map((event) => [event.key, event]));
   if (!byKey.size) return [...events];
   return events.map((event) => {
     const from = byKey.get(event.id);
@@ -290,6 +292,8 @@ export function withCarryFields(events: readonly AccountingEvent[], recorded: re
         carryFrom: typeof from.detail.carryFrom === 'string' ? from.detail.carryFrom : null,
         carryShare: typeof from.detail.carryShare === 'number' ? from.detail.carryShare : null,
       } : {}),
+      // Proceeds a sale left in escrow.
+      ...(typeof from.detail.deferredProceeds === 'number' ? { deferredProceeds: from.detail.deferredProceeds } : {}),
       // A cash rec pair's bank and expected cash.
       ...(from.detail.settlement ? { settlement: settlementFromDetail(from.detail) } : {}),
     };

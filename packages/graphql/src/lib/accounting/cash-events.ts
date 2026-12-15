@@ -6,7 +6,7 @@
 
 import { cashTypeKey, settlementAmount } from '../cash-rec';
 import { money } from './money';
-import type { AccountingEvent, EventType } from './types';
+import type { AccountingEvent, EventEffect, EventType } from './types';
 
 export interface CashFlowFact {
   id: string;
@@ -26,7 +26,12 @@ export interface CashFlowFact {
   /** A carry in: the out cash flow it takes its lots from (CASHFLOW_CARRY), and the share of them (CASHFLOW_CARRY_SHARE). */
   carryFrom?: string | null;
   carryShare?: number | null;
+  /** Proceeds of a sale held in escrow or deferred, beside the cash received (CASHFLOW_DEFERRED_PROCEEDS). */
+  deferredProceeds?: number | null;
 }
+
+/** Effects an event may have with no cash: shares that change with no cost, and a holding written off for nothing. */
+export const CASHLESS_EFFECTS: ReadonlySet<EventEffect> = new Set<EventEffect>(['SPLIT', 'REVERSE_SPLIT', 'WRITE_OFF']);
 
 export interface SkippedFlow {
   id: string;
@@ -55,7 +60,9 @@ export function eventsFromCashFlows(flows: readonly CashFlowFact[], eventTypes: 
     const type = byFlow.get(key);
     const skip = (reason: string) => skipped.push({ id: flow.id, code: flow.code, positionId: flow.positionId, type: flow.type, reason });
     if (!flow.date) { skip('No cash flow date.'); continue; }
-    if (!Number.isFinite(flow.amount) || flow.amount === 0) { skip('No amount.'); continue; }
+    // A split moves shares and a write-off may bring nothing: neither needs an amount.
+    const cashless = Boolean(type) && CASHLESS_EFFECTS.has(type!.effect);
+    if (!cashless && (!Number.isFinite(flow.amount) || flow.amount === 0)) { skip('No amount.'); continue; }
     if (!type) {
       skip(settlementAmount(key, flow.amount) == null
         ? 'A valuation or roll-forward figure, not a cash event.'
@@ -70,11 +77,12 @@ export function eventsFromCashFlows(flows: readonly CashFlowFact[], eventTypes: 
       effectiveDate: flow.date,
       settleDate: flow.settleDate && flow.settleDate >= flow.date ? flow.settleDate : flow.date,
       ...(flow.settleDate ? { settleGiven: true } : {}),
-      amount: money(Math.abs(flow.amount)),
+      amount: Number.isFinite(flow.amount) ? money(Math.abs(flow.amount)) : 0,
       face: flow.face != null && Number.isFinite(flow.face) && flow.face !== 0 ? money(Math.abs(flow.face)) : null,
       ...(flow.accruedInterest != null && Number.isFinite(flow.accruedInterest) ? { accruedInterest: money(Math.abs(flow.accruedInterest)) } : {}),
       ...(flow.carryFrom ? { carryFrom: carryEventId(flow.carryFrom) } : {}),
       ...(flow.carryShare != null && Number.isFinite(flow.carryShare) && flow.carryShare > 0 ? { carryShare: flow.carryShare } : {}),
+      ...(flow.deferredProceeds != null && Number.isFinite(flow.deferredProceeds) && flow.deferredProceeds !== 0 ? { deferredProceeds: money(Math.abs(flow.deferredProceeds)) } : {}),
       currency: flow.currency || 'USD',
       source: { kind: 'POSITION_CASHFLOW', id: flow.id, label: flow.code },
     });

@@ -302,6 +302,8 @@ const CENT = 0.01;
 
 const CASH_OUT = new Set([
   'PURCHASE', 'FUNDING', 'DRAW', 'CAPITAL_CALL', 'EXPENSE', 'LEVERAGE', 'LEVERAGE_PAYMENT',
+  // Equity: costs of a holding, of a deal that did not close, and of a sale.
+  'TRANSACTION_COST', 'DEAL_COST', 'CAPITALIZED_COST', 'PRICE_ADJUSTMENT_PAID', 'DEAL_EXPENSE', 'BROKEN_DEAL_COST', 'SALE_COST', 'SELLING_COST',
 ]);
 
 /** Valuation and non-cash accruals. They stay on the roll-forward and off the bank rec. */
@@ -311,6 +313,11 @@ const NON_CASH = new Set([
   'LOAN_FUNDED_INTEREST', 'LFI', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'COMMITMENT_TERMINATION',
   // Interest written off or reserved, and a reserve released: settled in the books, not at the bank.
   'INTEREST_WRITE_OFF', 'INTEREST_RESERVE', 'INTEREST_RESERVE_RELEASE',
+  // Equity: shares that change with no cash, dividends declared, written off, paid in shares or withheld
+  // as tax, escrow and holdings written off, and one share class converted into another.
+  'STOCK_SPLIT', 'STOCK_DIVIDEND', 'BONUS_ISSUE', 'REVERSE_SPLIT', 'SHARE_CONSOLIDATION', 'DIVIDEND_DECLARED', 'DIVIDEND_WRITE_OFF',
+  'PIK_DIVIDEND', 'DIVIDEND_IN_KIND', 'WITHHOLDING_TAX', 'DIVIDEND_TAX', 'ESCROW_WRITE_OFF', 'ESCROW_CLAIM', 'WRITE_OFF', 'WORTHLESS',
+  'CONVERSION_OUT', 'CONVERSION_IN',
 ]);
 
 export const CASH_RULE_LABEL: Record<CashRuleKind, string> = {

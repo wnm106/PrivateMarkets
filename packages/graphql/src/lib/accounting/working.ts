@@ -911,7 +911,7 @@ export class Workings {
 /** Which roll-forward column a face move falls in (as positionRolls reads it). */
 function parColumn(cause: string): MoveColumn {
   if (cause === 'OPENING' || cause === 'TRANSFER_IN' || cause === 'TRANSFER_OUT') return 'broughtIn';
-  if (cause === 'PURCHASE' || cause === 'PIK') return 'added';
+  if (cause === 'PURCHASE' || cause === 'PIK' || cause === 'SPLIT') return 'added';
   return 'relieved';
 }
 

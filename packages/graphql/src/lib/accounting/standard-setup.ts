@@ -79,6 +79,34 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   { code: 'INTEREST_ON_NON_ACCRUAL', label: 'Interest received on non-accrual', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
   // An approved cash rec pair: the bank's cash moved from Cash awaiting bank to Cash (docs/CASH_POSTING.md).
   { code: 'CASH_SETTLED', label: 'Cash confirmed by the bank', level: 'GLOBAL', effect: 'CASH_SETTLED', cashflowTypes: [] },
+  // Equity (docs/INVESTMENT_ACCOUNTING.md, "Equity investments"). A close is a Purchase and a partial
+  // realization a Sale, as for a loan; these are what a shareholding needs beyond them.
+  // A cost of the holding with no shares: capitalized into the lots, or expensed when the deal does not close.
+  { code: 'TRANSACTION_COST', label: 'Transaction cost capitalized', level: 'POSITION', effect: 'COST_ADJUSTMENT', cashflowTypes: ['TRANSACTION_COST', 'DEAL_COST', 'CAPITALIZED_COST', 'PRICE_ADJUSTMENT_PAID'] },
+  { code: 'DEAL_EXPENSE', label: 'Deal cost expensed', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['DEAL_EXPENSE', 'BROKEN_DEAL_COST'] },
+  // A distribution that is not income: off the cost of the shares held, and a gain beyond it.
+  { code: 'RETURN_OF_CAPITAL', label: 'Return of capital', level: 'POSITION', effect: 'RETURN_OF_CAPITAL', cashflowTypes: ['RETURN_OF_CAPITAL', 'CAPITAL_DISTRIBUTION', 'PRICE_ADJUSTMENT_RECEIVED'] },
+  { code: 'REDEMPTION', label: 'Shares redeemed', level: 'POSITION', effect: 'SELL', cashflowTypes: ['SHARE_REDEMPTION', 'SHARE_BUYBACK', 'TENDER_OFFER'] },
+  { code: 'WRITE_OFF', label: 'Investment written off', level: 'POSITION', effect: 'WRITE_OFF', cashflowTypes: ['WRITE_OFF', 'WORTHLESS'] },
+  // Shares that change with no cost. A stock dividend is a split; a dividend paid in shares at a value is PIK_DIVIDEND.
+  { code: 'STOCK_SPLIT', label: 'Stock split', level: 'POSITION', effect: 'SPLIT', cashflowTypes: ['STOCK_SPLIT', 'STOCK_DIVIDEND', 'BONUS_ISSUE'] },
+  { code: 'REVERSE_SPLIT', label: 'Reverse stock split', level: 'POSITION', effect: 'REVERSE_SPLIT', cashflowTypes: ['REVERSE_SPLIT', 'SHARE_CONSOLIDATION'] },
+  // Dividends: declared (a receivable on a basis that accrues), written off, paid in shares, and tax withheld at source.
+  { code: 'DIVIDEND_DECLARED', label: 'Dividend declared', level: 'POSITION', effect: 'DECLARED', cashflowTypes: ['DIVIDEND_DECLARED'] },
+  { code: 'DIVIDEND_WRITE_OFF', label: 'Declared dividend written off', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['DIVIDEND_WRITE_OFF'] },
+  { code: 'PIK_DIVIDEND', label: 'Dividend paid in shares', level: 'POSITION', effect: 'PIK', cashflowTypes: ['PIK_DIVIDEND', 'DIVIDEND_IN_KIND'] },
+  // Preferred equity that accrues by a contract: made by the engine each day in place of the interest accruals.
+  { code: 'PREFERRED_DIVIDEND_ACCRUAL', label: 'Preferred dividend accrued', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'PREFERRED_PIK_ACCRUAL', label: 'Preferred dividend in kind accrued', level: 'POSITION', effect: 'INCOME', cashflowTypes: [] },
+  { code: 'WITHHOLDING_TAX', label: 'Tax withheld on a dividend', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['WITHHOLDING_TAX', 'DIVIDEND_TAX'] },
+  // After a sale: escrow released or lost, an earn-out, and a cost of selling.
+  { code: 'ESCROW_RELEASE', label: 'Escrow released', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['ESCROW_RELEASE', 'HOLDBACK_RELEASE', 'DEFERRED_CONSIDERATION'] },
+  { code: 'ESCROW_WRITE_OFF', label: 'Escrow written off', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['ESCROW_WRITE_OFF', 'ESCROW_CLAIM'] },
+  { code: 'EARNOUT', label: 'Earn-out received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['EARNOUT', 'EARN_OUT', 'CONTINGENT_CONSIDERATION'] },
+  { code: 'SALE_COST', label: 'Cost of a sale', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['SALE_COST', 'SELLING_COST'] },
+  // One share class converted into another at carrying value: the in names the out and takes its lots, with its own number of shares.
+  { code: 'CONVERSION_OUT', label: 'Converted out', level: 'POSITION', effect: 'CARRY_OUT', cashflowTypes: ['CONVERSION_OUT'] },
+  { code: 'CONVERSION_IN', label: 'Converted into', level: 'POSITION', effect: 'CARRY_IN', cashflowTypes: ['CONVERSION_IN'] },
 ];
 
 /** The event type an approved cash rec pair is recorded as. */
@@ -96,6 +124,7 @@ export const STANDARD_ROLES = [
   'FEE_RECEIVABLE', 'COMMITMENT_FEE_INCOME', 'DEFERRED_FEE_INCOME', 'FX_REALIZED_GAIN', 'FX_UNREALIZED_GAIN',
   'BORROWINGS', 'BORROWING_INTEREST_PAYABLE', 'INTEREST_EXPENSE', 'UNUSED_FEE_EXPENSE', 'TRANSFER_CLEARING', 'INTEREST_RESERVE',
   'CASH_AWAITING_BANK', 'CASH_DIFFERENCE',
+  'DIVIDEND_RECEIVABLE', 'ESCROW_RECEIVABLE', 'PIK_DIVIDEND_INCOME', 'WITHHOLDING_TAX', 'DEAL_EXPENSE',
 ] as const;
 
 /**
@@ -111,6 +140,8 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '1100', name: 'Interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1105', name: 'Reserve for uncollectible interest', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1120', name: 'Fee receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '1130', name: 'Dividends receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
+  { code: '1140', name: 'Escrow and deferred sale proceeds receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1150', name: 'PIK interest receivable', type: 'ASSET', parent: '11', isControl: true, isHeader: false },
   { code: '1190', name: 'Transfers and exchanges clearing', type: 'ASSET', parent: '11', isControl: false, isHeader: false },
   { code: '12', name: 'Investments', type: 'ASSET', parent: '1', isControl: false, isHeader: true },
@@ -134,6 +165,7 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '4100', name: 'Fee income', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
   { code: '4110', name: 'Commitment fee income', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
   { code: '4200', name: 'Dividend income', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
+  { code: '4210', name: 'Dividend income paid in kind', type: 'INCOME', parent: '41', isControl: false, isHeader: false },
   { code: '45', name: 'Net realized and unrealized gain (loss)', type: 'INCOME', parent: null, isControl: false, isHeader: true },
   { code: '4500', name: 'Realized gain (loss) on investments', type: 'INCOME', parent: '45', isControl: false, isHeader: false },
   { code: '4510', name: 'Realized foreign exchange gain (loss)', type: 'INCOME', parent: '45', isControl: false, isHeader: false },
@@ -144,6 +176,8 @@ export const STANDARD_ACCOUNTS: Account[] = [
   { code: '5100', name: 'Interest expense on borrowings', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
   { code: '5110', name: 'Unused fees on credit facilities', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
   { code: '5600', name: 'Bank and cash differences', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
+  { code: '5700', name: 'Tax withheld on investment income', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
+  { code: '5710', name: 'Deal and transaction costs', type: 'EXPENSE', parent: '5', isControl: false, isHeader: false },
 ];
 
 /**
@@ -156,6 +190,8 @@ export const STANDARD_STATEMENT_LINES: Record<string, string> = {
   '1100': 'NAV_BS_RECEIVABLE',
   '1105': 'NAV_BS_RECEIVABLE',
   '1120': 'NAV_BS_RECEIVABLE',
+  '1130': 'NAV_BS_RECEIVABLE',
+  '1140': 'NAV_BS_RECEIVABLE',
   '1150': 'NAV_BS_RECEIVABLE',
   '1190': 'NAV_BS_OTHER_ASSETS',
   '1195': 'NAV_BS_OTHER_ASSETS',
@@ -185,6 +221,7 @@ export const STANDARD_STATEMENT_LINES: Record<string, string> = {
   '4100': 'NAV_OP_FEE_INCOME',
   '4110': 'NAV_OP_FEE_INCOME',
   '4200': 'NAV_OP_CASH_INTEREST',
+  '4210': 'NAV_OP_PIK',
   '4300': 'NAV_OP_PIK',
   '4400': 'NAV_OP_FEE_INCOME',
   '4500': 'NAV_OP_REALIZED',
@@ -202,6 +239,8 @@ export const STANDARD_STATEMENT_LINES: Record<string, string> = {
   '5400': 'NAV_OP_INCENTIVE_FEE',
   '5500': 'NAV_OP_OTHER',
   '5600': 'NAV_OP_OTHER',
+  '5700': 'NAV_OP_OTHER',
+  '5710': 'NAV_OP_OTHER',
 };
 
 export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
@@ -212,6 +251,7 @@ export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
   ['DEFERRED_FEE_INCOME', '2150'], ['FX_REALIZED_GAIN', '4510'], ['FX_UNREALIZED_GAIN', '4610'],
   ['BORROWINGS', '2200'], ['BORROWING_INTEREST_PAYABLE', '2210'], ['INTEREST_EXPENSE', '5100'], ['UNUSED_FEE_EXPENSE', '5110'],
   ['TRANSFER_CLEARING', '1190'], ['INTEREST_RESERVE', '1105'], ['CASH_AWAITING_BANK', '1010'], ['CASH_DIFFERENCE', '5600'],
+  ['DIVIDEND_RECEIVABLE', '1130'], ['ESCROW_RECEIVABLE', '1140'], ['PIK_DIVIDEND_INCOME', '4210'], ['WITHHOLDING_TAX', '5700'], ['DEAL_EXPENSE', '5710'],
 ].map(([role, account]) => ({ basis: null, bookId: null, role, account }));
 
 const rule = (eventType: string, lineNo: number, side: 'DEBIT' | 'CREDIT', role: string, amountKey: string, cause: string, basis: string | null = null): PostingRule =>
@@ -281,6 +321,8 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('SELL', 5, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
   // Relief takes the amortization on what is relieved with its cost; the gain is over amortized cost.
   rule('SELL', 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'SALE', 'GAAP'),
+  // Proceeds a sale leaves in escrow are a receivable and part of its gain; Cash takes them when they come in.
+  rule('SELL', 7, 'DEBIT', 'ESCROW_RECEIVABLE', 'DEFERRED_PROCEEDS', 'SALE_PROCEEDS_DEFERRED', 'GAAP'),
   rule('PAYDOWN', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'PAYDOWN', 'GAAP'),
   rule('PAYDOWN', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'PAYDOWN', 'GAAP'),
   rule('PAYDOWN', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN', 'GAAP'),
@@ -325,13 +367,13 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   // A carry at carrying value, on every basis: out of cost, amortization and unrealized into clearing, and
   // back out of clearing into the same on the in side. Lines that come to nothing (a cash basis has no
   // amortization or unrealized) are left out.
-  ...['TRANSFER_OUT', 'RESTRUCTURE_OUT'].flatMap((code) => [
+  ...['TRANSFER_OUT', 'RESTRUCTURE_OUT', 'CONVERSION_OUT'].flatMap((code) => [
     rule(code, 1, 'DEBIT', 'TRANSFER_CLEARING', 'PROCEEDS', 'TRANSFER_OUT'),
     rule(code, 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'TRANSFER_OUT'),
     rule(code, 3, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'TRANSFER_OUT'),
     rule(code, 4, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'TRANSFER_OUT'),
   ]),
-  ...['TRANSFER_IN', 'RESTRUCTURE_IN'].flatMap((code) => [
+  ...['TRANSFER_IN', 'RESTRUCTURE_IN', 'CONVERSION_IN'].flatMap((code) => [
     rule(code, 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'TRANSFER_IN'),
     rule(code, 2, 'DEBIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION', 'TRANSFER_IN'),
     rule(code, 3, 'DEBIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED', 'TRANSFER_IN'),
@@ -373,6 +415,66 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('EXCHANGE_SALE', 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'SALE', 'GAAP'),
   rule('EXCHANGE_PURCHASE', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'PURCHASE'),
   rule('EXCHANGE_PURCHASE', 2, 'CREDIT', 'TRANSFER_CLEARING', 'COST', 'PURCHASE'),
+  // Equity. A cost of the holding goes into the lots' cost; one of a deal that did not close is an expense.
+  rule('TRANSACTION_COST', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'COST_CAPITALIZED'),
+  rule('TRANSACTION_COST', 2, 'CREDIT', 'CASH', 'COST', 'COST_CAPITALIZED'),
+  rule('DEAL_EXPENSE', 1, 'DEBIT', 'DEAL_EXPENSE', 'INCOME', 'DEAL_EXPENSE'),
+  rule('DEAL_EXPENSE', 2, 'CREDIT', 'CASH', 'INCOME', 'DEAL_EXPENSE'),
+  // A return of capital comes off cost, on every basis; what a lot receives beyond its cost is a gain.
+  rule('RETURN_OF_CAPITAL', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'RETURN_OF_CAPITAL'),
+  rule('RETURN_OF_CAPITAL', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'RETURN_OF_CAPITAL'),
+  rule('RETURN_OF_CAPITAL', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN'),
+  // A redemption is a sale to the issuer; a write-off a sale for what is received, usually nothing.
+  ...([['REDEMPTION', 'SALE'], ['WRITE_OFF', 'WRITTEN_OFF']] as const).flatMap(([code, cause]) => [
+    rule(code, 1, 'DEBIT', 'CASH', 'PROCEEDS', cause),
+    rule(code, 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', cause),
+    rule(code, 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN'),
+    rule(code, 1, 'DEBIT', 'CASH', 'PROCEEDS', cause, 'GAAP'),
+    rule(code, 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', cause, 'GAAP'),
+    rule(code, 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN', 'GAAP'),
+    rule(code, 4, 'DEBIT', 'UNREALIZED_GAIN', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+    rule(code, 5, 'CREDIT', 'UNREALIZED_APPRECIATION', 'UNREALIZED_REVERSAL', 'UNREALIZED_REVERSED', 'GAAP'),
+    rule(code, 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', cause, 'GAAP'),
+    rule(code, 7, 'DEBIT', 'ESCROW_RECEIVABLE', 'DEFERRED_PROCEEDS', 'SALE_PROCEEDS_DEFERRED', 'GAAP'),
+  ]),
+  // GAAP takes a dividend as income when it is declared; the cash, and tax withheld from it, settle the
+  // receivable first, and whatever was not declared is income then. Cash takes it all when received.
+  rule('DIVIDEND_DECLARED', 1, 'DEBIT', 'DIVIDEND_RECEIVABLE', 'INCOME', 'DIVIDEND_INCOME', 'GAAP'),
+  rule('DIVIDEND_DECLARED', 2, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME', 'DIVIDEND_INCOME', 'GAAP'),
+  rule('DIVIDEND', 1, 'DEBIT', 'CASH', 'INCOME', 'DIVIDEND_RECEIVED', 'GAAP'),
+  rule('DIVIDEND', 2, 'CREDIT', 'DIVIDEND_RECEIVABLE', 'RECEIVABLE_SETTLED', 'DIVIDEND_RECEIVED', 'GAAP'),
+  rule('DIVIDEND', 3, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME_UNDECLARED', 'DIVIDEND_INCOME', 'GAAP'),
+  rule('DIVIDEND_WRITE_OFF', 1, 'DEBIT', 'DIVIDEND_INCOME', 'RECEIVABLE_SETTLED', 'DIVIDEND_WRITTEN_OFF', 'GAAP'),
+  rule('DIVIDEND_WRITE_OFF', 2, 'CREDIT', 'DIVIDEND_RECEIVABLE', 'RECEIVABLE_SETTLED', 'DIVIDEND_WRITTEN_OFF', 'GAAP'),
+  // Tax withheld at source: the dividend is income gross, and the tax an expense.
+  rule('WITHHOLDING_TAX', 1, 'DEBIT', 'WITHHOLDING_TAX', 'INCOME', 'TAX_WITHHELD'),
+  rule('WITHHOLDING_TAX', 2, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME', 'DIVIDEND_INCOME'),
+  rule('WITHHOLDING_TAX', 1, 'DEBIT', 'WITHHOLDING_TAX', 'INCOME', 'TAX_WITHHELD', 'GAAP'),
+  rule('WITHHOLDING_TAX', 2, 'CREDIT', 'DIVIDEND_RECEIVABLE', 'RECEIVABLE_SETTLED', 'DIVIDEND_RECEIVED', 'GAAP'),
+  rule('WITHHOLDING_TAX', 3, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME_UNDECLARED', 'DIVIDEND_INCOME', 'GAAP'),
+  // Preferred equity with a contract accrues its dividend each day, as a loan accrues interest: cash into
+  // dividends receivable, which the dividend received settles in full; in kind into the PIK receivable,
+  // which the capitalization at each period end moves into cost and face.
+  rule('PREFERRED_DIVIDEND_ACCRUAL', 1, 'DEBIT', 'DIVIDEND_RECEIVABLE', 'INCOME', 'DIVIDEND_INCOME', 'GAAP'),
+  rule('PREFERRED_DIVIDEND_ACCRUAL', 2, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME', 'DIVIDEND_INCOME', 'GAAP'),
+  rule('PREFERRED_PIK_ACCRUAL', 1, 'DEBIT', 'PIK_RECEIVABLE', 'INCOME', 'PIK_DIVIDEND_INCOME', 'GAAP'),
+  rule('PREFERRED_PIK_ACCRUAL', 2, 'CREDIT', 'PIK_DIVIDEND_INCOME', 'INCOME', 'PIK_DIVIDEND_INCOME', 'GAAP'),
+  // A dividend paid in shares at a value: income, and cost of the shares it adds. Cash adds the shares only.
+  rule('PIK_DIVIDEND', 1, 'DEBIT', 'INVESTMENT_COST', 'INCOME', 'PIK_DIVIDEND', 'GAAP'),
+  rule('PIK_DIVIDEND', 2, 'CREDIT', 'PIK_DIVIDEND_INCOME', 'INCOME', 'PIK_DIVIDEND', 'GAAP'),
+  // Escrow released settles the receivable the sale booked; on Cash, and beyond the receivable, it is gain.
+  rule('ESCROW_RELEASE', 1, 'DEBIT', 'CASH', 'INCOME', 'ESCROW_RELEASED'),
+  rule('ESCROW_RELEASE', 2, 'CREDIT', 'REALIZED_GAIN', 'INCOME', 'REALIZED_GAIN'),
+  rule('ESCROW_RELEASE', 1, 'DEBIT', 'CASH', 'INCOME', 'ESCROW_RELEASED', 'GAAP'),
+  rule('ESCROW_RELEASE', 2, 'CREDIT', 'ESCROW_RECEIVABLE', 'RECEIVABLE_SETTLED', 'ESCROW_RELEASED', 'GAAP'),
+  rule('ESCROW_RELEASE', 3, 'CREDIT', 'REALIZED_GAIN', 'INCOME_UNDECLARED', 'REALIZED_GAIN', 'GAAP'),
+  rule('ESCROW_WRITE_OFF', 1, 'DEBIT', 'REALIZED_GAIN', 'RECEIVABLE_SETTLED', 'REALIZED_GAIN', 'GAAP'),
+  rule('ESCROW_WRITE_OFF', 2, 'CREDIT', 'ESCROW_RECEIVABLE', 'RECEIVABLE_SETTLED', 'ESCROW_WRITTEN_OFF', 'GAAP'),
+  // An earn-out is more proceeds for what was sold; a cost of selling is less.
+  rule('EARNOUT', 1, 'DEBIT', 'CASH', 'INCOME', 'EARNOUT'),
+  rule('EARNOUT', 2, 'CREDIT', 'REALIZED_GAIN', 'INCOME', 'REALIZED_GAIN'),
+  rule('SALE_COST', 1, 'DEBIT', 'REALIZED_GAIN', 'INCOME', 'REALIZED_GAIN'),
+  rule('SALE_COST', 2, 'CREDIT', 'CASH', 'INCOME', 'SALE_COST'),
 ];
 
 /** The cash flow types the standard OID event type takes: a discount to the price, into cost on every basis. */

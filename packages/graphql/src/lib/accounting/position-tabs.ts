@@ -10,7 +10,7 @@ import { aalPieceOf, PIECE_LABELS, type AalRules } from '../cashflow-engine/dist
 import type { BondCoupons } from './bond-trades';
 import { dayBefore, nextDay } from './days';
 import { cents, money } from './money';
-import { BALANCE_LABELS, MOVE_LABELS, PNL_GROUPS, positionRolls, totalRoll, type BalanceKey, type MoveColumn, type PositionRoll, type RollforwardData } from './rollforward';
+import { BALANCE_LABELS, MOVE_LABELS, OCCASIONAL_BALANCES, PNL_GROUPS, positionRolls, totalRoll, type BalanceKey, type MoveColumn, type PositionRoll, type RollforwardData } from './rollforward';
 import { ACCOUNTING_PART_INFO, balanceAccounts, journalTabData, lotsTabData, pnlTabData, rollforwardData, sliceFigures, transactionsData, trialBalanceTabData, type LedgerSlice, type TransactionsData } from './tabs';
 import type { LedgerLine } from './reports';
 import { policiesInForce } from './policy-info';
@@ -463,7 +463,7 @@ function windowsOf(segments: readonly SegmentRow[], from: string, to: string) {
 function rollRows(roll: Pick<PositionRoll, 'balances'>) {
   // The fee receivable shows only for a position that accrues an unfunded fee, deferred fee income only while a fee waits for the loan to fund.
   const used = (row: PositionRoll['balances'][number]) => cents(row.opening) !== 0 || cents(row.closing) !== 0 || Object.values(row.moves).some((value) => cents(value) !== 0);
-  return roll.balances.filter((row) => !['feeReceivable', 'deferredFee', 'borrowings', 'interestPayable'].includes(row.key) || used(row)).map((row) => ({
+  return roll.balances.filter((row) => !OCCASIONAL_BALANCES.includes(row.key) || used(row)).map((row) => ({
     balance: row.label,
     key: row.key,
     opening: row.opening,

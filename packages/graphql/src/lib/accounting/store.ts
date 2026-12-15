@@ -19,7 +19,7 @@ import type { CommitmentRecords } from './commitments';
 import { dayBefore } from './days';
 
 const CODES = [
-  'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_ACCRUED_INTEREST', 'CASHFLOW_CARRY_SHARE',
+  'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT', 'CURRENCY', 'PAYMENT_STATUS', 'CASHFLOW_SETTLE_DATE', 'CASHFLOW_FACE_AMOUNT', 'CASHFLOW_ACCRUED_INTEREST', 'CASHFLOW_CARRY_SHARE', 'CASHFLOW_DEFERRED_PROCEEDS',
   'FUNDED_PAR_AMOUNT', 'POSITION_COST', 'COST_BASIS', 'POSITION_CURRENCY',
   'MARKET_VALUE', 'ACCRUED_CASH_INTEREST_AMOUNT', 'POSITION_COUPON', 'IS_NON_ACCRUAL', 'MATURITY_DATE', 'UNFUNDED_COMMITMENT_AMOUNT', 'POSITION_AAL_PIECE',
   'FUND_BASE_CURRENCY',
@@ -317,6 +317,7 @@ export async function loadBookFacts(supabase: SupabaseClient, bookId: string, st
       accruedInterest: numeric(value(now, row.id, 'CASHFLOW_ACCRUED_INTEREST')),
       carryFrom: carriedFrom.get(row.id) || null,
       carryShare: numeric(value(now, row.id, 'CASHFLOW_CARRY_SHARE')),
+      deferredProceeds: numeric(value(now, row.id, 'CASHFLOW_DEFERRED_PROCEEDS')),
     });
   }
 

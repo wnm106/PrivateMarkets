@@ -182,3 +182,54 @@ export function takeCost(lots: Lot[], amount: number): Array<{ lotId: string; co
     return { lotId: lot.id, cost: parts[index] };
   }).filter((part) => cents(part.cost) !== 0);
 }
+
+/**
+ * Add `amount` to the cost of the open lots, shared by face: a cost capitalized into a holding with no
+ * shares of its own (deal costs, a price true-up). Returns what each lot took.
+ */
+export function addCost(lots: Lot[], amount: number): Array<{ lotId: string; cost: number }> {
+  const open = lots.filter((lot) => lot.face > 0);
+  if (!open.length || cents(amount) <= 0) return [];
+  const parts = allocate(amount, open.map((lot) => lot.face));
+  return open.map((lot, index) => {
+    lot.cost = money(lot.cost + parts[index]);
+    return { lotId: lot.id, cost: parts[index] };
+  }).filter((part) => cents(part.cost) !== 0);
+}
+
+/**
+ * A return of capital: every share receives the same, so `amount` is shared over the open lots by face.
+ * Each lot's part comes off its cost; what it receives beyond its cost is a gain on that lot. The lots'
+ * face does not move.
+ */
+export function returnCapital(lots: Lot[], amount: number): Array<{ lotId: string; proceeds: number; cost: number; gain: number }> {
+  const open = lots.filter((lot) => lot.face > 0);
+  if (!open.length || cents(amount) <= 0) return [];
+  const parts = allocate(amount, open.map((lot) => lot.face));
+  return open.map((lot, index) => {
+    const cost = money(Math.min(parts[index], Math.max(0, lot.cost)));
+    lot.cost = money(lot.cost - cost);
+    return { lotId: lot.id, proceeds: parts[index], cost, gain: money(parts[index] - cost) };
+  }).filter((part) => cents(part.proceeds) !== 0);
+}
+
+/**
+ * Take `face` out of the open lots pro rata with no cost: a reverse split. Returns what each lot gave up
+ * and any face no lot held (`short`).
+ */
+export function removeFace(lots: Lot[], face: number): { removed: Array<{ lotId: string; face: number }>; short: number } {
+  const open = lots.filter((lot) => lot.face > 0);
+  const wanted = cents(face);
+  if (wanted <= 0) return { removed: [], short: 0 };
+  const held = open.reduce((acc, lot) => acc + cents(lot.face), 0);
+  const taken = Math.min(wanted, held);
+  const short = (wanted - taken) / 100;
+  if (!taken) return { removed: [], short };
+  const parts = allocate(taken / 100, open.map((lot) => lot.face));
+  const removed = open.map((lot, index) => {
+    const part = Math.min(parts[index], lot.face);
+    lot.face = money(lot.face - part);
+    return { lotId: lot.id, face: part };
+  }).filter((part) => part.face > 0);
+  return { removed, short };
+}

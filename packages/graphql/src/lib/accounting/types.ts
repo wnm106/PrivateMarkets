@@ -6,7 +6,8 @@
 
 /** What an event does to a position. Each event type names one; posting rules turn its amounts into lines. */
 export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUAL' | 'VALUE' | 'ACCRUED' | 'COMMITMENT_INCREASE' | 'COMMITMENT_DECREASE'
-  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN' | 'CASH_SETTLED';
+  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN' | 'CASH_SETTLED'
+  | 'RETURN_OF_CAPITAL' | 'COST_ADJUSTMENT' | 'SPLIT' | 'REVERSE_SPLIT' | 'WRITE_OFF' | 'DECLARED';
 
 /**
  * VALUE is a mark: the position's fair value on a day, posted as the change in unrealized.
@@ -28,8 +29,22 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * restructuring into new tranches. The out side relieves lots and keeps what each basis held in them (cost,
  * amortization, unrealized); the in side, which names the out event, opens lots with the same, from the
  * same trade dates. Each basis carries its own figures, so the books need no price.
+ *
+ * Equity (docs/INVESTMENT_ACCOUNTING.md, "Equity investments"). A lot's face is its shares; each close is a
+ * purchase and so a lot of its own, and each share class is a security and so a position of its own.
+ * RETURN_OF_CAPITAL is a distribution that is not income: every share takes the same amount, which comes
+ * off its lot's cost, and what a lot receives beyond its cost is a realized gain. The shares do not move.
+ * COST_ADJUSTMENT is a cost paid for the holding with no shares (deal costs, a price true-up): what the
+ * basis's rules post to investment cost goes into the open lots' cost by shares, or the next lot opened.
+ * SPLIT adds shares to the open lots and REVERSE_SPLIT takes them out, pro rata, with no change in cost;
+ * they post nothing. A stock dividend is a split.
+ * WRITE_OFF relieves lots as a sale does, for the amount received (usually nothing): all the shares held
+ * when it names none.
+ * DECLARED is income declared and not yet received (a dividend): it posts on a basis that accrues, and an
+ * income event whose rules carry RECEIVABLE_SETTLED settles it before taking anything as new income.
  */
-export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN', 'CASH_SETTLED'];
+export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN', 'CASH_SETTLED',
+  'RETURN_OF_CAPITAL', 'COST_ADJUSTMENT', 'SPLIT', 'REVERSE_SPLIT', 'WRITE_OFF', 'DECLARED'];
 
 export type CoverageMode = 'REPORTING_ONLY' | 'SHADOW' | 'BOOK_OF_RECORD';
 
@@ -92,6 +107,12 @@ export interface AccountingEvent {
   carryFrom?: string | null;
   carryShare?: number | null;
   /**
+   * Proceeds of a sale not received with it: held in escrow or deferred (CASHFLOW_DEFERRED_PROCEEDS). On a
+   * basis whose sale rules post DEFERRED_PROCEEDS they are a receivable and part of the gain; on one that
+   * does not (Cash) they are a gain when they come in.
+   */
+  deferredProceeds?: number | null;
+  /**
    * An approved cash rec pair (CASH_SETTLED): what the bank paid and what the cash flows in the pair expected,
    * each signed as cash into the book, the earliest of the flows' dates, and each flow's position and cash.
    */
@@ -115,7 +136,11 @@ export interface PostingRule {
   lineNo: number;
   role: string;
   side: 'DEBIT' | 'CREDIT';
-  /** Which of the event's amounts the line takes: COST, PROCEEDS, COST_RELIEVED, GAIN, INCOME. */
+  /**
+   * Which of the event's amounts the line takes: COST, PROCEEDS, COST_RELIEVED, GAIN, INCOME and the rest
+   * (AMOUNT_KEYS). PROCEEDS is the cash of a sale; DEFERRED_PROCEEDS what it left in escrow.
+   * RECEIVABLE_SETTLED is what an income event settles of what was declared, INCOME_UNDECLARED the rest.
+   */
   amountKey: string;
   cause: string;
 }
@@ -220,7 +245,8 @@ export interface LedgerFlag {
     | 'DRAW_OVER_COMMITMENT' | 'COMMITMENT_BELOW_FUNDED' | 'UNDRAWN_DIFFERS' | 'NO_FEE_RATE'
     | 'NO_FX_RATE' | 'FX_RATE_STALE' | 'FEE_DEFERRED'
     | 'BORROWING_NO_RATE' | 'BORROWING_NO_TERMS' | 'BORROWING_OVER_COMMITMENT' | 'BORROWING_BELOW_ZERO' | 'BORROWING_PAST_MATURITY'
-    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED' | 'BANK_WAIT_SPLIT';
+    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED' | 'BANK_WAIT_SPLIT'
+    | 'COST_PENDING' | 'NO_SHARES';
   message: string;
 }
 
@@ -243,6 +269,15 @@ export interface Carry {
   unrealized: number;
 }
 
+export type FaceMoveCause = 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT'
+  | 'COST' | 'RETURN_OF_CAPITAL' | 'SPLIT' | 'REVERSE_SPLIT' | 'WRITE_OFF';
+export const FACE_MOVE_CAUSES: readonly FaceMoveCause[] = ['OPENING', 'PURCHASE', 'SALE', 'PAYDOWN', 'PIK', 'FEE', 'TRANSFER_IN', 'TRANSFER_OUT',
+  'COST', 'RETURN_OF_CAPITAL', 'SPLIT', 'REVERSE_SPLIT', 'WRITE_OFF'];
+
+/** Every amount key a posting rule may name (the posting_rules amount_key check carries the same list). */
+export const AMOUNT_KEYS = ['COST', 'PROCEEDS', 'COST_RELIEVED', 'GAIN', 'INCOME', 'UNREALIZED', 'UNREALIZED_REVERSAL', 'AMORTIZATION', 'AMORTIZATION_RELIEVED', 'AMOUNT',
+  'BANK', 'EXPECTED', 'DIFFERENCE', 'DEFERRED_PROCEEDS', 'RECEIVABLE_SETTLED', 'INCOME_UNDECLARED'] as const;
+
 /** Face moved into or out of a lot, by cause: what a position's par roll-forward adds up. */
 export interface FaceMove {
   lotId: string;
@@ -253,8 +288,11 @@ export interface FaceMove {
   face: number;
   /** Cost that moved with the face: paid on a purchase, capitalized with PIK, relieved on a sale or paydown, taken off by an up-front fee. */
   cost?: number;
-  /** FEE moves cost only: an up-front fee taken into the lot's cost. */
-  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT';
+  /**
+   * FEE, COST and RETURN_OF_CAPITAL move cost only: an up-front fee taken into the lot's cost, a cost
+   * capitalized into it, a distribution taken off it. SPLIT and REVERSE_SPLIT move shares only.
+   */
+  cause: FaceMoveCause;
   /** The lot's currency. */
   currency?: string;
   /** A trade that settles after the day it is booked: the face accrues interest from (or stops on) this day. */

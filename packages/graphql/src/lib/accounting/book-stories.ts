@@ -52,6 +52,8 @@ export const FLAG_TITLES: Record<LedgerFlag['kind'], string> = {
   CARRY_MISSING: 'Transfer in with nothing sent',
   CARRY_OVER_SHARED: 'Transfers in exceed what was sent',
   BANK_WAIT_SPLIT: 'Cash rec pair spans the bank-wait start day',
+  COST_PENDING: 'Cost waiting for its first lot',
+  NO_SHARES: 'Split with no number of shares',
 };
 
 /** The plain title of a flag kind; an unknown kind reads as its code in words. */
@@ -59,7 +61,9 @@ export const flagTitle = (kind: string): string => (FLAG_TITLES as Record<string
 
 export const FLAG_MEANINGS: Partial<Record<LedgerFlag['kind'], string>> = {
   BANK_WAIT_SPLIT: 'An approved cash rec pair joins cash flows that posted straight to Cash (before the day cash began waiting for the bank) with ones that wait in Cash awaiting bank. It posts nothing; unmatch it and pair the two groups separately.',
-  FACE_ASSUMED_PAR: 'An opening balance or purchase gave no face, so the engine took face = par. Fixing the source clears them together.',
+  FACE_ASSUMED_PAR: 'An opening balance or purchase gave no face (for equity, no number of shares), so the engine took face = cost. Fixing the source clears them together.',
+  COST_PENDING: 'A transaction cost was capitalized before the holding had a lot; it is in the cost account and goes into the first lot when the purchase is booked.',
+  NO_SHARES: 'A split or reverse split gave no number of shares, so the lots were left as they were.',
   NO_LOTS: 'A sale or paydown found no open lot to relieve.',
   OVER_RELIEVED: 'A sale or paydown relieved more face than the lots held.',
   NO_POSTING_RULE: 'An event type has no posting rule, so it was left unposted.',
