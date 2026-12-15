@@ -70,7 +70,8 @@ BEGIN
 
     -- ---------- requirement rules ----------
     -- party_roles empty on a PARTY rule means the beneficial owners (at the policy's
-    -- threshold) and every controller.
+    -- threshold) and every controller. validity_months is how long evidence stands
+    -- once received; blank means until the next refresh (an ID lapses at its expiry).
     CREATE TEMP TABLE t_rule (code text, req text, applies_to text, roles text[], kind text, pop text,
                               level text, validity int, blocks boolean, description text, n int) ON COMMIT DROP;
     INSERT INTO t_rule VALUES
@@ -78,14 +79,14 @@ BEGIN
         ('NON_US_TAX_FORM',  'W8BEN_E',              'INVESTOR', '{}', NULL, 'KYC_NON_US_INVESTORS', 'STANDARD', 36,   TRUE,  'A non-US investor gives a W-8BEN-E, valid for three calendar years.', 11),
         ('CRS',              'CRS_SELF_CERT',        'INVESTOR', '{}', NULL, 'KYC_NON_US_INVESTORS', 'STANDARD', NULL, TRUE,  'A non-US investor self-certifies its CRS classification.', 12),
         ('INCORPORATION',    'CERT_OF_INCORPORATION','INVESTOR', '{}', NULL, 'KYC_COMPANIES',        'STANDARD', NULL, TRUE,  'A company or partnership shows it exists.', 20),
-        ('DIRECTORS',        'REGISTER_OF_DIRECTORS','INVESTOR', '{}', NULL, 'KYC_COMPANIES',        'STANDARD', 12,   TRUE,  'A company''s register of directors, dated within the year.', 21),
-        ('MEMBERS',          'REGISTER_OF_MEMBERS',  'INVESTOR', '{}', NULL, 'KYC_COMPANIES',        'STANDARD', 12,   TRUE,  'A company''s register of members, dated within the year.', 22),
+        ('DIRECTORS',        'REGISTER_OF_DIRECTORS','INVESTOR', '{}', NULL, 'KYC_COMPANIES',        'STANDARD', NULL,   TRUE,  'A company''s register of directors, dated within three months when received.', 21),
+        ('MEMBERS',          'REGISTER_OF_MEMBERS',  'INVESTOR', '{}', NULL, 'KYC_COMPANIES',        'STANDARD', NULL,   TRUE,  'A company''s register of members, dated within three months when received.', 22),
         ('TRUST_DEED',       'TRUST_DEED',           'INVESTOR', '{}', NULL, 'KYC_TRUSTS',           'STANDARD', NULL, TRUE,  'A trust or foundation gives its deed or charter.', 23),
-        ('OWNERSHIP',        'OWNERSHIP_CHART',      'INVESTOR', '{}', NULL, NULL,                   'STANDARD', 12,   TRUE,  'Every investor shows who owns and controls it.', 24),
-        ('SIGNATORIES',      'SIGNATORY_LIST',       'INVESTOR', '{}', NULL, NULL,                   'STANDARD', 12,   TRUE,  'Every investor names who may sign and give instructions.', 25),
-        ('ELIGIBILITY',      'ACCREDITATION_LETTER', 'INVESTOR', '{}', NULL, 'KYC_PRIVATE_WEALTH',   'STANDARD', 12,   TRUE,  'Private wealth shows it is an accredited investor or qualified purchaser.', 26),
+        ('OWNERSHIP',        'OWNERSHIP_CHART',      'INVESTOR', '{}', NULL, NULL,                   'STANDARD', NULL,   TRUE,  'Every investor shows who owns and controls it.', 24),
+        ('SIGNATORIES',      'SIGNATORY_LIST',       'INVESTOR', '{}', NULL, NULL,                   'STANDARD', NULL,   TRUE,  'Every investor names who may sign and give instructions.', 25),
+        ('ELIGIBILITY',      'ACCREDITATION_LETTER', 'INVESTOR', '{}', NULL, 'KYC_PRIVATE_WEALTH',   'STANDARD', NULL,   TRUE,  'Private wealth shows it is an accredited investor or qualified purchaser.', 26),
         ('UBO_ID',           'CERTIFIED_ID',         'PARTY',    '{}', 'NATURAL_PERSON', NULL,       'STANDARD', NULL, TRUE,  'Each beneficial owner and controller gives a certified ID. It lapses when the ID expires.', 30),
-        ('UBO_ADDRESS',      'PROOF_OF_ADDRESS',     'PARTY',    '{}', 'NATURAL_PERSON', NULL,       'STANDARD', 12,   TRUE,  'Each beneficial owner and controller gives a proof of address dated within three months.', 31),
+        ('UBO_ADDRESS',      'PROOF_OF_ADDRESS',     'PARTY',    '{}', 'NATURAL_PERSON', NULL,       'STANDARD', NULL,   TRUE,  'Each beneficial owner and controller gives a proof of address dated within three months.', 31),
         ('SIGNATORY_ID',     'CERTIFIED_ID',         'PARTY',    '{SIGNATORY}', 'NATURAL_PERSON', NULL, 'STANDARD', NULL, FALSE, 'Each authorised signatory gives a certified ID.', 32),
         ('WEALTH',           'SOURCE_OF_WEALTH',     'INVESTOR', '{}', NULL, NULL,                   'ENHANCED', NULL, TRUE,  'Enhanced due diligence: how the investor or its owners came by their wealth.', 40),
         ('FUNDS',            'SOURCE_OF_FUNDS',      'INVESTOR', '{}', NULL, NULL,                   'ENHANCED', NULL, TRUE,  'Enhanced due diligence: where this subscription''s money comes from.', 41),
