@@ -132,13 +132,13 @@ describe('a grouped rule', () => {
 });
 
 describe('testLines', () => {
-  it('shows a rule scored for several groups once, read from its tightest group, with its groups under it', () => {
+  it('shows a rule scored for several groups once, on its tightest group, with its other groups under it', () => {
     const lines = testLines(testRows(board, results, 'active'));
-    expect(lines.map((line) => line.tier)).toEqual(['rule', 'group', 'group']);
+    expect(lines.map((line) => line.tier)).toEqual(['rule', 'group']);
     const [head, ...groups] = lines;
-    expect(head).toMatchObject({ key: 'f1|r1', ruleName: 'Issuer cap', status: 'SOFT_BREACH', value: 4.5, denominator: 100_000_000, parentKey: null });
+    expect(head).toMatchObject({ key: 'f1|r1', ruleName: 'Issuer cap', group: 'Birch', rank: 1, status: 'SOFT_BREACH', value: 4.5, denominator: 100_000_000, parentKey: null });
     expect(head.rollup).toEqual({ groups: 2, shown: 2, hardBreaches: 0, warnings: 1, tightestGroup: 'Birch' });
-    expect(groups.map((line) => [line.group, line.rank, line.parentKey])).toEqual([['Birch', 1, 'f1|r1'], ['Apex', 2, 'f1|r1']]);
+    expect(groups.map((line) => [line.group, line.rank, line.parentKey])).toEqual([['Apex', 2, 'f1|r1']]);
   });
 
   it('leaves a rule with one result, or one group, as a single line', () => {
@@ -162,7 +162,6 @@ describe('testLines', () => {
       'rule:Issuer cap:Cedar',
       'group:Issuer cap:Birch',
       'group:Issuer cap:Apex',
-      'group:Issuer cap:Cedar',
       'test:Minimum positions:',
     ]);
     expect(lines[0].rollup).toMatchObject({ groups: 3, hardBreaches: 1, warnings: 1, tightestGroup: 'Cedar' });
