@@ -135,11 +135,6 @@ function CloManager() {
   );
   host.usePublishTabs(tabs);
 
-  // Only Opportunities carries a count; the other tab labels are plain names.
-  const counts: Partial<Record<TabKey, string>> = vehicle ? {
-    opportunities: oppsData ? String(oppsData.opportunities.length) : undefined,
-  } : {};
-
   let body;
   if (!fundId) {
     body = (
@@ -164,7 +159,6 @@ function CloManager() {
             {shown.map((t) => (
               <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === defaultTab ? null : t)}>
                 {TAB_INFO[t].label}
-                {counts[t] && <span className="x-count">{counts[t]}</span>}
               </button>
             ))}
           </div>
