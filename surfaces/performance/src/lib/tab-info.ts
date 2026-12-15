@@ -28,7 +28,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   },
   income: {
     label: 'Income',
-    purpose: 'What the books recognized as income and gain over the chosen period on each accounting basis (Cash, GAAP), by line (interest, PIK, OID and discount accretion, fees, realized, unrealized) and by deal, and where the bases differ, chiefly when a discount is recognized.',
+    purpose: 'What the books recognized as income and gain over the chosen period on each accounting basis (Cash, GAAP), by line (interest, PIK, OID and discount accretion, fees, realized, unrealized) for each deal, fund or sector, with the other basis total and the difference beside it, chiefly when a discount is recognized.',
   },
   explore: {
     label: 'Explore',

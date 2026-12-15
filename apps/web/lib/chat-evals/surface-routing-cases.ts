@@ -715,7 +715,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
   },
   {
     // Performance Income: ledger income by accounting basis for the fund's family (Halyard keeps Cash and GAAP books).
-    // byLine sets Cash and GAAP side by side; whereTheBasesDiffer says why a deal moves (OID accreted on GAAP vs realized on Cash).
+    // rows by deal (or fund/sector) carry each basis's total, the difference and why (OID accreted on GAAP vs realized on Cash).
     name: 'performance income by basis',
     question: 'On the Performance page, how much OID and discount accretion has Halyard Senior Credit Fund II booked on GAAP versus Cash, and which deals make the two bases differ?',
     recordName: 'Halyard Senior Credit Fund II',

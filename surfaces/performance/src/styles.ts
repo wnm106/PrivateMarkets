@@ -175,5 +175,4 @@ export const PERF_CSS = `
 @media (max-width: 1100px) { .performance .x-scope-layout { grid-template-columns: minmax(0, 1fr); } .performance .x-scope { position: static; max-height: 320px; } }
 .performance .x-note { margin: 8px 0 0; font-size: 13px; }
 .performance .x-more { margin-top: 8px; }
-.performance .x-differs { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; }
 `;
