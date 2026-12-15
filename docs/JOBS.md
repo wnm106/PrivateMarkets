@@ -32,10 +32,10 @@ Several workers can run at once. A schedule fires once and a run is claimed once
 
 In production the worker runs on Cloudflare, in `apps/job-worker`: a Worker named `tapestrai-jobs` whose cron trigger runs every minute and starts a container running `packages/worker` when it is not already running. The container is never put to sleep for lack of requests, so it keeps polling the queue. A deploy replaces it; the cron starts the new one within a minute, and a run cut off is claimed again when its lease expires.
 
-- It is deployed with the web app, by the last step of `.github/workflows/deploy-web-cloudflare.yml`. The image is built from the repository root (`apps/job-worker/Dockerfile`, with `Dockerfile.dockerignore` beside it deciding what is copied).
+- It is deployed with the web app, by the last step of `.github/workflows/deploy-web-cloudflare.yml`. The image is built from the repository root (`apps/job-worker/Dockerfile`, with the root `.dockerignore` deciding what is copied; a `Dockerfile.dockerignore` beside it is not read, because Wrangler sends the Dockerfile on its own).
 - Containers need the Workers Paid plan.
 - Its settings are Worker secrets, set once (Cloudflare dashboard > Workers > `tapestrai-jobs` > Settings > Variables and Secrets, or `npx wrangler secret put <NAME>` in `apps/job-worker`). `SUPABASE_SERVICE_ROLE_KEY` is required; until it is set the cron logs "settings missing" and starts nothing. The others the worker reads (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `NOTIFY_EMAIL_FROM`, `APP_URL` and the rest in `apps/job-worker/src/env.ts`) are passed through when set. `SUPABASE_URL` is a var in `wrangler.jsonc`.
-- A file the worker imports from outside `packages/` (today `apps/web/lib` and the surfaces' `src`) must be let through `Dockerfile.dockerignore`, and a package it imports must be declared by the workspace that imports it, or the container fails to start with "Cannot find module".
+- A file the worker imports from outside `packages/` (today `apps/web/lib` and the surfaces' `src`) must be let through the root `.dockerignore`, and a package it imports must be declared by the workspace that imports it, or the container fails to start with "Cannot find module".
 
 To see whether it is working, look at the newest `started_at` in `ops.job_runs` and at `next_run_at` in `ops.job_schedules`: a `next_run_at` more than a few minutes in the past means no worker is running.
 
