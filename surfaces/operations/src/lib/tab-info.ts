@@ -91,8 +91,8 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   concentration: {
     label: 'Concentration limits',
-    purpose: 'Each concentration limit in the facility, the share of eligible collateral against it, and the excess above it that is not advanced against.',
-    howToRead: 'Shares are percent of eligible collateral by assigned value. Status is the engine’s: Breach above the limit, Watch above nine tenths of it. excess = share above the limit in dollars; bucket excess is taken out of eligible collateral and obligor and industry excess out of the advance amount. Obligor limits are tiered: the largest, the next two, then every other.',
+    purpose: 'Each concentration limit in the facility, the share of eligible collateral against it, and the excess above it that is not advanced against. With one facility open, the limits are the Compliance page’s Results grid for the facility’s concentration rules.',
+    howToRead: 'totalExcess, breaches and watches are the figures above the grid. Shares are percent of eligible collateral by assigned value. Status is the engine’s: Breach above the limit, Watch above nine tenths of it. excess = share above the limit in dollars; bucket excess is taken out of eligible collateral and obligor and industry excess out of the advance amount. Obligor limits are tiered: the largest, the next two, then every other. results is the grid as Tools > Compliance tells it, for these rules only; read it by its own howToRead. With several facilities in view each lists limits, largestObligors and largestIndustries instead.',
   },
   covenants: {
     label: 'Covenants',
