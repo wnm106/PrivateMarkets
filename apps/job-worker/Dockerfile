@@ -1,6 +1,6 @@
 # The job worker image. `wrangler deploy` in apps/job-worker builds it with the
 # repository root as its context (image_build_context in wrangler.jsonc), so
-# Dockerfile.dockerignore beside this file decides what is copied.
+# the root .dockerignore decides what is copied.
 FROM node:22-slim
 
 WORKDIR /app
