@@ -10,28 +10,30 @@ import { BoundOr, Empty, RecordLink } from './common';
 import { Caret, Counted, Metric, Sum } from './cells';
 import { Badge, Col, Section, Seg } from './ui';
 
-const SHOWN = 7;
-
 /** Every investor, net, by fund; where one fund reads differently by investor; how fresh the statements are. */
 export function InvestorsTab({ ctx, story, exclude, onExclude }: { ctx: Ctx; story: InvestorStory; exclude: boolean; onExclude: (on: boolean) => void }) {
-  const [open, setOpen] = useState<Set<string>>(new Set(story.rows[0] ? [story.rows[0].investor.key] : []));
-  const [all, setAll] = useState(false);
+  // Every investor starts collapsed; a caret opens one, Expand all opens them all.
+  const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (key: string) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
   if (ctx.window.netExcluded) return <Empty>Net figures are left out under a deal or sector filter: capital accounts are held by fund.</Empty>;
   if (!story.rows.length) return <Empty>No capital account statement is held for these funds in this period.</Empty>;
-  const rows = all ? story.rows : story.rows.slice(0, SHOWN);
+  const rows = story.rows;
+  const allOpen = rows.length > 0 && rows.every((r) => open.has(r.investor.key));
   const held = story.heldOut.length > 0;
   return (
     <div className="acct-tab">
       <div className="x-split-rail">
         <Section title="Investors and their funds" aside={<>{story.rows.length} investors · net, from LP capital statements</>}>
-          {held && (
-            <div className="x-toolbar">
-              <Seg label="Funds" value={exclude ? 'ex' : 'all'} onChange={(k) => onExclude(k === 'ex')} options={[{ key: 'all', label: 'All funds' }, { key: 'ex', label: `Excluding ${story.heldOut.join(', ')}` }]} />
-              <span className="acct-muted">{exclude ? 'Every figure here is measured again without the held-out family.' : 'Figures include the held-out family, marked Excluded where it would be left out.'}</span>
-            </div>
-          )}
-          <div className="acct-tablewrap">
+          <div className="x-toolbar">
+            {held && (
+              <>
+                <Seg label="Funds" value={exclude ? 'ex' : 'all'} onChange={(k) => onExclude(k === 'ex')} options={[{ key: 'all', label: 'All funds' }, { key: 'ex', label: `Excluding ${story.heldOut.join(', ')}` }]} />
+                <span className="acct-muted">{exclude ? 'Every figure here is measured again without the held-out family.' : 'Figures include the held-out family, marked Excluded where it would be left out.'}</span>
+              </>
+            )}
+            <button type="button" className="acct-linkbtn" onClick={() => setOpen(allOpen ? new Set() : new Set(rows.map((r) => r.investor.key)))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
+          </div>
+          <div className="acct-tablewrap x-investors-wrap">
             <table className="acct-table x-table">
               <thead><tr><th>Investor and funds</th><th className="num">Commitment</th><th className="num">Contributed</th><th className="num">NAV</th><th className="num">Unfunded</th><th className="num">Net IRR range</th><th className="num">TVPI</th><th className="num">DPI</th><th>Statements</th></tr></thead>
               <tbody>
@@ -79,7 +81,6 @@ export function InvestorsTab({ ctx, story, exclude, onExclude }: { ctx: Ctx; sto
                     </Fragment>
                   );
                 })}
-                {!all && story.rows.length > SHOWN && <tr><td colSpan={9}><button type="button" className="acct-linkbtn" onClick={() => setAll(true)}>Show {story.rows.length - SHOWN} more investors</button></td></tr>}
               </tbody>
             </table>
           </div>
