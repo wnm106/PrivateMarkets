@@ -15,6 +15,7 @@ import { waitsForApproval } from '@tapestrai/graphql/src/lib/accounting/journal-
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { GL_BATCH_ACTION_LABELS, GL_GRAIN_LABELS, glBatchCsv, glBatchFileName, parseExternalChartCsv } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
+import { adminPackCsv, adminPackFiles, type AdminPackFileCode } from '@tapestrai/graphql/src/lib/accounting/admin-pack';
 import { consolidationCsv } from '@tapestrai/graphql/src/lib/fund-accounting/consolidation';
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
@@ -29,6 +30,7 @@ import {
   BOOK_LEDGER_PARTS,
   BOOK_POSITION_PARTS,
   bookParts,
+  adminPackInput,
   COVERAGE_LABELS,
   type AccountingBookView,
   type AccountingTabKey,
@@ -2877,6 +2879,53 @@ function Consolidated({ story, view, name }: { story: Data<'fund'>['consolidated
 }
 
 /** The general ledger feed: what waits for each of the client's own ledgers, the mappings, and the batches built and delivered as files. */
+/** The files a third-party administrator takes for the period: each is another tab's figures, downloaded with the pack's key on every row. */
+export function AdminPack({ story, view, tabs, name, onPart, onTab }: { story: Data<'ledger'>['adminPack']; view: BookPanelProps['view']; tabs: BookTabs; name: string; onPart: (part: string) => void; onTab: BookPanelProps['onTab'] }) {
+  const [message, setMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The administrator pack is not read yet.</p>;
+  // The files are built on the click from the same builder the story came from, so the rows are the ones counted.
+  const files = () => {
+    const input = adminPackInput(view, { positions: tabs.positions.data?.balances.positions, accounts: tabs.ledger.data?.trialBalance?.accounts });
+    return input ? adminPackFiles(input) : [];
+  };
+  const fetchFiles = (codes: AdminPackFileCode[]) => {
+    const built = files().filter((file) => codes.includes(file.code) && file.rows.length);
+    for (const file of built) download(story.files.find((row) => row.code === file.code)!.fileName, adminPackCsv(file));
+    setMessage(built.length ? `${built.length === 1 ? built[0].label : `${built.length} files`} downloaded with key ${story.key}.${story.final ? '' : ' The period is not locked through its end, so these figures can still change.'}` : 'There is nothing to download for this period.');
+  };
+  const where: Record<AdminPackFileCode, () => void> = {
+    TRANSACTIONS: () => onTab('activity'), POSITIONS: () => onTab('positions'), CAPITAL: () => onTab('fund'), TRIAL_BALANCE: () => onPart('trialBalance'),
+  };
+  const ready = story.files.filter((file) => file.rows > 0);
+  return (
+    <Section title={`Administrator pack · ${story.period.from} to ${story.period.to}`}>
+      <p className="resp-note">The files a third-party administrator takes for this period on {story.basis}. Each is the figures its own tab shows, one row a record. Every row carries the key <Text name={`Pack key, ${name}`} value={story.key} formula="The book, the basis, the period's first and last day and, when the book is read as known on a past day, that day. The same choices always give the same key, so a second copy can be told from a new pack." rows={[tRow('Book', story.book), tRow('Basis', story.basis), tRow('From', story.period.from), tRow('To', story.period.to), tRow('Known', story.knownAt || 'Now')]} />.</p>
+      <p className={story.final ? 'acct-pos' : 'acct-neg'} role="status"><Text name={`Pack standing, ${name}`} value={story.standing} formula="Final when the book's last locked day is on or after the period's last day." rows={[tRow('Period ends', story.period.to), tRow('Locked through', story.lockedThrough || 'No day locked')]} /></p>
+      {story.notes.map((note) => <p key={note} className="resp-note">{note}</p>)}
+      <div className="acct-actions">
+        <button type="button" className="btn" disabled={!ready.length} onClick={() => fetchFiles(ready.map((file) => file.code))}>Download all</button>
+      </div>
+      <table className="acct-table">
+        <thead><tr><th>File</th><th>What it holds</th><th>Read from</th><th className="num">Rows</th><th>Control total</th><th className="num">Amount</th><th /></tr></thead>
+        <tbody>
+          {story.files.map((file) => (
+            <tr key={file.code}>
+              <td>{file.label}</td>
+              <td>{file.holds}</td>
+              <td><button type="button" className="acct-linkbtn" onClick={where[file.code]}>{file.from}</button></td>
+              <td className="num"><Text name={`${file.label} rows, ${name}`} value={file.rows} formula={file.read ? `The records the ${file.from} tab holds for the period, one row each.` : `The ${file.from} tab has nothing to read for this book and period.`} rows={[tRow('Read from', file.from), tRow('Columns', file.columns)]} /></td>
+              <td>{file.rows ? file.controlLabel : ''}</td>
+              <td className="num">{file.rows ? <Fig name={`${file.label} ${file.controlLabel.toLowerCase()}, ${name}`} value={file.control} formula={`The ${file.controlLabel} column of the file added up, for the administrator to check against what it loaded.`} rows={[tRow('File', file.fileName), tRow('Rows', file.rows), mRow(file.controlLabel, file.control)]} /> : ''}</td>
+              <td>{file.rows > 0 ? <button type="button" className="btn btn-sm" aria-label={`Download ${file.label} as CSV`} onClick={() => fetchFiles([file.code])}>Download CSV</button> : <span className="resp-note">Nothing to send</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {message && <p className="resp-note" role="status">{message}</p>}
+    </Section>
+  );
+}
+
 function GlFeed({ story, view, name, onChanged }: { story: Data<'ledger'>['glFeed']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [picked, setPicked] = useState('');
   const [f, setF] = useState<Record<string, string>>({});
@@ -3107,6 +3156,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'glFeed'}><GlFeed story={data.glFeed} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'adminPack'}><AdminPack story={data.adminPack} view={view} tabs={tabs} name={name} onPart={onPart} onTab={onTab} /></div>
     </div>
   );
 }

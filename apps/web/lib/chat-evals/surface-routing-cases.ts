@@ -489,6 +489,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // Administrator pack: the period's files for a third-party administrator, whether it is final, rows and control totals.
+    name: 'accounting administrator pack',
+    question: 'In Accounting, is the administrator pack for Halyard Senior Credit Fund II final for this period, and how many transactions does it hold?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
     name: 'accounting consolidated view',
     question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',

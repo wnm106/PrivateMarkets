@@ -1825,6 +1825,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Give a third-party administrator the period\'s files',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and Administrator pack. Set the period and the basis above the tabs: the pack is for that period.',
+          'The line under the title says whether the pack is final. It is final once the book is locked through the period\'s last day (its Close tab); before that the figures can still change.',
+          'The table lists the four files: Transactions, Positions and valuation, Capital accounts and Trial balance. Read from opens the tab the figures come from. Rows and the control total are there for the administrator to check against what it loaded.',
+          'Choose Download CSV on a file, or Download all. Every row carries the pack\'s key, which is the same whenever the book, basis and period are the same, so a second copy can be told from a new pack.',
+          'Nothing is sent from here. To feed journals to a general ledger instead, use GL feed beside it.',
+        ],
+      },
+      {
         title: 'Close a fund with feeders, a master or blockers in the right order',
         steps: [
           'Choose any fund of the structure in the tree, then the Fund tab and Close order. Set As Of to the period\'s end.',

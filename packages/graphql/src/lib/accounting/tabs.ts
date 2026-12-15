@@ -19,6 +19,7 @@ import { capitalAccountsStory, type OwnerAllocationsRead } from '../fund-account
 import { closeOrderStory, type CloseOrderRead } from '../fund-accounting/close-order';
 import { bookTree, type BookHolding } from './book-tree';
 import { glFeedStory, type GlFeedRead } from './gl-feed';
+import { adminPackStory, type AdminPackAccount, type AdminPackInput, type AdminPackPosition } from './admin-pack';
 import { consolidationStory, type ConsolidationRead } from '../fund-accounting/consolidation';
 import { CLOSE_STANDING_LABELS, closeStanding, lastEndedMonth, monthLabel, periodCloseStory, type AccountingPeriods } from './period-close';
 import { flowSource, type FlowSource } from './lineage';
@@ -178,10 +179,11 @@ export const ACCOUNTING_TAB_INFO = {
   ledger: {
     label: 'Ledger',
     purpose:
-      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the general ledger feed (glFeed: each general ledger the client keeps outside the platform with this book's entity code there, the day the book is sent through, the journal lines waiting by account with those that have no mapping, what stands in the way of the next batch, the mappings in force, and each batch built with its days, lines, debits and whether it is built, sent, acknowledged or rejected).",
+      "The audit trail behind every page: the trial balance with what each balance account should equal on another tab, the journal, the tax lots, and the prior-period adjustments (priorPeriod: each month corrected after the fact with its P&L as closed, what was booked against it after its close and its P&L as known now; the schedule by month corrected and month booked; and the entries), and the manual journals (manualJournals: each journal a person booked by hand with its lines, who entered it, where it stands and who approved or voided it), and the general ledger feed (glFeed: each general ledger the client keeps outside the platform with this book's entity code there, the day the book is sent through, the journal lines waiting by account with those that have no mapping, what stands in the way of the next batch, the mappings in force, and each batch built with its days, lines, debits and whether it is built, sent, acknowledged or rejected). The administrator pack (adminPack) is the period's files for a third-party administrator: its key, whether the period is final, and each file with what it holds, its rows and its control total.",
     howToRead:
       ACCOUNTING_PART_INFO.trialBalance.howToRead + ' ' + ACCOUNTING_PART_INFO.journal.howToRead + ' ' + ACCOUNTING_PART_INFO.lots.howToRead
       + " In glFeed, a batch carries the journal lines of locked days not yet in a standing batch, mapped to the other ledger's accounts by the mapping in force on each line's day; amounts are debit positive and a batch adds to zero. A mapping is never changed, only replaced from a day, so a batch already built keeps the accounts it was built with. A rejected batch's days wait again and go out in a new batch. A batch is delivered as a file a person downloads and marks sent; nothing is sent to the other ledger from here."
+      + " In adminPack, the pack is the files a third-party administrator takes for the period above the tabs: Transactions, Positions and valuation, Capital accounts and Trial balance. Each is the figures its own tab shows, one row a record, and every row carries the pack's key, which is the same whenever the book, basis, period and knowledge day are the same. Final means every day of the period is locked; until then the figures can change and a later pack with the same key may differ. Each file's control total is one column added up (net cash, fair value, closing capital, debits) for the administrator to check against what it loaded. Distributions are negative in the capital accounts file. Nothing is sent from here: a person downloads the files."
       + " In priorPeriod, a prior-day adjustment is booked in the first open day and names the day it corrects. After the close means it was recorded after the corrected month's close was certified, so it is not in the figures certified then: pnlAsClosed plus adjustedAfterClose is pnlAsKnownNow. Before the close means it was already in the certified figures. Month not closed means there is no certified figure to restate. The whole history of the book is read, not only the period above the tabs. A positive P&L amount raises the month's P&L. In manualJournals, a journal is lines of debits and credits that add to zero, on accounts that take postings (not headings, not control accounts). Waiting for approval means maker-checker is on and a second person has not approved it: it is in no balance yet. Booked means the next run posts it as written. Voided or Rejected means it is out of the books, with the reason. onLockedDay means its day is locked, so the run books it (or its reversal) in the first open day as a prior-day adjustment.",
   },
 } as const;
@@ -226,7 +228,7 @@ function fundTabData(view: AccountingBookView | null | undefined, balances: Arra
   return { fundBook, structure, structureDiagram: structureDiagram(closeOrder, sheet, structure), capTable, closeOrder, consolidated: consolidationStory(view?.consolidation), capital, capitalAccounts, feesCarry: feesAndCarryStory(view?.feesCarry, view?.capital), inUse: inUse || Boolean(view?.feesCarry?.terms) };
 }
 
-export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', glFeed: 'GL feed' } as const;
+export const BOOK_LEDGER_PARTS = { trialBalance: 'Trial balance', journal: 'Journal', lots: 'Tax lots', adjustments: 'Prior-period adjustments', manualJournals: 'Manual journals', glFeed: 'GL feed', adminPack: 'Administrator pack' } as const;
 /** The parts of a book's Fund tab. */
 export const BOOK_FUND_PARTS = { capital: 'Capital', capitalAccounts: 'Capital accounts', feesCarry: 'Fees and carry', structure: 'Structure', capTable: 'Cap table', closeOrder: 'Close order', consolidated: 'Consolidated', fundBook: 'Fund book' } as const;
 
@@ -624,8 +626,12 @@ export function borrowingsData(view: AccountingBookView, figures: ReturnType<typ
 
 const TRANSACTION_CAP = 500;
 
-/** The Transactions tab's story: the period's entries by what they moved, accruals by month, reliefs. */
-export function transactionsData(view: Pick<AccountingBookView, 'transactions' | 'setup' | 'basis' | 'bookId' | 'from' | 'to' | 'positions'>) {
+/** Every entry of the period as one row of what it moved, uncut: the Transactions tab shows the first of them, a file carries them all. */
+export function transactionRows(view: Pick<AccountingBookView, 'transactions' | 'setup' | 'basis' | 'bookId' | 'positions'>) {
+  return transactionParts(view)?.rows || [];
+}
+
+function transactionParts(view: Pick<AccountingBookView, 'transactions' | 'setup' | 'basis' | 'bookId' | 'positions'>) {
   const data = view.transactions;
   if (!data) return null;
   const resolver = new AccountResolver(view.setup.accountMap, view.setup.accounts);
@@ -668,6 +674,14 @@ export function transactionsData(view: Pick<AccountingBookView, 'transactions' |
       flow: entry.event ? flowSource(entry.event.sourceKind, entry.event.sourceId, entry.event.sourceLabel, entry.event.effectiveDate, entry.event.amount, entry.event.face) : null,
     };
   });
+  return { data, rows, roleType, named };
+}
+
+/** The Transactions tab's story: the period's entries by what they moved, accruals by month, reliefs. */
+export function transactionsData(view: Pick<AccountingBookView, 'transactions' | 'setup' | 'basis' | 'bookId' | 'from' | 'to' | 'positions'>) {
+  const parts = transactionParts(view);
+  if (!parts) return null;
+  const { data, rows, roleType, named } = parts;
 
   const months = new Map<string, { month: string; positionId: string | null; position: string | null; from: string; to: string; days: number; interest: number; pik: number; amortization: number; fx: number; status: string }>();
   for (const row of data.accruals) {
@@ -1056,7 +1070,25 @@ function bookTabsOf(parts: BookParts, stories: BookStories | null, view: Account
         : null,
     },
     fund: { ...ACCOUNTING_TAB_INFO.fund, data: s ? fundTabData(view, (parts.trialBalance.data?.accounts || []).filter((row) => !row.heading).map((row) => ({ account: row.account, balance: row.closing })), s.overview.balanceSheet, parts.borrowings.data?.facilities || []) : null },
-    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), glFeed: glFeedStory(view?.glFeed) } : null },
+    ledger: { ...ACCOUNTING_TAB_INFO.ledger, data: s ? { ...s.ledger, trialBalance: parts.trialBalance.data, journal: parts.journal.data, lots: parts.lots.data, priorPeriod: priorPeriodStory(view?.adjustments, view?.periods), manualJournals: manualJournalsStory(view?.manualJournals, view?.lockedThrough ?? null), glFeed: glFeedStory(view?.glFeed), adminPack: adminPackStory(adminPackInput(view, { positions: parts.positions.data?.positions, accounts: parts.trialBalance.data?.accounts })) } : null },
+  };
+}
+
+/**
+ * What the administrator pack is built from: the period's entries uncut, the positions and accounts as
+ * their tabs show them, and the owners' capital accounts. One builder, so the page's files and the
+ * story the assistant reads cannot differ.
+ */
+export function adminPackInput(view: AccountingBookView | null | undefined, shown: { positions: readonly AdminPackPosition[] | null | undefined; accounts: readonly AdminPackAccount[] | null | undefined }): AdminPackInput | null {
+  if (!view) return null;
+  const owners = capitalAccountsStory(view.capital, view.ownerAllocations)?.accounts;
+  return {
+    bookId: view.bookId, book: view.bookName, basis: view.basis, from: view.from, to: view.to, lockedThrough: view.lockedThrough,
+    knownAt: view.asKnown?.knowledgeAt || null,
+    transactions: view.transactions ? transactionRows(view) : null,
+    positions: shown.positions || null,
+    owners: owners && owners.length ? owners : null,
+    accounts: shown.accounts || null,
   };
 }
 
