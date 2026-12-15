@@ -30,7 +30,7 @@ describe('describeConditions', () => {
         attributeDimension: { relationshipPath: [{ relationshipCode: 'FUND_MANAGER', direction: 'up' }] } },
       { attributeCode: 'IS_PILOT', operator: 'equals', value: 'true', conditionGroup: 2, conditionOrder: 1 },
     ]);
-    expect(text).toBe('STATUS equals ACTIVE and REGION of the related record reached by FUND_MANAGER UP is one of ["EU"]; OR IS_PILOT equals true.');
+    expect(text).toBe('STATUS = ACTIVE and REGION of the related record reached by FUND_MANAGER UP is one of ["EU"]; OR IS_PILOT = true.');
   });
 });
 

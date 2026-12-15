@@ -58,12 +58,12 @@ function modelHelp(config: Record<string, unknown>): string {
 const OP_LABEL: Record<string, string> = {
   truthy: 'has a value',
   empty: 'is empty',
-  eq: 'equals',
-  ne: 'does not equal',
-  gt: 'is greater than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
+  eq: '=',
+  ne: '<>',
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
 };
 
 /** A JSON box that keeps what was typed until it parses, so a half-typed object is not thrown away. */
