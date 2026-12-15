@@ -13674,7 +13674,10 @@ button.da-track:hover i:not(.on) { background: var(--line-strong); }
 
 /* Deal pipeline — strategy by stage, matching the allocation sample. */
 .pipe .da-ribbon .da-fact { border: 0; }
-.pipe {
+/* The pipe-* tokens sit on every kit page (.da), not only .pipe: Investors and OCIO
+   reuse pipe-mx / pipe-chip without .pipe, and without these the on chip lost its
+   white text (navy on navy) and hover lost its tint. */
+.da, .pipe {
   --line: #b6c2d0;
   --bg-alt: #e3eaf2;
   --p-muted: var(--ink-3);
