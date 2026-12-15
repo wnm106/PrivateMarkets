@@ -18,7 +18,7 @@ const TABS: Array<{ key: PageTab; info: (typeof KNOWLEDGE_GRAPH_TAB_INFO)[Knowle
 ];
 
 /**
- * The Knowledge graph page, under Domains in the sidebar: the client's entity model as a diagram
+ * The Knowledge graph page, under Tools > Domains in the sidebar: the client's entity model as a diagram
  * and tables (Table schema) and as a 3D graph of entity types, sources and time (Knowledge graph).
  * Both tabs read the one entity-type graph load, so they cannot disagree, and both are published to
  * the assistant whether or not they are open.

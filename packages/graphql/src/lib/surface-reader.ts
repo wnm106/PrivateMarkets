@@ -151,7 +151,7 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readDocumentsTabs(run, entityId, { asOfDate, knowledgeDate }),
     covers: (_supabase, entityId, run) => coversDocuments(run, entityId),
   },
-  // The Knowledge graph page under Domains (/knowledge-graph) and the Knowledge graph tab on a record: the entity model's
+  // The Knowledge graph page under Tools > Domains (/knowledge-graph) and the Knowledge graph tab on a record: the entity model's
   // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
   KNOWLEDGE_GRAPH: {
     name: 'Knowledge graph',

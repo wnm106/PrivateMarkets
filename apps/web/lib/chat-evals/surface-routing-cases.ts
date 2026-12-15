@@ -710,7 +710,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Documents',
   },
   {
-    // The Knowledge graph pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
+    // The Knowledge graph pop-out under Tools > Domains, a standalone and client-wide surface: any record with a link is covered,
     // listed under alsoOn. Its Knowledge graph tab holds the sources behind the records and the links by relationship and date,
     // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
     name: 'knowledge graph',
