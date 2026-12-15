@@ -83,13 +83,13 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Type a name, code or identifier in the search box at the top.',
         'Choose a result to open its record.',
-        'Or open its type in the sidebar and use the search above the list.',
+        'Or open Tools > Domains in the sidebar, choose its type, and use the search above the list.',
       ],
     },
     {
       title: 'See how entity types, links, sources and time fit together',
       steps: [
-        'Open Domains in the sidebar and choose Tapestrai Loom. Its Table schema tab draws the model as tables; its Tapestrai Loom tab draws it as a 3D graph.',
+        'Open Tools in the sidebar, then Domains, and choose Tapestrai Loom. Its Table schema tab draws the model as tables; its Tapestrai Loom tab draws it as a 3D graph.',
         'To see one record\'s own links, open the record and choose its Tapestrai Loom tab.',
       ],
     },

@@ -685,7 +685,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Documents',
   },
   {
-    // The Tapestrai Loom pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
+    // The Tapestrai Loom pop-out under Tools > Domains, a standalone and client-wide surface: any record with a link is covered,
     // listed under alsoOn. Its Tapestrai Loom tab holds the sources behind the records and the links by relationship and date,
     // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
     name: 'tapestrai loom',
