@@ -1,18 +1,12 @@
 /**
  * Right-click on any figure of the close opens its sources in the platform's drawer
- * (host.inspectAttribute). A figure read from several records first lists them.
+ * (host.inspectAttribute). A figure read from several records opens the same panel listing them
+ * (host.inspectDerived), each row opening that record's sources: never a menu of the surface's own.
  */
-import { createContext, useCallback, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import type { SurfaceDerivation } from '@tapestrai/surface-sdk';
+import { createContext, useCallback, useContext, type MouseEvent, type ReactNode } from 'react';
+import type { SurfaceAttributeTarget, SurfaceDerivation } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { RecBind } from '../lib/types';
-
-interface MenuState {
-  x: number;
-  y: number;
-  sources: RecBind[];
-  display: string;
-}
 
 interface RecInspectApi {
   open: (event: MouseEvent, sources: RecBind[] | undefined, display: string) => void;
@@ -43,10 +37,8 @@ function sourceDay(iso: string): string {
   });
 }
 
-function sourceCaption(source: RecBind): string {
-  const who = source.sourceCode === 'FUND_ADMIN' ? 'Fund administrator' : source.sourceCode === 'INTERNAL' ? 'Internal' : source.sourceCode === 'MANUAL' ? 'Entered by hand' : source.sourceCode || '';
-  const when = source.asOfDate ? sourceDay(source.asOfDate) : '';
-  return [source.entityName, who, when].filter(Boolean).join(' · ');
+function sourceWho(source: RecBind): string {
+  return source.sourceCode === 'FUND_ADMIN' ? 'Fund administrator' : source.sourceCode === 'INTERNAL' ? 'Internal' : source.sourceCode === 'MANUAL' ? 'Entered by hand' : source.sourceCode || '';
 }
 
 function classNames(...parts: Array<string | undefined | false>): string | undefined {
@@ -56,83 +48,46 @@ function classNames(...parts: Array<string | undefined | false>): string | undef
 
 export function RecInspectProvider({ children, onChanged }: { children: ReactNode; onChanged: () => void }) {
   const host = useSurfaceHost();
-  const [menu, setMenu] = useState<MenuState | null>(null);
 
-  const show = useCallback((source: RecBind, display: string) => {
-    host.inspectAttribute({
-      entityId: source.entityId,
-      entityName: source.entityName,
-      attributeCode: source.code,
-      attributeName: source.name,
-      dataType: source.dataType,
-      domainCode: source.domainCode,
-      asOfDate: source.asOfDate,
-      knowledgeDate: source.knowledgeDate,
-      value: display,
-      onChanged,
-    });
-  }, [host, onChanged]);
+  const target = useCallback((source: RecBind, display: string): SurfaceAttributeTarget => ({
+    entityId: source.entityId,
+    entityName: source.entityName,
+    attributeCode: source.code,
+    attributeName: source.name,
+    dataType: source.dataType,
+    domainCode: source.domainCode,
+    asOfDate: source.asOfDate,
+    knowledgeDate: source.knowledgeDate,
+    value: display,
+    onChanged,
+  }), [onChanged]);
 
+  // One record: its sources. Several: the standard panel lists them, each row opening that record's sources.
   const open = useCallback((event: MouseEvent, sources: RecBind[] | undefined, display: string) => {
     const list = joinSources(sources);
     if (!list.length) return;
     event.preventDefault();
     event.stopPropagation();
     if (list.length === 1) {
-      setMenu(null);
-      show(list[0], display);
+      host.inspectAttribute(target(list[0], display));
       return;
     }
-    const width = 280;
-    const height = Math.min(320, 28 + list.length * 46);
-    setMenu({
-      x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)),
-      sources: list,
-      display,
+    const names = [...new Set(list.map((source) => source.name))];
+    host.inspectDerived({
+      title: names.length === 1 ? names[0] : names.join(', '),
+      value: display,
+      formula: `Read from ${list.length} records. Open a field to see its sources, or a record's name to open the record.`,
+      rows: list.map((source) => ({
+        label: source.entityName,
+        sub: [sourceWho(source), source.asOfDate ? sourceDay(source.asOfDate) : ''].filter(Boolean).join(' · ') || undefined,
+        // The record's field, opening its sources; the record's name beside it opens the record.
+        value: source.name,
+        source: target(source, display),
+      })),
     });
-  }, [show]);
+  }, [host, target]);
 
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [menu]);
-
-  return (
-    <RecInspectContext.Provider value={{ open }}>
-      {children}
-      {menu && (
-        <>
-          <button type="button" className="da-sourceback" aria-label="Close sources" onClick={() => setMenu(null)} />
-          <div className="da-sourcemenu" role="menu" style={{ top: menu.y, left: menu.x }}>
-            {menu.sources.map((source) => (
-              <button
-                key={`${source.entityId}:${source.code}:${source.sourceCode || ''}:${source.asOfDate || ''}`}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(null);
-                  show(source, menu.display);
-                }}
-              >
-                <b>{source.name}</b>
-                <small>{sourceCaption(source)}</small>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </RecInspectContext.Provider>
-  );
+  return <RecInspectContext.Provider value={{ open }}>{children}</RecInspectContext.Provider>;
 }
 
 /** The attribute codes a bound element names, for data-attr. */
