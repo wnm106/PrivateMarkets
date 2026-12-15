@@ -23,7 +23,7 @@ const CRUMB_LABELS: Record<string, string> = {
   positions: 'Positions',
   prices: 'Prices',
   quality: 'Data Quality',
-  'knowledge-graph': 'Tapestrai Loom',
+  'knowledge-graph': 'Knowledge graph',
   reconcile: 'Reconcile',
   lists: 'Value Lists',
   intersections: 'Composite Entities',

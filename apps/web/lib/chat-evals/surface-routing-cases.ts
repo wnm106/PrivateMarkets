@@ -701,14 +701,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Documents',
   },
   {
-    // The Tapestrai Loom pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
-    // listed under alsoOn. Its Tapestrai Loom tab holds the sources behind the records and the links by relationship and date,
+    // The Knowledge graph pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
+    // listed under alsoOn. Its Knowledge graph tab holds the sources behind the records and the links by relationship and date,
     // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
-    name: 'tapestrai loom',
-    question: 'In Tapestrai Loom around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
+    name: 'knowledge graph',
+    question: 'In the knowledge graph around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Tapestrai Loom',
+    surfaceName: 'Knowledge graph',
   },
   {
     // Performance, a firm-wide surface: a fund is covered and listed under alsoOn, measured over its family. With the fund
