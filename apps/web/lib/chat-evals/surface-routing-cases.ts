@@ -232,6 +232,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Operations',
   },
   {
+    // Fundings by deal: confirmed allocations, each fund's share and whether its funding plan is set up and ready.
+    name: 'operations fundings by deal',
+    question: 'In operations, which deals with confirmed allocations still need a funding plan for Halyard Senior Credit Fund II, and how would each share be paid between cash, the line and a capital call?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // Capital calls: the next consolidated call for a fund, what it pays for and each investor's share.
+    name: 'operations capital call',
+    question: 'In operations, what should Halyard Senior Credit Fund II\'s next capital call be, which fundings, fees and expenses does it cover, when must the notice go out, and what does each investor owe?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
     // Match rules sit beside the cash reconciliation on the Operations hub: rules waiting for a controller, with their backtest.
     name: 'operations match rules',
     question: 'In operations, which cash match rules are waiting for approval on Halyard Senior Credit Fund II, how many breaks would each have cleared in past periods, and did any make a wrong pair?',
