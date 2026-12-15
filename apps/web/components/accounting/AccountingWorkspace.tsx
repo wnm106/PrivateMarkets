@@ -169,6 +169,10 @@ export function AccountingWorkspace() {
   const askedPart = searchParams.get('part') || (askedTab && askedTab in LEDGER_PART_MOVED ? LEDGER_PART_MOVED[askedTab] : null) || (searchParams.get('account') ? 'trialBalance' : null);
   const [ledgerPart, setLedgerPartState] = useState<FacilityLedgerPart>(askedPart && (FACILITY_LEDGER_PART_KEYS as string[]).includes(askedPart) ? (askedPart as FacilityLedgerPart) : 'journal');
   const [facilities, setFacilities] = useState<AccountingFacilitySummary[] | null>(null);
+  // The tree: the words typed in its search box, and whether the Funds and Facilities branches are open.
+  const [treeFind, setTreeFind] = useState('');
+  const [fundsOpen, setFundsOpen] = useState(true);
+  const [facilitiesOpen, setFacilitiesOpen] = useState(true);
   const [positionView, setPositionView] = useState<{ view: AccountingPositionView; tabs: PositionTabs } | null>(null);
   const [facilityView, setFacilityView] = useState<{ view: AccountingFacilityView; tabs: FacilityTabs } | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -689,11 +693,27 @@ export function AccountingWorkspace() {
     ...strategy.families.flatMap((family) => family.members.map((member) => ({ strategy: strategy.label, funds: 0, row: fundRows.find((row) => row.bookId === member.bookId) || null, depth: member.depth, relation: member.relation, short: member.short }))),
   ]);
   const branches = [{ mode: 'ALL', rows: fundRows }];
+  // The search box narrows the funds and facilities to the names that hold the words; a match keeps the
+  // funds it sits under and its strategy heading, and both branches open while a search is typed.
+  const find = treeFind.trim().toLowerCase();
+  const shownPlaced = !find ? placed : placed.filter((item, at) => {
+    if (!item.row) return placed.some((other) => other.row && other.strategy === item.strategy && other.row.bookName.toLowerCase().includes(find));
+    if (item.row.bookName.toLowerCase().includes(find)) return true;
+    // A fund above a match: the rows after it that sit deeper, up to the next row at its own depth.
+    for (let next = at + 1; next < placed.length && placed[next].row && placed[next].depth > item.depth; next += 1) {
+      if (placed[next].row!.bookName.toLowerCase().includes(find)) return true;
+    }
+    return false;
+  });
+  const fundsShown = find ? true : fundsOpen;
+  const facilitiesShown = find ? true : facilitiesOpen;
+  const allFundsOn = !bookId && !facilityId && !setupOpen && !workflow && !journals && !notices;
 
   const booksTab = accountingBooksTab(loading ? null : books, outsideScope, today(), holdings);
   const facilitySummary = facilityId ? facilities?.find((row) => row.securityId === facilityId) || null : null;
   // The tree lists the facilities in the view scope; one outside it still opens from a link.
   const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
+  const shownFacilities = find ? listedFacilities.filter((row) => row.name.toLowerCase().includes(find)) : listedFacilities;
   const positionName = positionView?.view.position.name || (positionId && view?.positions[positionId]?.name) || null;
   const positionLots = useMemo(() => (positionView ? positionView.view.activity.lots.filter((lot) => lot.positionId === positionView.view.position.id) : []), [positionView]);
   const chosenLot = lotId ? positionLots.find((lot) => lot.id === lotId) || null : null;
@@ -906,57 +926,52 @@ export function AccountingWorkspace() {
 
       <div className="resp-split acct-split">
         <div className="resp-pane">
+          <div className="acct-tree-find">
+            <input type="search" className="acct-tree-find-input" value={treeFind} onChange={(event) => setTreeFind(event.target.value)} placeholder="Search funds and facilities" aria-label="Search funds and facilities" />
+          </div>
           <ul className="resp-tree" role="tree" aria-label="Funds, facilities, journals, workflows and setup">
-            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices}>
-              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices ? ' is-selected' : ''}`}>
-                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices ? 'true' : undefined} onClick={() => choose(null)}>
-                  <span className="resp-node-name">All funds</span>
-                  <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
-                </button>
-              </div>
-            </li>
             <li role="treeitem" aria-selected={setupOpen}>
-              <div className={`resp-node${setupOpen ? ' is-selected' : ''}`}>
+              <div className={`resp-node acct-admin-node${setupOpen ? ' is-selected' : ''}`} title={'Chart and policies'}>
                 <button type="button" className="resp-pick" aria-current={setupOpen ? 'true' : undefined} onClick={() => chooseSetup()}>
                   <span className="resp-node-name">Setup</span>
-                  <span className="resp-scope">Chart and policies</span>
                 </button>
               </div>
             </li>
             <li role="treeitem" aria-selected={Boolean(workflow)}>
-              <div className={`resp-node${workflow ? ' is-selected' : ''}`}>
+              <div className={`resp-node acct-admin-node${workflow ? ' is-selected' : ''}`} title={'Book, check and roll back'}>
                 <button type="button" className="resp-pick" aria-current={workflow ? 'true' : undefined} onClick={() => chooseWorkflow('INBOX')}>
                   <span className="resp-node-name">Workflows</span>
-                  <span className="resp-scope">Book, check and roll back</span>
                   {workflowsView && workflowsView.inbox.attention.length > 0 && <span className="resp-tag">{workflowsView.inbox.attention.length} to look at</span>}
                 </button>
               </div>
             </li>
             <li role="treeitem" aria-selected={Boolean(journals)}>
-              <div className={`resp-node${journals ? ' is-selected' : ''}`}>
+              <div className={`resp-node acct-admin-node${journals ? ' is-selected' : ''}`} title={'Post to the ledger by hand'}>
                 <button type="button" className="resp-pick" aria-current={journals ? 'true' : undefined} onClick={() => chooseJournals('inbox')}>
                   <span className="resp-node-name">Journals</span>
-                  <span className="resp-scope">Post to the ledger by hand</span>
                 </button>
               </div>
             </li>
             <li role="treeitem" aria-selected={Boolean(notices)}>
-              <div className={`resp-node${notices ? ' is-selected' : ''}`}>
+              <div className={`resp-node acct-admin-node${notices ? ' is-selected' : ''}`} title={'Read, match and draft'}>
                 <button type="button" className="resp-pick" aria-current={notices ? 'true' : undefined} onClick={() => chooseNotices('queue')}>
                   <span className="resp-node-name">Agent notices</span>
-                  <span className="resp-scope">Read, match and draft</span>
                 </button>
               </div>
             </li>
             {loading && <li className="resp-tree-note">Loading books…</li>}
             {!loading && branches.map((branch) => branch.rows.length > 0 && (
-              <li key={branch.mode} role="treeitem" aria-expanded aria-selected={false}>
-                <div className="resp-node resp-node-type acct-tree-head">
-                  <span className="resp-node-name acct-branch">Funds</span>
+              <li key={branch.mode} role="treeitem" aria-expanded={fundsShown} aria-selected={allFundsOn}>
+                <div className={`resp-node resp-node-type acct-tree-head acct-tree-branch${allFundsOn ? ' is-selected' : ''}`}>
+                  <button type="button" className="resp-caret" aria-label={fundsShown ? 'Collapse All funds' : 'Expand All funds'} onClick={() => setFundsOpen(!fundsShown)}>{fundsShown ? '▾' : '▸'}</button>
+                  <button type="button" className="resp-pick" aria-current={allFundsOn ? 'true' : undefined} title="Every fund with its close status" onClick={() => choose(null)}>
+                  <span className="resp-node-name acct-branch">All funds</span>
                   <span className="resp-scope"><Text name="Funds with books" rows={[...branch.rows.map((row) => ({ label: row.bookName, sub: COVERAGE_LABELS[row.mode], value: '1' })), { label: '= Funds', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The funds the client keeps books for, each with its coverage." /></span>
+                  </button>
                 </div>
-                <ul role="group">
-                  {placed.map((item) => {
+                {fundsShown && <ul role="group">
+                  {find && shownPlaced.length === 0 && <li className="resp-tree-note" style={{ paddingLeft: 24 }}>No fund matches.</li>}
+                  {shownPlaced.map((item) => {
                     if (!item.row) {
                       return (
                         <li key={`strategy:${item.strategy}`} role="treeitem" aria-expanded aria-selected={false}>
@@ -987,32 +1002,35 @@ export function AccountingWorkspace() {
                       </li>
                     );
                   })}
-                </ul>
+                </ul>}
               </li>
             ))}
             {!loading && books.length === 0 && <li className="resp-tree-note">No book is set up yet. Choose Set up a book.</li>}
             {!loading && listedFacilities.length > 0 && (
-              <li role="treeitem" aria-expanded aria-selected={false}>
-                <div className="resp-node resp-node-type acct-tree-head">
+              <li role="treeitem" aria-expanded={facilitiesShown} aria-selected={false}>
+                <div className="resp-node resp-node-type acct-tree-head acct-tree-branch">
+                  <button type="button" className="resp-caret" aria-label={facilitiesShown ? 'Collapse Facilities' : 'Expand Facilities'} onClick={() => setFacilitiesOpen(!facilitiesShown)}>{facilitiesShown ? '▾' : '▸'}</button>
+                  <button type="button" className="resp-pick" onClick={() => setFacilitiesOpen(!facilitiesShown)}>
                   <span className="resp-node-name acct-branch">Facilities</span>
                   <span className="resp-scope"><Text name="Facilities" rows={[...listedFacilities.map((row) => ({ label: row.name, value: '1' })), { label: '= Facilities', value: String(listedFacilities.length) }]} value={listedFacilities.length} formula="The number of facilities held by any book, in the view scope." /></span>
+                  </button>
                 </div>
-                <ul role="group">
-                  {listedFacilities.map((row) => {
+                {facilitiesShown && <ul role="group">
+                  {find && shownFacilities.length === 0 && <li className="resp-tree-note" style={{ paddingLeft: 24 }}>No facility matches.</li>}
+                  {shownFacilities.map((row) => {
                     const on = row.securityId === facilityId;
                     const books = new Set(row.holders.map((holder) => holder.bookId)).size;
                     return (
                       <li key={row.securityId} role="treeitem" aria-selected={on}>
                         <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 24 }}>
-                          <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} onClick={() => chooseFacility(row.securityId)}>
+                          <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} title={`${row.name} · held in ${books} ${books === 1 ? 'book' : 'books'}`} onClick={() => chooseFacility(row.securityId)}>
                             <span className="resp-node-name">{row.name}</span>
-                            <span className="resp-scope">{books} {books === 1 ? 'book' : 'books'}</span>
                           </button>
                         </div>
                       </li>
                     );
                   })}
-                </ul>
+                </ul>}
               </li>
             )}
           </ul>

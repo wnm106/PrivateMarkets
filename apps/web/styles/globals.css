@@ -17148,6 +17148,14 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-split .resp-node.acct-tree-head { padding-left: 12px; align-items: baseline; gap: 6px; padding-top: 8px; padding-bottom: 6px; padding-right: 8px; }
 .acct-split .resp-node.acct-tree-head .acct-branch { padding: 0; }
 .acct-split .resp-node.acct-fund-node > .resp-pick { flex-wrap: nowrap; gap: 6px; padding-top: 7px; padding-bottom: 7px; }
+.acct-split .resp-node.acct-tree-branch { padding: 0; align-items: stretch; }
+.acct-split .resp-node.acct-tree-branch > .resp-caret { flex: 0 0 28px; font-size: 12px; color: var(--ink-3); }
+.acct-split .resp-node.acct-tree-branch > .resp-pick { padding: 8px 8px 6px 0; align-items: baseline; gap: 6px; }
+/* The four admin activities are shaded apart from the funds and facilities under them. */
+.acct-split .resp-node.acct-admin-node { background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+.acct-split .resp-node.acct-admin-node:hover, .acct-split .resp-node.acct-admin-node.is-selected { background: color-mix(in srgb, var(--accent) 17%, var(--surface)); }
+.acct-tree-find { padding: 8px; border-bottom: 1px solid var(--line); }
+.acct-tree-find-input { width: 100%; box-sizing: border-box; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg); color: var(--ink); }
 .acct-fund-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
 .acct-lock { display: inline-flex; flex: 0 0 auto; color: var(--ink-3); }
 /* All funds: strategy bands and each fund's bases kept together under one indented name. */

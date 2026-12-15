@@ -1629,7 +1629,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See where every fund\'s close stands',
         steps: [
-          'Choose All funds at the top of the tree. The tiles count the funds Closed through the last ended month, In review, Reopened and To close.',
+          'Choose All funds in the tree. The tiles count the funds Closed through the last ended month, In review, Reopened and To close.',
           'The table lists each fund with its Close status, the month it is Closed through and Where it stands: the month to work on and how many ended months are not closed.',
           'Choose the line under Where it stands to open that fund on its Close tab, where the month is submitted, closed, sent back or reopened. Choose the fund\'s name to open its Overview.',
           'This is the accounting close of each fund\'s investment book. The NAV close against the administrator is on Reconciliation, linked above the table.',
