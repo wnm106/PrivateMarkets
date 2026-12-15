@@ -159,6 +159,13 @@ export async function loadAccountingBook(
     glFeed: glFeed.error ? null : ((glFeed.data as GlFeedRead | null) ?? null),
     consolidation: consolidation.error ? null : ((consolidation.data as ConsolidationRead | null) ?? null),
   };
+  // Lots and reliefs as they stood on the end day, like the balances beside them.
+  const later = book.data as { laterFaceMoves?: ActivityData['faceMoves']; laterAmortization?: Array<{ lotId: string; positionId: string; startsOn: string; endsOn: string; days: number; amount: number }> };
+  if (view.to) {
+    const asOf = lotsAsOf({ lots: view.lots, reliefs: view.reliefs, laterFaceMoves: later.laterFaceMoves, laterAmortization: later.laterAmortization }, view.to);
+    view.lots = asOf.lots;
+    view.reliefs = asOf.reliefs;
+  }
   const ids = new Set<string>();
   for (const line of view.lines || []) if (line.positionId) ids.add(line.positionId);
   for (const lot of view.lots || []) ids.add(lot.positionId);

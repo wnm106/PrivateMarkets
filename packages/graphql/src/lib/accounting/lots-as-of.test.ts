@@ -42,8 +42,22 @@ describe('lots as of a day', () => {
     const after = lotsAsOf({ lots: [paid], reliefs: [relief], faceMoves: moves }, '2026-06-30');
     expect(after.lots[0]).toBe(paid);
     expect(after.reliefs).toHaveLength(1);
-    // A book's read has no face moves: the relief alone puts the lot back.
+    // With no face moves at all, the relief alone puts the lot back.
     expect(lotsAsOf({ lots: [paid], reliefs: [relief] }, '2026-06-29').lots[0]).toMatchObject({ face: 1000, cost: 900, amortized: 20 });
+  });
+
+  it('restates a book\'s lots from what came after the day', () => {
+    // A book's read gives the face moves after the day and the stretches that run past it, not the lot's whole life.
+    const held = lot('L', '2026-01-01', 1300, 1200, { originalFace: 1000, originalCost: 900, amortized: 6 });
+    const later = lot('N', '2026-03-10', 500, 500);
+    const laterFaceMoves = [
+      { lotId: 'L', positionId: 'P', eventId: 'pik', date: '2026-02-20', face: 300, cost: 300, cause: 'PIK' },
+      { lotId: 'N', positionId: 'P', eventId: 'N', date: '2026-03-10', face: 500, cost: 500, cause: 'PURCHASE' },
+    ];
+    const laterAmortization = [{ lotId: 'L', positionId: 'P', startsOn: '2026-02-01', endsOn: '2026-03-01', days: 28, amount: 2.8 }];
+    const asOf = lotsAsOf({ lots: [{ ...held, bookId: undefined }, { ...later, bookId: undefined }], reliefs: [], laterFaceMoves, laterAmortization }, '2026-02-14');
+    expect(asOf.lots).toHaveLength(1);
+    expect(asOf.lots[0]).toMatchObject({ id: 'L', face: 1000, cost: 900, amortized: 4.6 });
   });
 
   it('restates amortization to the day from the lot\'s stretches', () => {

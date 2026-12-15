@@ -36,39 +36,49 @@ export function amortizedBy(row: Pick<AmortizationLike, 'startsOn' | 'endsOn' | 
  * The lots, reliefs and face moves as of the end of `to`. A lot opened later is left out, as are later
  * reliefs and face moves; a lot that stays has later moves taken back out of its face and cost, and its
  * amortization restated to the day when its stretches are given.
+ *
+ * A position's read gives every face move and every stretch that starts by the day (`faceMoves`,
+ * `amortization`). A book's read gives only what comes after the day (`laterFaceMoves`, and
+ * `laterAmortization`: the stretches that run past it). Either is enough; with neither, only later
+ * reliefs can be put back.
  */
 export function lotsAsOf<L extends LotLike, R extends ReliefLike, M extends MoveLike>(
-  input: { lots?: readonly L[] | null; reliefs?: readonly R[] | null; faceMoves?: readonly M[] | null; amortization?: readonly AmortizationLike[] | null },
+  input: {
+    lots?: readonly L[] | null; reliefs?: readonly R[] | null; faceMoves?: readonly M[] | null; amortization?: readonly AmortizationLike[] | null;
+    laterFaceMoves?: readonly MoveLike[] | null; laterAmortization?: readonly AmortizationLike[] | null;
+  },
   to: string,
 ): { lots: L[]; reliefs: R[]; faceMoves: M[] } {
   const end = day(to);
   const reliefsOf = group(input.reliefs, (row) => keyOf(row.bookId, row.positionId, row.lotId));
-  const movesOf = group(input.faceMoves, (row) => keyOf(row.bookId, row.positionId, row.lotId));
-  const stretchesOf = group(input.amortization, (row) => keyOf(row.bookId, row.positionId, row.lotId));
+  const movesGiven: readonly MoveLike[] | null | undefined = input.faceMoves || input.laterFaceMoves;
+  const movesOf = group(movesGiven, (row) => keyOf(row.bookId, row.positionId, row.lotId));
+  const stretchesOf = group(input.amortization || input.laterAmortization, (row) => keyOf(row.bookId, row.positionId, row.lotId));
   const lots = (input.lots || []).filter((lot) => day(lot.tradeDate) <= end).map((lot) => {
     const key = keyOf(lot.bookId, lot.positionId, lot.id);
     const reliefs = reliefsOf.get(key) || [];
     const moves = movesOf.get(key) || [];
     const laterReliefs = reliefs.filter((relief) => day(relief.date) > end);
     const laterMoves = moves.filter((move) => day(move.date) > end);
-    // Face moves carry every change to a lot; without them (a book's read) only the reliefs can be put back.
-    const face = input.faceMoves
+    // Face moves carry every change to a lot; without them only the reliefs can be put back.
+    const face = movesGiven
       ? Number(lot.face) - total(laterMoves.map((move) => Number(move.face)))
       : Number(lot.face) + total(laterReliefs.map((relief) => Number(relief.face)));
     // Before amortization a face move kept no cost: fall back to its relief's.
-    const moveCost = (move: M) => {
+    const moveCost = (move: MoveLike) => {
       if (move.cost != null && Number(move.cost) !== 0) return Number(move.cost);
       const relief = Number(move.face) < 0 ? laterReliefs.find((item) => item.eventId === move.eventId) : null;
       return relief ? -Number(relief.cost) : 0;
     };
-    const cost = input.faceMoves
+    const cost = movesGiven
       ? Number(lot.cost) - total(laterMoves.map(moveCost))
       : Number(lot.cost) + total(laterReliefs.map((relief) => Number(relief.cost)));
     const stretches = stretchesOf.get(key) || [];
     const held = Number(lot.amortized || 0);
     const relievedLater = total(laterReliefs.map((relief) => Number(relief.amortization || 0)));
     // A lot that was never carried in holds exactly its stretches less what its reliefs took. One carried in
-    // brought amortization with it, so it is worked back from what it holds now.
+    // brought amortization with it, and a book's read has only the later stretches: those are worked back
+    // from what the lot holds now.
     const fromStretches = input.amortization && stretches.length > 0 && !moves.some((move) => move.cause === 'TRANSFER_IN');
     const amortized = fromStretches
       ? total(stretches.map((row) => amortizedBy(row, end))) - total(reliefs.filter((relief) => day(relief.date) <= end).map((relief) => Number(relief.amortization || 0)))
