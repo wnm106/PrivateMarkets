@@ -263,7 +263,7 @@ export interface BookFilter {
   excludeSectors?: string[] | null;
 }
 
-export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
+export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'SECTOR_DEAL' | 'SECTOR_TRANCHE' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
 
 export interface Group {
   dimension: Dimension;
@@ -338,7 +338,8 @@ function legOf(p: BookPosition, window: Window): Leg {
 
 /**
  * Every grouping of the book for one window: the total, fund families and their
- * vehicles, deals and each deal's funds, deal tranches and each tranche's funds, sectors, positions, investors and each
+ * vehicles, deals and each deal's funds, deal tranches and each tranche's funds, sectors with their deals and
+ * tranches, positions, investors and each
  * investor's funds. Each group pools its own legs; nothing is averaged.
  */
 export function groupBook(input: {
@@ -377,7 +378,13 @@ export function groupBook(input: {
         add('TRANCHE_FUND', `${p.trancheId}|${p.fundId}`, p.fundId, `TRANCHE|${p.trancheId}`, p.id);
       }
     }
-    add('SECTOR', p.sector || NO_SECTOR, null, null, p.id);
+    const sector = p.sector || NO_SECTOR;
+    add('SECTOR', sector, null, null, p.id);
+    if (p.dealId) {
+      // A deal's positions in one sector, and each tranche's, so a sector opens on its deals and their securities.
+      add('SECTOR_DEAL', `${sector}|${p.dealId}`, p.dealId, `SECTOR|${sector}`, p.id);
+      if (p.trancheId) add('SECTOR_TRANCHE', `${sector}|${p.trancheId}`, p.trancheId, `SECTOR_DEAL|${sector}|${p.dealId}`, p.id);
+    }
     add('POSITION', p.id, p.id, `FUND|${p.fundId}`, p.id);
   }
   for (const a of accounts) {

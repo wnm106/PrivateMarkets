@@ -714,6 +714,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Performance Portfolio: byFund is vehicle > deal > security, each security measured on its own (TRANCHE_FUND);
+    // bySector is sector > deal > security (SECTOR_DEAL / SECTOR_TRANCHE).
+    name: 'performance portfolio securities',
+    question: 'On the Performance portfolio for Cascade Credit Opportunities II, which security in each deal has the highest gross IRR, and how does the term loan compare with the delayed draw term loan?',
+    recordName: 'Cascade Credit Opportunities II',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     // Performance Income: ledger income by accounting basis for the fund's family (Halyard keeps Cash and GAAP books).
     // byLine sets Cash and GAAP side by side; whereTheBasesDiffer says why a deal moves (OID accreted on GAAP vs realized on Cash).
     name: 'performance income by basis',
