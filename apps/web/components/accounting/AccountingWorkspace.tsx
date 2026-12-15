@@ -33,6 +33,7 @@ import {
 } from '@/lib/accounting';
 import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
 import { RollBackTransaction, WorkflowsPanel, type PlannedWorkflow } from './WorkflowViews';
+import { POST_ACTION_LABELS, POST_SLUGS, PostMenu, PostPanel, postOfSlug, type PostAction, type PostMenuItem, type PostTarget } from './PostViews';
 import {
   stepOf,
   WORKFLOW_ITEM_LABELS,
@@ -93,7 +94,7 @@ import {
  * in a book: P&L build, Accrual terms, Activity, Tax lots. A tax lot: Activity,
  * Income, Relief. A facility across its holders: Accruals, Accrual terms,
  * Assets and liabilities. Setup: Chart of accounts, Posting rules, Policies.
- * Workflows: Global paydown, Contract roll, Cross transfer and Restructuring
+ * Workflows: Global activity, Contract roll, Cross transfer and Restructuring
  * (New, Preview, Booked), and Booked batches (Booked, Rolled back).
  * The ledger is computed by the accounting.process job; this page reads it,
  * queues runs, locks days, sets coverage and policies and edits a facility's
@@ -180,6 +181,12 @@ export function AccountingWorkspace() {
   const [openedBatch, setOpenedBatch] = useState<WorkflowBatch | null>(null);
   const [draftAsked, setDraftAsked] = useState<string | null>(searchParams.get('draft'));
   const [rollingBack, setRollingBack] = useState<FlowSource | null>(null);
+  // Posting in place on the facility or position open (?post=): the panel takes the place of its tabs.
+  const [postAction, setPostAction] = useState<PostAction | null>(postOfSlug(searchParams.get('post')));
+  const [postContract, setPostContract] = useState<string | null>(null);
+  const [postPlanned, setPostPlanned] = useState<PlannedWorkflow | null>(null);
+  // A posting just booked: the page asks again until every book it touched has run, then reads the ledger again.
+  const [booked, setBooked] = useState<{ title: string; bookIds: string[]; since: string; started: number; state: 'RUNNING' | 'DONE' | 'SLOW' } | null>(null);
 
   const writeUrl = useCallback((next: Record<string, string | null>) => {
     const params = new URLSearchParams(window.location.search);
@@ -306,6 +313,46 @@ export function AccountingWorkspace() {
     await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows()]);
   }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows]);
 
+  const openPost = (action: PostAction | null, contractId: string | null = null) => {
+    setPostAction(action);
+    setPostContract(contractId);
+    setPostPlanned(null);
+    writeUrl({ post: action ? POST_SLUGS[action] : null });
+  };
+  // Another thing chosen in the tree closes a posting left open on the last one.
+  const chosenKey = `${bookId}|${positionId}|${facilityId}|${lotId}|${setupOpen}|${workflow}`;
+  const lastChosen = useRef(chosenKey);
+  useEffect(() => {
+    if (lastChosen.current === chosenKey) return;
+    lastChosen.current = chosenKey;
+    if (postAction) openPost(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chosenKey]);
+  // After a booking, ask every few seconds whether each book it touched has run since; then read the ledger again.
+  useEffect(() => {
+    if (!booked || booked.state !== 'RUNNING') return;
+    const timer = window.setTimeout(async () => {
+      const result = await loadAccountingBooks(dates);
+      const rows = [...result.books, ...result.outside].filter((row) => booked.bookIds.includes(row.bookId) && row.mode !== 'REPORTING_ONLY');
+      const ran = rows.length > 0 && rows.every((row) => row.lastRun && new Date(row.lastRun.finishedAt).getTime() > new Date(booked.since).getTime());
+      if (ran) {
+        setBooked({ ...booked, state: 'DONE' });
+        await refresh();
+      } else if (Date.now() - booked.started > 180_000) {
+        setBooked({ ...booked, state: 'SLOW' });
+      } else {
+        // The same booking, a new object: the timer is set again.
+        setBooked({ ...booked });
+      }
+    }, 3000);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [booked]);
+  // Open a workflow on the Workflows item with the thing it is started from filled in.
+  const startWorkflow = (kind: WorkflowKind, input: Record<string, unknown>) => {
+    chooseWorkflow(kind);
+    setWorkflowSeed({ kind, input });
+  };
   const choose = (id: string | null, open?: AccountingTabKey) => {
     setBookId(id);
     setBasis(null);
@@ -581,8 +628,8 @@ export function AccountingWorkspace() {
         : setupOpen
         ? { setup: true, tab: setupTab }
         : facilityId
-        ? { facility: facilitySummary?.name || facilityId, basis: facilityView?.view.basis || basis, from, to, knowledgeDate, tab: facilityTab }
-        : summary ? { book: summary.bookName, position: positionId ? positionName : null, lot: lotId && chosenLot ? lotLabel(chosenLot) : null, account, basis: chosenBasis, from, to, knowledgeDate, tab: lotId ? lotTab : positionId ? positionTab : tab } : null,
+        ? { facility: facilitySummary?.name || facilityId, basis: facilityView?.view.basis || basis, from, to, knowledgeDate, tab: facilityTab, posting: postAction ? { action: POST_ACTION_LABELS[postAction], checked: postPlanned?.plan.title || null } : null }
+        : summary ? { book: summary.bookName, position: positionId ? positionName : null, lot: lotId && chosenLot ? lotLabel(chosenLot) : null, account, basis: chosenBasis, from, to, knowledgeDate, tab: lotId ? lotTab : positionId ? positionTab : tab, posting: postAction && positionId ? { action: POST_ACTION_LABELS[postAction], checked: postPlanned?.plan.title || null } : null } : null,
       books: booksTab.data,
     },
   });
@@ -597,6 +644,64 @@ export function AccountingWorkspace() {
             : bookId ? (bookTabs || accountingTabs(null)) : { books: booksTab },
   );
 
+  const live = known.status === 'LIVE';
+  const inPlace = (actions: PostAction[]): PostMenuItem[] => actions.map((action) => ({ key: action, label: POST_ACTION_LABELS[action], onPick: () => openPost(action) }));
+  const facilityMenu = facilityId && facilityView?.view.canManage && !facilityView.view.asKnown ? [
+    { title: 'Post on this facility', items: inPlace(['INTEREST', 'DRAW', 'PAYDOWN', 'FEE', 'ROLL']) },
+    { title: 'Start in Workflows', items: [{ key: 'restructure', label: 'Restructuring', hint: 'Into new tranches', onPick: () => startWorkflow('RESTRUCTURING', { securityId: facilityId }) }] },
+  ] : [];
+  const positionSecurity = positionView?.view.security?.id || null;
+  const positionMenu = positionId && bookId && !lotId && positionView?.view.canManage && live ? [
+    { title: 'Post on this position', items: positionSecurity ? inPlace(['INTEREST', 'DRAW', 'PAYDOWN', 'FEE']) : [] },
+    { title: 'Start in Workflows', items: [
+      { key: 'writeoff', label: 'Write off or reserve interest', onPick: () => startWorkflow('INTEREST_SHORTFALL', { bookId, positionId }) },
+      { key: 'nonaccrual', label: 'Non-accrual', hint: 'Put on or take off', onPick: () => startWorkflow('NON_ACCRUAL', { bookId, positionId }) },
+      { key: 'transfer', label: 'Cross transfer', hint: 'To another fund', onPick: () => startWorkflow('CROSS_TRANSFER', { fromBookId: bookId, items: [{ positionId }] }) },
+    ] },
+  ] : [];
+  const openBookPart = (nextTab: AccountingTabKey, nextPart: string | null) => {
+    setTabState(nextTab);
+    setPartState(nextPart);
+    writeUrl({ tab: nextTab === 'overview' ? null : nextTab, part: nextPart });
+  };
+  const bookMenu = bookId && !positionId && view?.canManage && !view.asKnown ? [
+    { title: 'Investments', items: [
+      { key: 'loan', label: 'New loan', hint: 'Workflows', onPick: () => startWorkflow('NEW_LOAN', { bookId }) },
+      { key: 'transfer', label: 'Cross transfer', hint: 'Workflows', onPick: () => startWorkflow('CROSS_TRANSFER', { fromBookId: bookId }) },
+    ] },
+    { title: 'Fund', items: [
+      // The fund's own books (capital, fees and carry) are offered once they are set up; until then, the way in.
+      ...(bookTabs?.fund?.data?.inUse ? [
+        { key: 'capital', label: 'Capital call or distribution', hint: 'Fund, Capital', onPick: () => openBookPart('fund', 'capital') },
+        { key: 'fees', label: 'Management fee and carry', hint: 'Fund, Fees and carry', onPick: () => openBookPart('fund', 'feesCarry') },
+      ] : [{ key: 'fundSetup', label: 'Set up the fund\'s books', hint: 'Fund', onPick: () => openBookPart('fund', null) }]),
+      { key: 'journal', label: 'Manual journal', hint: 'Ledger, Manual journals', onPick: () => openBookPart('ledger', 'manualJournals') },
+      { key: 'run', label: 'Run the books', hint: 'Close', onPick: () => openBookPart('close', null) },
+    ] },
+  ] : [];
+  const postTarget: PostTarget | null = !postAction || !live ? null
+    : facilityId ? { action: postAction, securityId: facilityId, name: facilitySummary?.name || facilityView?.view.security.name || 'the facility', contractId: postContract }
+      : positionId && positionSecurity && postAction !== 'ROLL' ? { action: postAction, securityId: positionSecurity, name: positionName || 'the position', positionId, bookName: summary?.bookName || null }
+        : null;
+  const previewPost = (kind: WorkflowKind, input: unknown) => previewAccountingWorkflow(kind, input, to);
+  const afterPost = (done: { title: string; bookIds: string[]; batch: WorkflowBatch | null }) => {
+    setBooked({ title: done.title, bookIds: done.bookIds, since: done.batch?.bookedAt || done.batch?.createdAt || new Date().toISOString(), started: Date.now(), state: 'RUNNING' });
+    openPost(null);
+    // Back on the thing's Activity tab, where the posting shows once its books have run.
+    if (facilityId) setFacilityTab('activity');
+    else setPositionTab('activity');
+  };
+  const bookedNote = booked && (
+    <p className="acct-callout acct-booked" role="status">
+      <span>
+        <strong>Booked: {booked.title}.</strong>{' '}
+        {booked.state === 'RUNNING' ? <>Running the books of <Text name="Books running" value={booked.bookIds.length} formula="The funds the posting wrote a cash flow in: each is asked to run once it is booked." /> {booked.bookIds.length === 1 ? 'fund' : 'funds'}; this page reads the ledger again when they finish.</>
+          : booked.state === 'DONE' ? 'The books have run: the figures here include it.'
+            : 'The books have not finished running. Open the fund and choose Run the books on its Close tab.'}
+      </span>
+      {booked.state !== 'RUNNING' && <button type="button" className="btn btn-sm" onClick={() => setBooked(null)}>Dismiss</button>}
+    </p>
+  );
   return (
     <div className="view-fade">
       <div className="crumbs">
@@ -813,9 +918,13 @@ export function AccountingWorkspace() {
                   </label>
                 )}
                 <PeriodControls from={from} to={to} onChange={setPeriod} openedOn={facilityOpenedOn} />
+                {!postTarget && <PostMenu groups={facilityMenu} />}
               </div>
+              {bookedNote}
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
+              ) : postTarget ? (
+                <PostPanel target={postTarget} dates={dates} previewWorkflow={previewPost} onClose={() => openPost(null)} onBooked={afterPost} onPlanned={setPostPlanned} />
               ) : !facilityView ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the facility…'}</div>
               ) : (
@@ -823,7 +932,7 @@ export function AccountingWorkspace() {
                 {facilityView.view.asKnown && (
                   <p className="resp-note acct-known" role="status">The facility as known at <Text name="Known at" value={new Date(facilityView.view.asKnown.knowledgeAt).toLocaleString()} formula="The Known date in the top bar: the contracts, values and each holder's books were read from what was on record then. A change made later, such as a new rate, is not in them." />. Set Known to now to change its terms.</p>
                 )}
-                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} />
+                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} onRoll={facilityMenu.length ? (contractId) => openPost('ROLL', contractId) : undefined} />
                 </>
               )}
             </>
@@ -848,9 +957,13 @@ export function AccountingWorkspace() {
               <h2 className="resp-detail-title">{positionName || 'Loading…'}<small className="acct-sub">{[positionView?.view.position.detail, summary.bookName, chosenBasis].filter(Boolean).join(' · ')}</small></h2>
               <div className="acct-controls">
                 <PeriodControls from={from} to={to} onChange={setPeriod} />
+                {!postTarget && <PostMenu groups={positionMenu} />}
               </div>
+              {bookedNote}
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
+              ) : postTarget ? (
+                <PostPanel target={postTarget} dates={dates} previewWorkflow={previewPost} onClose={() => openPost(null)} onBooked={afterPost} onPlanned={setPostPlanned} />
               ) : !positionView ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the position…'}</div>
               ) : (
@@ -870,6 +983,7 @@ export function AccountingWorkspace() {
                   </select>
                 </label>
                 <PeriodControls from={from} to={to} onChange={setPeriod} />
+                <PostMenu groups={bookMenu} />
               </div>
               {(() => {
                 const structure = bookTabs?.fund?.data?.structure;

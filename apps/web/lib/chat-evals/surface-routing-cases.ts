@@ -552,6 +552,16 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: workflows',
   },
   {
+    // The Global activity tab of the Workflows item (the posting a facility's Post activity opens in place): its
+    // Set up lists the facilities and the activities; how an interest payment, a draw, a principal payment or a
+    // fee is split over the funds and what journal entries Check shows is in its purpose and howToRead.
+    name: 'accounting global activity',
+    question: 'In Accounting workflows for Halyard Senior Credit Fund II, how do I post an interest payment or a principal draw across a facility, which activities can be posted, and how is the amount split over the funds that hold it?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: workflows',
+  },
+  {
     // The Inbox's Interest short and Interest unpaid rows, and the Write off interest and Non-accrual tabs: what is
     // still owed on each payment, and how a write-off, reserve or non-accrual posts (their howToRead).
     name: 'accounting interest short or unpaid',

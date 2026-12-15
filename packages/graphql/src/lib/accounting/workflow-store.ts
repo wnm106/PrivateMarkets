@@ -19,7 +19,8 @@ import { loadSecurityTermRecords } from '../cashflow-engine-store';
 import { links, loadEntitiesOfDomain, loadEntityStates, numeric, read, text, valuesFor, type Def } from '../fund-surface';
 import { writeGoldenValues, type GoldenListItem } from '../golden-write';
 import { money } from './money';
-import { loadAccountingBooks, loadAccountingFacilities, type AccountingFacilitySummary } from './read';
+import { loadAccountingBooks, loadAccountingFacilities, loadAccountingSetup, type AccountingFacilitySummary } from './read';
+import { planJournal, type PlanJournal } from './workflow-journal';
 import { addDays, DUE_DAYS, workflowInbox, type PaymentDue, type Receivable } from './workflow-inbox';
 import type { InterestTrueUp } from './true-up';
 import { positionRolls, type RollforwardData } from './rollforward';
@@ -45,7 +46,7 @@ const ISSUER_LINKS = [{ code: 'SECURITY_ISSUER', side: 'parent' as const }, { co
 const NUMERIC_TYPES = new Set(['NUMBER', 'DECIMAL', 'CURRENCY', 'INTEGER', 'PERCENTAGE', 'PERCENT', 'FLOAT']);
 const CANCELLED = 'CANCELLED';
 /** Flows that bring value in: written as received, the rest as paid. */
-const RECEIVED_TYPES = new Set(['PAYDOWN', 'PREPAYMENT', 'EXCHANGE_SALE', 'INTEREST', 'PIK', 'ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE', 'UPFRONT_FEE']);
+const RECEIVED_TYPES = new Set(['PAYDOWN', 'PREPAYMENT', 'EXCHANGE_SALE', 'INTEREST', 'PIK', 'FEE', 'COMMITMENT_FEE', 'ORIGINATION_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE', 'UPFRONT_FEE']);
 
 export interface CreatedRecord { id: string; domain: string; code: string; name: string; valuesFrom: string | null; reused?: boolean }
 export interface ChangedValue { entityId: string; entityName?: string; attributeCode: string; before: string | null; after: string | null; validFrom: string }
@@ -367,6 +368,31 @@ export async function planWorkflow(supabase: SupabaseClient, workflow: WorkflowI
     }
     default:
       throw new Error('There is no such workflow.');
+  }
+}
+
+/** A plan with the journal entries its cash flows book: what the Check step shows. */
+export type CheckedPlan = WorkflowPlan & { journal: PlanJournal | null };
+
+/**
+ * Work a workflow out for the Check step: the plan, and the journal entries its cash flows book on each
+ * basis each book keeps, by the client's posting rules. A plan with no cash flows, or a setup that cannot
+ * be read, has no journal; the plan is still given.
+ */
+export async function previewWorkflow(supabase: SupabaseClient, workflow: WorkflowInput, today: string): Promise<CheckedPlan> {
+  const plan = await planWorkflow(supabase, workflow, today);
+  if (!plan.flows.length) return { ...plan, journal: null };
+  try {
+    const [setup, books] = await Promise.all([loadAccountingSetup(supabase), loadAccountingBooks(supabase)]);
+    const bases = new Map<string, string[]>();
+    for (const book of books) {
+      if (book.mode === 'REPORTING_ONLY') continue;
+      bases.set(book.bookId, [...(bases.get(book.bookId) || []), book.basis]);
+    }
+    return { ...plan, journal: planJournal(plan, setup.setup, bases) };
+  } catch (error) {
+    console.warn(`accounting workflow: the journal preview could not be worked out: ${error instanceof Error ? error.message : String(error)}`);
+    return { ...plan, journal: null };
   }
 }
 

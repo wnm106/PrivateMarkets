@@ -41,6 +41,8 @@ export interface FacilityPanelProps {
   onChanged: () => Promise<void>;
   account: string | null;
   onAccount: (code: string | null) => void;
+  /** Roll a contract in place: opens the roll on this facility with the contract ticked. */
+  onRoll?: (contractId: string) => void;
 }
 
 export function FacilityPanel(props: FacilityPanelProps) {
@@ -511,7 +513,7 @@ function Lifecycle({ data }: { data: Data<'overview'> }) {
 // ---------------------------------------------------------------------------------------------
 // Accruals
 
-function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { data: Data<'accruals'> }) {
+function AccrualsTab({ view, data, onChanged, onOpen, onRoll }: FacilityPanelProps & { data: Data<'accruals'> }) {
   const name = data.facility;
   const roll = data.receivableRoll;
   const calc = data.calculation;
@@ -524,7 +526,7 @@ function AccrualsTab({ view, data, onChanged, onOpen }: FacilityPanelProps & { d
       <IssueList issues={data.issues} labels={FACILITY_TAB_INFO} title={`${data.issues.length} term ${data.issues.length === 1 ? 'issue affects' : 'issues affect'} this accrual`} />
       <Section title="Terms in play and interest contracts" aside={data.rateEngineOn ? <Text name={`Rate engine on ${data.rateEngineOn.date}`} value={`Rate engine on ${data.rateEngineOn.date}: ${data.rateEngineOn.contract}`} formula="The contract whose days take in the end day: the one every holder accrues on now." rows={data.rateEngineOn ? [tRow('End day', data.rateEngineOn.date), tRow('Contract', data.rateEngineOn.contract), tRow('Rate', data.rateEngineOn.rate)] : undefined} /> : undefined}>
         <TermsTimeline data={data} />
-        <Contracts view={view} data={data} onChanged={onChanged} />
+        <Contracts view={view} data={data} onChanged={onChanged} onRoll={onRoll} />
       </Section>
       <Section title={`What's accruing and the receivable · ${data.period.from} to ${data.period.to}`}>
       <div className="acct-split-2">
@@ -693,7 +695,7 @@ const FIELD_GROUPS: Array<{ title: string; fields: Array<[string, string]> }> = 
 const NEEDED = new Set(['CONTRACT_PAYMENT_FREQUENCY', 'CONTRACT_CURRENCY', 'CONTRACT_DAY_COUNT']);
 
 /** The contracts as cards; the chosen one's terms in groups, each value opening its sources; add or change one. */
-function Contracts({ view, data, onChanged }: { view: AccountingFacilityView; data: Data<'accruals'>; onChanged: () => Promise<void> }) {
+function Contracts({ view, data, onChanged, onRoll }: { view: AccountingFacilityView; data: Data<'accruals'>; onChanged: () => Promise<void>; onRoll?: (contractId: string) => void }) {
   // The one in force first, then those to come, then the latest ended; the list scrolls past what fits.
   const spans = contractsForList(data.contracts);
   const rows = data.terms.contracts;
@@ -722,7 +724,12 @@ function Contracts({ view, data, onChanged }: { view: AccountingFacilityView; da
           <div className="acct-contract-detail">
             <div className="acct-contract-head">
               <div><strong>{span.name}</strong><small className="acct-sub">Effective {span.from || '—'} · {span.endOnFile ? `ends ${span.endOnFile}` : 'no end date'}{span.openEnded ? ` · the engine ends it ${span.runsTo}` : ''}</small></div>
-              {view.canManage && <button type="button" className="btn btn-sm btn-primary" onClick={() => { setMessage(''); setEditing(contract); }}>Change terms</button>}
+              {view.canManage && (
+                <div className="acct-actions">
+                  {onRoll && String((contract as Record<string, unknown>).CONTRACT_BASE_RATE ?? '') !== '' && <button type="button" className="btn btn-sm" title="Roll this contract into its next period: a new version from its end, with a new fixing" onClick={() => onRoll(contract.id)}>Roll</button>}
+                  <button type="button" className="btn btn-sm btn-primary" onClick={() => { setMessage(''); setEditing(contract); }}>Change terms</button>
+                </div>
+              )}
             </div>
             <div className="acct-field-groups">
               {FIELD_GROUPS.map((group) => (

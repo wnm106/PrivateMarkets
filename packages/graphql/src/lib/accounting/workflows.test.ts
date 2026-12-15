@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planPaydown, planRestructure, planRoll, planTransfer, rollCandidates, type ContractOnFile, type Holding } from './workflows';
+import { planGlobalActivity, planPaydown, planRestructure, planRoll, planTransfer, rollCandidates, type ContractOnFile, type Holding } from './workflows';
 
 const holding = (bookId: string, positionId: string, face: number, extra: Partial<Holding> = {}): Holding => ({
   bookId, bookName: `Fund ${bookId}`, bookCode: bookId, positionId, positionName: `Position ${positionId}`,
@@ -42,6 +42,61 @@ describe('global paydown', () => {
   it('refuses a global outstanding below what the platform holds, or a paydown above it', () => {
     expect(planPaydown({ securityId: 'S1', date: '2026-12-01', amount: 10, globalOutstanding: 500 }, holdings, { name: 'TLB', outstandingOnFile: null }).blocking[0]).toMatch(/less than the platform/);
     expect(planPaydown({ securityId: 'S1', date: '2026-12-01', amount: 2000, globalOutstanding: 1000 }, holdings, { name: 'TLB', outstandingOnFile: null }).blocking[0]).toMatch(/more than the global/);
+  });
+});
+
+describe('global activity', () => {
+  const holdings = [holding('A', 'P1', 300), holding('B', 'P2', 100), holding('C', 'P3', 200)];
+  const facility = { name: 'TLB', outstandingOnFile: 1000 };
+
+  it('splits an interest payment by face over the global outstanding and sets it against what is accrued', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'INTEREST', amount: 20 }, holdings, facility);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.kind).toBe('GLOBAL_PAYDOWN');
+    expect(plan.params.activity).toBe('INTEREST');
+    // The platform holds 600 of 1,000: 12 of the 20, by face 3:1:2. Interest moves no face.
+    expect(plan.flows.map((flow) => [flow.type, flow.amount, flow.face])).toEqual([['INTEREST', 6, null], ['INTEREST', 2, null], ['INTEREST', 4, null]]);
+    const gaap = plan.effects.find((effect) => effect.leg === 'interest:P1' && effect.basis === 'GAAP')!;
+    expect(gaap).toMatchObject({ proceeds: 6, face: 0, cost: 0, gain: 0, receivableBefore: 6 });
+    expect(plan.title).toBe('Interest payment of 20.00 on TLB');
+  });
+
+  it('takes what each fund has accrued when no interest amount is given', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'INTEREST' }, holdings, facility);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.flows.map((flow) => flow.amount)).toEqual([6, 2, 4]);
+    expect(plan.params).toMatchObject({ amount: 12, amountFrom: 'ACCRUED' });
+    const none = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'INTEREST' }, holdings.map((row) => ({ ...row, bases: row.bases.map((basis) => ({ ...basis, interestReceivable: 0 })) })), facility);
+    expect(none.blocking[0]).toMatch(/No interest is accrued/);
+  });
+
+  it('says when interest received is more or less than accrued', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'INTEREST', amount: 10, globalOutstanding: 600 }, holdings, facility);
+    // 5, 1.67 and 3.33 against 6, 2 and 4 accrued.
+    expect(plan.warnings.filter((line) => /less than/.test(line))).toHaveLength(3);
+  });
+
+  it('books a draw as new face at its price, in each fund by face', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'DRAW', amount: 100, price: 99 }, holdings, facility);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.flows.map((flow) => [flow.type, flow.face, flow.amount])).toEqual([['DRAW', 30, 29.7], ['DRAW', 10, 9.9], ['DRAW', 20, 19.8]]);
+    expect(plan.effects.find((effect) => effect.leg === 'draw:P1' && effect.basis === 'CASH')).toMatchObject({ face: 30, cost: 29.7, proceeds: 0 });
+    // A draw is not capped by the outstanding: it adds to it.
+    expect(planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'DRAW', amount: 5000 }, holdings, facility).blocking).toEqual([]);
+  });
+
+  it('books one holder alone at its own amount', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'FEE', amount: 50, positionId: 'P2', feeType: 'COMMITMENT_FEE' }, holdings, facility);
+    expect(plan.blocking).toEqual([]);
+    expect(plan.flows).toHaveLength(1);
+    expect(plan.flows[0]).toMatchObject({ type: 'COMMITMENT_FEE', amount: 50, bookId: 'B', face: null });
+    expect(plan.bookIds).toEqual(['B']);
+  });
+
+  it('takes a holder amount set by hand in place of its share', () => {
+    const plan = planGlobalActivity({ securityId: 'S1', date: '2026-12-01', activity: 'DRAW', amount: 100, amounts: { P2: 40 } }, holdings, facility);
+    expect(plan.flows.map((flow) => flow.face)).toEqual([30, 40, 20]);
+    expect(plan.warnings.join(' ')).toMatch(/set by hand/);
   });
 });
 

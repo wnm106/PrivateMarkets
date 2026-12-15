@@ -1794,7 +1794,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Needs attention lists each Awaiting your approval, Sent back, Roll due, Interest short, Interest unpaid, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Write off or reserve, Consider non-accrual, Review accruals, Fix terms or Close.',
           'Interest short or unpaid counts the positions with a payment due that came in short or not at all, and what is still owed.',
           'Drafts counts your own drafts; Awaiting approval counts bookings waiting for a second person, and says how many are yours to approve.',
-          'Start a workflow has a card for New loan, Global paydown, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
+          'Start a workflow has a card for New loan, Global activity, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
         ],
       },
       {
@@ -1827,11 +1827,39 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
-        title: 'Book a global paydown',
+        title: 'Post an interest payment, a principal draw, a principal payment or a fee on a facility',
         steps: [
-          'Choose Workflows in the tree, then the Global paydown tab.',
-          'Under Set up choose the Facility, the day it is Received on and the Paydown amount repaid across the whole facility. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount.',
-          'Choose Check. Allocation by book lists each fund\'s share and amount, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
+          'Choose the facility under Facilities in the tree, then Post activity above its tabs, then Interest payment, Principal draw, Principal payment or Fee received. The posting opens in place of the tabs, with the facility already chosen. Close without posting goes back to the tabs.',
+          'Give the day it is Received on (Drawn on for a draw) and the amount across the whole facility: Interest received, Draw amount, Paydown amount or Fee amount. Leave Interest received blank to book what each fund has accrued. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount. A draw takes a Price (%), blank for par; a fee takes a Fee type.',
+          'Funds that hold it lists each fund\'s Face, Share of our funds and Accrued interest. Each fund takes its share by face; give an Amount set by hand on a row to book that fund a different amount.',
+          'Choose Check. Allocation by book lists each fund\'s share and amount, Journal entries the debits and credits each fund\'s books take on each basis, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
+          'Choose Book (or Request approval with maker-checker on). The page goes back to the facility\'s Activity tab, says Booked and that the books are running, and reads the ledger again when they finish.',
+          'To post on one fund only, open its position and choose Post activity there: the amount is that position\'s own, with no split.',
+        ],
+      },
+      {
+        title: 'Roll a contract from its facility',
+        steps: [
+          'Choose the facility under Facilities in the tree, then its Accruals tab. Choose Roll on the contract. Or choose Post activity, then Contract roll.',
+          'Contracts to roll lists the facility\'s floating contracts with no later contract after them, whenever they end, with the one you chose ticked. Give a New fixing (%), or leave it blank to read the base rate curve. Change New period ends if the period is not one reset.',
+          'To change the new version\'s terms, choose Change terms and fill in Spread (bps), Floor (%), PIK rate (%) or Base rate. Blank keeps the old contract\'s value.',
+          'Choose Check, look over New contract versions and the Checks, then choose Book. The old contract is marked Rolled and the facility\'s Accruals tab shows the new version once the books have run.',
+        ],
+      },
+      {
+        title: 'Find the operational tools for a fund or a position',
+        steps: [
+          'Choose the fund in the tree, then Post activity above its tabs. New loan and Cross transfer open in Workflows with the fund chosen. Capital call or distribution opens Fund, Capital; Management fee and carry opens Fund, Fees and carry; Manual journal opens Ledger, Manual journals; Run the books opens Close. A fund with no books of its own yet shows Set up the fund\'s books in place of the first two.',
+          'Choose a position, then Post activity. Interest payment, Principal draw, Principal payment and Fee received post on the position in place. Write off or reserve interest, Non-accrual and Cross transfer open in Workflows with the position chosen.',
+          'Post activity is shown to people who can manage the fund\'s books, with Known cleared.',
+        ],
+      },
+      {
+        title: 'Book global activity from Workflows',
+        steps: [
+          'Choose Workflows in the tree, then the Global activity tab.',
+          'Under Set up choose the Facility and the Activity: Principal payment, Interest payment, Principal draw or Fee received. Fill in the day, the amount and Global outstanding as on the facility\'s own page.',
+          'Choose Check. Allocation by book lists each fund\'s share and amount, Journal entries the debits and credits each fund\'s books take, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
           'Choose Book. With maker-checker on, choose the Approver (or leave Anyone who can approve), add a Note to the approver and choose Request approval instead. A check marked with a cross stops it until cleared. Choose Back to set up, or Edit, to change what you filled in. The booking is listed on the Booked step.',
         ],
       },
@@ -2032,7 +2060,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Charged on', meaning: 'What a facility charges interest on: what is drawn, or the minimum use times the commitment once the ramp ends, whichever is more.' },
       { term: 'Sweep due', meaning: 'After a facility\'s reinvestment end, principal collected on the loans pledged to it (or the whole book when none are linked) less what was repaid on it: what the waterfall still owes the lender.' },
       { term: 'First-out and last-out', meaning: 'The two pieces of a unitranche split under an agreement among lenders. The borrower pays one rate; the first-out earns a lower rate and is repaid first after a trigger, the last-out earns the rest.' },
-      { term: 'Global outstanding', meaning: 'What the borrower owes every lender on a facility, ours and others. A global paydown is split by each fund\'s face over it, so our funds take only their part.' },
+      { term: 'Global outstanding', meaning: 'What the borrower owes every lender on a facility, ours and others. Global activity (an interest payment, a draw, a principal payment or a fee) is split by each fund\'s face over it, so our funds take only their part.' },
       { term: 'Carry over', meaning: 'Moving a holding at carrying value, with no gain: each basis moves its cost, unamortized discount, premium and fees, unrealized and accrued interest, and the lots keep their trade dates. A cross transfer always carries over; a restructuring may.' },
       { term: 'Roll back', meaning: 'Undoing a booking without deleting it: its cash flows are marked Rolled back and its contracts cancelled, as current knowledge. The books as known before still show it.' },
       { term: 'Blocking flag', meaning: 'An event the engine could not post: no account mapped, no posting rule, not in balance, or an unknown event type. It stops the next lock.' },

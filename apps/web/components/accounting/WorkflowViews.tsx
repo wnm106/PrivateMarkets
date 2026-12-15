@@ -39,7 +39,8 @@ import {
   type WorkflowStep,
 } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { InboxTarget } from '@tapestrai/graphql/src/lib/accounting/workflow-inbox';
-import type { RestructureTranche, WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import { activityOf, GLOBAL_ACTIVITIES, GLOBAL_ACTIVITY_LABELS, GLOBAL_FEE_TYPES, type GlobalActivity, type RestructureTranche, type WorkflowKind } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import type { PlanJournal } from '@tapestrai/graphql/src/lib/accounting/workflow-journal';
 import { LOAN_FEE_TYPES } from '@tapestrai/graphql/src/lib/accounting/new-loan';
 import { FLOWS } from '@tapestrai/graphql/src/lib/onboarding/flows';
 import { RecordFields, RelatedRecord } from '@/components/onboarding/RecordForm';
@@ -51,13 +52,13 @@ import { Fig, LIST_OPTIONS, Pct, Section, Tabs, Text } from './PositionViews';
 
 /**
  * The Accounting page's Workflows item (docs/INVESTMENT_ACCOUNTING.md, "Workflows"): tabs Inbox, Global
- * paydown, Contract roll, Cross transfer, Restructuring and History. Each workflow goes Set up, Check,
+ * activity, Contract roll, Cross transfer, Restructuring and History. Each workflow goes Set up, Check,
  * Approve, Booked, with what it will book and its checks beside it. What each tab says is built in
  * packages/graphql/src/lib/accounting/workflow-tabs.ts and workflow-inbox.ts.
  */
 
 /** A checked plan, and the draft or booking awaiting approval it was opened from, if any. */
-export interface PlannedWorkflow { kind: WorkflowKind; input: unknown; plan: WorkflowPlan; batchId?: string | null }
+export interface PlannedWorkflow { kind: WorkflowKind; input: unknown; plan: WorkflowPlan & { journal?: PlanJournal | null }; batchId?: string | null }
 
 interface PanelProps {
   item: WorkflowItem;
@@ -251,11 +252,11 @@ function InboxTab({ view, onItem, onGo }: PanelProps) {
 // ---------------------------------------------------------------------------------------------
 // A workflow: Set up, Check, Approve, Booked
 
-function Stepper({ step, checked, onStep }: { step: WorkflowStep; checked: boolean; onStep: (step: WorkflowStep) => void }) {
-  const at = WORKFLOW_STEPS.indexOf(step);
+export function Stepper({ step, checked, onStep, steps = WORKFLOW_STEPS }: { step: WorkflowStep; checked: boolean; onStep: (step: WorkflowStep) => void; steps?: readonly WorkflowStep[] }) {
+  const at = steps.indexOf(step);
   return (
     <ol className="acct-steps" aria-label="Steps">
-      {WORKFLOW_STEPS.map((key, index) => {
+      {steps.map((key, index) => {
         const done = index < at;
         const reachable = key !== 'check' || checked;
         return (
@@ -273,7 +274,7 @@ function Stepper({ step, checked, onStep }: { step: WorkflowStep; checked: boole
 
 const CHECK_MARKS: Record<CheckLevel, string> = { ok: '✓', warn: '!', stop: '×' };
 
-function ChecksList({ rows }: { rows: Array<{ level: CheckLevel; text: string }> }) {
+export function ChecksList({ rows }: { rows: Array<{ level: CheckLevel; text: string }> }) {
   return (
     <ul className="acct-checks">
       {rows.map((row, index) => (
@@ -319,7 +320,7 @@ function WorkflowTab(props: PanelProps & { kind: WorkflowKind }) {
               fills it with its inputs. */}
           <div className={`acct-tab acct-tab-flat${shown === 'setup' ? '' : ' is-hidden'}`}>
             {kind === 'NEW_LOAN' && <NewLoanForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
-            {kind === 'GLOBAL_PAYDOWN' && <PaydownForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
+            {kind === 'GLOBAL_PAYDOWN' && <ActivityForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
             {kind === 'CONTRACT_ROLL' && <RollForm key={seedKey} view={view} onPreview={props.onPreview} onWindow={props.onWindow} pick={props.rollContract} initial={seed} />}
             {kind === 'CROSS_TRANSFER' && <TransferForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
             {kind === 'RESTRUCTURING' && <RestructureForm key={seedKey} view={view} onPreview={props.onPreview} initial={seed} />}
@@ -365,7 +366,7 @@ function PreviewButton({ busy, disabled, message }: { busy: boolean; disabled: b
   );
 }
 
-function usePreview(onPreview: PanelProps['onPreview']) {
+export function usePreview(onPreview: PanelProps['onPreview']) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const run = async (kind: WorkflowKind, input: unknown) => {
@@ -384,28 +385,119 @@ const num = (value: string) => (value.trim() === '' || !Number.isFinite(Number(v
 type Seed = Record<string, unknown> | null;
 const str = (value: unknown, fallback = '') => (value == null ? fallback : String(value));
 
-function PaydownForm({ view, onPreview, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed }) {
-  const [securityId, setSecurityId] = useState(str(initial?.securityId));
+/** What a facility's or a position's own page fixes before the form opens: the facility, the activity and, on a position, the one holder. */
+export interface ActivityFixed { securityId: string; activity: GlobalActivity; positionId?: string | null }
+
+const ACTIVITY_AMOUNT: Record<GlobalActivity, { label: string; how: string }> = {
+  PAYDOWN: { label: 'Paydown amount', how: 'The principal repaid across the whole facility, as given from the agent notice. Each holder takes its face over the global outstanding.' },
+  INTEREST: { label: 'Interest received', how: 'The interest paid across the whole facility, as given from the agent notice. Each holder takes its face over the global outstanding. Left blank, each fund takes what it has accrued and not received.' },
+  DRAW: { label: 'Draw amount', how: 'The principal drawn across the whole facility, as face. Each holder funds its face over the global outstanding, at the price given.' },
+  FEE: { label: 'Fee amount', how: 'The fee paid across the whole facility. Each holder takes its face over the global outstanding.' },
+};
+const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+
+/**
+ * A global activity on a facility: an interest payment, a principal draw, a principal payment or a fee,
+ * split over the funds that hold it. The Workflows tab picks the facility and the activity; a facility's or
+ * a position's own page fixes them.
+ */
+export function ActivityForm({ view, onPreview, initial, fixed }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; initial: Seed; fixed?: ActivityFixed | null }) {
+  const [securityId, setSecurityId] = useState(fixed?.securityId || str(initial?.securityId));
+  const [activity, setActivity] = useState<GlobalActivity>(fixed?.activity || activityOf(initial?.activity));
+  const positionId = fixed ? fixed.positionId || '' : str(initial?.positionId);
   const [date, setDate] = useState(str(initial?.date, view.date));
   const [amount, setAmount] = useState(str(initial?.amount));
   const [globalOutstanding, setGlobal] = useState(str(initial?.globalOutstanding));
+  const [price, setPrice] = useState(str(initial?.price));
+  const [feeType, setFeeType] = useState(str(initial?.feeType, GLOBAL_FEE_TYPES[0][0]));
+  const [amounts, setAmounts] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries((initial?.amounts as Record<string, number> | null) || {}).map(([id, value]) => [id, String(value)])));
+  const [holdings, setHoldings] = useState<WorkflowHolding[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  useEffect(() => {
+    setHoldings(null);
+    if (!securityId || !isDay(date)) return;
+    let live = true;
+    void loadWorkflowHoldings({ securityId }, date).then((result) => { if (live) { setHoldings(result.holdings); setLoadError(result.error); } });
+    return () => { live = false; };
+  }, [securityId, date]);
   const preview = usePreview(onPreview);
+  const holders = (holdings || []).filter((row) => (positionId ? row.positionId === positionId : activity === 'DRAW' || row.face > 0));
+  const platform = (holdings || []).reduce((sum, row) => sum + Math.max(0, row.face), 0);
+  const accruedOf = (row: WorkflowHolding) => Math.max(0, row.bases.find((basis) => Math.abs(basis.interestReceivable) > 0.005)?.interestReceivable ?? 0);
+  const byHand = Object.fromEntries(Object.entries(amounts).map(([id, value]) => [id, num(value)]).filter(([id, value]) => value && holders.some((row) => row.positionId === id))) as Record<string, number>;
+  const what = ACTIVITY_AMOUNT[activity];
+  const ready = Boolean(securityId) && isDay(date) && (activity === 'INTEREST' || Boolean(num(amount)) || Object.keys(byHand).length > 0);
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    void preview.run('GLOBAL_PAYDOWN', {
+      securityId, date, activity, amount: num(amount), globalOutstanding: positionId ? null : num(globalOutstanding),
+      ...(positionId ? { positionId } : {}),
+      ...(activity === 'DRAW' && num(price) ? { price: num(price) } : {}),
+      ...(activity === 'FEE' ? { feeType } : {}),
+      ...(Object.keys(byHand).length ? { amounts: byHand } : {}),
+    });
+  };
   return (
-    <Section title="Paydown across the facility">
-      <form className="acct-form" onSubmit={(event) => { event.preventDefault(); void preview.run('GLOBAL_PAYDOWN', { securityId, date, amount: num(amount), globalOutstanding: num(globalOutstanding) }); }}>
-        <label className="sup-field acct-grow">
-          <span>Facility</span>
-          <select className="text-input" value={securityId} onChange={(event) => setSecurityId(event.target.value)}>
-            <option value="">Choose a facility</option>
-            {view.facilities.map((row) => <option key={row.securityId} value={row.securityId}>{row.name} ({row.books} {row.books === 1 ? 'book' : 'books'})</option>)}
-          </select>
-        </label>
-        <label className="sup-field"><span>Received on</span><input className="text-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
-        <label className="sup-field"><span>Paydown amount</span><Derived name="Paydown amount" how={() => ({ title: 'Paydown amount', value: amount || 'Not given', formula: 'The principal repaid across the whole facility, as given from the agent notice. Each holder takes its face over the global outstanding.' })}><input className="text-input" type="number" step="0.01" min="0" value={amount} onChange={(event) => setAmount(event.target.value)} /></Derived></label>
-        <label className="sup-field"><span>Global outstanding</span><Derived name="Global outstanding" how={() => ({ title: 'Global outstanding', value: globalOutstanding || 'From the facility', formula: "The facility's outstanding across every lender. Left blank, the facility's Current Outstanding Amount is read; with none on file, the platform's own holdings." })}><input className="text-input" type="number" step="0.01" min="0" value={globalOutstanding} placeholder="From the facility" onChange={(event) => setGlobal(event.target.value)} /></Derived></label>
-        <PreviewButton busy={preview.busy} disabled={!securityId || !date || !num(amount)} message={preview.message} />
-      </form>
-    </Section>
+    <form className="acct-tab acct-tab-flat" onSubmit={submit}>
+      <Section title={fixed ? `${GLOBAL_ACTIVITY_LABELS[activity]}${positionId ? ' on this position' : ' across the facility'}` : 'Activity across the facility'}>
+        <div className="acct-form">
+          {!fixed && (
+            <label className="sup-field acct-grow">
+              <span>Facility</span>
+              <select className="text-input" value={securityId} onChange={(event) => { setSecurityId(event.target.value); setAmounts({}); }}>
+                <option value="">Choose a facility</option>
+                {view.facilities.map((row) => <option key={row.securityId} value={row.securityId}>{row.name} ({row.books} {row.books === 1 ? 'book' : 'books'})</option>)}
+              </select>
+            </label>
+          )}
+          {!fixed && (
+            <label className="sup-field">
+              <span>Activity</span>
+              <select className="text-input" value={activity} onChange={(event) => setActivity(activityOf(event.target.value))}>
+                {GLOBAL_ACTIVITIES.map((code) => <option key={code} value={code}>{GLOBAL_ACTIVITY_LABELS[code]}</option>)}
+              </select>
+            </label>
+          )}
+          <label className="sup-field"><span>{activity === 'DRAW' ? 'Drawn on' : 'Received on'}</span><input className="text-input" type="date" value={date} onChange={(event) => setDate(event.target.value)} /></label>
+          <label className="sup-field"><span>{what.label}</span><Derived name={what.label} how={() => ({ title: what.label, value: amount || (activity === 'INTEREST' ? 'What is accrued' : 'Not given'), formula: positionId ? `This position's own amount of the ${GLOBAL_ACTIVITY_LABELS[activity].toLowerCase()}.${activity === 'INTEREST' ? ' Left blank, what it has accrued and not received.' : ''}` : what.how })}><input className="text-input" type="number" step="0.01" min="0" value={amount} placeholder={activity === 'INTEREST' ? 'What is accrued' : undefined} onChange={(event) => setAmount(event.target.value)} /></Derived></label>
+          {!positionId && <label className="sup-field"><span>Global outstanding</span><Derived name="Global outstanding" how={() => ({ title: 'Global outstanding', value: globalOutstanding || 'From the facility', formula: "The facility's outstanding across every lender. Left blank, the facility's Current Outstanding Amount is read; with none on file, the platform's own holdings." })}><input className="text-input" type="number" step="0.01" min="0" value={globalOutstanding} placeholder="From the facility" onChange={(event) => setGlobal(event.target.value)} /></Derived></label>}
+          {activity === 'DRAW' && <label className="sup-field"><span>Price (%)</span><Derived name="Draw price" how={() => ({ title: 'Price (%)', value: price || '100', formula: 'What is paid for the face drawn, in percent of face. Left blank, the draw funds at par (100). Under 100 the difference is discount, accreted to face on a basis that amortizes.' })}><input className="text-input acct-input-sm" type="number" step="0.0001" min="0" value={price} placeholder="100" onChange={(event) => setPrice(event.target.value)} /></Derived></label>}
+          {activity === 'FEE' && (
+            <label className="sup-field">
+              <span>Fee type</span>
+              <select className="text-input" value={feeType} onChange={(event) => setFeeType(event.target.value)}>
+                {GLOBAL_FEE_TYPES.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+              </select>
+            </label>
+          )}
+        </div>
+      </Section>
+      {securityId && (
+        <Section title={positionId ? 'What the position holds' : `Funds that hold it${holdings ? ` · ${holders.length}` : ''}`}>
+          {loadError && <p className="resp-note resp-error" role="alert">{loadError}</p>}
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Fund</th><th>Position</th><th className="num">Face</th><th className="num">Share of our funds</th><th className="num">Accrued interest</th>{!positionId && <th>Amount set by hand</th>}</tr></thead>
+              <tbody>
+                {!holdings && <tr><td colSpan={6} className="resp-note">{isDay(date) ? 'Reading what each fund holds…' : 'Give the date to read what each fund holds.'}</td></tr>}
+                {holdings && holders.length === 0 && <tr><td colSpan={6} className="resp-note">No fund holds this facility on {date}.</td></tr>}
+                {holders.map((row) => (
+                  <tr key={row.positionId}>
+                    <td><Text name={`Fund, ${row.positionName}`} value={row.bookName} formula="A fund whose books the engine keeps and that holds the facility on the day." /></td>
+                    <td><Text name={`Position, ${row.bookName}`} value={row.positionName} formula="The fund's position in the facility: the cash flow is written on it." /></td>
+                    <td className="num"><Fig name={`Face, ${row.bookName}`} value={row.face} formula="Face the fund holds at the end of the day, from its roll-forward on its first basis." rows={row.bases.map((basis) => ({ label: basis.basis, value: formatMoney(basis.face) }))} /></td>
+                    <td className="num"><Pct name={`Share of our funds, ${row.bookName}`} value={platform ? (Math.max(0, row.face) / platform) * 100 : null} formula="The fund's face over the face every fund here holds. Check works the share out over the global outstanding, so the funds take only their part of an amount paid to every lender." rows={[{ label: 'Face', value: formatMoney(row.face) }, { label: 'Held by our funds', value: formatMoney(platform) }]} /></td>
+                    <td className="num"><Fig name={`Accrued interest, ${row.bookName}`} value={accruedOf(row)} formula="Interest accrued and not received before the day's own accrual, on the first basis that carries a receivable: what an interest payment is set against." rows={row.bases.map((basis) => ({ label: basis.basis, value: formatMoney(basis.interestReceivable) }))} /></td>
+                    {!positionId && <td><Derived name={`Amount set by hand, ${row.bookName}`} how={() => ({ title: `Amount set by hand, ${row.bookName}`, value: amounts[row.positionId] || 'Pro rata', formula: "Left blank, the fund takes its share by face. An amount given here is booked for the fund in place of its share: a draw funded by commitment, or what the agent's notice says the fund received." })}><input className="text-input acct-input-md" type="number" step="0.01" min="0" aria-label={`Amount for ${row.bookName}`} placeholder="Pro rata" value={amounts[row.positionId] || ''} onChange={(event) => setAmounts({ ...amounts, [row.positionId]: event.target.value })} /></Derived></td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Section>
+      )}
+      <PreviewButton busy={preview.busy} disabled={!ready} message={preview.message} />
+    </form>
   );
 }
 
@@ -757,9 +849,11 @@ const ROLL_EDITS = [
 
 type SeedRoll = { contractId: string; fixing?: number | null; endDate?: string | null; changes?: Record<string, string> };
 
-function RollForm({ view, onPreview, onWindow, pick, initial }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; onWindow: PanelProps['onWindow']; pick: string | null; initial: Seed }) {
+export function RollForm({ view, onPreview, onWindow, pick, initial, facilityId }: { view: WorkflowsView; onPreview: PanelProps['onPreview']; onWindow: PanelProps['onWindow']; pick: string | null; initial: Seed; /** A facility's own page: only its contracts, whenever they end. */ facilityId?: string | null }) {
   const seeded = (Array.isArray(initial?.rolls) ? initial.rolls : []) as SeedRoll[];
-  const [picked, setPicked] = useState<Record<string, boolean>>(() => ({ ...Object.fromEntries(seeded.map((row) => [row.contractId, true])), ...(pick ? { [pick]: true } : {}) }));
+  // On a facility's own page its one open contract is ticked; so is the contract the roll was opened from.
+  const only = facilityId ? view.rolls.filter((row) => row.securityId === facilityId) : [];
+  const [picked, setPicked] = useState<Record<string, boolean>>(() => ({ ...Object.fromEntries(seeded.map((row) => [row.contractId, true])), ...(only.length === 1 ? { [only[0].contractId]: true } : {}), ...(pick ? { [pick]: true } : {}) }));
   const [bookId, setBookId] = useState('');
   useEffect(() => { if (pick) setPicked((was) => ({ ...was, [pick]: true })); }, [pick]);
   const [fixings, setFixings] = useState<Record<string, string>>(() => Object.fromEntries(seeded.filter((row) => row.fixing != null).map((row) => [row.contractId, String(row.fixing)])));
@@ -769,7 +863,7 @@ function RollForm({ view, onPreview, onWindow, pick, initial }: { view: Workflow
   const [from, setFrom] = useState(view.window.from);
   const [to, setTo] = useState(view.window.to);
   const preview = usePreview(onPreview);
-  const listed = view.rolls.filter((row) => !bookId || row.bookIds.includes(bookId));
+  const listed = view.rolls.filter((row) => (facilityId ? row.securityId === facilityId : !bookId || row.bookIds.includes(bookId)));
   const chosen = listed.filter((row) => picked[row.contractId]);
   const allOn = listed.length > 0 && chosen.length === listed.length;
   const submit = (event: React.FormEvent) => {
@@ -784,7 +878,7 @@ function RollForm({ view, onPreview, onWindow, pick, initial }: { view: Workflow
   const bind = (row: (typeof view.rolls)[number], code: string, label: string) => attrBind(row.contractId, 'INTEREST_CONTRACT', code, label, row.contractName);
   return (
     <>
-      <Section title="Roll calendar">
+      {!facilityId && <Section title="Roll calendar">
         <form className="acct-form" onSubmit={(event) => { event.preventDefault(); onWindow({ from, to }); }}>
           <label className="sup-field"><span>Ending from</span><input className="text-input" type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
           <label className="sup-field"><span>Ending through</span><input className="text-input" type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label>
@@ -798,26 +892,26 @@ function RollForm({ view, onPreview, onWindow, pick, initial }: { view: Workflow
           <div className="acct-actions"><button type="submit" className="btn">Show contracts</button></div>
         </form>
         <RollCalendar window={view.window} today={view.date} rows={listed} />
-      </Section>
-      <Section title={`Up for roll · ${listed.length}`}>
+      </Section>}
+      <Section title={facilityId ? `Contracts to roll · ${listed.length}` : `Up for roll · ${listed.length}`}>
         <form onSubmit={submit}>
           <div className="acct-tablewrap">
             <table className="acct-table">
               <thead>
                 <tr>
                   <th><input type="checkbox" aria-label="Roll every contract listed" checked={allOn} onChange={() => setPicked(allOn ? {} : Object.fromEntries(listed.map((row) => [row.contractId, true])))} /></th>
-                  <th>Facility</th><th>Contract</th><th>Ends</th><th>Base rate</th><th className="num">Fixing (%)</th><th className="num">Spread (bps)</th><th>New period ends</th><th>New fixing (%)</th><th>Terms</th>
+                  {!facilityId && <th>Facility</th>}<th>Contract</th><th>Ends</th><th>Base rate</th><th className="num">Fixing (%)</th><th className="num">Spread (bps)</th><th>New period ends</th><th>New fixing (%)</th><th>Terms</th>
                 </tr>
               </thead>
               <tbody>
-                {listed.length === 0 && <tr><td colSpan={10} className="resp-note">No floating contract ends in this window without a contract after it.</td></tr>}
+                {listed.length === 0 && <tr><td colSpan={facilityId ? 9 : 10} className="resp-note">{facilityId ? 'No floating contract on this facility is open to roll: a fixed rate has nothing to roll, and a contract with a later one after it is rolled already.' : 'No floating contract ends in this window without a contract after it.'}</td></tr>}
                 {listed.map((row) => (
                   <RollRow key={row.contractId} row={row} on={Boolean(picked[row.contractId])} onPick={(on) => setPicked({ ...picked, [row.contractId]: on })}
                     fixing={fixings[row.contractId] || ''} onFixing={(value) => setFixings({ ...fixings, [row.contractId]: value })}
                     end={ends[row.contractId] || row.nextEnd} onEnd={(value) => setEnds({ ...ends, [row.contractId]: value })}
                     editing={editing === row.contractId} onEditing={() => setEditing(editing === row.contractId ? null : row.contractId)}
                     edits={edits[row.contractId] || {}} onEdit={(code, value) => setEdits({ ...edits, [row.contractId]: { ...(edits[row.contractId] || {}), [code]: value } })}
-                    bind={bind} />
+                    bind={bind} ownPage={Boolean(facilityId)} />
                 ))}
               </tbody>
             </table>
@@ -873,16 +967,18 @@ function RollCalendar({ window, today, rows }: { window: { from: string; to: str
   );
 }
 
-function RollRow({ row, on, onPick, fixing, onFixing, end, onEnd, editing, onEditing, edits, onEdit, bind }: {
+function RollRow({ row, on, onPick, fixing, onFixing, end, onEnd, editing, onEditing, edits, onEdit, bind, ownPage }: {
   row: WorkflowsView['rolls'][number]; on: boolean; onPick: (on: boolean) => void; fixing: string; onFixing: (value: string) => void;
   end: string; onEnd: (value: string) => void; editing: boolean; onEditing: () => void; edits: Record<string, string>; onEdit: (code: string, value: string) => void;
   bind: (row: WorkflowsView['rolls'][number], code: string, label: string) => ReturnType<typeof attrBind>;
+  /** On the facility's own page the Facility column is left out. */
+  ownPage?: boolean;
 }) {
   return (
     <>
       <tr className={on ? 'is-chosen' : undefined}>
         <td><input type="checkbox" aria-label={`Roll ${row.contractName}`} checked={on} onChange={(event) => onPick(event.target.checked)} /></td>
-        <td>{row.securityName}</td>
+        {!ownPage && <td>{row.securityName}</td>}
         <td>{row.label ? <Bound bind={bind(row, 'CONTRACT_LABEL', 'Label')} value={row.label}>{row.label}</Bound> : row.contractName}</td>
         <td className="acct-nowrap"><Bound bind={bind(row, 'CONTRACT_END_DATE', 'End Date')} value={row.endDate}>{row.endDate}</Bound></td>
         <td>{row.baseRate ? <Bound bind={bind(row, 'CONTRACT_BASE_RATE', 'Base Rate')} value={row.baseRate}>{indexLabel(row.baseRate)}</Bound> : '—'}</td>
@@ -895,7 +991,7 @@ function RollRow({ row, on, onPick, fixing, onFixing, end, onEnd, editing, onEdi
       {editing && (
         <tr>
           <td />
-          <td colSpan={9}>
+          <td colSpan={ownPage ? 8 : 9}>
             <div className="acct-form">
               {ROLL_EDITS.map((field) => (
                 <label key={field.code} className="sup-field">
@@ -1188,10 +1284,15 @@ function SetupRecap({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pl
     facts.push(['Face', formatMoney(Number(params.face) || 0)], ['Price', `${Number(params.price) || 100}%`], ['Matures', String(params.maturityDate || '')], ['Pricing periods', String(((params.pricing as unknown[]) || []).length)]);
   }
   if (kind === 'GLOBAL_PAYDOWN') {
-    facts.push(['Paydown amount', formatMoney(Number(params.amount) || 0)]);
-    facts.push(['Global outstanding', params.globalFrom === 'PLATFORM' ? 'Not on file: the platform\'s holdings' : formatMoney(Number(params.globalOutstanding) || 0)]);
+    const activity = activityOf(params.activity);
+    facts.push(['Activity', GLOBAL_ACTIVITY_LABELS[activity]]);
+    facts.push([ACTIVITY_AMOUNT[activity].label, `${formatMoney(Number(params.amount) || 0)}${params.amountFrom === 'ACCRUED' ? ' (what is accrued)' : ''}`]);
+    if (activity === 'DRAW') facts.push(['Price', `${Number(params.price) || 100}%`]);
+    if (activity === 'FEE') facts.push(['Fee type', GLOBAL_FEE_TYPES.find(([code]) => code === params.feeType)?.[1] || String(params.feeType || '')]);
+    if (params.positionId) facts.push(['Booked on', 'This position only']);
+    else facts.push(['Global outstanding', params.globalFrom === 'PLATFORM' ? 'Not on file: the platform\'s holdings' : formatMoney(Number(params.globalOutstanding) || 0)]);
   }
-  if (kind === 'CONTRACT_ROLL') facts.push(['Contracts', String(((params.rolls as unknown[]) || []).length)]);
+  if (kind === 'CONTRACT_ROLL') facts.push(['Contracts', String(((params.contractIds as unknown[]) || []).length)]);
   if (kind === 'CROSS_TRANSFER') facts.push(['Positions', String(((params.positionIds as unknown[]) || []).length)]);
   if (kind === 'INTEREST_SHORTFALL') facts.push(['Action', ({ WRITE_OFF: 'Write off', RESERVE: 'Reserve', RELEASE: 'Release reserve' } as Record<string, string>)[String(params.action)] || String(params.action || '')], ['Amount', formatMoney(Number(params.amount) || 0)], ['Reason', String(params.reason || '')]);
   if (kind === 'NON_ACCRUAL') facts.push(['Action', params.action === 'OFF' ? 'Take off non-accrual' : 'Put on non-accrual'], ['Reason', String(params.reason || '')]);
@@ -1207,7 +1308,43 @@ function SetupRecap({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pl
   );
 }
 
-function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: PlannedWorkflow; onEdit: () => void }) {
+/** The journal entries the plan's cash flows book, a line a row, each fund's basis in turn. */
+function JournalSection({ journal }: { journal: PlanJournal }) {
+  return (
+    <Section title="Journal entries">
+      <div className="acct-tablewrap">
+        <table className="acct-table">
+          <thead><tr><th>Fund</th><th>Basis</th><th>Date</th><th>Entry</th><th>Account</th><th className="num">Debit</th><th className="num">Credit</th></tr></thead>
+          <tbody>
+            {journal.entries.length === 0 && <tr><td colSpan={7} className="resp-note">No entry is worked out here: the run books it.</td></tr>}
+            {journal.entries.map((entry) => entry.lines.map((line, index) => {
+              const of = `${entry.bookName}, ${entry.basis}, ${entry.description}`;
+              const lines = entry.lines.map((row) => ({ label: `${row.account} ${row.accountName}`, sub: row.debit ? 'Debit' : 'Credit', value: formatMoney(row.debit || -row.credit) }));
+              const how = `The ${entry.description.toLowerCase()} posted by the ${entry.basis} posting rules on Setup: this line is the ${line.role.replace(/_/g, ' ').toLowerCase()} role, mapped to ${line.account}. The entry's lines add to zero.`;
+              return (
+                <tr key={`${entry.key}|${index}`} className={index === 0 ? 'acct-journal-first' : undefined}>
+                  <td><Text name={`Fund, ${of}`} value={entry.bookName} formula="The fund whose books take the entry." /></td>
+                  <td><Text name={`Basis, ${of}`} value={entry.basis} formula="A basis the fund keeps: each posts the cash flow by its own rules." /></td>
+                  <td className="acct-nowrap"><Text name={`Date, ${of}`} value={entry.date} formula="The cash flow's date: the day the entry is booked on, or the first open day when that day is locked." /></td>
+                  <td><Text name={`Entry, ${of}`} value={`${entry.description} · ${entry.positionName}`} formula="The event the cash flow becomes, and the position it is on." /></td>
+                  <td><Text name={`Account, ${of}, line ${index + 1}`} value={`${line.account} ${line.accountName}`} formula={how} rows={lines} /></td>
+                  <td className="num">{line.debit ? <Fig name={`Debit, ${of}, ${line.account}`} value={line.debit} formula={how} rows={lines} /> : '—'}</td>
+                  <td className="num">{line.credit ? <Fig name={`Credit, ${of}, ${line.account}`} value={line.credit} formula={how} rows={lines} /> : '—'}</td>
+                </tr>
+              );
+            }))}
+          </tbody>
+        </table>
+      </div>
+      {journal.notes.length > 0 && <p className="resp-note acct-chart-note"><Text name="What the journal entries leave to the run" value={journal.notes.join(' ')} formula="What the entries above do not show: they are each cash flow through the posting rules as the plan holds its amounts; the run books them and works the later days out again." /></p>}
+    </Section>
+  );
+}
+
+export function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: PlannedWorkflow; onEdit: () => void }) {
+  const activity = kind === 'GLOBAL_PAYDOWN' ? activityOf((planned.plan.params as { activity?: string }).activity) : null;
+  // What the legs show beside the amount: income moved, interest against accrued, cost and gain, or nothing more.
+  const columns: 'none' | 'income' | 'received' | 'gain' | 'cost' = kind === 'CONTRACT_ROLL' || activity === 'FEE' ? 'none' : INTEREST_KINDS.includes(kind) ? 'income' : activity === 'INTEREST' ? 'received' : activity === 'DRAW' ? 'cost' : 'gain';
   const shown = useMemo(() => previewOf(planned.plan), [planned]);
   const impact = useMemo(() => impactOf(planned.plan), [planned]);
   const bases = shown.totals.map((row) => row.basis);
@@ -1224,7 +1361,7 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
       ) : undefined}>
         <div className="acct-tablewrap">
           <table className="acct-table">
-            <thead><tr><th>Fund</th><th>Position</th><th>What</th><th className="num">{kind === 'CONTRACT_ROLL' ? 'Period' : 'Face'}</th><th className="num">Amount</th><th className="num">Share</th>{kind !== 'CONTRACT_ROLL' && (INTEREST_KINDS.includes(kind) ? <><th className="num">Accrued interest</th><th className="num">Interest income</th></> : <><th className="num">Cost</th><th className="num">Gain</th></>)}<th>Detail</th></tr></thead>
+            <thead><tr><th>Fund</th><th>Position</th><th>What</th><th className="num">{kind === 'CONTRACT_ROLL' ? 'Period' : 'Face'}</th><th className="num">Amount</th><th className="num">Share</th>{columns === 'income' && <><th className="num">Accrued interest</th><th className="num">Interest income</th></>}{columns === 'received' && <><th className="num">Accrued</th><th className="num">Over (short)</th></>}{columns === 'gain' && <><th className="num">Cost</th><th className="num">Gain</th></>}{columns === 'cost' && <th className="num">Cost</th>}<th>Detail</th></tr></thead>
             <tbody>
               {shown.legs.length === 0 && <tr><td colSpan={9} className="resp-note">Nothing to book.</td></tr>}
               {shown.legs.map((leg) => {
@@ -1235,11 +1372,21 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
                     <td>{leg.positionName}</td>
                     <td>{leg.what}</td>
                     <td className="num">{leg.face == null ? <Text name={name('Period', leg.positionName)} value={leg.detail?.split(';')[0] || null} formula="The new contract's start (the old end) to its end." /> : <Fig name={name('Face', leg.positionName)} value={leg.face} formula={EFFECT_FORMULA.face} />}</td>
-                    <td className="num">{leg.amount == null ? '—' : <Fig name={name('Amount', leg.positionName)} value={leg.amount} formula="The cash flow's amount: the paydown, the carrying value carried, or the fair value exchanged." />}</td>
+                    <td className="num">{leg.amount == null ? '—' : <Fig name={name('Amount', leg.positionName)} value={leg.amount} formula="The cash flow's amount: the paydown, the interest or fee received, what a draw pays for its face, the carrying value carried, or the fair value exchanged." />}</td>
                     <td className="num">{leg.sharePct == null ? '—' : <Pct name={name('Share', leg.positionName)} value={leg.sharePct} formula="A paydown: the holder's face over the global outstanding. A transfer: the part of the position moved. A restructuring: the holder's part of the note, or the tranche's part of the carrying value." />}</td>
-                    {kind !== 'CONTRACT_ROLL' && (INTEREST_KINDS.includes(kind) ? (['accruedInterest', 'income'] as const) : (['cost', 'gain'] as const)).map((key) => (
+                    {(columns === 'income' ? (['accruedInterest', 'income'] as const) : columns === 'gain' ? (['cost', 'gain'] as const) : columns === 'cost' ? (['cost'] as const) : []).map((key) => (
                       <td key={key} className="num">{effect ? <Fig name={name(`${EFFECT_LABELS[key]} on ${chosen}`, leg.positionName)} value={effectValue(effect, key)} formula={EFFECT_FORMULA[key]} rows={legEffect(planned.plan, leg.key, chosen).rows} /> : '—'}</td>
                     ))}
+                    {columns === 'received' && (() => {
+                      const accrued = effect?.receivableBefore ?? null;
+                      const rows = accrued == null ? undefined : [{ label: 'Received', value: formatMoney(leg.amount ?? 0) }, { label: `Accrued on ${chosen}`, value: formatMoney(accrued) }, { label: '= Over (short)', value: formatMoney((leg.amount ?? 0) - accrued) }];
+                      return (
+                        <>
+                          <td className="num">{accrued == null ? '—' : <Fig name={name(`Accrued on ${chosen}`, leg.positionName)} value={accrued} formula={`Interest receivable the position carries on ${chosen} before the day's own accrual: what the books say is owed. A cash basis carries none.`} rows={rows} />}</td>
+                          <td className="num">{accrued == null ? '—' : <Fig name={name(`Over (short) on ${chosen}`, leg.positionName)} value={(leg.amount ?? 0) - accrued} formula="Received less accrued. Short: the rest stays receivable, to collect, write off or reserve. Over: the receivable goes below nil until the accrual catches up." rows={rows} />}</td>
+                        </>
+                      );
+                    })()}
                     <td>{leg.detail ? <Text name={name('Detail', leg.positionName)} value={leg.detail} formula="What the plan says of the leg: the lots it relieves, the contract it rolls, or the tranche it opens." /> : '—'}</td>
                   </tr>
                 );
@@ -1297,6 +1444,7 @@ function CheckMain({ kind, planned, onEdit }: { kind: WorkflowKind; planned: Pla
           </div>
         </Section>
       )}
+      {planned.plan.journal && <JournalSection journal={planned.plan.journal} />}
       {kind === 'RESTRUCTURING' && <Section title="Interest cut-off"><CutOff date={planned.plan.effectiveDate} note={planned.plan.title} tranches={shown.legs.filter((leg) => (leg.face ?? 0) > 0).length} /></Section>}
     </>
   );
@@ -1332,9 +1480,10 @@ function CutOff({ date, note, tranches }: { date: string; note: string; tranches
   );
 }
 
-function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
+export function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
   view: WorkflowsView; planned: PlannedWorkflow; opened: WorkflowBatch | null; canManage: boolean; onBack: () => void;
-  onKept: (next: WorkflowStep, batch: WorkflowBatch | null) => Promise<void>;
+  /** booked: the booking just made, when the step is Booked. */
+  onKept: (next: WorkflowStep, batch: WorkflowBatch | null, booked?: WorkflowBatch | null) => Promise<void>;
 }) {
   const summary = useMemo(() => summaryOf(planned.plan, view), [planned, view]);
   const checks = useMemo(() => checksOf(planned.plan, view), [planned, view]);
@@ -1359,17 +1508,20 @@ function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
     await after(result.data);
   };
   const batchOf = (data: unknown) => ((data as { batch?: WorkflowBatch } | null)?.batch || null);
-  const book = () => act('book', () => bookAccountingWorkflow(planned.kind, planned.input), 'Booked. The books it touches are queued to run.', async () => { await onKept('booked', null); });
+  const book = () => act('book', () => bookAccountingWorkflow(planned.kind, planned.input), 'Booked. The books it touches are queued to run.', async (data) => { await onKept('booked', null, batchOf(data)); });
   const save = () => act('save', () => saveAccountingWorkflowDraft(planned.kind, planned.input, draftId), 'Saved as a draft. Only you see it until you ask for approval.', async (data) => { await onKept('check', batchOf(data)); });
   const ask = () => act('ask', () => requestAccountingWorkflowApproval(planned.kind, planned.input, { batchId: draftId, approverId: approverId || null, note }), 'Sent for approval.', async (data) => { await onKept('approve', batchOf(data)); });
   const discard = () => act('discard', () => discardAccountingWorkflowDraft(draftId as string), 'Draft discarded.', async () => { await onKept('setup', null); });
-  const approve = () => act('approve', () => approveAccountingWorkflow((waiting as WorkflowBatch).id), 'Approved and booked. The books it touches are queued to run.', async () => { await onKept('booked', null); });
+  const approve = () => act('approve', () => approveAccountingWorkflow((waiting as WorkflowBatch).id), 'Approved and booked. The books it touches are queued to run.', async (data) => { await onKept('booked', null, batchOf(data)); });
   const sendBack = () => act('sendBack', () => sendBackAccountingWorkflow((waiting as WorkflowBatch).id, reason.trim() || null), waiting?.isMine ? 'Taken back: it is your draft again.' : 'Sent back to its maker.', async (data) => { await onKept(waiting?.isMine ? 'check' : 'approve', waiting?.isMine ? batchOf(data) : null); });
 
   const rows: Array<[string, ReactNode]> = [
     ['Effective', <Text key="e" name="Effective" value={summary.effectiveDate} formula="The day the cash flows are dated, or the first new contract starts." />],
   ];
-  if (summary.cashIn != null) rows.push(['Cash in', <Fig key="c" name="Cash in" rows={planFlowRows(planned.plan, ['PAYDOWN'])} value={summary.cashIn} formula="Every holder's paydown cash flow added up: the platform's part of the paydown." />]);
+  const flowTypes = [...new Set(planned.plan.flows.map((flow) => flow.type))];
+  if (summary.activity) rows.push(['Activity', <Text key="act" name="Activity" value={summary.activity.label} formula="What is booked across the facility: an interest payment, a principal draw, a principal payment or a fee." />]);
+  if (summary.cashIn != null) rows.push(['Cash in', <Fig key="c" name="Cash in" rows={planFlowRows(planned.plan, flowTypes)} value={summary.cashIn} formula="Every holder's cash flow added up: the platform's part of what was received." />]);
+  if (summary.cashOut != null) rows.push(['Cash out', <Fig key="co" name="Cash out" rows={planFlowRows(planned.plan, flowTypes)} value={summary.cashOut} formula="Every holder's draw added up: what the funds pay for the face they fund." />]);
   if (summary.loan) {
     const loan = summary.loan;
     rows.push(['Funded', <Fig key="lf" name="Funded" rows={[{ label: 'Face', value: formatMoney(loan.face) }, ...planFlowRows(planned.plan, ['PURCHASE'])]} value={loan.paid} formula="Face times price: the cash paid for the loan on the funding day." />]);
@@ -1387,7 +1539,7 @@ function CheckRail({ view, planned, opened, canManage, onBack, onKept }: {
   if (summary.accruedCarried != null) rows.push(['Accrued carried', <Fig key="a" name="Accrued carried" rows={planEffectRows(planned.plan, planned.plan.effects[0]?.basis || '', 'accruedInterest', (value) => value > 0)} value={summary.accruedCarried} formula="Interest receivable carried into the receiving legs on the first basis." />]);
   for (const row of summary.incomeByBasis || []) rows.push([`Income · ${row.basis}`, <Fig key={`i${row.basis}`} name={`Interest income on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'income')} value={row.income} formula={`Interest income the booking takes out (negative) or puts back on ${row.basis}. A basis that does not accrue books nothing.`} />]);
   // Write-offs and non-accrual move interest, not face: they realize no gain.
-  if (!INTEREST_KINDS.includes(planned.kind)) for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'gain')} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
+  if (!INTEREST_KINDS.includes(planned.kind) && (!summary.activity || summary.activity.code === 'PAYDOWN')) for (const row of summary.gainByBasis) rows.push([`P&L · ${row.basis}`, <Fig key={`g${row.basis}`} name={`Realized gain on ${row.basis}`} rows={planEffectRows(planned.plan, row.basis, 'gain')} value={row.gain} formula={`Every leg's realized gain on ${row.basis}: proceeds less the amortized cost of the face relieved. A carry books none.`} />]);
   rows.push(['Approver', <Text key="ap" name="Approver" value={waiting ? (waiting.approverName || 'Anyone who can approve') : summary.approver} formula={on ? 'Maker-checker is on: a second person who manages every book touched approves, and it books then. The maker cannot approve their own.' : 'Maker-checker is off: whoever manages every book touched books it, or can ask a second person to approve.'} />]);
   rows.push(['Rollback', <Text key="rb" name="Rollback" value={summary.rollback} formula="A booking can be rolled back until its effective day is locked in a book it touches." />]);
   return (

@@ -13,7 +13,7 @@ import { setupTabs } from '../lib/accounting/setup-tabs';
 import { accountingBooksTab, accountingTabs } from '../lib/accounting/tabs';
 import { idsInViewScope } from '../lib/view-scope';
 import {
-  approveWorkflow, bookWorkflow, discardWorkflowDraft, loadHoldings, loadWorkflowsView, planWorkflow, reopenWorkflow, requestWorkflowApproval,
+  approveWorkflow, bookWorkflow, discardWorkflowDraft, loadHoldings, loadWorkflowsView, previewWorkflow, reopenWorkflow, requestWorkflowApproval,
   rollBackTransaction, rollBackWorkflow, saveWorkflowDraft, sendBackWorkflow, setWorkflowApproval,
 } from '../lib/accounting/workflow-store';
 import { WORKFLOW_KINDS, type WorkflowInput } from '../lib/accounting/workflows';
@@ -147,7 +147,7 @@ export const accountingResolvers = {
     accountingWorkflowHoldings: async (_: unknown, args: { bookId?: string | null; securityId?: string | null } & Dates, context: Context) =>
       loadHoldings(context.supabase, { bookId: args.bookId || null, securityIds: args.securityId ? [args.securityId] : null }, todayOf(args)),
     accountingWorkflowPreview: async (_: unknown, args: { kind: string; input: unknown } & Dates, context: Context) =>
-      planWorkflow(context.supabase, workflowInput(args.kind, args.input), new Date().toISOString().slice(0, 10)),
+      previewWorkflow(context.supabase, workflowInput(args.kind, args.input), new Date().toISOString().slice(0, 10)),
     accountingSetup: async (_: unknown, __: unknown, context: Context) => {
       const view = await loadAccountingSetup(context.supabase);
       return { view, tabs: setupTabs(view) };
