@@ -53,6 +53,7 @@ export const BASICS_GUIDE: PageGuide = {
       steps: [
         'Right-click any value on any screen, including cells in a grid.',
         'A value read from a record opens its Sources: each source that supplied it, its date, and which one won.',
+        'Under the attribute\'s name the panel names the record the value belongs to, with its type first (Position, Fund, Security), then the attribute code. Choose the record\'s name to open it.',
         'A source value loaded from a file shows Read from under it, with the file and the page. Choose it to open the file with the value boxed where it was read.',
         'A calculated field opens on its Calculation tab. The calculation is the value whenever it works out, even when a source or a manual entry supplied the field too: those are listed under Also reported, with how far each is from the calculation. When the formula has no result, the stored value wins: that WINNER value and its source are at the top and the Calculation under them is marked NOT USED, with the reason.',
         'A figure worked out from others opens How this is worked out: the formula and each input, and you can right-click those inputs in turn.',

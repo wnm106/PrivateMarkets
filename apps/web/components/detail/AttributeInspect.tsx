@@ -14,6 +14,8 @@ import { domainHref } from '@/lib/domain-routes';
 import { resolveEntityRef, useEntityRef } from '@/lib/entity-reference';
 import { useRouter } from 'next/navigation';
 import { useRecordContexts } from '@/lib/record-context';
+import { useDomainNames } from '@/lib/domain-names';
+import { domainLabel } from '@/lib/dq-model';
 import type { SourceKey } from '@/lib/data';
 import { AttributeSourcePanel } from './AttributeSourcePanel';
 import { CashFlowArray, type CashFlowLine } from './CashFlowArray';
@@ -423,13 +425,16 @@ function RecordLink({ entityId, entityName, domainCode, fallback = 'Record', laz
 }
 
 /**
- * Under the attribute's name: the records above the record (its parent chain), the record, and the
- * attribute code. Each name opens that record's full page.
+ * Under the attribute's name: the records above the record (its parent chain), the record's type and
+ * the record, and the attribute code. The type says whose attribute this is (a position's, a fund's),
+ * which a name alone does not. Each name opens that record's full page.
  */
 function InspectRecordLine({ target, asOf, knownAt }: { target: AttributeInspectTarget; asOf: string; knownAt: string | null }) {
   const ids = useMemo(() => [target.entityId], [target.entityId]);
   const context = useRecordContexts(ids, asOf, knownAt).get(target.entityId);
   const path = context?.path ?? [];
+  const typeNames = useDomainNames();
+  const domainCode = target.domainCode || context?.domainCode;
   return (
     <div className="chat-inspect-sub">
       {path.map((step) => (
@@ -438,7 +443,8 @@ function InspectRecordLine({ target, asOf, knownAt }: { target: AttributeInspect
           {' › '}
         </Fragment>
       ))}
-      <RecordLink entityId={target.entityId} entityName={target.entityName} domainCode={target.domainCode || context?.domainCode} />
+      {domainCode ? `${domainLabel(domainCode, typeNames)}: ` : ''}
+      <RecordLink entityId={target.entityId} entityName={target.entityName} domainCode={domainCode} />
       {target.attributeCode ? ` · ${target.attributeCode}` : ''}
     </div>
   );
