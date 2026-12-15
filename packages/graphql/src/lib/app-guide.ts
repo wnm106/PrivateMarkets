@@ -448,13 +448,14 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'merge',
     title: 'Entity resolution',
     paths: ['/merge'],
-    summary: 'Records of the same type that look like the same entity, scored by how alike they are, so you can merge the true duplicates. Records of different types, such as a position and its security, are never paired or merged. The older record is kept.',
+    summary: 'Records of the same type that may be one record entered twice, scored by how alike they are, so you can merge the true duplicates. Records of different types, such as a position and its security, are never paired or merged. A record that belongs to a parent, such as a deal\'s open item or a position\'s cash flow, is only compared with records under the same parent, and two records whose identifiers differ (a due date, a security) are never paired. The older record is kept.',
     tasks: [
       {
         title: 'Merge duplicates',
         steps: [
-          'Pick a type, or leave All types, and search by name if you need to.',
-          'Review each pair. Very likely pairs are the closest matches.',
+          'Pick a record type in the Record type list on the left, and search by name if you need to.',
+          'Choose Very likely or Possible. Very likely pairs share an identifier or an identical name.',
+          'Read each pair: under each name is the record it belongs to, Why it matched lists what was compared, and the table shows each fact for the record kept and the one merged in, with differences marked. Right-click a fact to see its sources.',
           'Choose Merge for a pair that is the same record, or Not the same to dismiss it. Swap which record is kept if the newer one should stay.',
           'Or choose Merge exact matches, review the rest to merge the exact ones and keep the close ones in your queue.',
         ],

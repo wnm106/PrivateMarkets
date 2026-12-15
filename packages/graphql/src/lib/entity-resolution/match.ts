@@ -74,6 +74,8 @@ export interface CandidateQuery {
   query?: string | null;
   ruleCode?: string | null;
   limit?: number;
+  /** Return every pair found, for a caller that filters before it cuts to `limit`. */
+  uncapped?: boolean;
 }
 
 export interface CandidateSearch {
@@ -248,7 +250,7 @@ export function findCandidates(
   let scannedCount = 0;
   let truncated = false;
   let comparisons = 0;
-  const limit = Math.max(1, Math.min(200, query.limit || 50));
+  const limit = query.uncapped ? Number.POSITIVE_INFINITY : Math.max(1, Math.min(200, query.limit || 50));
   const needle = query.query?.trim().toLowerCase() || '';
 
   const consider = (left: MatchableEntity, right: MatchableEntity) => {
