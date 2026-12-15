@@ -2077,6 +2077,9 @@ type EntityRelationship {
   relationshipType: String!
   relationshipCode: String!
   isPrimary: Boolean!
+  # The link type's cardinality from relationship metadata (ONE_TO_MANY, MANY_TO_ONE, ONE_TO_ONE).
+  # Read on a single record only; the record page uses it to place the link as parent or child.
+  cardinality: String
   # Constituents of a composite related entity, such as a position's fund and security.
   members: [RelationshipMember!]!
 }
@@ -3427,6 +3430,8 @@ type MergeEntityRef {
   relationshipCount: Int!
   # The record's direct children, used to plan which children move and which collide.
   children: [MergeChildRecord!]!
+  "Where the record sits: its parent chain and identifier. Null where it was not read (a merge preview)."
+  context: RecordContext
 }
 
 # A direct child of a merge candidate.
@@ -3445,6 +3450,8 @@ type MergeCandidate {
   ruleCode: String!
   ruleName: String!
   reasons: [MergeReason!]!
+  "The two records' identifier and matched fields side by side, differences first. survivorValue is left's, retiredValue right's."
+  fields: [MergeFieldComparison!]!
   left: MergeEntityRef!
   right: MergeEntityRef!
 }
@@ -3457,6 +3464,8 @@ type MergeCandidateResult {
 
 type MergeFieldComparison {
   attributeCode: String!
+  "The field's name where it was read with the record's identifier."
+  attributeName: String
   survivorValue: String
   retiredValue: String
   status: String!
@@ -3756,8 +3765,9 @@ type PerformanceMetrics {
 }
 
 type PerformanceGroup {
-  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, SECTOR_DEAL, SECTOR_TRANCHE, POSITION, INVESTOR or INVESTOR_FUND.
   # A TRANCHE pools every fund that holds the deal tranche; a TRANCHE_FUND is one fund's share of it.
+  # A SECTOR_DEAL is a deal's positions in one sector; a SECTOR_TRANCHE is a tranche's, under its SECTOR_DEAL.
   dimension: String!
   key: String!
   label: String!
@@ -4449,7 +4459,16 @@ type FundSummaryBook {
   groups: [FundSummaryGroup!]!
   totals: FundSummaryFigures!
   resultsAsOf: String
+  """The view scope that narrowed the list and its totals; null when every fund is listed."""
+  scope: FundSummaryScope
   errors: [String!]!
+}
+
+type FundSummaryScope {
+  """The scope's name as the top bar shows it."""
+  name: String!
+  """Funds the scope leaves out of the list and the totals."""
+  outside: Int!
 }
 
 type FundSurface {
@@ -5627,6 +5646,10 @@ type Query {
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
   """Accounting > Journals on the As Of day as known at Known: every book the caller reads with its rights, bases, lock and positions; manual journals, reversals, adjustments, recurring periods and files; drafts, templates, schedules, fund postings waiting for approval, maker-checker settings; and every tab the page draws (tabs). See docs/JOURNALS.md."""
   accountingJournals(asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Accounting > Agent notices on the As Of day as known at Known: every agent notice received (no body), the drafts made from them, the facilities they can be matched to, and every tab the page draws (tabs). See docs/AGENT_NOTICES.md."""
+  accountingAgentNotices(asOfDate: Date, knowledgeDate: DateTime): JSON
+  """One agent notice with its text, what was read from it, the facility it is matched to (holdings, contracts and global figures on its effective day as known at Known), the checks, the workflow it proposes with that workflow's preview, and its tabs (tabs)."""
+  accountingAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
   """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
@@ -6341,6 +6364,14 @@ type Mutation {
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
   """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
   closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
+  """Sets the facility an agent notice is for (null clears it). A person's match is remembered for later notices with the same names. Needs accounting.manage."""
+  confirmAgentNoticeFacility(id: ID!, securityId: ID): AccountingResult!
+  """Corrects what was read from an agent notice: corrections { kind, fields { name: value } }, a null value clears a correction. Needs accounting.manage."""
+  correctAgentNotice(id: ID!, corrections: JSON!, note: String): AccountingResult!
+  """Files an agent notice (nothing to book), rejects it with a reason, or reopens it (RECEIVED). Needs accounting.manage."""
+  decideAgentNotice(id: ID!, status: String!, note: String): AccountingResult!
+  """Makes the draft an agent notice proposes in its workflow (paydown, contract roll or restructuring), refused while a check stops it. The draft is approved and booked on Workflows. Needs accounting.manage."""
+  draftFromAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!
   """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
   postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID, options: JSON): AccountingResult!
   """Books many manual journals on a book from one file, all or none. journals: [{ ref, date, description, lines, options }]. file: { name }. A refusal names the journal (Journal N (ref): ...). Needs accounting.manage."""

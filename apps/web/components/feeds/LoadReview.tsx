@@ -12,6 +12,8 @@ import type { CheckProgress } from '@/lib/workflow-checklist';
 import { IssueList, LoadPreview, LoadStepper, type LoadPreviewResult, type PreviewReject, type StepState } from '@/components/feeds/LoadPreview';
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
 import { TRANSFORM_CHIPS, TargetSelect, fieldLabel, groupTargets, namesAsIdentity } from '@/components/feeds/column-controls';
+import { LoadMap } from '@/components/feeds/LoadMap';
+import { buildLoadMap, needsDecision } from '@/lib/feeds/load-map';
 import { EntityResolutionStep } from '@/components/feeds/EntityResolutionStep';
 import { StagedBatch, type StageState } from '@/components/feeds/StagedBatch';
 import {
@@ -43,26 +45,6 @@ interface LoadResult {
   attributesUnchanged: number;
   relationshipsMatched: number;
   relationshipsCreated?: number;
-}
-
-const RECORD_PLURALS: Record<string, string> = {
-  Issuer: 'Issuers',
-  Fund: 'Funds',
-  Security: 'Securities',
-  Position: 'Positions',
-  Deal: 'Deals',
-  'Cash flow': 'Cash flows',
-};
-
-function recordTypeName(code: string) {
-  const label = domainLabel(code);
-  return RECORD_PLURALS[label] || `${label}s`;
-}
-
-function needsDecision(assignment: ColumnAssignment) {
-  if (assignment.role === 'ignore') return false;
-  if (assignment.suggestion.method === 'manual' || assignment.suggestion.method === 'source_map') return false;
-  return assignment.suggestion.confidence < 0.8;
 }
 
 function formatLongDate(iso: string) {
@@ -212,7 +194,6 @@ export function LoadReview({
   const baselineFile = useRef(fileId);
   const baselineRevision = useRef(mappingRevision);
   const baselineStore = useRef<Record<string, ColumnAssignment>>({});
-  const [fundHint, setFundHint] = useState(false);
   const [viewing, setViewing] = useState<SourceTarget | null>(null);
   const hasDocument = /\.(pdf|png|jpe?g)$/i.test(fileName);
   // Beside a guided run there is a pane to point; anywhere else the file opens in a drawer.
@@ -225,8 +206,6 @@ export function LoadReview({
   const [stageState, setStageState] = useState<StageState>('none');
   const [stageSignal, setStageSignal] = useState(0);
   const [decisions, setDecisions] = useState<EntityResolutionDecision[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [editKey, setEditKey] = useState('');
   const [drafts, setDrafts] = useState<Record<string, { choice: 'suggested' | 'other' | 'skip'; otherKey: string }>>({});
 
   if (baselineFile.current !== fileId || baselineRevision.current !== mappingRevision) {
@@ -243,8 +222,6 @@ export function LoadReview({
 
   useEffect(() => {
     setDrafts({});
-    setEditing(null);
-    setFundHint(false);
   }, [fileId, mappingRevision]);
 
   const nameAsIdentity = useMemo(() => namesAsIdentity(assignments), [assignments]);
@@ -261,6 +238,7 @@ export function LoadReview({
   }, [assignments]);
 
   const targetsByGroup = useMemo(() => groupTargets(targets), [targets]);
+  const loadMap = useMemo(() => buildLoadMap(assignments, targets, nameAsIdentity), [assignments, targets, nameAsIdentity]);
 
   const plan = useMemo(() => {
     try {
@@ -323,7 +301,7 @@ export function LoadReview({
   // In a guided run, the same steps are reported to the run's checklist as the parts of this decision.
   useReportProgress(guided?.onProgress, guided ? {
     parts: [
-      { label: 'Confirm where each column goes', done: pending.length === 0, note: pending.length > 0 ? `${pending.length} to decide` : `${assignments.length} columns` },
+      { label: 'Map the file to records', done: pending.length === 0, note: pending.length > 0 ? `${pending.length} to decide` : `${assignments.length} columns` },
       {
         label: 'Choose the column that identifies each record',
         done: orphans.length === 0 && plan.steps.length > 0,
@@ -352,7 +330,6 @@ export function LoadReview({
   }
   const recordTotal = plan.steps.reduce((sum, step) => sum + step.count, 0);
   const loadCount = recordTotal > 0 ? recordTotal : rowCount;
-  const maxCount = Math.max(1, ...plan.steps.map((step) => step.count));
   const decisionKeys = useMemo(() => new Set(Object.keys(baselines)), [baselines]);
 
   function assignTarget(assignment: ColumnAssignment, target: MappingTarget) {
@@ -402,49 +379,16 @@ export function LoadReview({
     if (baseline) onChange(index, baseline);
   }
 
-  const groups = useMemo(() => {
-    const placed = new Set<string>();
-    const buckets: { key: string; title: string; countLabel: string; rows: { assignment: ColumnAssignment; index: number }[] }[] = [];
-    const rowsFor = (match: (assignment: ColumnAssignment) => boolean) =>
-      assignments.flatMap((assignment, index) => {
-        if (needsDecision(assignment) || decisionKeys.has(assignment.sourceColumn) || placed.has(assignment.sourceColumn) || !match(assignment)) return [];
-        placed.add(assignment.sourceColumn);
-        return [{ assignment, index }];
-      });
-
-    for (const step of plan.steps) {
-      const rows = rowsFor((assignment) => assignment.domainCode === step.code && assignment.role !== 'ignore');
-      if (rows.length === 0) continue;
-      buckets.push({
-        key: step.code,
-        title: recordTypeName(step.code),
-        countLabel: `${step.count.toLocaleString()} records`,
-        rows,
-      });
-    }
-    const leftovers = rowsFor((assignment) => Boolean(assignment.domainCode) && assignment.role !== 'ignore');
-    const byDomain = new Map<string, { assignment: ColumnAssignment; index: number }[]>();
-    for (const row of leftovers) {
-      const code = row.assignment.domainCode || '';
-      const list = byDomain.get(code) || [];
-      list.push(row);
-      byDomain.set(code, list);
-    }
-    for (const [code, rows] of byDomain) {
-      buckets.push({ key: code, title: recordTypeName(code), countLabel: 'No identifier yet', rows });
-    }
-    const fileRows = rowsFor((assignment) => assignment.role === 'as_of' || assignment.role === 'source' || assignment.role === 'filter');
-    if (fileRows.length > 0) buckets.push({ key: 'file', title: 'File', countLabel: 'Applies to the load', rows: fileRows });
-    const skipped = rowsFor((assignment) => assignment.role === 'ignore');
-    if (skipped.length > 0) buckets.push({ key: 'skip', title: 'Not loaded', countLabel: `${skipped.length} column${skipped.length === 1 ? '' : 's'}`, rows: skipped });
-    return buckets;
-  }, [assignments, baselines, decisionKeys, plan.steps]);
-
+  const typeCount = loadMap.types.filter((type) => type.key !== 'file' && type.key !== 'skip').length;
+  const columnWord = `${assignments.length} column${assignments.length === 1 ? '' : 's'}`;
+  const typeWord = typeCount === 0 ? 'no record type yet' : `${typeCount} record type${typeCount === 1 ? '' : 's'}`;
   const columnSummary = pending.length > 0
-    ? `${assignments.length} column${assignments.length === 1 ? '' : 's'}. We’re confident about ${confident}; ${pending.length} need${pending.length === 1 ? 's' : ''} your decision.`
+    ? `${columnWord} fill ${typeWord}. We’re confident about ${confident}; ${pending.length} need${pending.length === 1 ? 's' : ''} your decision. Pick a record type on the left to check its map.`
     : orphans.length > 0
-      ? `${assignments.length} column${assignments.length === 1 ? '' : 's'} placed. ${describeOrphans(orphans)}. Use Change to map a column to that record’s code or name.`
-      : `${assignments.length} column${assignments.length === 1 ? '' : 's'}, all placed. Check them below and use Change on any that is wrong.`;
+      ? `${columnWord} fill ${typeWord}. ${describeOrphans(orphans)}. Use Change to map a column to that record’s code or name.`
+      : typeCount === 0
+        ? `${columnWord}, and no code or name is mapped yet. Use Change to map a column to a record’s code or name.`
+        : `${columnWord} fill ${typeWord}, all placed. Pick a record type on the left to check its columns and records, and use Change on any column that is wrong.`;
 
   return (
     <div className={guided ? "load-review load-review-guided" : "load-review"}>
@@ -463,7 +407,7 @@ export function LoadReview({
               {reloading ? 'Reading file…' : 'Reload file'}
             </button>
           </div>
-          <p className="load-sub">{rowCount.toLocaleString()} rows. Check what’s in the file, confirm where each column goes, then stage it: the values are checked against the data quality rules before anything is live. Reload file reads the stored copy again and replaces this mapping.</p>
+          <p className="load-sub">{rowCount.toLocaleString()} rows. Map the file to records, then stage it: the values are checked against the data quality rules before anything is live. Reload file reads the stored copy again and replaces this mapping.</p>
           {mapNote && (
             <p className="load-sub" style={{ marginTop: 8 }}>
               {mapNote}
@@ -489,141 +433,61 @@ export function LoadReview({
             <EntityResolutionStep resolutions={resolutions} applying={loading} onApply={onResolve} />
           )}
 
-          <section className="load-section">
-            <div className="load-sh">
-              <span className="load-step-n">1</span>
-              <div>
-                <h2>What’s in this file</h2>
-                <p className="load-sub">
-                  {plan.steps.length === 0
-                    ? 'No record types yet. Map a column to a code or a name in step 2.'
-                    : `We found ${plan.steps.length} record type${plan.steps.length === 1 ? '' : 's'}. Priority sets the load order, so each record’s parent already exists when it loads.`}
-                </p>
-              </div>
-            </div>
-            {plan.steps.length > 0 && (
-              <div className="load-card">
-                <div className="load-ent load-ent-head">
-                  <span>Priority</span>
-                  <span>Record type</span>
-                  <span>Records in file</span>
-                  <span>Needs first</span>
-                </div>
-                {plan.steps.map((step, index) => (
-                  <div key={step.code} className="load-ent">
-                    <span className="load-pr">{index + 1}</span>
-                    <div>
-                      <b>{recordTypeName(step.code)}</b>
-                      <small>Identified by {step.identifiedBy}</small>
-                    </div>
-                    <div className="load-cnt">
-                      <b>{step.count.toLocaleString()}</b>
-                      <span className="load-bar"><i style={{ width: `${Math.max(4, (step.count / maxCount) * 100)}%` }} /></span>
-                    </div>
-                    <span className="load-dep">{step.parents.length === 0 ? 'Nothing, loads first' : step.parents.map(recordTypeName).join(', ')}</span>
-                  </div>
-                ))}
-                {plan.hasPosition && !plan.hasFund && (
-                  <div className="load-note">
-                    <span>No fund column was found, so positions won’t be linked to a fund.</span>
-                    <button
-                      type="button"
-                      className="load-link"
-                      onClick={() => {
-                        setFundHint(true);
-                        columnsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }}
-                    >
-                      Add a fund column
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-
           <section className="load-section" ref={columnsRef}>
-            <div className="load-sh">
-              <span className="load-step-n">2</span>
-              <div>
-                <h2>Confirm where each column goes</h2>
-                <p className="load-sub">{columnSummary}</p>
-              </div>
-            </div>
-            {fundHint && (
-              <p className="load-sub">Map a column to Fund · Code or Fund · Name. Positions will link to that fund on the next load.</p>
-            )}
-
-            {assignments.map((assignment, index) => {
-              if (needsDecision(assignment)) {
-                return (
-                  <DecisionCard
-                    key={assignment.sourceColumn}
-                    onShow={() => showSource({ column: assignment.sourceColumn, label: assignment.sourceColumn })}
-                    assignment={assignment}
-                    targets={targets}
-                    targetsByGroup={targetsByGroup}
-                    lists={lists}
-                    nameAsIdentity={nameAsIdentity}
-                    draft={draftFor(assignment)}
-                    onDraft={(next) => setDrafts((current) => ({ ...current, [assignment.sourceColumn]: next }))}
-                    onConfirm={() => confirmDecision(index, assignment)}
-                    onChange={(next) => onChange(index, next)}
-                    trackDomains={trackDomains}
-                    onTrack={onTrackAttribute ? async (input) => {
-                      const key = await onTrackAttribute(input);
-                      setDrafts((current) => ({ ...current, [assignment.sourceColumn]: { choice: 'other', otherKey: key } }));
-                    } : undefined}
-                  />
-                );
-              }
-              if (!decisionKeys.has(assignment.sourceColumn)) return null;
-              const label = assignment.role === 'ignore' ? null : fieldLabel(assignment, targets, nameAsIdentity);
-              return (
-                <div key={assignment.sourceColumn} className="load-attn is-done">
-                  <span className="load-tag ok">Confirmed</span>
-                  <p style={{ margin: '8px 0 0' }}>
-                    <b>{assignment.sourceColumn}</b>
-                    {label ? <> → <b>{label}</b></> : ' will not be loaded'}
-                    .{' '}
-                    <button type="button" className="load-link" onClick={() => undoDecision(index, assignment)}>Undo</button>
-                  </p>
+            <LoadMap
+              map={loadMap}
+              fileId={fileId}
+              tableId={tableId}
+              rowCount={rowCount}
+              targets={targets}
+              targetsByGroup={targetsByGroup}
+              nameAsIdentity={nameAsIdentity}
+              review={reviewed && preview ? preview : null}
+              confirmed={decisionKeys}
+              intro={(
+                <div className="load-sh">
+                  <span className="load-step-n">1</span>
+                  <div>
+                    <h2>Map the file to records</h2>
+                    <p className="load-sub">{columnSummary}</p>
+                  </div>
                 </div>
-              );
-            })}
-
-            {groups.map((group) => (
-              <div key={group.key} className="load-card load-grp">
-                <div className="load-gh">
-                  <b>{group.title}</b>
-                  <span>{group.countLabel}</span>
+              )}
+              typeNote={(type) => type.key === 'POSITION' && plan.hasPosition && !plan.hasFund ? (
+                <div className="load-note lm-type-note">
+                  <span>No fund column was found, so positions won’t be linked to a fund. Map a column to Fund · Code or Fund · Name and positions will link to that fund.</span>
                 </div>
-                {group.rows.map(({ assignment, index }) => (
-                  <ColumnRow
-                    key={assignment.sourceColumn}
-                    onShow={() => showSource({ column: assignment.sourceColumn, label: assignment.sourceColumn })}
-                    assignment={assignment}
-                    targets={targets}
-                    targetsByGroup={targetsByGroup}
-                    lists={lists}
-                    nameAsIdentity={nameAsIdentity}
-                    editing={editing === assignment.sourceColumn}
-                    editKey={editKey}
-                    onEdit={() => {
-                      setEditing(assignment.sourceColumn);
-                      setEditKey(targetKey(assignment));
-                    }}
-                    onEditKey={setEditKey}
-                    onDone={() => {
-                      const target = targets.find((item) => item.key === editKey);
-                      if (target) onChange(index, assignTarget(assignment, target));
-                      setEditing(null);
-                    }}
-                    onChange={(next) => onChange(index, next)}
-                  />
-                ))}
-              </div>
-            ))}
+              ) : null}
+              onChange={onChange}
+              onAssign={assignTarget}
+              onUndo={(column) => undoDecision(column.index, column.assignment)}
+              onShow={(column) => showSource({ column: column.assignment.sourceColumn, label: column.assignment.sourceColumn })}
+              renderDecision={(column) => (
+                <DecisionCard
+                  assignment={column.assignment}
+                  targets={targets}
+                  targetsByGroup={targetsByGroup}
+                  lists={lists}
+                  nameAsIdentity={nameAsIdentity}
+                  draft={draftFor(column.assignment)}
+                  onDraft={(next) => setDrafts((current) => ({ ...current, [column.assignment.sourceColumn]: next }))}
+                  onConfirm={() => confirmDecision(column.index, column.assignment)}
+                  onChange={(next) => onChange(column.index, next)}
+                  trackDomains={trackDomains}
+                  onTrack={onTrackAttribute ? async (input) => {
+                    const key = await onTrackAttribute(input);
+                    setDrafts((current) => ({ ...current, [column.assignment.sourceColumn]: { choice: 'other', otherKey: key } }));
+                  } : undefined}
+                />
+              )}
+              renderValues={(column) => {
+                const assignment = column.assignment;
+                if (assignment.role === 'ignore' || !(assignment.distinctCount || 0) || (assignment.distinctCount || 0) > 40) return null;
+                const target = targets.find((item) => item.key === targetKey(assignment));
+                const list = lists.find((item) => item.listCode === target?.referenceListCode) || null;
+                return <ValueCheck assignment={assignment} list={list} fieldName={target?.label || assignment.sourceColumn} onChange={(next) => onChange(column.index, next)} />;
+              }}
+            />
             {savedMap && onMapChoice && mapDiffers.length > 0 && (
               <MapChoice
                 savedMap={savedMap}
@@ -639,7 +503,7 @@ export function LoadReview({
 
           <section className="load-section">
             <div className="load-sh">
-              <span className="load-step-n">3</span>
+              <span className="load-step-n">2</span>
               <div>
                 <h2>When do these values apply?</h2>
                 <p className="load-sub">Pick the as-of date to stamp on everything you load.</p>
@@ -833,115 +697,6 @@ function DecisionCard({
       <p style={{ margin: '14px 0 0' }}>
         <button type="button" className="load-btn" onClick={onConfirm}>Confirm choice</button>
       </p>
-    </div>
-  );
-}
-
-function ColumnRow({
-  assignment,
-  targets,
-  targetsByGroup,
-  lists,
-  nameAsIdentity,
-  editing,
-  editKey,
-  onEdit,
-  onEditKey,
-  onDone,
-  onChange,
-  onShow,
-}: {
-  onShow?: () => void;
-  assignment: ColumnAssignment;
-  targets: MappingTarget[];
-  targetsByGroup: [string, MappingTarget[]][];
-  lists: ReferenceListCatalog[];
-  nameAsIdentity: Set<string>;
-  editing: boolean;
-  editKey: string;
-  onEdit: () => void;
-  onEditKey: (value: string) => void;
-  onDone: () => void;
-  onChange: (next: ColumnAssignment) => void;
-}) {
-  const sample = assignment.samples.slice(0, 3).join(', ');
-  const transformed = assignment.samples[0] ? previewTransform(assignment.samples[0], assignment.transform) : '';
-  const target = targets.find((item) => item.key === targetKey(assignment));
-  const list = lists.find((item) => item.listCode === target?.referenceListCode) || null;
-  const showValues = assignment.role !== 'ignore' && (assignment.distinctCount || 0) > 0 && (assignment.distinctCount || 0) <= 40;
-  const quiet = assignment.role === 'ignore';
-  return (
-    <div className="load-row-wrap">
-      <div className="load-row">
-        <div className="load-col">
-          <b>
-            {onShow ? (
-              <button type="button" onClick={onShow} title="Show where this column is in the file" style={{ border: 'none', background: 'none', padding: 0, font: 'inherit', fontWeight: 600, color: 'inherit', cursor: 'pointer', textDecoration: 'underline dotted', textUnderlineOffset: 3 }}>
-                {assignment.sourceColumn}
-              </button>
-            ) : assignment.sourceColumn}
-          </b>
-          <small>
-            {sample || '—'}
-            {assignment.samples[0] && transformed && transformed !== assignment.samples[0] ? ` → ${transformed}` : ''}
-          </small>
-        </div>
-        <div className="load-to">
-          {!quiet && <span className="load-ok" aria-hidden="true">✓</span>}
-          {editing ? (
-            <TargetSelect ariaLabel={`Field for ${assignment.sourceColumn}`} value={editKey} targets={targets} targetsByGroup={targetsByGroup} nameAsIdentity={nameAsIdentity} onChange={onEditKey} />
-          ) : (
-            <span className="load-field">{fieldLabel(assignment, targets, nameAsIdentity)}</span>
-          )}
-          {assignment.role !== 'ignore' && (
-            <select
-              className="load-chip-select"
-              aria-label={`Clean up ${assignment.sourceColumn}`}
-              value={assignment.transform.kind}
-              onChange={(event) => onChange({
-                ...assignment,
-                transform: { ...assignment.transform, kind: event.target.value as ColumnAssignment['transform']['kind'] },
-              })}
-            >
-              {TRANSFORM_OPTIONS.map((option) => (
-                <option key={option.kind} value={option.kind}>{TRANSFORM_CHIPS[option.kind] || option.label}</option>
-              ))}
-            </select>
-          )}
-          <span className="load-why">{assignment.suggestion.reason}</span>
-          {assignment.role === 'filter' && (
-            <input
-              className="load-filter"
-              value={assignment.filterEquals || ''}
-              placeholder="Keep rows equal to"
-              aria-label={`Rows to keep for ${assignment.sourceColumn}`}
-              onChange={(event) => onChange({ ...assignment, filterEquals: event.target.value })}
-            />
-          )}
-          {assignment.transform.kind === 'replace' && (
-            <span className="load-replace">
-              <input
-                value={assignment.transform.find || ''}
-                placeholder="Find"
-                aria-label={`Find in ${assignment.sourceColumn}`}
-                onChange={(event) => onChange({ ...assignment, transform: { ...assignment.transform, find: event.target.value } })}
-              />
-              <input
-                value={assignment.transform.replaceWith || ''}
-                placeholder="Replace"
-                aria-label={`Replace in ${assignment.sourceColumn}`}
-                onChange={(event) => onChange({ ...assignment, transform: { ...assignment.transform, replaceWith: event.target.value } })}
-              />
-            </span>
-          )}
-        </div>
-        <button type="button" className="load-link" onClick={editing ? onDone : onEdit}>{editing ? 'Done' : 'Change'}</button>
-      </div>
-      {showValues && (
-        <div className="load-values-pad">
-          <ValueCheck assignment={assignment} list={list} fieldName={target?.label || assignment.sourceColumn} onChange={onChange} />
-        </div>
-      )}
     </div>
   );
 }

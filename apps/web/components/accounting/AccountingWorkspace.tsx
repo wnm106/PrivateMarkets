@@ -17,6 +17,8 @@ import {
   loadBookNavStatement,
   loadAccountingWorkflows,
   loadAccountingJournals,
+  loadAgentNotices,
+  loadAgentNotice,
   type JournalDeskView,
   loadFunds,
   previewAccountingWorkflow,
@@ -37,6 +39,8 @@ import {
 import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
 import { RollBackTransaction, WorkflowsPanel, type PlannedWorkflow } from './WorkflowViews';
 import { JournalsPanel } from './JournalViews';
+import { AgentNoticePanel, AgentNoticesPanel } from './AgentNoticeViews';
+import { NOTICE_DESK_LABELS, NOTICE_TAB_LABELS, noticeDeskItemOf, noticeDeskTabs, noticeTabOf, noticeTabs, type NoticeDeskItem, type NoticeDeskView, type NoticeTab, type NoticeView } from '@tapestrai/graphql/src/lib/accounting/notice-desk';
 import { JOURNAL_ITEM_LABELS, journalDeskTabs, journalItemOf, type JournalItem } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
 import {
   stepOf,
@@ -177,10 +181,18 @@ export function AccountingWorkspace() {
   // Journals is one item in the tree (?journals=<tab>): every posting a person makes by hand, across the books.
   const [journals, setJournals] = useState<JournalItem | null>(journalItemOf(searchParams.get('journals')));
   const [journalView, setJournalView] = useState<JournalDeskView | null>(null);
-  // Choosing any other item leaves Journals: every chooser sets the workflow, so that closes Journals too.
+  // Agent notices is one item in the tree (?notices=<tab>); one notice opens on its own tabs (?notice=<id>&ntab=<tab>).
+  const [notices, setNotices] = useState<NoticeDeskItem | null>(noticeDeskItemOf(searchParams.get('notices')) || (searchParams.get('notice') ? 'queue' : null));
+  const [noticeDesk, setNoticeDesk] = useState<NoticeDeskView | null>(null);
+  const [noticeId, setNoticeId] = useState<string | null>(searchParams.get('notice'));
+  const [noticeTab, setNoticeTabState] = useState<NoticeTab>(noticeTabOf(searchParams.get('ntab')) || 'notice');
+  const [noticeView, setNoticeView] = useState<NoticeView | null>(null);
+  // Choosing any other item leaves Journals and Agent notices: every chooser sets the workflow, so that closes them too.
   const setWorkflow = (next: WorkflowItem | null) => {
     setWorkflowState(next);
     setJournals(null);
+    setNotices(null);
+    setNoticeId(null);
   };
   // The step of the workflow open: ?step=, or an old ?tab= of New or Preview.
   const [workflowStep, setWorkflowStepState] = useState<WorkflowStep>(stepOf(searchParams.get('step')) || stepOf(askedTab) || 'setup');
@@ -200,8 +212,13 @@ export function AccountingWorkspace() {
       if (value) params.set(key, value);
       else params.delete(key);
     }
-    // Any other item closes Journals.
+    // Any other item closes Journals and Agent notices.
     if ('workflow' in next && !('journals' in next)) params.delete('journals');
+    if ('workflow' in next && !('notices' in next)) {
+      params.delete('notices');
+      params.delete('notice');
+      params.delete('ntab');
+    }
     // Leaving Workflows drops its step and the contract an Inbox link picked.
     if ('workflow' in next && !next.workflow) {
       params.delete('step');
@@ -337,9 +354,32 @@ export function AccountingWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(journals), dates]);
 
+  const loadNotices = useCallback(async () => {
+    if (!notices) return;
+    const result = await loadAgentNotices(dates);
+    setNoticeDesk(result.view);
+    setDetailError(result.error);
+  }, [notices, dates]);
+  useEffect(() => {
+    setNoticeDesk(null);
+    void loadNotices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(notices), dates]);
+  const loadNotice = useCallback(async () => {
+    if (!notices || !noticeId) return;
+    const result = await loadAgentNotice(noticeId, dates);
+    setNoticeView(result.view);
+    setDetailError(result.error);
+  }, [notices, noticeId, dates]);
+  useEffect(() => {
+    setNoticeView(null);
+    void loadNotice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(notices), noticeId, dates]);
+
   const refresh = useCallback(async () => {
-    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows(), loadEngine(), loadJournals()]);
-  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows, loadEngine, loadJournals]);
+    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows(), loadEngine(), loadJournals(), loadNotices(), loadNotice()]);
+  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows, loadEngine, loadJournals, loadNotices, loadNotice]);
 
   const choose = (id: string | null, open?: AccountingTabKey) => {
     setBookId(id);
@@ -415,8 +455,33 @@ export function AccountingWorkspace() {
     setWorkflow(null);
     writeUrl({ workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
   };
+  const chooseNotices = (item: NoticeDeskItem, id: string | null = null) => {
+    setWorkflowState(null);
+    setJournals(null);
+    setNotices(item);
+    setNoticeId(id);
+    if (id !== noticeId) setNoticeTabState('notice');
+    setBookId(null);
+    setPositionId(null);
+    setFacilityId(null);
+    setSetupOpen(false);
+    setLotId(null);
+    setAccount(null);
+    writeUrl({ workflow: null, journals: null, notices: item, notice: id, ntab: null, book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, part: null });
+  };
+  const setNoticeTab = (next: NoticeTab) => {
+    setNoticeTabState(next);
+    writeUrl({ ntab: next === 'notice' ? null : next });
+  };
+  // Make a draft, or Open in Workflows: the batch opens in its workflow once Workflows has read it.
+  const openNoticeBatch = (batchId: string) => {
+    chooseWorkflow('INBOX');
+    setDraftAsked(batchId);
+  };
   const chooseJournals = (item: JournalItem) => {
     setWorkflowState(null);
+    setNotices(null);
+    setNoticeId(null);
     setJournals(item);
     setBookId(null);
     setPositionId(null);
@@ -607,6 +672,8 @@ export function AccountingWorkspace() {
     label: 'Accounting',
     summary: loading
       ? 'Accounting'
+      : notices
+        ? noticeId ? `Agent notice ${noticeView?.notice.fileName || ''}: ${NOTICE_TAB_LABELS[noticeTab]}, read on ${to}` : `Accounting agent notices: ${NOTICE_DESK_LABELS[notices]}, read on ${to}`
       : journals
         ? `Accounting journals: ${JOURNAL_ITEM_LABELS[journals]}, read on ${to}`
       : workflow
@@ -621,7 +688,9 @@ export function AccountingWorkspace() {
         ? `Accounting for ${summary.bookName} on the ${chosenBasis} basis, ${from} to ${to}`
         : `${byBook.size} ${byBook.size === 1 ? 'book' : 'books'} set up in Accounting`,
     snapshot: loading ? undefined : {
-      chosen: journals
+      chosen: notices
+        ? { agentNotices: true, tab: noticeId ? NOTICE_TAB_LABELS[noticeTab] : NOTICE_DESK_LABELS[notices], notice: noticeId ? noticeView?.notice.fileName || noticeId : null, asOfDate: to, knowledgeDate }
+        : journals
         ? { journals: true, tab: JOURNAL_ITEM_LABELS[journals], asOfDate: to, knowledgeDate }
         : workflow
         ? { workflows: true, tab: WORKFLOW_ITEM_LABELS[workflow], step: workflowStep, asOfDate: to, checked: planned?.plan.title || null }
@@ -636,8 +705,10 @@ export function AccountingWorkspace() {
   // Every Workflows tab is published, open or not, from the one view.
   const workflowShown = useMemo(() => (workflow ? workflowTabs(workflowsView, planned?.plan || null) : null), [workflow, workflowsView, planned]);
   const journalShown = useMemo(() => (journals ? journalDeskTabs(journalView) : null), [journals, journalView]);
+  const noticeShown = useMemo(() => (notices ? (noticeId ? noticeTabs(noticeView) : noticeDeskTabs(noticeDesk)) : null), [notices, noticeId, noticeView, noticeDesk]);
   usePublishTabs(
-    journals && journalShown ? journalShown
+    notices && noticeShown ? noticeShown
+    : journals && journalShown ? journalShown
     : workflow && workflowShown ? workflowShown
     : setupOpen ? (setupView?.tabs || setupTabs(null))
       : facilityId ? (facilityShown || facilityTabs(null))
@@ -651,7 +722,15 @@ export function AccountingWorkspace() {
       <div className="crumbs">
         <Link href="/" className="crumb-link">Home</Link>
         <span className="sep">›</span>
-        {journals ? (
+        {notices ? (
+          <>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
+            <span className="sep">›</span>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => chooseNotices('queue')}>Agent notices</button>
+            <span className="sep">›</span>
+            <span className="crumb-current">{noticeId ? noticeView?.notice.fileName || 'Notice' : NOTICE_DESK_LABELS[notices]}</span>
+          </>
+        ) : journals ? (
           <>
             <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
             <span className="sep">›</span>
@@ -721,9 +800,9 @@ export function AccountingWorkspace() {
       <div className="resp-split acct-split">
         <div className="resp-pane">
           <ul className="resp-tree" role="tree" aria-label="Funds, facilities, journals, workflows and setup">
-            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow && !journals}>
-              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow && !journals ? ' is-selected' : ''}`}>
-                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow && !journals ? 'true' : undefined} onClick={() => choose(null)}>
+            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices}>
+              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices ? 'true' : undefined} onClick={() => choose(null)}>
                   <span className="resp-node-name">All funds</span>
                   <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
                 </button>
@@ -751,6 +830,14 @@ export function AccountingWorkspace() {
                 <button type="button" className="resp-pick" aria-current={journals ? 'true' : undefined} onClick={() => chooseJournals('inbox')}>
                   <span className="resp-node-name">Journals</span>
                   <span className="resp-scope">Post to the ledger by hand</span>
+                </button>
+              </div>
+            </li>
+            <li role="treeitem" aria-selected={Boolean(notices)}>
+              <div className={`resp-node${notices ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={notices ? 'true' : undefined} onClick={() => chooseNotices('queue')}>
+                  <span className="resp-node-name">Agent notices</span>
+                  <span className="resp-scope">Read, match and draft</span>
                 </button>
               </div>
             </li>
@@ -825,7 +912,21 @@ export function AccountingWorkspace() {
         </div>
 
         <div ref={detailPane} className="resp-pane resp-detail" aria-live="polite">
-          {journals ? (
+          {notices ? (
+            <>
+              {detailError ? (
+                <div role="alert" className="resp-note resp-error">{detailError}</div>
+              ) : noticeId ? (
+                !noticeView ? <div className="resp-note">Loading…</div> : (
+                  <AgentNoticePanel view={noticeView} tab={noticeTab} dates={dates} onTab={setNoticeTab} onBack={() => chooseNotices(notices)} onChanged={refresh} onOpenBatch={openNoticeBatch} />
+                )
+              ) : !noticeDesk ? (
+                <div className="resp-note">Loading…</div>
+              ) : (
+                <AgentNoticesPanel item={notices} view={noticeDesk} onItem={(item) => chooseNotices(item)} onOpen={(id) => chooseNotices(notices, id)} onChanged={refresh} />
+              )}
+            </>
+          ) : journals ? (
             <>
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>

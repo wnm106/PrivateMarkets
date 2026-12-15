@@ -48,6 +48,27 @@ function useHostQueryParam(name: string): [string | null, (value: string | null)
   return [value, set];
 }
 
+/**
+ * Moves the surface to another address. When only the query changes (the same page with another
+ * ?fund= or ?tab=), the History API updates the address in place: router.push would make the server
+ * re-render the whole page first (seconds on the hosted Worker) and the page would look reloaded.
+ * Passed null, Next copies its own state in, updates useSearchParams, and Back still works.
+ * Only on a page whose server render ignores the query (`inPlace`, the surface's own /s/<code> page):
+ * a record's page may read its query (the fund page reads ?view=), so there the router is used.
+ * Any other path goes through the router.
+ */
+export function navigateSurface(router: { push: (path: string) => void; replace: (path: string) => void }, path: string, replace = false, inPlace = true) {
+  const target = new URL(path, window.location.href);
+  if (inPlace && target.origin === window.location.origin && target.pathname === window.location.pathname) {
+    const url = `${target.pathname}${target.search}${target.hash}`;
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
+    return;
+  }
+  if (replace) router.replace(path);
+  else router.push(path);
+}
+
 /** The record a surface has open, as the assistant's view focus. */
 function useHostFocus(focus: SurfaceFocus | null) {
   usePublishViewContext(focus ? {
@@ -103,7 +124,7 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       asOfDate,
       knowledgeDate,
       basePath: mountedAt,
-      navigate: (path, options) => (options?.replace ? router.replace(path) : router.push(path)),
+      navigate: (path, options) => navigateSurface(router, path, options?.replace, !basePath),
       useQueryParam: useHostQueryParam,
       query: (document, variables, policy) => graphqlQuery(document, variables ?? {}, policy) as never,
       mutate: (document, variables) => graphqlMutation(document, variables ?? {}) as never,
@@ -123,14 +144,16 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       ComplianceResults: SurfaceComplianceResultsPanel as SurfaceHost['ComplianceResults'],
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- viewScopeVersion only renews the host
-    [subjectId, subjectDomain, mountedAt, clientCode, permissionKey, asOfDate, knowledgeDate, viewScopeVersion, router, openInspect, openDerived],
+    [subjectId, subjectDomain, mountedAt, basePath, clientCode, permissionKey, asOfDate, knowledgeDate, viewScopeVersion, router, openInspect, openDerived],
   );
 
   if (error) return <div className="xp-error">{error}</div>;
   if (!Component) return <div className="xp-empty">Loading…</div>;
   return (
     <SurfaceHostProvider host={host}>
-      <Component />
+      {/* A new view scope mounts the surface again, so it reads its lists with the scope in force.
+          Most surfaces read again only when their dates change; what they keep in the URL stays. */}
+      <Component key={viewScopeVersion} />
     </SurfaceHostProvider>
   );
 }

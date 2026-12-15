@@ -159,8 +159,8 @@ const READERS: Record<string, DealTabReader> = {
     read: async ({ run, dates, preview }) => {
       const loaded = await loadFinancials(run, { borrowerId: preview.borrowerId, ...dates });
       if (loaded == null || !('value' in loaded)) return failed(FINANCIALS_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
-      // Quarters and every section, as the tab opens.
-      const view = financialsView({ ...loaded.value, asOfDate: asOfOf(dates), grain: 'quarter', section: 'all' });
+      // Quarters and every section, as the tab opens; the data holds the underwritten case and the comparison too.
+      const view = financialsView({ ...loaded.value, asOfDate: asOfOf(dates), grain: 'quarter', section: 'all', show: 'reported' });
       return financialsTab({ view, loading: false, borrowerName: preview.borrower, grain: 'quarter', layoutName: loaded.value.layoutName });
     },
   },

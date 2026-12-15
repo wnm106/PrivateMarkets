@@ -10,10 +10,10 @@ import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
 import { recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
 import { headline } from './lib/view';
-import { DerivationLayer, Empty, ErrorPanel, Loading } from './components/common';
+import { Empty, ErrorPanel, Loading } from './components/common';
 import { Ribbon } from './components/Ribbon';
 import { IndentureTab } from './components/IndentureTab';
-import { CollateralTab } from './components/CollateralTab';
+import { COLLATERAL_VIEWS, CollateralTab, type CollateralView } from './components/CollateralTab';
 import { KpiTab } from './components/KpiTab';
 import { DriftTab } from './components/DriftTab';
 import { LiabilitiesTab } from './components/LiabilitiesTab';
@@ -39,6 +39,8 @@ function CloManager() {
   const [tabParam, setTabParam] = useUrlState('tab');
   const [viewParam, setViewParam] = useUrlState('mview');
   const [baselineId, setBaselineId] = useUrlState('baseline');
+  const [cviewParam, setCviewParam] = useUrlState('cview');
+  const collateralView: CollateralView = (COLLATERAL_VIEWS as readonly string[]).includes(cviewParam || '') ? (cviewParam as CollateralView) : COLLATERAL_VIEWS[0];
   const modelView: ModelView = (MODEL_VIEWS as readonly string[]).includes(viewParam || '') ? (viewParam as ModelView) : MODEL_VIEWS[0];
   // The fund this surface is mounted for: a CLO fund's page hands the fund to it.
   const fundId = host.subject?.domainCode === 'FUND' ? host.subject.entityId : null;
@@ -135,11 +137,6 @@ function CloManager() {
   );
   host.usePublishTabs(tabs);
 
-  // Only Opportunities carries a count; the other tab labels are plain names.
-  const counts: Partial<Record<TabKey, string>> = vehicle ? {
-    opportunities: oppsData ? String(oppsData.opportunities.length) : undefined,
-  } : {};
-
   let body;
   if (!fundId) {
     body = (
@@ -164,7 +161,6 @@ function CloManager() {
             {shown.map((t) => (
               <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={TAB_INFO[t].purpose} onClick={() => setTabParam(t === defaultTab ? null : t)}>
                 {TAB_INFO[t].label}
-                {counts[t] && <span className="x-count">{counts[t]}</span>}
               </button>
             ))}
           </div>
@@ -181,7 +177,7 @@ function CloManager() {
           />
         )}
         {tab === 'indenture' && <IndentureTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} />}
-        {tab === 'collateral' && <CollateralTab key={vehicle.id} v={vehicle} />}
+        {tab === 'collateral' && <CollateralTab key={vehicle.id} v={vehicle} view={collateralView} setView={(next) => setCviewParam(next === COLLATERAL_VIEWS[0] ? null : next)} />}
         {tab === 'kpis' && <KpiTab asOf={book.asOfDate} v={vehicle} peers={peersData} peersLoading={peers.loading} peersError={peers.error} onRetry={() => void fetchPeers(vehicle.id)} />}
         {tab === 'matrix' && <MatrixTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} onChanged={() => void load()} />}
         {tab === 'drift' && <DriftTab v={vehicle} drift={driftData} loading={drift.loading} error={drift.error} onRetry={() => void fetchDrift(vehicle.id)} />}
@@ -194,21 +190,19 @@ function CloManager() {
   return (
     <div className="view-fade da clo">
       <style>{CLO_CSS}</style>
-      <DerivationLayer>
-        <header className="page-header x-head">
-          <div className="page-title-block">
-            <span className="page-title">{vehicle ? vehicle.name : 'CLO'}</span>{' '}
-            <span className="page-meta">{vehicle ? `· CLO${book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}` : ''}</span>
-          </div>
-          {fundId && (
-            <a className="btn btn-sm" href={host.href(recordPath.fund(fundId))} title="The fund page: NAV, investors, capital activity and certification">
-              Open fund page
-            </a>
-          )}
-          {loading && book && <span className="x-note" role="status">Refreshing…</span>}
-        </header>
-        {body}
-      </DerivationLayer>
+      <header className="page-header x-head">
+        <div className="page-title-block">
+          <span className="page-title">{vehicle ? vehicle.name : 'CLO'}</span>{' '}
+          <span className="page-meta">{vehicle ? `· CLO${book ? ` · as of ${fmtDay(book.asOfDate)}` : ''}` : ''}</span>
+        </div>
+        {fundId && (
+          <a className="btn btn-sm" href={host.href(recordPath.fund(fundId))} title="The fund page: NAV, investors, capital activity and certification">
+            Open fund page
+          </a>
+        )}
+        {loading && book && <span className="x-note" role="status">Refreshing…</span>}
+      </header>
+      {body}
     </div>
   );
 }

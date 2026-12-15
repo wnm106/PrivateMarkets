@@ -29,7 +29,7 @@ const put = (body: unknown): RequestInit => ({ method: 'PUT', headers: { 'Conten
 const day = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
 const plural = (count: number, word: string, many = `${word}s`) => `${count.toLocaleString()} ${count === 1 ? word : many}`;
 const quarter = (end: string) => `Q${Math.ceil(Number(end.slice(5, 7)) / 3)} ${end.slice(0, 4)}`;
-const BASIS_WORDS: Record<string, string> = { ACTUAL: 'actual', BUDGET: 'budget', FORECAST: 'forecast' };
+const BASIS_WORDS: Record<string, string> = { ACTUAL: 'actual', BUDGET: 'budget', FORECAST: 'forecast', UNDERWRITTEN: 'underwritten' };
 const KIND_WORDS: Record<string, string> = { INCOME: 'Income statement', BALANCE: 'Balance sheet', CASH_FLOW: 'Cash flow', OTHER: 'Other' };
 const HOW_WORDS: Record<string, string> = { name: 'its name', alias: 'a stored alias', synonym: 'another name for it', similar: 'nearly the same words', map: 'the extraction map' };
 const USE_WORDS: Record<string, string> = { statement: 'Loaded', check: 'Check only', skip: 'Skipped' };
@@ -407,6 +407,7 @@ function PeriodsTab({ map, draft, onChange }: { map: ExtractionMapDetail; draft:
                         <option value="ACTUAL">Actual</option>
                         <option value="BUDGET">Budget</option>
                         <option value="FORECAST">Forecast</option>
+                        <option value="UNDERWRITTEN">Underwritten</option>
                       </select>
                     </td>
                     <td>

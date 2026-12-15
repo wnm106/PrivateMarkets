@@ -83,14 +83,18 @@ export const INVESTOR_CSS = `
 .inv .x-profile dd small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .inv .x-facts { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); margin: 0 -1px -1px 0; }
 .inv .x-facts .da-fact { padding: 9px 14px; }
-.inv .x-facts .da-fact strong { font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+/* Headline KPIs (investor ribbon and pipeline totals). The value sits in a Derived/Bound span,
+   which .da-fact span would otherwise shrink to the 12px muted label size. */
+.inv .da-facts .da-fact strong { font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--ink); }
+.inv .da-facts .da-fact strong :is(.x-derived, .x-bound) { font-size: inherit; color: inherit; }
+.inv .da-facts .da-fact strong .x-nil { font-size: inherit; }
 .inv .x-ribbon-note { flex: 1 1 100%; margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--bg-alt); font-size: 12px; color: var(--ink-2); }
 /* Pinned at the top of the page: the investor's name and figures stay, the profile and the note go. */
 .inv .da-stick[data-stuck] :is(.x-profile, .x-ribbon-note, .x-chips) { display: none; }
 .inv .x-tabrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; border-bottom: 1px solid var(--line); }
 .inv .da-tabs.x-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
 .inv .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; padding: 9px 12px; white-space: nowrap; }
-.inv .x-tabn { padding: 0 6px; border-radius: 999px; background: var(--bg-alt); font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.inv .x-tabacts { display: flex; align-items: center; gap: 8px; flex: none; padding-bottom: 4px; }
 .inv .x-sechead { margin: 14px 0 0; align-items: flex-end; }
 .inv .x-sechead h2 { font-size: 16px; }
 .inv .x-headfacts, .inv .x-headacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }

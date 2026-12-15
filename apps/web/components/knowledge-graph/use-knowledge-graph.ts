@@ -17,13 +17,13 @@ const FIELDS = `
     linkTypes { code name parentDomain childDomain cardinality declared links }
     totals { linksRead entitiesLinked truncated valuesRead sampledRecords }`;
 
-/** The client's entity types and the relationship types between them: the Tapestrai Loom page. */
+/** The client's entity types and the relationship types between them: the Knowledge graph page. */
 const ENTITY_TYPE_GRAPH_QUERY = `query EntityTypeGraph($asOfDate: Date, $knowledgeDate: DateTime) {
   graph: entityTypeGraph(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {${FIELDS}
   }
 }`;
 
-/** A neighbourhood of actual records around one: the Tapestrai Loom tab on a record. */
+/** A neighbourhood of actual records around one: the Knowledge graph tab on a record. */
 const RECORD_GRAPH_QUERY = `query RecordGraph($asOfDate: Date, $knowledgeDate: DateTime, $focusEntityId: ID) {
   graph: knowledgeGraph(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, focusEntityId: $focusEntityId) {${FIELDS}
   }

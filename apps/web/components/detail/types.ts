@@ -33,6 +33,7 @@ export interface EntityData {
     relationshipType: string;
     relationshipCode: string;
     isPrimary: boolean;
+    cardinality?: string | null;
     members?: RelationshipMember[];
   }>;
   childRelationships: Array<{
@@ -43,6 +44,7 @@ export interface EntityData {
     relationshipType: string;
     relationshipCode: string;
     isPrimary: boolean;
+    cardinality?: string | null;
     members?: RelationshipMember[];
   }>;
   metadata?: Record<string, any>;

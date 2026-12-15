@@ -46,6 +46,7 @@
     "accounting.runs": "client",
     "accounting.watch_cursors": "client",
     "accounting.workflow_batches": "client",
+    "accounting.agent_notices": "client",
     "accounting.workflow_settings": "client",
     "accounting.journal_schedules": "client",
     "accounting.journal_templates": "client",

@@ -634,10 +634,11 @@ function tableKind(table: ReadingTable, index: IndexedLine[]): TableKind {
 function columnPeriods(table: ReadingTable, options: ReadOptions): ColumnPeriod[] {
   const context = [table.title, ...table.context].filter(Boolean);
   const periods = table.columns.map((label) => readColumnPeriod(label, context, options));
-  // A sheet or table that is a forecast or a budget ("Quarterly Forecast", "Plan 2027") makes every
+  // A sheet or table that is a forecast, a budget or our underwritten case ("Quarterly Forecast", "Plan 2027",
+  // "Underwriting case") makes every
   // column in it one, unless a column says it is actual.
   const named = `${table.name} ${table.title}`;
-  const tableBasis: PeriodBasis | null = /\b(budget|plan)\b/i.test(named) ? 'BUDGET' : /\b(forecast|fcst|outlook|projection|projected)\b/i.test(named) ? 'FORECAST' : null;
+  const tableBasis: PeriodBasis | null = /\b(underwrit(ten|ing)|ic case|lender case|base case)\b/i.test(named) ? 'UNDERWRITTEN' : /\b(budget|plan)\b/i.test(named) ? 'BUDGET' : /\b(forecast|fcst|outlook|projection|projected)\b/i.test(named) ? 'FORECAST' : null;
   if (tableBasis) {
     periods.forEach((period, index) => {
       if (period.basis === 'ACTUAL' && !/\b(actual|act|reported)\b/i.test(table.columns[index] || '')) period.basis = tableBasis;
@@ -924,7 +925,7 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
       if (/"(prior|trail|cumsum|when_prior)"/.test(formulas.get(code) || '')) return true;
       return (dependencies.get(code) || []).some((input) => looksBack(input, seen));
     };
-    for (const basis of ['ACTUAL', 'BUDGET', 'FORECAST'] as PeriodBasis[]) {
+    for (const basis of ['ACTUAL', 'BUDGET', 'FORECAST', 'UNDERWRITTEN'] as PeriodBasis[]) {
       const series = ordered.filter((statement) => statement.basis === basis);
       if (!series.length) continue;
       const projection = projectStatementBook(

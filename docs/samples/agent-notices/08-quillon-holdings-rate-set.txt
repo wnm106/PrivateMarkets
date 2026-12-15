@@ -1,0 +1,14 @@
+SUMMIT STREET AGENCY
+Rate Fixing Advice
+
+To: All Lenders
+Re: Quillon Holdings - Term Loan B
+
+Please note the following rate set for the interest period commencing
+January 2, 2027.
+
+Interest period: January 2, 2027 to April 2, 2027
+Reference rate: Term SOFR 3M
+Reference rate fixing: 4.2100%
+Margin: S + 325 bps
+All-in rate: 7.4600%

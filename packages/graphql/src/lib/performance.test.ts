@@ -112,6 +112,21 @@ describe('groupBook', () => {
     expect(shares).toEqual(['t1|f1>TRANCHE|t1', 't2|f1>TRANCHE|t2', 't2|f2>TRANCHE|t2']);
   });
 
+  it('splits each sector into its deals and their tranches', () => {
+    const mixed: BookPosition[] = [
+      { ...positions[0], trancheId: 't1' },
+      { ...positions[1], trancheId: 't2', sector: 'Software' },
+      positions[2],
+    ];
+    const { groups } = groupBook({ positions: mixed, accounts, familyOf, window });
+    const deals = groups.filter((g) => g.dimension === 'SECTOR_DEAL').map((g) => `${g.key}>${g.parentKey}:${g.positionIds.join(',')}`).sort();
+    expect(deals).toEqual(['Healthcare|d1>SECTOR|Healthcare:p1', 'Software|d1>SECTOR|Software:p2']);
+    const tranches = groups.filter((g) => g.dimension === 'SECTOR_TRANCHE').map((g) => `${g.key}>${g.parentKey}`).sort();
+    expect(tranches).toEqual(['Healthcare|t1>SECTOR_DEAL|Healthcare|d1', 'Software|t2>SECTOR_DEAL|Software|d1']);
+    expect(groups.find((g) => g.dimension === 'SECTOR_DEAL' && g.key === 'Healthcare|d1')!.gross!.moic).toBeCloseTo(110 / 100, 10);
+    expect(groups.find((g) => g.dimension === 'SECTOR_DEAL' && g.key === 'Healthcare|d1')!.entityId).toBe('d1');
+  });
+
   it('rolls vehicles into their family, gross and net', () => {
     const { groups } = groupBook({ positions, accounts, familyOf, window });
     const family = groups.find((g) => g.dimension === 'FAMILY')!;

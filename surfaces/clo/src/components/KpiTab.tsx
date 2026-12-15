@@ -3,7 +3,7 @@
 import type { Kpi, Vehicle } from '../lib/data';
 import { kpiHow } from '../lib/how';
 import { fmtMeasure, fmtPct } from '../lib/format';
-import { kpiKey } from '../lib/view';
+import { kpiKey, orderOpenFirst } from '../lib/view';
 import { Derived, ErrorPanel, Gauge, Loading, StatusPill } from './common';
 
 
@@ -43,7 +43,8 @@ function KpiCard({ v, asOf, k }: { v: Vehicle; asOf: string; k: Kpi }) {
 export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
   asOf: string; v: Vehicle; peers: Vehicle[] | null; peersLoading: boolean; peersError: string | null; onRetry: () => void;
 }) {
-  const vehicles = peers ?? [];
+  // The open CLO leads the comparison and is set apart; the others follow in the book's order.
+  const vehicles = peers ? orderOpenFirst(peers, v.id) : [];
   const quality = v.kpis.filter((k) => k.rank == null);
   const coverage = v.kpis.filter((k) => k.rank != null);
   // Rows of the cross-CLO matrix: every measure any CLO has, quality first, then coverage by rank.
@@ -64,7 +65,7 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
       </div>
       <div className="x-section">
         <h2>Across every CLO</h2>
-        <p>The same measures for each CLO. Red is past its limit. Coverage tests are listed by the seniority rank they cover, since class letters differ between deals.</p>
+        <p>The same measures for each CLO, this CLO first and shaded. Red is past its limit. Coverage tests are listed by the seniority rank they cover, since class letters differ between deals.</p>
         {peersError && !peers ? <ErrorPanel message={`Could not read the other CLOs: ${peersError}`} onRetry={onRetry} /> : null}
         {!peers && !peersError ? <Loading text={peersLoading ? 'Reading every CLO…' : 'The other CLOs are read when this tab is opened.'} /> : null}
         {peers ? (
@@ -73,7 +74,12 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
             <thead>
               <tr>
                 <th className="x-name">Measure</th>
-                {vehicles.map((veh) => <th key={veh.id} className="num">{veh.name}</th>)}
+                {vehicles.map((veh) => (
+                  <th key={veh.id} className={`num${veh.id === v.id ? ' x-self' : ''}`} aria-current={veh.id === v.id ? 'true' : undefined}>
+                    {veh.name}
+                    {veh.id === v.id ? <small className="x-selftag">This CLO</small> : null}
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
@@ -82,7 +88,7 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
                   <td className="x-name">{r.label}</td>
                   {vehicles.map((veh) => {
                     const k = veh.kpis.find((x) => kpiKey(x) === r.key) ?? null;
-                    return <td key={veh.id} className="num"><KpiCell v={veh} asOf={asOf} k={k} /></td>;
+                    return <td key={veh.id} className={`num${veh.id === v.id ? ' x-self' : ''}`}><KpiCell v={veh} asOf={asOf} k={k} /></td>;
                   })}
                 </tr>
               ))}

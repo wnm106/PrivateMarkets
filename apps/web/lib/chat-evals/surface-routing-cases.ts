@@ -46,6 +46,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's Collateral tab: the Industry, Moody's rating, Maturity and Obligor views.
+    name: 'clo collateral',
+    question: 'Which industries and obligor groups is Granite Peak CLO 2023-1 most concentrated in, and how much of its par matures in each year?',
+    recordName: 'Granite Peak CLO 2023-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
+    // The CLO surface's KPIs tab: "Across every CLO" lists the open CLO first (thisClo), then the others.
+    name: 'clo kpis across clos',
+    question: 'How does Granite Peak CLO 2023-1 compare with our other CLOs on WARF, WAS and the senior OC test?',
+    recordName: 'Granite Peak CLO 2023-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
     name: 'clo model',
     question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',
@@ -148,6 +164,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'deal financials',
     question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
     recordName: 'Project Cormorant',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The Financials tab against our underwritten case: the plan statements with basis Underwritten, set beside the reported quarters and LTM.
+    name: 'deal financials underwritten',
+    question: 'On Project Brightwater, how did revenue and EBITDA for the last twelve months come in against our underwritten case, and in which quarter did the gap open up?',
+    recordName: 'Project Brightwater',
     expectSurface: true,
     surfaceName: 'Deal record',
   },
@@ -644,6 +668,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: journals',
   },
   {
+    // The Agent notices item, read with a book's id: the Queue (notices read, matched to a facility and on their way
+    // to a workflow draft), Add notices and Closed, every tab from notice-desk.ts.
+    name: 'accounting agent notices',
+    question: 'In Accounting agent notices for Halyard Senior Credit Fund II, which agent notices need review, which facility is each one for, and which are ready to become a paydown or contract roll draft?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: agent notices',
+  },
+  {
     // The New loan tab of the Workflows item: its Set up lists the funds a loan can go into; how a loan is booked
     // (pricing periods paid in cash or in kind, price as OID, fees, past interest and PIK) is in its howToRead.
     name: 'accounting new loan workflow',
@@ -695,14 +728,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Documents',
   },
   {
-    // The Tapestrai Loom pop-out under Domains, a standalone and client-wide surface: any record with a link is covered,
-    // listed under alsoOn. Its Tapestrai Loom tab holds the sources behind the records and the links by relationship and date,
+    // The Knowledge graph pop-out under Tools > Domains, a standalone and client-wide surface: any record with a link is covered,
+    // listed under alsoOn. Its Knowledge graph tab holds the sources behind the records and the links by relationship and date,
     // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
-    name: 'tapestrai loom',
-    question: 'In Tapestrai Loom around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
+    name: 'knowledge graph',
+    question: 'In the knowledge graph around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Tapestrai Loom',
+    surfaceName: 'Knowledge graph',
   },
   {
     // Performance, a firm-wide surface: a fund is covered and listed under alsoOn, measured over its family. With the fund
@@ -724,8 +757,17 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Performance Portfolio: byFund is vehicle > deal > security, each security measured on its own (TRANCHE_FUND);
+    // bySector is sector > deal > security (SECTOR_DEAL / SECTOR_TRANCHE).
+    name: 'performance portfolio securities',
+    question: 'On the Performance portfolio for Cascade Credit Opportunities II, which security in each deal has the highest gross IRR, and how does the term loan compare with the delayed draw term loan?',
+    recordName: 'Cascade Credit Opportunities II',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     // Performance Income: ledger income by accounting basis for the fund's family (Halyard keeps Cash and GAAP books).
-    // byLine sets Cash and GAAP side by side; whereTheBasesDiffer says why a deal moves (OID accreted on GAAP vs realized on Cash).
+    // rows by deal (or fund/sector) carry each basis's total, the difference and why (OID accreted on GAAP vs realized on Cash).
     name: 'performance income by basis',
     question: 'On the Performance page, how much OID and discount accretion has Halyard Senior Credit Fund II booked on GAAP versus Cash, and which deals make the two bases differ?',
     recordName: 'Halyard Senior Credit Fund II',

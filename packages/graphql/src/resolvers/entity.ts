@@ -504,7 +504,7 @@ export const entityResolvers = {
       // The master projection keeps every still-open value. Replace it with the
       // values in force at this as-of and knowledge time, so a later value cannot
       // fill an attribute that was blank then. The entity itself stays.
-      // The three reads are independent; on-read values are put in after the overlay, and a calculation that works out wins.
+      // The reads are independent; on-read values are put in after the overlay, and a calculation that works out wins.
       const [, reads] = await Promise.all([
         withLinks ? attachCompositeMembers(entity, context) : null,
         loadOnReadValues(context.supabase, entity.id, args.asOfDate, args.knowledgeDate),
@@ -515,6 +515,7 @@ export const entityResolvers = {
           args.knowledgeDate,
           entity.domainCode,
         ),
+        withLinks ? attachLinkCardinality(entity, context) : null,
       ]);
       applyOnReadAttributes(entity, reads);
       return entity;
@@ -2183,6 +2184,7 @@ function mapParentRelationship(rel: any): any {
     relationshipType: rel.relationship_type,
     relationshipCode: rel.relationship_code,
     isPrimary: rel.is_primary,
+    cardinality: null,
     members: [],
   };
 }
@@ -2200,8 +2202,27 @@ function mapChildRelationship(rel: any): any {
     relationshipType: rel.relationship_type,
     relationshipCode: rel.relationship_code,
     isPrimary: rel.is_primary,
+    cardinality: null,
     members: [],
   };
+}
+
+// Each link carries its type's cardinality, so the record page can place a one-to-many
+// link (stored from the "one" side, such as fund -> CLO account) on the right side.
+async function attachLinkCardinality(entity: any, context: Context): Promise<void> {
+  const relationships = [...(entity.parentRelationships || []), ...(entity.childRelationships || [])];
+  const codes = [...new Set(relationships.map((relationship) => relationship.relationshipCode).filter(Boolean))];
+  if (codes.length === 0) return;
+  const { data, error } = await context.supabase
+    .from('relationship_types')
+    .select('relationship_code, cardinality')
+    .in('relationship_code', codes);
+  if (error) throw error;
+  const byCode = new Map<string, string>();
+  for (const row of data || []) {
+    if (row.relationship_code && row.cardinality && !byCode.has(row.relationship_code)) byCode.set(row.relationship_code, row.cardinality);
+  }
+  for (const relationship of relationships) relationship.cardinality = byCode.get(relationship.relationshipCode) ?? null;
 }
 
 // A tranche or position is an intersection. Attach only the declared constituents

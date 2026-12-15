@@ -16,7 +16,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   },
   portfolio: {
     label: 'Portfolio',
-    purpose: 'How each deal has done across every vehicle that holds it, down to each instrument, over the chosen period; with a deal chosen, how its tranches and the funds holding them consolidate.',
+    purpose: 'How each deal has done over the chosen period, three ways: by deal then each security (pooled across every vehicle that holds it), by vehicle then deal then security, and by sector then deal then security. Every security is measured on its own, not folded into its deal. With a deal chosen, how its tranches and the funds holding them consolidate.',
   },
   funds: {
     label: 'Funds',
@@ -28,7 +28,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   },
   income: {
     label: 'Income',
-    purpose: 'What the books recognized as income and gain over the chosen period on each accounting basis (Cash, GAAP), by line (interest, PIK, OID and discount accretion, fees, realized, unrealized) and by deal, and where the bases differ, chiefly when a discount is recognized.',
+    purpose: 'What the books recognized as income and gain over the chosen period on each accounting basis (Cash, GAAP), by line (interest, PIK, OID and discount accretion, fees, realized, unrealized) for each deal, fund or sector, with the other basis total and the difference beside it, chiefly when a discount is recognized.',
   },
   explore: {
     label: 'Explore',

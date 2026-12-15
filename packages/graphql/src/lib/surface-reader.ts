@@ -11,6 +11,8 @@ import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
 import { readAccountingJournalTabs } from './accounting/journal-store';
 import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
+import { readNoticeDeskTabs } from './accounting/notice-store';
+import { NOTICE_DESK_TAB_INFO } from './accounting/notice-desk';
 import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
@@ -115,6 +117,14 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readAccountingJournalTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
+  // The same page with Agent notices chosen: Queue, Add notices and Closed, every tab from its one builder (notice-desk.ts).
+  // Read with a book's id; the queue spans every notice the caller can see. See docs/AGENT_NOTICES.md.
+  ACCOUNTING_NOTICES: {
+    name: 'Accounting: agent notices',
+    tabs: NOTICE_DESK_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readNoticeDeskTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
   // The New records page (/onboarding): New security, New deal, New fund, New investor and Unfinished, each tab from its one builder.
   // Standalone: it covers a record that could be picked in a flow (an issuer, a fund, an investor); the catalog is its client's.
   ONBOARDING: {
@@ -141,12 +151,12 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readDocumentsTabs(run, entityId, { asOfDate, knowledgeDate }),
     covers: (_supabase, entityId, run) => coversDocuments(run, entityId),
   },
-  // The Tapestrai Loom page under Domains (/knowledge-graph) and the Tapestrai Loom tab on a record: the entity model's
+  // The Knowledge graph page under Tools > Domains (/knowledge-graph) and the Knowledge graph tab on a record: the entity model's
   // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
   KNOWLEDGE_GRAPH: {
-    name: 'Tapestrai Loom',
+    name: 'Knowledge graph',
     tabs: { recordGraph: RECORD_GRAPH_TAB_INFO, ...KNOWLEDGE_GRAPH_TAB_INFO },
-    // The record's own graph (its Tapestrai Loom tab), then the client's entity types and tables (the Tapestrai Loom page).
+    // The record's own graph (its Knowledge graph tab), then the client's entity types and tables (the Knowledge graph page).
     read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
       const [record, types] = await Promise.all([
         loadKnowledgeGraph(supabase, { asOfDate, knowledgeDate, focusEntityId: entityId }),

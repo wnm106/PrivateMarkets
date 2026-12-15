@@ -11,8 +11,9 @@
  * compliance.entity_matches_condition_set, as every population is.
  *
  * It narrows lists only. A record's own page, the records linked to it, and
- * everything that is computed (compliance, capacity, fund totals) read every
- * record, as before.
+ * everything that is computed for one record (compliance, capacity, a fund's
+ * own NAV and positions) read every record, as before. A list's totals add
+ * the records it lists (the Fund surface's group and firm totals).
  */
 
 import type { Context } from '../context';

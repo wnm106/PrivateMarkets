@@ -73,11 +73,13 @@ A caller that needs every record of a type, whatever the person picked, passes `
 
 The Accounting page builds its own lists, so it narrows them itself with `idsInViewScope` (`view-scope.ts`), at the page's As Of and Known: the Books tree by the FUND conditions and the Facilities list by the SECURITY conditions (or My Follows' records). A book's own positions, its figures and every total (trial balance, roll-forward, All books) are not narrowed. The books and facilities the scope leaves out still come back (`outside` on `accountingBooks`, `outsideScope: true` on a facility), so a link to one opens it; the tree does not list them.
 
-Surfaces need nothing of their own: a surface that loads its list through `entities`, `funds` or `deals` (the deal pipeline, performance, CLO) is narrowed by the API, and its published tabs are built from the same narrowed load.
+The Fund surface (fund index) builds its list in `fundSummaries`, so it narrows it the same way: the resolver passes `idsInViewScope` for FUND at the page's As Of and Known, and `loadFundSummaries` lists only the funds kept. Its group and firm totals and headline figures add the funds listed, so they agree with the list; each fund's own figures (NAV, positions, tests) are not narrowed. A child whose parent is outside the scope is listed at the top of its own family. The book says which scope narrowed it and how many funds it left out (`scope { name outside }`), and the page and its published tab say so.
+
+Surfaces need nothing of their own: a surface that loads its list through `entities`, `funds` or `deals` (the deal pipeline, performance, CLO) is narrowed by the API, and its published tabs are built from the same narrowed load. `SurfaceMount` mounts a surface again when the scope changes (`key={viewScopeVersion}`), so a surface that reads again only when its dates change still reads with the new scope.
 
 ## Not narrowed yet
 
-- Lists a surface loads through its own resolver: `fundSummaries` (fund index), `investorPipeline` (investors) and the OCIO surface's queries.
+- Lists a surface loads through its own resolver: `fundRecBoard` (fund reconciliation), `operationsBook` (operations), `investorPipeline` (investors) and the OCIO surface's queries.
 - The assistant's data tools other than `read_surface` (`query_data` reads every record).
 - The data health counts on the home page (`DataHealthModule`) count every record.
 

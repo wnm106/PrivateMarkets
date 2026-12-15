@@ -1,6 +1,6 @@
 /**
  * The Income tab's story: what the ledger booked as income and gain over the window, on each
- * accounting basis (Cash, GAAP), by line and by deal, and where the bases differ. Pure, server-safe:
+ * accounting basis (Cash, GAAP), by deal, fund or sector, with the other basis beside it. Pure, server-safe:
  * the page draws it and publish.ts tells it, from the same function.
  *
  * Returns (IRR, MOIC) on the other tabs are worked out from cash and fair value, so they are the same
@@ -46,11 +46,23 @@ export interface IncomeHolding {
   totals: Record<string, number>;
 }
 
-export interface IncomeDeal {
+/** How the Income tab groups positions. */
+export type IncomeGroupBy = 'deal' | 'fund' | 'sector';
+export const INCOME_GROUP_BY: Array<{ key: IncomeGroupBy; label: string; one: string; many: string }> = [
+  { key: 'deal', label: 'Deal', one: 'deal', many: 'deals' },
+  { key: 'fund', label: 'Fund', one: 'fund', many: 'funds' },
+  { key: 'sector', label: 'Sector', one: 'sector', many: 'sectors' },
+];
+export const incomeGroupBy = (value: string | null | undefined): IncomeGroupBy => (value === 'fund' || value === 'sector' ? value : 'deal');
+
+export interface IncomeGroup {
   key: string;
-  dealId: string | null;
-  /** The deal's name, or for a position on no deal, the position's own name. */
+  /** The record the row opens: a deal or a fund. Sectors and positions on no deal have none. */
+  path: string | null;
+  /** The deal's, fund's or sector's name; for a position on no deal, the position's own name. */
   label: string;
+  /** A short note under the name, e.g. "No deal on file". */
+  note: string | null;
   holdings: IncomeHolding[];
   byBasis: Record<string, Record<string, number>>;
   totals: Record<string, number>;
@@ -63,21 +75,19 @@ export interface IncomeDeal {
   /** Interest and PIK: accrued as earned on a basis that accrues, taken when received on Cash. */
   diffInterest: number;
 }
-
 export interface IncomeStory {
   from: string | null;
   to: string;
   bases: Array<{ code: string; label: string; kind: string }>;
-  /** The basis the deals are shown on, and the one it is compared with. */
+  /** The basis the rows are shown on, and the one it is compared with. */
   basis: string | null;
+  groupBy: IncomeGroupBy;
   other: string | null;
   lines: Array<{ key: string; label: string; short: string; byBasis: Record<string, number>; diff: number | null }>;
   totals: Record<string, number>;
   diff: number | null;
-  deals: IncomeDeal[];
-  /** Deals whose income differs most between the bases, largest first. */
-  differs: IncomeDeal[];
-  books: Array<{ bookId: string; name: string; bases: Array<{ code: string; label: string; status: IncomeBook['status']; lastRunAt: string | null; startsOn: string | null; reason: string | null }> }>;
+  /** Rows by the chosen grouping, largest on the shown basis first. */
+  groups: IncomeGroup[];
   fundsWithBooks: number;
   fundsMeasured: number;
   /** Ledger P&L on no position the Performance book measures (book-level lines, facilities, positions outside the funds read). */
@@ -93,7 +103,7 @@ export function defaultIncomeBasis(data: IncomeData | null): string | null {
   return (data.bases.find((basis) => basis.kind === 'GAAP') ?? data.bases[0]).code;
 }
 
-export function incomeStory(book: Book, data: IncomeData, chosen: string | null): IncomeStory {
+export function incomeStory(book: Book, data: IncomeData, chosen: string | null, by: IncomeGroupBy = 'deal'): IncomeStory {
   const bases = data.bases.map((basis) => ({ code: basis.code, label: basis.label, kind: basis.kind }));
   const basis = bases.find((b) => b.code === chosen)?.code ?? defaultIncomeBasis(data);
   const other = bases.find((b) => b.code !== basis)?.code ?? null;
@@ -128,56 +138,59 @@ export function incomeStory(book: Book, data: IncomeData, chosen: string | null)
     }
   }
 
-  const deals = new Map<string, IncomeDeal>();
-  for (const h of holdings.values()) {
-    const dealId = positions.get(h.positionId)?.dealId ?? null;
-    const key = dealId ?? `position:${h.key}`;
-    let d = deals.get(key);
-    if (!d) {
-      d = { key, dealId, label: dealId ? dealName.get(dealId) ?? 'Unnamed deal' : h.name, holdings: [], byBasis: {}, totals: {}, diff: null, diffAccretion: 0, diffRealized: 0, diffUnrealized: 0, diffInterest: 0 };
-      deals.set(key, d);
+  const dealSector = new Map(book.deals.map((d) => [d.id, d.sector]));
+  const where = (h: IncomeHolding): Pick<IncomeGroup, 'key' | 'path' | 'label' | 'note'> => {
+    const position = positions.get(h.positionId);
+    const dealId = position?.dealId ?? null;
+    if (by === 'fund') return { key: `fund:${h.fundId}`, path: `/funds/${h.fundId}/overview?view=fund`, label: h.fundName, note: null };
+    if (by === 'sector') {
+      const sector = position?.sector || (dealId ? dealSector.get(dealId) : null) || null;
+      return { key: `sector:${sector ?? ''}`, path: null, label: sector ?? 'No sector on file', note: null };
     }
-    d.holdings.push(h);
+    return dealId
+      ? { key: `deal:${dealId}`, path: `/deals/${dealId}`, label: dealName.get(dealId) ?? 'Unnamed deal', note: null }
+      : { key: `position:${h.key}`, path: null, label: h.name, note: 'No deal on file' };
+  };
+  const groups = new Map<string, IncomeGroup>();
+  for (const h of holdings.values()) {
+    const at = where(h);
+    let g = groups.get(at.key);
+    if (!g) {
+      g = { ...at, holdings: [], byBasis: {}, totals: {}, diff: null, diffAccretion: 0, diffRealized: 0, diffUnrealized: 0, diffInterest: 0 };
+      groups.set(at.key, g);
+    }
+    g.holdings.push(h);
     for (const [code, lines] of Object.entries(h.byBasis)) {
-      const target = (d.byBasis[code] ||= {});
+      const target = (g.byBasis[code] ||= {});
       for (const [line, amount] of Object.entries(lines)) add(target, line, amount);
     }
-    for (const [code, amount] of Object.entries(h.totals)) add(d.totals, code, amount);
+    for (const [code, amount] of Object.entries(h.totals)) add(g.totals, code, amount);
   }
-  const part = (d: IncomeDeal, line: string) => round((d.byBasis[basis!]?.[line] || 0) - (other ? d.byBasis[other]?.[line] || 0 : 0));
-  for (const d of deals.values()) {
-    d.holdings.sort((a, b) => a.fundName.localeCompare(b.fundName) || a.name.localeCompare(b.name));
+  const part = (g: IncomeGroup, line: string) => round((g.byBasis[basis!]?.[line] || 0) - (other ? g.byBasis[other]?.[line] || 0 : 0));
+  for (const g of groups.values()) {
+    g.holdings.sort((a, b) => Math.abs(b.totals[basis ?? ''] || 0) - Math.abs(a.totals[basis ?? ''] || 0) || a.fundName.localeCompare(b.fundName) || a.name.localeCompare(b.name));
     if (basis && other) {
-      d.diff = round((d.totals[basis] || 0) - (d.totals[other] || 0));
-      d.diffAccretion = part(d, 'amortization');
-      d.diffRealized = part(d, 'realized');
-      d.diffUnrealized = part(d, 'unrealized');
-      d.diffInterest = round(part(d, 'interest') + part(d, 'pik'));
+      g.diff = round((g.totals[basis] || 0) - (g.totals[other] || 0));
+      g.diffAccretion = part(g, 'amortization');
+      g.diffRealized = part(g, 'realized');
+      g.diffUnrealized = part(g, 'unrealized');
+      g.diffInterest = round(part(g, 'interest') + part(g, 'pik'));
     }
   }
-  const dealList = [...deals.values()].sort((a, b) => Math.abs(b.totals[basis ?? ''] || 0) - Math.abs(a.totals[basis ?? ''] || 0) || a.label.localeCompare(b.label));
+  const groupList = [...groups.values()].sort((a, b) => Math.abs(b.totals[basis ?? ''] || 0) - Math.abs(a.totals[basis ?? ''] || 0) || a.label.localeCompare(b.label));
 
   const totals: Record<string, number> = {};
   const lines = INCOME_LINES.map((line) => {
     const byBasis: Record<string, number> = {};
     for (const b of bases) {
-      const sum = round(dealList.reduce((acc, d) => acc + (d.byBasis[b.code]?.[line.key] || 0), 0));
+      const sum = round(groupList.reduce((acc, d) => acc + (d.byBasis[b.code]?.[line.key] || 0), 0));
       byBasis[b.code] = sum;
       add(totals, b.code, sum);
     }
     return { ...line, byBasis, diff: basis && other ? round(byBasis[basis] - byBasis[other]) : null };
   }).filter((line) => line.key !== 'other' || Object.values(line.byBasis).some((v) => Math.abs(v) >= 0.5));
 
-  const bookIds = [...new Set(data.bases.flatMap((b) => b.books.map((x) => x.bookId)))];
-  const books = bookIds.map((bookId) => ({
-    bookId,
-    name: funds.get(bookId)?.name ?? data.bases.flatMap((b) => b.books).find((x) => x.bookId === bookId)?.bookName ?? bookId,
-    bases: data.bases.flatMap((b) => b.books.filter((x) => x.bookId === bookId).map((x) => ({ code: b.code, label: b.label, status: x.status, lastRunAt: x.lastRunAt, startsOn: x.startsOn, reason: x.reason }))),
-  })).sort((a, b) => a.name.localeCompare(b.name));
-
-  const differs = basis && other
-    ? dealList.filter((d) => d.diff != null && Math.abs(d.diff) >= 0.5).sort((a, b) => Math.abs(b.diff!) - Math.abs(a.diff!)).slice(0, 8)
-    : [];
+  const bookIds = new Set(data.bases.flatMap((b) => b.books.map((x) => x.bookId)));
 
   return {
     from: data.from,
@@ -185,21 +198,20 @@ export function incomeStory(book: Book, data: IncomeData, chosen: string | null)
     bases,
     basis,
     other,
+    groupBy: by,
     lines,
     totals,
     diff: basis && other ? round((totals[basis] || 0) - (totals[other] || 0)) : null,
-    deals: dealList,
-    differs,
-    books,
-    fundsWithBooks: bookIds.length,
+    groups: groupList,
+    fundsWithBooks: bookIds.size,
     fundsMeasured: book.funds.length,
     unmatched,
     unmatchedCount,
   };
 }
 
-/** Why one deal's income differs between the bases, in a sentence. */
-export function differsWhy(d: IncomeDeal, basisLabel: string, otherLabel: string): string {
+/** Why one row's income differs between the bases, in a sentence. */
+export function differsWhy(d: IncomeGroup, basisLabel: string, otherLabel: string): string {
   const parts: string[] = [];
   const amt = (v: number) => `$${Math.abs(Math.round(v)).toLocaleString('en-US')}`;
   if (Math.abs(d.diffAccretion) >= 0.5) parts.push(`${d.diffAccretion > 0 ? basisLabel : otherLabel} accreted ${amt(d.diffAccretion)} of discount into income`);

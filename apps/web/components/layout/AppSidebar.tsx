@@ -64,15 +64,16 @@ const ADMIN = [
 
 const COLLAPSED_KEY = 'tapestr-nav-collapsed';
 const TOOLS_KEY = 'tapestr-nav-tools';
-const DOMAINS_KEY = 'tapestr-nav-domains';
+// Domains (browse records by type) sits inside Tools, folded on its own. A new key, so the
+// old top-level section's default of open does not carry over.
+const DOMAINS_KEY = 'tapestr-nav-tools-domains';
 const ADMIN_KEY = 'tapestr-nav-admin';
 const FINANCE_KEY = 'tapestr-nav-finance';
 
-type NavSection = 'domains' | 'finance' | 'tools' | 'admin';
+type NavSection = 'finance' | 'tools' | 'admin';
 
 function writeOpenSection(section: NavSection | null) {
   try {
-    localStorage.setItem(DOMAINS_KEY, section === 'domains' ? '1' : '0');
     localStorage.setItem(TOOLS_KEY, section === 'tools' ? '1' : '0');
     localStorage.setItem(ADMIN_KEY, section === 'admin' ? '1' : '0');
     localStorage.setItem(FINANCE_KEY, section === 'finance' ? '1' : '0');
@@ -82,18 +83,24 @@ function writeOpenSection(section: NavSection | null) {
 }
 
 function readOpenSection(): NavSection | null {
-  const domains = localStorage.getItem(DOMAINS_KEY) !== '0';
   const tools = localStorage.getItem(TOOLS_KEY) !== '0';
   const admin = localStorage.getItem(ADMIN_KEY) === '1';
   const finance = localStorage.getItem(FINANCE_KEY) === '1';
   const open: NavSection[] = [];
   if (finance) open.push('finance');
-  if (domains) open.push('domains');
   if (tools) open.push('tools');
   if (admin) open.push('admin');
   const chosen = open[0] ?? null;
   if (open.length > 1) writeOpenSection(chosen);
   return chosen;
+}
+
+function writeDomainsOpen(open: boolean) {
+  try {
+    localStorage.setItem(DOMAINS_KEY, open ? '1' : '0');
+  } catch {
+    /* Storage can be unavailable in private modes. */
+  }
 }
 
 function navActive(pathname: string, href: string, exact = false) {
@@ -265,7 +272,8 @@ export function AppSidebar({
   ], [financeTools, financeSurfaces]);
   const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);
-  const [openSection, setOpenSection] = useState<NavSection | null>('domains');
+  const [openSection, setOpenSection] = useState<NavSection | null>('tools');
+  const [domainsOpen, setDomainsOpen] = useState(false);
   const [domains, setDomains] = useState<DomainLink[]>([]);
   const [openExceptions, setOpenExceptions] = useState(0);
 
@@ -273,6 +281,7 @@ export function AppSidebar({
     try {
       setCollapsed(startsCollapsed(localStorage.getItem(COLLAPSED_KEY), window.innerWidth));
       setOpenSection(readOpenSection());
+      setDomainsOpen(localStorage.getItem(DOMAINS_KEY) === '1');
     } catch {
       /* Storage can be unavailable in private modes. */
     }
@@ -365,6 +374,8 @@ export function AppSidebar({
 
   const domainRows = useMemo(() => nestDomainLinks(domains), [domains]);
 
+  const onDomainPage = navActive(pathname, '/knowledge-graph') || domains.some((domain) => navActive(pathname, domain.href));
+
   useEffect(() => {
     if (pathname.startsWith('/admin')) {
       setOpenSection('admin');
@@ -373,8 +384,21 @@ export function AppSidebar({
       // A page of the section opened from a link or a reload shows where it sits.
       setOpenSection('finance');
       writeOpenSection('finance');
+    } else if (onDomainPage) {
+      // A record list opened from a link or a reload shows where it sits: Tools, then Domains.
+      setOpenSection('tools');
+      writeOpenSection('tools');
+      setDomainsOpen(true);
+      writeDomainsOpen(true);
     }
-  }, [pathname, financeLinks]);
+  }, [pathname, financeLinks, onDomainPage]);
+
+  const toggleDomains = () => {
+    setDomainsOpen((current) => {
+      writeDomainsOpen(!current);
+      return !current;
+    });
+  };
 
   const toggleCollapsed = () => {
     setCollapsed((current) => {
@@ -501,59 +525,6 @@ export function AppSidebar({
           </>
         )}
 
-        <button
-          type="button"
-          className={`sidebar-link sidebar-section ${openSection === 'domains' && !collapsed ? 'open' : ''} ${collapsed && domains.some((domain) => navActive(pathname, domain.href)) ? 'active' : ''}`}
-          onClick={() => toggleSection('domains')}
-          aria-expanded={!collapsed && openSection === 'domains'}
-          title="Domains"
-        >
-          <NavIcon name="domains" />
-          {!collapsed && <span className="sidebar-label">Domains</span>}
-          {!collapsed && (
-            <svg className="sidebar-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          )}
-        </button>
-        {!collapsed && openSection === 'domains' && (
-          <div className="sidebar-sub">
-            <Link
-              href="/knowledge-graph"
-              className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/knowledge-graph') ? 'active' : ''}`}
-              aria-current={navActive(pathname, '/knowledge-graph') ? 'page' : undefined}
-              title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                <circle cx="6" cy="7" r="2.4" />
-                <circle cx="18" cy="6" r="2.4" />
-                <circle cx="12" cy="18" r="2.4" />
-                <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
-              </svg>
-              <span className="sidebar-label">Tapestrai Loom</span>
-            </Link>
-            {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
-            {domainRows.map(({ domain, depth, showGroup }) => (
-              <div key={domain.code}>
-                {showGroup && <div className="sidebar-group">{domain.groupName}</div>}
-                <Link
-                  href={domain.href}
-                  className={`sidebar-sublink ${navActive(pathname, domain.href) ? 'active' : ''}`}
-                  style={{ paddingLeft: 8 + depth * 14 }}
-                  title={domain.allCount != null
-                    ? `${domain.name}: ${domain.count.toLocaleString()} in your scope, ${domain.allCount.toLocaleString()} in all`
-                    : domain.name}
-                  aria-current={navActive(pathname, domain.href) ? 'page' : undefined}
-                >
-                  <span className="sidebar-mark" style={{ background: domain.color }} />
-                  <span className="sidebar-label">{domain.name}</span>
-                  <span className="sidebar-count">{domain.count.toLocaleString()}</span>
-                </Link>
-              </div>
-            ))}
-          </div>
-        )}
-
         {(enabledToolHrefs === null || enabledToolHrefs.includes('/quality')) && (
         <Link
           href="/quality"
@@ -574,7 +545,7 @@ export function AppSidebar({
         <div className="sidebar-tools">
           <button
             type="button"
-            className={`sidebar-link sidebar-section ${openSection === 'tools' && !collapsed ? 'open' : ''} ${collapsed && tools.some((tool) => toolActive(pathname, tool.href)) ? 'active' : ''}`}
+            className={`sidebar-link sidebar-section ${openSection === 'tools' && !collapsed ? 'open' : ''} ${collapsed && (tools.some((tool) => toolActive(pathname, tool.href)) || onDomainPage) ? 'active' : ''}`}
             onClick={() => toggleSection('tools')}
             aria-expanded={!collapsed && openSection === 'tools'}
             title="Tools"
@@ -604,6 +575,56 @@ export function AppSidebar({
                   {tool.href === '/workflows' && <TaskBadge collapsed={false} />}
                 </Link>
               ))}
+              <button
+                type="button"
+                className={`sidebar-sublink sidebar-section ${domainsOpen ? 'open' : ''}`}
+                onClick={toggleDomains}
+                aria-expanded={domainsOpen}
+                title="Domains: browse records by type"
+              >
+                <NavIcon name="domains" />
+                <span className="sidebar-label">Domains</span>
+                <svg className="sidebar-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+              {domainsOpen && (
+                <div className="sidebar-sub">
+                  <Link
+                    href="/knowledge-graph"
+                    className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/knowledge-graph') ? 'active' : ''}`}
+                    aria-current={navActive(pathname, '/knowledge-graph') ? 'page' : undefined}
+                    title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                      <circle cx="6" cy="7" r="2.4" />
+                      <circle cx="18" cy="6" r="2.4" />
+                      <circle cx="12" cy="18" r="2.4" />
+                      <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
+                    </svg>
+                    <span className="sidebar-label">Knowledge graph</span>
+                  </Link>
+                  {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
+                  {domainRows.map(({ domain, depth, showGroup }) => (
+                    <div key={domain.code}>
+                      {showGroup && <div className="sidebar-group">{domain.groupName}</div>}
+                      <Link
+                        href={domain.href}
+                        className={`sidebar-sublink ${navActive(pathname, domain.href) ? 'active' : ''}`}
+                        style={{ paddingLeft: 8 + depth * 14 }}
+                        title={domain.allCount != null
+                          ? `${domain.name}: ${domain.count.toLocaleString()} in your scope, ${domain.allCount.toLocaleString()} in all`
+                          : domain.name}
+                        aria-current={navActive(pathname, domain.href) ? 'page' : undefined}
+                      >
+                        <span className="sidebar-mark" style={{ background: domain.color }} />
+                        <span className="sidebar-label">{domain.name}</span>
+                        <span className="sidebar-count">{domain.count.toLocaleString()}</span>
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>

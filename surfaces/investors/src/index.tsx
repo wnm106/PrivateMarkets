@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { defineSurface } from '@tapestrai/surface-sdk';
-import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { INVESTOR_CSS } from './styles';
 import { loadDocuments, loadInvestor, loadKyc, loadLists, loadOwners, loadPipeline, loadQueue, loadRegister, writeAttribute, type ProfileLists } from './lib/data';
@@ -12,7 +12,7 @@ import { PROFILE_ATTR } from './lib/how';
 import { buildTabs, TAB_INFO } from './lib/publish';
 import { KYC_TABS, TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
 import { ErrorPanel, Loading } from './components/common';
-import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, tabCount, type ProfileEdit } from './components/Detail';
+import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, type ProfileEdit } from './components/Detail';
 import { PipelineView } from './components/Pipeline';
 import { HoldBanner, KycFacts, KycTab, PartiesTab } from './components/Kyc';
 import { AlertsTab } from './components/Alerts';
@@ -267,14 +267,17 @@ function InvestorSurface() {
           {openKyc && <HoldBanner kyc={openKyc} onOpenParty={(id) => openParty(id)} />}
           <div className="x-tabrow">
             <div className="da-tabs x-tabs" role="tablist">
-              {tabKeys.map((key) => {
-                const n = tabCount(open, key);
-                return (
-                  <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
-                    {TAB_INFO[key].label}{n && <span className="x-tabn">{n}</span>}
-                  </button>
-                );
-              })}
+              {tabKeys.map((key) => (
+                <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
+                  {TAB_INFO[key].label}
+                </button>
+              ))}
+            </div>
+            <div className="x-tabacts">
+              {saving > 0 && <span className="da-note" role="status">Saving…</span>}
+              {!editable && <span className="da-note" title="You can view this investor. Changing its profile needs permission to edit records.">View only</span>}
+              <button className="btn btn-sm" title="Undo the last profile change" disabled={!undoCount || !editable} onClick={undoLast}>Undo</button>
+              <a className="btn btn-sm" href={host.href(`/investors/${open.profile.id}`)}>Open the record</a>
             </div>
           </div>
         </div>
@@ -307,19 +310,6 @@ function InvestorSurface() {
               <button className={view === 'register' ? 'on' : ''} role="tab" aria-selected={view === 'register'} title={TAB_INFO.register.purpose} onClick={() => setViewParam('register')}>{TAB_INFO.register.label}</button>
             </div>
           </div>
-        )}
-        {investorParam && (
-          <header className="page-header">
-            <div className="page-title-block">
-              <SurfaceLink href={host.basePath} className="btn btn-sm">All investors</SurfaceLink>
-            </div>
-            <div className="page-actions">
-              {saving > 0 && <span className="da-note" role="status">Saving…</span>}
-              {open && !editable && <span className="da-note">You can view this investor. Changing its profile needs permission to edit records.</span>}
-              <button className="btn btn-sm" title="Undo the last profile change" disabled={!undoCount || !editable} onClick={undoLast}>Undo</button>
-              {open && <a className="btn btn-sm" href={host.href(`/investors/${open.profile.id}`)}>Open the record</a>}
-            </div>
-          </header>
         )}
         {body}
       </>
