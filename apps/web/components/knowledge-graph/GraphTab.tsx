@@ -82,7 +82,7 @@ function LineEnd({ kind }: { kind: 'arrow' | 'fork' | 'both' }) {
   return (
     <svg className="kg-end" width="34" height="14" viewBox="0 0 34 14" aria-hidden="true">
       <line x1={kind === 'both' ? 7 : 2} y1="7" x2={kind === 'fork' ? 22 : 27} y2="7" stroke="currentColor" strokeWidth="1.4" />
-      {kind === 'fork' && <path d="M20 7 L32 1 M20 7 L32 7 M20 7 L32 13" stroke="currentColor" strokeWidth="1.4" fill="none" />}
+      {kind === 'fork' && <path d="M20 7 L32 1 M20 7 L32 13" stroke="currentColor" strokeWidth="1.4" fill="none" />}
       {kind !== 'fork' && <path d="M26 3 L33 7 L26 11 Z" fill="currentColor" />}
       {kind === 'both' && <path d="M8 3 L1 7 L8 11 Z" fill="currentColor" />}
       {kind === 'both' && <><circle cx="13" cy="7" r="1.8" fill="currentColor" /><circle cx="21" cy="7" r="1.8" fill="currentColor" /></>}
@@ -608,13 +608,13 @@ export function GraphTab({
                 <h4>How to read the graph</h4>
                 {types ? (
                   <ul className="kg-reading">
-                    <li><b>Relationships.</b> Each shape is an entity type, not a single record, and each line a relationship type between two of them. Shape follows the group, size the records held. A line splits into a fork at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
+                    <li><b>Relationships.</b> Each shape is an entity type, not a single record, and each line a relationship type between two of them. Shape follows the group, size the records held. A line splits in two at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
                     <li><b>Sources.</b> The Sources view stands each entity type on the plane of the source that supplied most of the values sampled for it, with a pillar to the other sources behind it.</li>
                     <li><b>Time.</b> The Time view puts each type at the height of the date its first link began. The slider shows the model on any stop; What changed marks relationship types that began or ended since the stop before.</li>
                   </ul>
                 ) : (
                   <ul className="kg-reading">
-                    <li><b>Relationships.</b> Each shape is a record and each line a link to another record, coloured by what the link means. A line splits into a fork at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
+                    <li><b>Relationships.</b> Each shape is a record and each line a link to another record, coloured by what the link means. A line splits in two at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
                     <li><b>Sources.</b> Each record&rsquo;s values come from one or more sources; the Sources view stands each record on the plane of its main source, with a pillar to the others.</li>
                     <li><b>Time.</b> Every link has valid dates. The slider shows the graph on any stop; What changed marks links that began or ended since the stop before.</li>
                   </ul>
