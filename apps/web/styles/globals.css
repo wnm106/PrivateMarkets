@@ -16225,21 +16225,21 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .dqs-type-more { padding: 6px 0 0 32px; }
 
 /* Reports (docs/REPORT_BUILDER.md). The page is drawn in the files the server measured it with. */
-@font-face { font-family: 'Report Inter'; src: url('/api/reports/font/regular') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Inter'; src: url('/api/reports/font/bold') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Inter'; src: url('/api/reports/font/italic') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
-@font-face { font-family: 'Report Serif'; src: url('/api/reports/font/serif-regular') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Serif'; src: url('/api/reports/font/serif-bold') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Serif'; src: url('/api/reports/font/serif-italic') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
-@font-face { font-family: 'Report Mono'; src: url('/api/reports/font/mono-regular') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Mono'; src: url('/api/reports/font/mono-bold') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Mono'; src: url('/api/reports/font/mono-italic') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
-@font-face { font-family: 'Report Carlito'; src: url('/api/reports/font/carlito-regular') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Carlito'; src: url('/api/reports/font/carlito-bold') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Carlito'; src: url('/api/reports/font/carlito-italic') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
-@font-face { font-family: 'Report Arimo'; src: url('/api/reports/font/arimo-regular') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Arimo'; src: url('/api/reports/font/arimo-bold') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
-@font-face { font-family: 'Report Arimo'; src: url('/api/reports/font/arimo-italic') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Report Inter'; src: url('/report-fonts/regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Inter'; src: url('/report-fonts/bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Inter'; src: url('/report-fonts/italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Report Serif'; src: url('/report-fonts/serif-regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Serif'; src: url('/report-fonts/serif-bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Serif'; src: url('/report-fonts/serif-italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Report Mono'; src: url('/report-fonts/mono-regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Mono'; src: url('/report-fonts/mono-bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Mono'; src: url('/report-fonts/mono-italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Report Carlito'; src: url('/report-fonts/carlito-regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Carlito'; src: url('/report-fonts/carlito-bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Carlito'; src: url('/report-fonts/carlito-italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
+@font-face { font-family: 'Report Arimo'; src: url('/report-fonts/arimo-regular.ttf') format('truetype'); font-weight: 400; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Arimo'; src: url('/report-fonts/arimo-bold.ttf') format('truetype'); font-weight: 700; font-style: normal; font-display: block; }
+@font-face { font-family: 'Report Arimo'; src: url('/report-fonts/arimo-italic.ttf') format('truetype'); font-weight: 400; font-style: italic; font-display: block; }
 .rpt-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 20px; align-items: start; }
 .rpt-tree { position: sticky; top: 12px; max-height: calc(100vh - 120px); overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface, #fff); padding: 8px 0; }
 .rpt-tree-group { padding: 8px 14px 4px; font-size: 12px; font-weight: 700; color: var(--ink-3); }

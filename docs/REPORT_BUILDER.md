@@ -293,7 +293,7 @@ Seeded themes and templates go in `supabase/seed`; schema in migrations (`docs/G
 | Engine: definition types and validation, formulas, bindings, checks, interpreter, layout, typesetter, theme, formats | `packages/graphql/src/lib/report-engine/` (pure, tested). It sits beside the narrative spec, not in a package of its own, because the GraphQL package calls it and it uses the expression library that lives there |
 | Formula text | `packages/graphql/src/lib/expression-text.ts`: the one parser, shared with calculated attributes; report formulas turn on dotted names and comparisons |
 | Writers | `report-engine/pdf.ts` now; `pptx.ts`, `docx.ts`, `xlsx.ts` in their phases. Node only, imported by path |
-| Fonts | `report-engine/fonts-node.ts`: the house theme uses Inter (open licence), the app's own typeface. The browser draws previews with the same bytes, from `/api/reports/font/<weight>`. The server reads no file at run time (a Cloudflare Worker has none): `scripts/embed-house-fonts.mjs` packs the files into `house-fonts.generated.ts`, and a test fails when they differ from the package. For the same reason `scripts/patch-worker-packages.mjs` runs before the web build, and `pdf.ts` loads no built-in PDF font |
+| Fonts | `report-engine/fonts-node.ts`: the house theme uses Inter (open licence), the app's own typeface. The browser draws previews with the same bytes, from the static files at `/report-fonts/<slug>.ttf`, which `scripts/copy-report-fonts.mjs` copies from the packages before each build (`font-files.json` names them). The Worker reads them through its ASSETS binding the first time a report needs them; under Node they are read from the packages. For the same reason `scripts/patch-worker-packages.mjs` runs before the web build, and `pdf.ts` loads no built-in PDF font |
 | Shipped templates | `report-engine/templates/*.json`: definitions are data; they reach the database as seed records |
 | Bind (queries for a subject or a slice of a population) | `packages/graphql/src/lib/report-bind.ts`, calling `data-query-engine` |
 | GraphQL | `packages/graphql/src/resolvers/reports.ts`, added to `typeDefs.ts` by hand (it is hand-edited) |
@@ -359,7 +359,7 @@ Built 2026-11-30 on branch `report-designer`, after the user asked for visual de
 | Table builder | `designer/TableBuilder.tsx` | Columns (reorder by drag, widths by dragging dividers in a strip, fit to page), rows (query, filter, sort, limit, empty text), groups, subtotals and total |
 | Chart builder | `designer/ChartBuilder.tsx`, `report-engine/chart-layout.ts` | Column, bar, line and waterfall; series grouped or stacked, colours, top n with the rest folded, value labels, axis format, height. Drawn in points; every bar, point and value label is bound; axis labels answer right-click with how the scale is chosen |
 | Theme and font designer | `designer/ThemeDesigner.tsx`, `report-engine/theme.ts`, `fonts.ts` | The report font, each text style (font, weight, size, line height, colour), the palette and series colours, page size and margins. Stored as `theme` in the definition; never below 9pt |
-| Fonts | `report-engine/fonts.ts`, `fonts-node.ts`, `/api/reports/font/<slug>` | Inter, Source Serif 4 and IBM Plex Mono (OFL), shipped as npm packages. The typesetter and the PDF writer load every family; the preview draws with the same files |
+| Fonts | `report-engine/fonts.ts`, `fonts-node.ts`, `font-files.json`, `/report-fonts/<slug>.ttf` | Inter, Source Serif 4 and IBM Plex Mono (OFL), shipped as npm packages. The typesetter and the PDF writer load every family; the preview draws with the same files |
 | Edits as data | `report-engine/edit.ts` | Insert, move, duplicate and remove bands by pointer; new blocks that lay out against the template's queries; the outline; field and function lists. 11 tests added with the chart and theme tests (27 in the engine) |
 | Assistant | `report-tabs.ts` | A Design tab story (blocks, charts, queries, named formulas, checks, page, theme) from the same tab builder, read off the page too; eval case "report design" |
 
@@ -395,7 +395,7 @@ Checked 2026-11-30:
 Native charts are drawn by PowerPoint, so they match the PDF in data and colours, not to the point. `nativeCharts: false` writes them drawn instead. Charts native in PowerPoint are drawn by PowerPoint, so they match the PDF in data and colours, not to the point; `nativeCharts: false` writes them drawn instead.
 
 **Before this branch merges to master.** Master's Worker fix (c8f6d60) was merged in on 2026-12-01.
-- All fifteen font files are now packed into code: `scripts/embed-house-fonts.mjs` writes `report-fonts.generated.ts`, about 3.1 MB, keyed by the slugs in `fonts.ts`. `fonts-node.ts` unpacks a file only on first use.
+- All fifteen font files were packed into code (3.1 MB). Dec 15 they moved out to static files (`scripts/copy-report-fonts.mjs`, `/report-fonts/<slug>.ttf`): the Worker compiles its whole script on every cold start, and only report layout used them. `fonts-node.ts` loads a file only on first use.
 - The service loads only the families a template's theme uses (`familiesFor`), so a report in the house font parses three files.
 - `pdf.ts` keeps the fix's `font: null`.
 - Still to do: run the PDF, deck and workbook writers once in a local Worker, because pptxgenjs, jszip and exceljs have not run in one.
