@@ -151,7 +151,7 @@ export const INVESTOR_CSS = `
 .inv .x-linkish:hover { text-decoration: underline; }
 .inv .x-decide { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 8px 16px; margin: 12px 0 0; }
 .inv .x-decide label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--ink-3); }
-.inv .x-decide select, .inv .x-decide textarea { font: inherit; font-size: 13px; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.inv .x-decide :is(select, textarea) { font: inherit; font-size: 13px; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
 .inv .x-decide textarea { resize: vertical; min-height: 64px; }
 .inv .x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
 .inv .x-qline { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }

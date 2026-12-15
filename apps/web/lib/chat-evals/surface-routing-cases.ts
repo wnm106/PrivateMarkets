@@ -54,6 +54,16 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The investor surface: an investor is covered (listed under alsoOn). Its KYC tab says why the
+    // investor stands where it does, and its Alerts tab carries the sanctions match behind a hold.
+    // Read only for a caller with kyc.read; the published stories carry no personal details.
+    name: 'investor kyc',
+    question: 'Is Tamarind Capital Partners cleared for KYC? If not, what is holding it and who is the match on?',
+    recordName: 'Tamarind Capital Partners',
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
     // The BDC surface: a fund whose structure is Public BDC opens on it. Coverage is on its Dividends tab.
     name: 'bdc',
     question: 'Is Harbor Senior Income covering its dividend, and how much room does it have under its asset coverage minimum?',

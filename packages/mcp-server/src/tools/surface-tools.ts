@@ -61,6 +61,9 @@ import {
   PIPELINE_TAB_INFO as OCIO_PIPELINE_TAB_INFO,
 } from '../../../../surfaces/ocio/src/lib/publish';
 import { REPORT_TAB_INFO, reportTabs } from '@tapestrai/graphql/src/lib/report-tabs';
+import { buildTabs as buildInvestorTabs, TAB_INFO as INVESTOR_TAB_INFO } from '../../../../surfaces/investors/src/lib/publish';
+import { loadDocuments as loadInvestorDocuments, loadInvestor, loadKyc as loadInvestorKyc, loadOwners as loadInvestorOwners, loadPipeline as loadInvestorPipeline, loadQueue as loadKycQueue, loadRegister as loadKycRegister } from '../../../../surfaces/investors/src/lib/data';
+import { manifest as investorsManifest } from '../../../../surfaces/investors/src/manifest';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -294,6 +297,52 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
     inspectDerived: () => undefined,
   } as unknown as SurfaceHost;
 }
+
+/**
+ * The investor surface (/s/investors), read on the server. It shows an investor: the investor
+ * tabs (Investments, Capital, Look-through, Statements, Structure) and, for a caller who may read
+ * KYC, its KYC, Alerts and Parties tabs; and the views that span every investor (Investor
+ * pipeline, Review queue, KYC register). Every tab is built by the surface's own builder from the
+ * surface's own loaders, run through a server host, so the assistant reads what the page draws at
+ * the same dates. KYC is read only when the caller holds kyc.read, as the page shows it only then;
+ * the published KYC stories carry no personal details. The register reads every investor's KYC
+ * book, so it is read only when asked for.
+ */
+registerReadableSurface(investorsManifest.code, {
+  name: investorsManifest.title,
+  tabs: INVESTOR_TAB_INFO,
+  covers: async (supabase, entityId) => (await loadEntities(supabase, [entityId]))[0]?.domain_code === 'INVESTOR',
+  read: async (supabase, investorId, { requested, run, asOfDate, knowledgeDate }) => {
+    const host = serverHost(run, { asOfDate, knowledgeDate });
+    const wants = (key: string) => !requested || requested.has(key);
+    const { data: caller } = await supabase.schema('tenancy').rpc('surface_caller');
+    const permissions = Array.isArray((caller as { permissions?: unknown } | null)?.permissions) ? (caller as { permissions: unknown[] }).permissions : [];
+    const kycReader = permissions.includes('kyc.read');
+    const record = (await loadEntities(supabase, [investorId]))[0];
+    const isInvestor = record?.domain_code === 'INVESTOR';
+    const [pipeline, investor, documents, owners, kyc, queue, register] = await Promise.all([
+      loadInvestorPipeline(host),
+      isInvestor ? loadInvestor(host, investorId) : Promise.resolve(null),
+      isInvestor ? loadInvestorDocuments(host, investorId) : Promise.resolve(null),
+      loadInvestorOwners(host),
+      kycReader && isInvestor && (wants('kyc') || wants('alerts') || wants('parties')) ? loadInvestorKyc(host, investorId) : Promise.resolve(null),
+      kycReader && wants('review') ? loadKycQueue(host) : Promise.resolve(null),
+      kycReader && requested?.has('register') ? loadKycRegister(host) : Promise.resolve(null),
+    ]);
+    return buildInvestorTabs({
+      pipeline: pipeline.data,
+      shown: null,
+      owners,
+      investor: investor?.data ?? null,
+      // The investor is chosen: its KYC tabs read from the KYC book even if its figures failed.
+      investorChosen: isInvestor,
+      documents: documents?.documents ?? null,
+      kyc: kycReader ? { data: kyc?.data ?? null, failed: kyc?.error ?? null } : null,
+      queue: kycReader ? { data: queue?.data ?? null, failed: queue?.error ?? null } : null,
+      register: kycReader ? { data: register?.data ?? null, failed: register?.error ?? null } : null,
+    });
+  },
+});
 
 /**
  * Client Management (/s/ocio), read on the server. No surface rule opens a fund on it: it
