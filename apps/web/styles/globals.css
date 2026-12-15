@@ -14415,12 +14415,6 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .da-qnote { width: 100%; font: inherit; font-size: 12px; padding: 4px 6px; border: 1px solid var(--da-line); border-radius: 4px; background: var(--surface); color: inherit; }
 .da-qnote::placeholder { color: var(--ink-4); }
 .da-qnote-wrap { display: block; }
-.da-sourceback { position: fixed; inset: 0; z-index: 40; border: 0; padding: 0; background: transparent; cursor: default; }
-.da-sourcemenu { position: fixed; z-index: 41; width: 280px; max-height: 320px; overflow: auto; margin: 0; padding: 4px 0; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 6px; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14); }
-.da-sourcemenu button { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; border: 0; border-radius: 0; background: transparent; padding: 7px 12px; cursor: pointer; font: inherit; color: var(--ink); }
-.da-sourcemenu button b { font-size: 13px; font-weight: 600; }
-.da-sourcemenu button small { font-size: 11px; color: var(--ink-3); }
-.da-sourcemenu button:hover { background: var(--accent-light); }
 
 /* Compliance rule builder v2: colour-coded formula, steps, tiles, condition groups */
 .rb { --t-num: #2563eb; --t-num-bg: #eff4ff; --t-den: #7c3aed; --t-den-bg: #f4f0ff; --t-grp: #0f766e; --t-grp-bg: #ecfdf9; --t-lim: #dc2626; --t-lim-bg: #fff1f1; --t-id: #00334e; --t-id-bg: #f3f6fa; }
