@@ -4,12 +4,12 @@
  * platform pooled; nothing is recomputed here.
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
-import type { Derivation, BindTarget, CashFlow } from '../components/common';
+import type { Derivation, DerivationTable, BindTarget, CashFlow, TableCell } from '../components/common';
 import type { Group, Metrics, Statement } from './data';
 import { ATTR, loadLegs } from './data';
 import { fmtBps, fmtDay, fmtRate, fmtUsd, fmtX } from './format';
 import type { Ctx } from './view';
-import { atNetEnd, latestStatement } from './view';
+import { atNetEnd, fundLabel, latestStatement } from './view';
 
 export type MetricKey = 'irr' | 'moic' | 'dpi' | 'rvpi' | 'paidIn' | 'distributed' | 'closing' | 'gain' | 'legs';
 export type Basis = 'gross' | 'net';
@@ -97,24 +97,156 @@ function grossRows(ctx: Ctx, group: Group): Pick<Derivation, 'rows' | 'more'> {
     rows.push({ label: 'Closing market value', sub: fmtDay(w.endDate), value: close != null ? fmtUsd(close) : 'none recorded', bind: close != null ? onPosition(p.id, p.name, ATTR.marketValue, 'Market value') : undefined });
     return { rows, more: flows.length > LISTED_FLOWS ? flows.length - LISTED_FLOWS : undefined };
   }
-  const legs = group.positionIds
-    .map((id) => ({ id, p: ctx.position.get(id), m: ctx.group('POSITION', id)?.gross ?? null }))
-    .filter((x) => x.p && x.m)
-    .sort((a, b) => (b.m!.paidIn - a.m!.paidIn));
-  // Each row is the position's own closing value, bound to its MARKET_VALUE; what went in and came back is beside it.
-  return {
-    rows: legs.slice(0, LISTED).map(({ p, m }) => {
-      const fund = ctx.fund.get(p!.fundId)?.name;
-      const close = markOn(ctx, p!.id, w.endDate);
-      return {
-        label: p!.name,
-        sub: [fund, `${fmtUsd(m!.paidIn)} in · ${fmtUsd(m!.distributed)} distributed`].filter(Boolean).join(' · '),
-        value: close != null ? fmtUsd(close) : 'no value',
-        bind: close != null ? onPosition(p!.id, p!.name, ATTR.marketValue, 'Market value') : undefined,
-      };
-    }),
-    more: legs.length > LISTED ? legs.length - LISTED : undefined,
+  return {};
+}
+
+/** What a multiple is made of, for one row or a pool: in, back, and left. */
+interface Parts { paidIn: number; distributed: number; closing: number }
+
+/** The column each figure adds beside its three parts; the parts' own figures need none. */
+const RATIO: Partial<Record<MetricKey, { label: Record<Basis, string>; of: (t: Parts) => number | null; words: Record<Basis, string>; usd?: boolean }>> = {
+  moic: { label: { gross: 'MOIC', net: 'TVPI' }, of: (t) => (t.paidIn ? (t.distributed + t.closing) / t.paidIn : null), words: { gross: '(Distributed plus value) over in.', net: '(Distributed plus NAV) over contributed.' } },
+  dpi: { label: { gross: 'DPI', net: 'DPI' }, of: (t) => (t.paidIn ? t.distributed / t.paidIn : null), words: { gross: 'Distributed over in.', net: 'Distributed over contributed.' } },
+  rvpi: { label: { gross: 'RVPI', net: 'RVPI' }, of: (t) => (t.paidIn ? t.closing / t.paidIn : null), words: { gross: 'Value over in.', net: 'NAV over contributed.' } },
+  gain: { label: { gross: 'Gain', net: 'Gain' }, of: (t) => t.distributed + t.closing - t.paidIn, words: { gross: 'Distributed plus value, less in.', net: 'Distributed plus NAV, less contributed.' }, usd: true },
+};
+
+const PART_KEYS: Array<keyof Parts> = ['paidIn', 'distributed', 'closing'];
+const PART_LABEL: Record<Basis, Record<keyof Parts, string>> = {
+  gross: { paidIn: 'In', distributed: 'Distributed', closing: 'Value' },
+  net: { paidIn: 'Contributed', distributed: 'Distributed', closing: 'NAV' },
+};
+
+/** One security (or capital account) under its deal (or vehicle): its parts and how each is worked out. */
+interface Member {
+  label: string;
+  sub?: string;
+  entityId?: string;
+  domainCode?: string;
+  parts: Parts;
+  /** How the member's own figure is worked out, read from its own pooled group. */
+  how: (key: MetricKey) => Derivation;
+  /** The attribute its closing value is read from, when one record holds it. */
+  closingBind?: BindTarget;
+}
+
+interface Cluster { label: string; entityId?: string; domainCode?: string; members: Member[] }
+
+const add = (members: Array<{ parts: Parts }>): Parts => members.reduce((t, m) => ({ paidIn: t.paidIn + m.parts.paidIn, distributed: t.distributed + m.parts.distributed, closing: t.closing + m.parts.closing }), { paidIn: 0, distributed: 0, closing: 0 });
+const byIn = (a: { parts: Parts; label: string }, b: { parts: Parts; label: string }) => b.parts.paidIn - a.parts.paidIn || a.label.localeCompare(b.label);
+
+/**
+ * The parts of a pooled figure side by side: what went in, what came back and what is left, deal by
+ * deal with each security under its deal, and a total that ties to the figure.
+ */
+function partsTable(opts: { title: string; basis: Basis; key: MetricKey; heading: string; clusters: Cluster[]; total: Metrics; totalHow: (key: MetricKey) => Derivation }): DerivationTable {
+  const { basis, key, title } = opts;
+  const ratio = RATIO[key];
+  const labels = PART_LABEL[basis];
+  const ratioCell = (t: Parts, name: string, shown?: number | null): TableCell => {
+    const v = shown !== undefined ? shown : ratio!.of(t);
+    const value = ratio!.usd ? fmtUsd(v) : fmtX(v);
+    return {
+      value,
+      amount: v,
+      how: () => ({
+        title: `${name} · ${ratio!.label[basis]}`,
+        value,
+        formula: ratio!.words[basis],
+        rows: PART_KEYS.map((k) => ({ label: labels[k], value: fmtUsd(t[k]) })),
+      }),
+    };
   };
+  const rows: DerivationTable['rows'] = [];
+  const clusters = opts.clusters.map((c) => ({ ...c, parts: add(c.members), members: [...c.members].sort(byIn) })).sort(byIn);
+  for (const c of clusters) {
+    rows.push({
+      label: c.label,
+      entityId: c.entityId,
+      domainCode: c.domainCode,
+      cells: [
+        ...PART_KEYS.map((k): TableCell => ({
+          value: fmtUsd(c.parts[k]),
+          amount: c.parts[k],
+          how: () => ({
+            title: `${c.label} · ${labels[k]}`,
+            value: fmtUsd(c.parts[k]),
+            formula: `${labels[k]} of each ${basis === 'gross' ? 'security' : 'capital account'} below, added up, ${title}.`,
+            rows: c.members.map((m) => ({ label: m.label, sub: m.sub, value: fmtUsd(m.parts[k]), how: () => m.how(k) })),
+          }),
+        })),
+        ...(ratio ? [ratioCell(c.parts, c.label)] : []),
+      ],
+    });
+    for (const m of c.members) {
+      rows.push({
+        label: m.label,
+        sub: m.sub,
+        level: 1,
+        entityId: m.entityId,
+        domainCode: m.domainCode,
+        cells: [
+          ...PART_KEYS.map((k): TableCell => (k === 'closing' && m.closingBind
+            ? { value: fmtUsd(m.parts[k]), amount: m.parts[k], bind: m.closingBind }
+            : { value: fmtUsd(m.parts[k]), amount: m.parts[k], how: () => m.how(k) })),
+          ...(ratio ? [{ ...ratioCell(m.parts, m.label), how: () => m.how(key) }] : []),
+        ],
+      });
+    }
+  }
+  const t = opts.total;
+  rows.push({
+    label: 'Total',
+    total: true,
+    cells: [
+      ...PART_KEYS.map((k): TableCell => ({ value: fmtUsd(t[k]), amount: t[k], how: () => opts.totalHow(k) })),
+      ...(ratio ? [ratioCell(t, 'Total', key === 'gain' ? t.gain : t[key as 'moic' | 'dpi' | 'rvpi'])] : []),
+    ],
+  });
+  return { label: opts.heading, columns: [...PART_KEYS.map((k) => labels[k]), ...(ratio ? [ratio.label[basis]] : [])], rows };
+}
+
+/** A security's name under its deal: the deal's name taken off the front. */
+function underDeal(name: string, deal: string | undefined): string {
+  if (!deal || !name.startsWith(deal)) return name;
+  return name.slice(deal.length).replace(/^[\s:·–-]+/, '') || name;
+}
+
+/** A pooled gross figure as a table: each deal, each security (one fund's position) under it, and the total. */
+function grossTable(ctx: Ctx, group: Group, key: MetricKey): DerivationTable | undefined {
+  const w = ctx.window;
+  const clusters = new Map<string, Cluster>();
+  for (const id of group.positionIds) {
+    const p = ctx.position.get(id);
+    const own = ctx.group('POSITION', id);
+    const m = own?.gross;
+    if (!p || !own || !m || !m.legs) continue;
+    const deal = p.dealId ? ctx.deal.get(p.dealId) : undefined;
+    const tranche = p.trancheId ? ctx.tranche.get(p.trancheId) : undefined;
+    const cKey = deal?.id ?? '';
+    if (!clusters.has(cKey)) clusters.set(cKey, { label: deal?.name ?? 'Positions on no deal', entityId: deal?.id, domainCode: deal ? 'DEAL' : undefined, members: [] });
+    const security = underDeal(tranche?.name ?? p.name.split(': ')[0] ?? p.name, deal?.name);
+    const close = markOn(ctx, p.id, w.endDate);
+    clusters.get(cKey)!.members.push({
+      label: security,
+      sub: ctx.fund.get(p.fundId)?.name ?? fundLabel(ctx, p.fundId),
+      entityId: p.id,
+      domainCode: 'POSITION',
+      parts: { paidIn: m.paidIn, distributed: m.distributed, closing: m.closing },
+      how: (k) => metricHow(ctx, own, 'gross', k),
+      closingBind: close != null ? onPosition(p.id, p.name, ATTR.marketValue, 'Market value') : undefined,
+    });
+  }
+  if (!clusters.size || !group.gross) return undefined;
+  return partsTable({
+    title: windowWords(ctx),
+    basis: 'gross',
+    key,
+    heading: 'Deal / security',
+    clusters: [...clusters.values()],
+    total: group.gross,
+    totalHow: (k) => metricHow(ctx, group, 'gross', k),
+  });
 }
 
 /** The records behind a net figure: one account's statements, or each account's latest balance. */
@@ -134,24 +266,38 @@ function netRows(ctx: Ctx, group: Group, key: MetricKey): Pick<Derivation, 'rows
     if (last) rows.push({ label: last.recordName, sub: 'Closing balance (NAV)', value: fmtUsd(last.closing), bind: onStatement(last, ATTR.closing, 'Closing balance') });
     return { rows, more: inside.length > LISTED_FLOWS ? inside.length - LISTED_FLOWS : undefined };
   }
-  const accounts = group.accountIds
-    .map((id) => ({ a: ctx.account.get(id), m: ctx.group('INVESTOR_FUND', id)?.net ?? null }))
-    .filter((x) => x.a && x.m)
-    .sort((x, y) => y.m!.paidIn - x.m!.paidIn);
-  // Each row is the account's closing balance on its last statement, bound to CAPACCT_CLOSING.
-  return {
-    rows: accounts.slice(0, LISTED).map(({ a, m }) => {
-      const last = latestStatement(a, w.endDate);
-      const label = `${ctx.investor.get(a!.investorId)?.name || 'Investor'} · ${ctx.fund.get(a!.fundId)?.name || 'Fund'}`;
-      return {
-        label,
-        sub: `${fmtUsd(m!.paidIn)} contributed · ${fmtUsd(m!.distributed)} distributed${last ? ` · NAV at ${fmtDay(last.periodEnd)}` : ''}`,
-        value: last ? fmtUsd(last.closing) : 'no statement',
-        bind: last ? onStatement(last, ATTR.closing, 'Closing balance') : undefined,
-      };
-    }),
-    more: accounts.length > LISTED ? accounts.length - LISTED : undefined,
-  };
+  return {};
+}
+
+/** A pooled net figure as a table: each vehicle, each investor's capital account under it, and the total. */
+function netTable(ctx: Ctx, group: Group, key: MetricKey): DerivationTable | undefined {
+  const w = ctx.window;
+  const clusters = new Map<string, Cluster>();
+  for (const id of group.accountIds) {
+    const a = ctx.account.get(id);
+    const own = ctx.group('INVESTOR_FUND', id);
+    const m = own?.net;
+    if (!a || !own || !m || !m.legs) continue;
+    if (!clusters.has(a.fundId)) clusters.set(a.fundId, { label: fundLabel(ctx, a.fundId, 'Fund'), entityId: a.fundId, domainCode: 'FUND', members: [] });
+    const last = latestStatement(a, w.endDate);
+    clusters.get(a.fundId)!.members.push({
+      label: ctx.investor.get(a.investorId)?.name || 'Investor',
+      sub: last ? `NAV at ${fmtDay(last.periodEnd)}` : 'No statement',
+      parts: { paidIn: m.paidIn, distributed: m.distributed, closing: m.closing },
+      how: (k) => metricHow(ctx, own, 'net', k),
+      closingBind: last ? onStatement(last, ATTR.closing, 'Closing balance') : undefined,
+    });
+  }
+  if (!clusters.size || !group.net) return undefined;
+  return partsTable({
+    title: windowWords(ctx),
+    basis: 'net',
+    key,
+    heading: 'Vehicle / investor',
+    clusters: [...clusters.values()],
+    total: group.net,
+    totalHow: (k) => metricHow(ctx, group, 'net', k),
+  });
 }
 
 /** A flow type code as words: PIK_INTEREST reads "Pik interest". */
@@ -207,8 +353,21 @@ export function metricHow(ctx: Ctx, group: Group, basis: Basis, key: MetricKey):
     value: fmtMetric(key, m),
     formula: basis === 'gross' ? grossFormula(key, ctx, legs) : netFormula(key, ctx, legs),
     // A rate is shown with every cash flow it is solved from; the other figures with their records.
-    ...(key === 'irr' ? { load: (host: SurfaceHost) => irrFlows(host, ctx, group, basis) } : basis === 'gross' ? grossRows(ctx, group) : netRows(ctx, group, key)),
+    ...(key === 'irr' ? { load: (host: SurfaceHost) => irrFlows(host, ctx, group, basis) } : partsOf(ctx, group, basis, key)),
   };
+}
+
+/**
+ * A figure's records. One position or account lists its own flows or statements. A pool sets its
+ * parts side by side, by deal or vehicle, with a total; a multiple also lists every dated cash
+ * flow, so the figure can be redone in Excel.
+ */
+function partsOf(ctx: Ctx, group: Group, basis: Basis, key: MetricKey): Partial<Derivation> {
+  const single = basis === 'gross' ? group.positionIds.length === 1 : group.accountIds.length === 1;
+  const flows = key === 'moic' ? { load: (host: SurfaceHost) => irrFlows(host, ctx, group, basis), solve: 'MOIC' as const } : {};
+  if (single) return { ...(basis === 'gross' ? grossRows(ctx, group) : netRows(ctx, group, key)), ...flows };
+  const table = basis === 'gross' ? grossTable(ctx, group, key) : netTable(ctx, group, key);
+  return { table, ...flows };
 }
 
 export function spreadHow(ctx: Ctx, group: Group, value: number | null): Derivation {

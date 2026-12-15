@@ -148,6 +148,41 @@ export interface SurfaceCashFlow {
   how?: () => SurfaceDerivation;
 }
 
+/** One value in a worked-out table: what it shows, the unrounded number, and where it comes from. */
+export interface SurfaceDerivationCell {
+  /** As shown, e.g. "$27.3M" or "1.11x". */
+  value: string;
+  /** The unrounded number, copied for Excel. Left out for a cell with no number. */
+  amount?: number | null;
+  /** The attribute the value comes from. */
+  source?: SurfaceAttributeTarget;
+  /** How the value is worked out, when it is itself derived. */
+  how?: () => SurfaceDerivation;
+}
+
+/**
+ * The parts of a figure side by side, one column per part, with groups and a total that ties to
+ * the figure: for a multiple, what went in, what came back and what is left, deal by deal.
+ */
+export interface SurfaceDerivationTable {
+  /** Heading over the name column, e.g. "Deal / security". */
+  label: string;
+  /** Headings over the value columns, in order. */
+  columns: string[];
+  rows: Array<{
+    label: string;
+    sub?: string;
+    /** 0 is a group (a deal), 1 a member under it (a security). */
+    level?: 0 | 1;
+    /** The total row the figure ties to. */
+    total?: boolean;
+    /** The record the row is, when it has a page. */
+    entityId?: string;
+    domainCode?: string;
+    cells: SurfaceDerivationCell[];
+  }>;
+}
+
 /** A figure worked out from other values: how, and the records behind it. */
 export interface SurfaceDerivation {
   /** What the figure is, e.g. "Firm gross IRR". */
@@ -168,6 +203,10 @@ export interface SurfaceDerivation {
    * order and copies them for Excel's XIRR.
    */
   cashFlows?: SurfaceCashFlow[];
+  /** What the cash flows are solved for, when it is not an IRR: the Excel formula shown under them. */
+  solve?: 'XIRR' | 'MOIC';
+  /** The figure's parts side by side, grouped, with a total that ties to it. Shown above the rows. */
+  table?: SurfaceDerivationTable;
   /**
    * Reads what was not loaded with the figure, when the drawer opens it: cash flows too large to
    * hold for every figure, or records.
