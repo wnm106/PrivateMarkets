@@ -107,6 +107,7 @@ const COLUMN_OF: Record<string, MoveColumn> = {
   UPFRONT_FEE: 'received',
   OID: 'received',
   BORROWED: 'added',
+  RETURN_OF_CAPITAL: 'relieved',
   BORROWING_REPAID: 'relieved',
   INTEREST_EXPENSE: 'accrued',
   UNUSED_FEE_EXPENSE: 'accrued',
@@ -245,7 +246,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
   }
   for (const face of data.faceMoves) {
     const target = row(rollOf(face.bookId, face.positionId), 'par');
-    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' ? 'added' : 'relieved';
+    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' || (face.cause === 'UNITS' && Number(face.face) > 0) ? 'added' : 'relieved';
     target.moves[column] = money(target.moves[column] + Number(face.face));
   }
 

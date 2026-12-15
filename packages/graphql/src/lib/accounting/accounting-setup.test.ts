@@ -16,9 +16,9 @@ const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migra
 // The policy setter as it stands now.
 const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261213140000_accounting_elections.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
-const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270480100000_accounting_equity_actions.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
-const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
+const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270480100000_accounting_equity_actions.sql'), 'utf8');
 
 /** The value tuples of one INSERT INTO <table> in the seed, as lists of SQL literals. */
 function rows(table: string): string[][] {
@@ -93,6 +93,7 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
     expect(list(/event_types_effect_check\s+CHECK \(effect IN \(([^)]*)\)/).sort()).toEqual([...EVENT_EFFECTS].sort());
     expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toContain('FEE');
     expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toEqual(expect.arrayContaining(['TRANSFER_IN', 'TRANSFER_OUT']));
+    expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toEqual(expect.arrayContaining(['RETURN_OF_CAPITAL', 'UNITS']));
     for (const type of STANDARD_EVENT_TYPES) expect(EVENT_EFFECTS, type.code).toContain(type.effect);
   });
 

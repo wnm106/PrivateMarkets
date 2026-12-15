@@ -129,6 +129,8 @@ const EFFECT_ORDER: Record<EventEffect, number> = {
   CASH_SETTLED: 10.5,
   // A carry goes out after the day's other movements on the holding, and comes in straight after.
   CARRY_OUT: 7.5, CARRY_IN: 7.6,
+  // A split or stock dividend restates the units held coming into the day, before the day's trades. Capital comes back after the day's income.
+  UNITS: 0.5, RETURN_OF_CAPITAL: 5.5,
 };
 
 /** The role a basis defers an up-front fee under: what its rules post there goes into the lots' cost. */
@@ -459,6 +461,40 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         const interest = type.effect === 'SELL' && type.accruedInterest ? tradedInterest(event, date, 'SOLD', faceOut, currency, type.label) : [];
         const said = [exitFee ? `an exit fee of ${shown(exitFee)}` : '', interest.length ? 'accrued interest sold' : ''].filter(Boolean).join(' and ');
         entry([...posted.lines, ...interest], said ? `${type.label}, with ${said}` : `${type.label}`);
+        break;
+      }
+      case 'RETURN_OF_CAPITAL': {
+        // Capital handed back on an equity holding: the units stay, the cost comes down, and anything past the cost left is a gain.
+        const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+        if (!held.length) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: `${type.label} on ${date} found no open lots; the whole amount is a gain until the purchase is booked.` });
+        }
+        const costLeft = money(held.reduce((sum, lot) => sum + Math.max(lot.cost, 0), 0));
+        const taken = takeCost(held, Math.min(event.amount, costLeft));
+        for (const part of taken) faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: 0, cost: money(-part.cost), cause: 'RETURN_OF_CAPITAL', currency });
+        const costRelieved = money(taken.reduce((sum, part) => sum + part.cost, 0));
+        noRules();
+        const posted = postAmounts(event, { PROCEEDS: event.amount, COST_RELIEVED: costRelieved, AMORTIZATION_RELIEVED: 0, GAIN: money(event.amount - costRelieved), UNREALIZED_REVERSAL: 0 }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, costRelieved < event.amount ? `${type.label}, ${shown(money(event.amount - costRelieved))} of it past the cost left` : `${type.label}`);
+        break;
+      }
+      case 'UNITS': {
+        // A split, reverse split or stock dividend: the units of every open lot change in step and the cost does not. Nothing posts.
+        const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+        const before = money(held.reduce((sum, lot) => sum + lot.face, 0));
+        if (!held.length || before + event.amount <= 0) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: !held.length ? `${type.label} on ${date} found no open lots to restate.` : `${type.label} on ${date} takes away ${shown(-event.amount)} units and only ${shown(before)} are held; nothing was changed.` });
+          break;
+        }
+        const parts = allocate(event.amount, held.map((lot) => lot.face));
+        held.forEach((lot, index) => {
+          if (!cents(parts[index])) return;
+          // The lot's original units are restated too, so what is left of it reads on the new footing.
+          if (lot.face > 0) lot.originalFace = money(lot.originalFace * ((lot.face + parts[index]) / lot.face));
+          lot.face = money(lot.face + parts[index]);
+          faceMoves.push({ lotId: lot.id, positionId: event.positionId, eventId: event.id, date, face: parts[index], cost: 0, cause: 'UNITS', currency });
+        });
         break;
       }
       case 'INTEREST_BOUGHT':

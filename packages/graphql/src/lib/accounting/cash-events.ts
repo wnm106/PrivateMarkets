@@ -55,6 +55,16 @@ export function eventsFromCashFlows(flows: readonly CashFlowFact[], eventTypes: 
     const type = byFlow.get(key);
     const skip = (reason: string) => skipped.push({ id: flow.id, code: flow.code, positionId: flow.positionId, type: flow.type, reason });
     if (!flow.date) { skip('No cash flow date.'); continue; }
+    // A split or stock dividend moves units, not cash: its event carries the change in units, signed.
+    if (type?.effect === 'UNITS') {
+      const units = flow.face != null && Number.isFinite(flow.face) && flow.face !== 0 ? flow.face : flow.amount;
+      if (!Number.isFinite(units) || units === 0) { skip('No change in units.'); continue; }
+      events.push({
+        id: `cf:${flow.id}`, typeCode: type.code, bookId: flow.bookId, positionId: flow.positionId, effectiveDate: flow.date, settleDate: flow.date,
+        amount: money(units), face: null, currency: flow.currency || 'USD', source: { kind: 'POSITION_CASHFLOW', id: flow.id, label: flow.code },
+      });
+      continue;
+    }
     if (!Number.isFinite(flow.amount) || flow.amount === 0) { skip('No amount.'); continue; }
     if (!type) {
       skip(settlementAmount(key, flow.amount) == null

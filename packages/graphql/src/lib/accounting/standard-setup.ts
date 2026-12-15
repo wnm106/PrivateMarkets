@@ -27,6 +27,8 @@ export const STANDARD_EVENT_TYPES: EventType[] = [
   { code: 'FEE', label: 'Fee received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['FEE'] },
   { code: 'COMMITMENT_FEE', label: 'Commitment fee received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['COMMITMENT_FEE', 'UNUSED_FEE', 'UNDRAWN_FEE', 'UNFUNDED_FEE'] },
   { code: 'DIVIDEND', label: 'Dividend received', level: 'POSITION', effect: 'INCOME', cashflowTypes: ['DIVIDEND'] },
+  { code: 'RETURN_OF_CAPITAL', label: 'Return of capital', level: 'POSITION', effect: 'RETURN_OF_CAPITAL', cashflowTypes: ['RETURN_OF_CAPITAL'] },
+  { code: 'UNITS_CHANGE', label: 'Split or stock dividend', level: 'POSITION', effect: 'UNITS', cashflowTypes: ['STOCK_SPLIT', 'REVERSE_SPLIT', 'STOCK_DIVIDEND'] },
   // Fees that adjust the yield: one paid when the loan is made goes into cost; one paid on repayment is accreted to.
   { code: 'UPFRONT_FEE', label: 'Up-front fee received', level: 'POSITION', effect: 'UPFRONT_FEE', cashflowTypes: ['UPFRONT_FEE', 'CLOSING_FEE', 'ARRANGEMENT_FEE', 'UNDERWRITING_FEE'] },
   // OID and an origination fee are a discount to the price: on every basis they go into the lots' cost, so a
@@ -234,6 +236,9 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('FEE', 2, 'CREDIT', 'FEE_INCOME', 'INCOME', 'FEE_INCOME'),
   rule('DIVIDEND', 1, 'DEBIT', 'CASH', 'INCOME', 'DIVIDEND_INCOME'),
   rule('DIVIDEND', 2, 'CREDIT', 'DIVIDEND_INCOME', 'INCOME', 'DIVIDEND_INCOME'),
+  rule('RETURN_OF_CAPITAL', 1, 'DEBIT', 'CASH', 'PROCEEDS', 'RETURN_OF_CAPITAL'),
+  rule('RETURN_OF_CAPITAL', 2, 'CREDIT', 'INVESTMENT_COST', 'COST_RELIEVED', 'RETURN_OF_CAPITAL'),
+  rule('RETURN_OF_CAPITAL', 3, 'CREDIT', 'REALIZED_GAIN', 'GAIN', 'REALIZED_GAIN'),
   rule('COMMITMENT_FEE', 1, 'DEBIT', 'CASH', 'INCOME', 'COMMITMENT_FEE_INCOME'),
   rule('COMMITMENT_FEE', 2, 'CREDIT', 'COMMITMENT_FEE_INCOME', 'INCOME', 'COMMITMENT_FEE_INCOME'),
   // Up-front and exit fees other than OID are fee income when received on a cash basis.

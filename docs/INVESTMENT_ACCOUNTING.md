@@ -1182,6 +1182,15 @@ When a payment comes in short or late, the GAAP receivable (1100) holds what is 
 
 Not yet: cash on non-accrual applied to cost (cost recovery) by policy; a write-off of principal; the cash rec posting or expecting cash from the schedule.
 
+### Equity corporate actions (built 2026-12-15)
+
+An equity holding already booked buys and sales into lots, cash dividends as income, exchanges and marks. Two actions were missing, and both are now effects the engine works out (`ledger.ts`, tested in `equity-actions.test.ts`; migration `20270480100000_accounting_equity_actions.sql` widens the two checks and adds the cash flow types).
+
+- **Return of capital** (event type RETURN_OF_CAPITAL, effect `RETURN_OF_CAPITAL`, cash flow type RETURN_OF_CAPITAL). The units stay. The cash takes down the cost of the open lots in proportion to the units each holds, never below zero, and anything past the cost left is a realized gain. It posts Dr Cash, Cr Investment cost, Cr Realized gain; none of it is income. The roll forward shows it in the relieved column.
+- **Split, reverse split or stock dividend** (event type UNITS_CHANGE, effect `UNITS`; cash flow types STOCK_SPLIT, REVERSE_SPLIT, STOCK_DIVIDEND). It is loaded as a position cash flow with no cash whose face amount is the change in units, negative for a reverse split. Every open lot's units change in step, the cost does not, so cost a unit changes. Nothing posts. A change that would take more units than are held is flagged `NO_LOTS` and left out.
+
+Not yet: a dividend receivable at the ex-date (a dividend is income on the day its cash is booked), cash in lieu of fractions, rights and warrants, a spin-off's split of cost between two securities, and a screen that books these (they arrive as loaded cash flows or by hand on the position).
+
 ### Later: fund accounting
 
 Built on these books once they are in place: fund-level expense accruals, management fees and carry (moving the calculation in `nav-pack.ts` to one shared module), investor allocation and capital accounts, capital calls and distributions, and the fund's trial balance against its administrator's in the NAV pack.
