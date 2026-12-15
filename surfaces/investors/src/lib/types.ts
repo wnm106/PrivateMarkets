@@ -254,5 +254,7 @@ export interface DocumentRow {
 
 export interface ListValue { code: string; label: string }
 
-export type TabKey = 'investments' | 'capital' | 'lookthrough' | 'statements' | 'structure';
-export const TAB_KEYS: TabKey[] = ['investments', 'capital', 'lookthrough', 'statements', 'structure'];
+export type TabKey = 'investments' | 'capital' | 'lookthrough' | 'statements' | 'structure' | 'kyc' | 'parties';
+export const TAB_KEYS: TabKey[] = ['investments', 'capital', 'lookthrough', 'statements', 'structure', 'kyc', 'parties'];
+/** Tabs shown only to someone who may read KYC records (permission kyc.read). */
+export const KYC_TABS: TabKey[] = ['kyc', 'parties'];

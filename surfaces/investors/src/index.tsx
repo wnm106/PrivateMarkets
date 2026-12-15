@@ -5,14 +5,16 @@ import { defineSurface } from '@tapestrai/surface-sdk';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { INVESTOR_CSS } from './styles';
-import { loadDocuments, loadInvestor, loadLists, loadOwners, loadPipeline, writeAttribute, type ProfileLists } from './lib/data';
+import { loadDocuments, loadInvestor, loadKyc, loadLists, loadOwners, loadPipeline, writeAttribute, type ProfileLists } from './lib/data';
+import type { InvestorKyc } from './lib/kyc-types';
 import { money, multiple, pct } from './lib/format';
 import { PROFILE_ATTR } from './lib/how';
 import { buildTabs, TAB_INFO } from './lib/publish';
-import { TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
+import { KYC_TABS, TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
 import { ErrorPanel, Loading } from './components/common';
 import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, tabCount, type ProfileEdit } from './components/Detail';
 import { PipelineView } from './components/Pipeline';
+import { HoldBanner, KycFacts, KycTab, PartiesTab } from './components/Kyc';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -60,7 +62,12 @@ function InvestorSurface() {
   const [investorParam, setInvestorParam] = useUrlState('investor');
   const [tabParam, setTabParam] = useUrlState('tab');
   const [strategyParam, setStrategyParam] = useUrlState('strategy');
-  const tab: TabKey = (TAB_KEYS as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'investments';
+  const [caseParam, setCaseParam] = useUrlState('case');
+  const [partyParam, setPartyParam] = useUrlState('party');
+  // KYC records are restricted: the KYC and Parties tabs exist only for someone who may read them.
+  const kycReader = host.permissions.includes('kyc.read');
+  const tabKeys = kycReader ? TAB_KEYS : TAB_KEYS.filter((key) => !KYC_TABS.includes(key));
+  const tab: TabKey = (tabKeys as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'investments';
 
   const [pipeline, setPipeline] = useState<Pipeline | null>(null);
   const [pipelineError, setPipelineError] = useState<string | null>(null);
@@ -71,6 +78,8 @@ function InvestorSurface() {
   const [documentsError, setDocumentsError] = useState<string | null>(null);
   const [owners, setOwners] = useState<Record<string, string>>({});
   const [lists, setLists] = useState<ProfileLists | null>(null);
+  const [kyc, setKyc] = useState<InvestorKyc | null>(null);
+  const [kycError, setKycError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(0);
   const [undoCount, setUndoCount] = useState(0);
@@ -101,20 +110,34 @@ function InvestorSurface() {
     setDocumentsError(docs.error);
   }, []);
 
+  const refreshKyc = useCallback(async (id: string) => {
+    setKycError(null);
+    const result = await loadKyc(live.current, id);
+    if (wanted.current !== id) return;
+    setKyc(result.data);
+    setKycError(result.error);
+  }, []);
+
   useEffect(() => { setPipeline(null); void refreshPipeline(); }, [refreshPipeline, host.asOfDate, host.knowledgeDate]);
   useEffect(() => {
     setInvestor(null);
     setDocuments(null);
+    setKyc(null);
+    setKycError(null);
     setSaveError(null);
-    if (investorParam) void refreshInvestor(investorParam);
-    else wanted.current = null;
-  }, [investorParam, refreshInvestor, host.asOfDate, host.knowledgeDate]);
+    if (investorParam) {
+      void refreshInvestor(investorParam);
+      if (kycReader) void refreshKyc(investorParam);
+    } else wanted.current = null;
+  }, [investorParam, refreshInvestor, refreshKyc, kycReader, host.asOfDate, host.knowledgeDate]);
   useEffect(() => {
     void loadOwners(live.current).then(setOwners);
     void loadLists(live.current).then(setLists);
   }, []);
 
   const open = investor && investor.profile.id === investorParam ? investor : null;
+  const openKyc = kyc && kyc.investorId === investorParam ? kyc : null;
+  const openParty = useCallback((id: string | null) => { setPartyParam(id); setTabParam('parties'); }, [setPartyParam, setTabParam]);
   const openName = open?.profile.name || pipeline?.investors.find((row) => row.profile.id === investorParam)?.profile.name || null;
 
   host.useCrumbs(investorParam
@@ -137,12 +160,16 @@ function InvestorSurface() {
       strategies: open.byStrategy.map((group) => group.label),
       estimatedInvestments: open.totals.estimatedInvestments,
       openTab: TAB_INFO[tab].label,
+      ...(openKyc ? { kycStanding: openKyc.standing?.standing.label || null, kycRisk: openKyc.profile.rating.label || null } : {}),
     },
   } : null);
 
   const tabs = useMemo(
-    () => buildTabs({ pipeline, shown: investorParam ? null : shown, owners, investor: open, investorChosen: !!investorParam && !investorError, documents }),
-    [pipeline, shown, owners, open, investorParam, investorError, documents],
+    () => buildTabs({
+      pipeline, shown: investorParam ? null : shown, owners, investor: open, investorChosen: !!investorParam && !investorError, documents,
+      kyc: kycReader ? { data: openKyc, failed: kycError } : null,
+    }),
+    [pipeline, shown, owners, open, investorParam, investorError, documents, kycReader, openKyc, kycError],
   );
   host.usePublishTabs(tabs);
 
@@ -197,10 +224,11 @@ function InvestorSurface() {
     body = (
       <>
         <div className="da-stick">
-          <Ribbon investor={open} owner={owners[open.profile.id] || null} lists={lists} editable={editable} onEdit={(edit) => void applyEdit(edit)} />
+          <Ribbon investor={open} owner={owners[open.profile.id] || null} lists={lists} editable={editable} onEdit={(edit) => void applyEdit(edit)} kycFacts={openKyc ? <KycFacts kyc={openKyc} /> : undefined} />
+          {openKyc && <HoldBanner kyc={openKyc} onOpenParty={(id) => openParty(id)} />}
           <div className="x-tabrow">
             <div className="da-tabs x-tabs" role="tablist">
-              {TAB_KEYS.map((key) => {
+              {tabKeys.map((key) => {
                 const n = tabCount(open, key);
                 return (
                   <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
@@ -217,6 +245,12 @@ function InvestorSurface() {
         {tab === 'lookthrough' && <LookthroughTab investor={open} />}
         {tab === 'statements' && <StatementsTab investor={open} documents={documents} documentsError={documentsError} />}
         {tab === 'structure' && <StructureTab investor={open} />}
+        {(tab === 'kyc' || tab === 'parties') && (
+          kycError && !openKyc ? <ErrorPanel message={`The KYC records could not be read: ${kycError}`} onRetry={() => void refreshKyc(open.profile.id)} />
+            : !openKyc ? <Loading text="Loading KYC cases, parties and screening…" />
+              : tab === 'kyc' ? <KycTab kyc={openKyc} caseId={caseParam} onCase={setCaseParam} />
+                : <PartiesTab kyc={openKyc} partyId={partyParam} onParty={setPartyParam} />
+        )}
       </>
     );
   }

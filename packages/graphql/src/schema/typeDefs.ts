@@ -4756,6 +4756,292 @@ type InvestorSurfaceResult {
   errors: [MutationError!]!
 }
 
+"""A coded value and its list label."""
+type KycLabel {
+  code: String
+  label: String
+}
+
+type KycRiskFactor {
+  factor: String!
+  label: String!
+  """An investor attribute code, or a measure: COUNTRY_RISK, PEP_AMONG_PARTIES, OWNERSHIP_LAYERS, BEARER_SHARES, CONFIRMED_ADVERSE_MEDIA, CONFIRMED_SANCTIONS."""
+  reads: String!
+  value: String
+  valueLabel: String
+  points: Float!
+  """The band of the client's risk factor the value fell in."""
+  band: JSON
+  """What the measure read: countries, parties, hits."""
+  readFrom: JSON
+  prohibits: Boolean!
+}
+
+"""An investor's AML risk from kyc.assess_risk, the one interpreter."""
+type KycRisk {
+  score: Float!
+  rating: String!
+  ratingLabel: String
+  prohibitedBy: [String!]!
+  factors: [KycRiskFactor!]!
+  bands: JSON
+  hasPolicy: Boolean!
+}
+
+type KycStanding {
+  """Cleared, In review, Refresh due, Not started, Rejected or On hold, from kyc.investor_standing."""
+  standing: KycLabel!
+  """The status the last decision wrote."""
+  stored: KycLabel!
+  """What overrode it: SANCTIONS_HIT or REVIEW_PAST."""
+  because: String
+  reason: String
+  nextReview: Date
+  """OK, SOON (within the policy's notice days), PAST or NONE."""
+  reviewState: String!
+  holdHitId: ID
+  holdSubject: String
+  holdList: String
+  caseId: ID
+  fundId: ID
+  fundName: String
+  byAdministrator: Boolean!
+}
+
+type KycPolicyView {
+  uboThresholdPct: Float!
+  highRiskUboThresholdPct: Float!
+  reviewNoticeDays: Int!
+  refreshMonths: JSON
+  approvalsByRating: JSON
+  approvalsByHitList: JSON
+  dueLevelByRating: JSON
+}
+
+type KycProfile {
+  rating: KycLabel!
+  approvedOn: Date
+  nextReview: Date
+  legalForm: KycLabel!
+  fatca: KycLabel!
+  crs: KycLabel!
+  giin: String
+  lei: String
+  registrationNo: String
+  eligibility: [KycLabel!]!
+  ongoingMonitoring: Boolean
+  sourceOfWealth: String
+}
+
+type KycRequirement {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  """As stored, except Expired once the evidence has expired by the As Of date."""
+  status: KycLabel!
+  storedStatus: String
+  rule: String
+  partyId: ID
+  partyName: String
+  requestedOn: Date
+  receivedOn: Date
+  verifiedOn: Date
+  verifiedBy: String
+  expiresOn: Date
+  expiringSoon: Boolean!
+  waiverReason: String
+}
+
+type KycCoverage {
+  total: Int!
+  met: Int!
+  outstanding: Int!
+  received: Int!
+  expired: Int!
+  blocked: Int!
+}
+
+type KycCase {
+  id: ID!
+  code: String!
+  name: String!
+  type: KycLabel!
+  trigger: KycLabel!
+  status: KycLabel!
+  open: Boolean!
+  level: KycLabel!
+  openedOn: Date
+  dueOn: Date
+  overdue: Boolean!
+  decidedOn: Date
+  decidedBy: String
+  score: Float
+  proposedRating: KycLabel!
+  approvedRating: KycLabel!
+  overrideReason: String
+  decisionNote: String
+  conditions: String
+  sourceOfFunds: String
+  runId: String
+  fundId: ID
+  fundName: String
+  approvalsNeeded: Int
+  requirements: [KycRequirement!]!
+  coverage: KycCoverage!
+}
+
+type KycHit {
+  id: ID!
+  name: String!
+  matchedName: String
+  listType: KycLabel!
+  listSource: String
+  score: Float
+  matchedOn: [String!]!
+  details: String
+  disposition: KycLabel!
+  reason: String
+  decidedBy: String
+  decidedOn: Date
+}
+
+type KycScreening {
+  id: ID!
+  name: String!
+  subjectId: ID!
+  subjectName: String!
+  provider: KycLabel!
+  providerRef: String
+  kind: KycLabel!
+  runAt: String
+  lists: [String!]!
+  outcome: KycLabel!
+  hitCount: Int
+  caseId: ID
+  hits: [KycHit!]!
+}
+
+type KycRole {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  ownershipPct: Float
+  throughId: ID
+  throughName: String
+  controlBasis: String
+  start: Date
+  end: Date
+}
+
+type KycMasked {
+  code: String!
+  hint: String
+}
+
+type KycChain {
+  """The parties the share passes through, from the investor down."""
+  via: [String!]!
+  pct: Float!
+}
+
+type KycLatestScreening {
+  id: ID!
+  runAt: String
+  outcome: KycLabel!
+  provider: KycLabel!
+}
+
+type KycParty {
+  id: ID!
+  code: String!
+  name: String!
+  kind: KycLabel!
+  naturalPerson: Boolean!
+  legalName: String
+  otherNames: [String!]!
+  country: KycLabel!
+  nationalities: [KycLabel!]!
+  pep: KycLabel!
+  pepPosition: String
+  bearerShares: Boolean
+  verified: KycLabel!
+  idType: KycLabel!
+  idExpiresOn: Date
+  """Restricted to kyc.pii.read: null when the caller may not read it (see masked)."""
+  birthDate: Date
+  address: String
+  idNumber: String
+  taxId: String
+  masked: [KycMasked!]!
+  effectivePct: Float
+  chains: [KycChain!]!
+  beneficialOwner: Boolean!
+  """OWNERSHIP, CONTROL or SENIOR_MANAGING_OFFICIAL."""
+  beneficialBecause: String
+  roles: [KycRole!]!
+  latestScreening: KycLatestScreening
+  openHits: Int!
+}
+
+type KycTreeRow {
+  key: String!
+  """OWNERSHIP, CONTROL or SIGNATORIES."""
+  section: String!
+  parentKey: String
+  depth: Int!
+  partyId: ID
+  roleId: ID
+  label: String!
+  role: KycLabel!
+  directPct: Float
+  effectivePct: Float
+  gap: Boolean!
+}
+
+type KycGap {
+  ofId: ID
+  ofName: String!
+  missingPct: Float!
+}
+
+type KycOwnership {
+  identifiedPct: Float
+  gaps: [KycGap!]!
+  layers: Int!
+  thresholdPct: Float!
+  seniorOfficialNamed: Boolean!
+  beneficialOwners: Int!
+  beneficialOwnersVerified: Int!
+  tree: [KycTreeRow!]!
+}
+
+type KycOpenItems {
+  hits: Int!
+  cases: Int!
+  requirements: Int!
+}
+
+"""One investor's KYC: standing, risk, cases and requirements, parties and ownership, screenings. docs/INVESTOR_KYC_AML.md."""
+type InvestorKyc {
+  asOf: Date!
+  investorId: ID!
+  investorName: String!
+  profile: KycProfile!
+  standing: KycStanding
+  risk: KycRisk
+  policy: KycPolicyView
+  cases: [KycCase!]!
+  parties: [KycParty!]!
+  ownership: KycOwnership!
+  screenings: [KycScreening!]!
+  openItems: KycOpenItems!
+}
+
+type InvestorKycResult {
+  kyc: InvestorKyc
+  errors: [MutationError!]!
+}
+
 type InvestorPipelineRow {
   profile: InvestorProfile!
   totals: InvestorTotals!
@@ -5047,6 +5333,8 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
+  """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
+  investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
   """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""

@@ -5,6 +5,7 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 import type { DocumentRow, Investor, ListValue, Pipeline } from './types';
+import type { InvestorKyc } from './kyc-types';
 
 const PROFILE = 'id code name typeCode typeLabel domicileCode domicileLabel taxStatusCode taxStatusLabel aum pmTargetPct since kycStatusCode kycStatusLabel consultant commitmentPctOfAum gaps';
 const TOTALS = 'investments funds commitment called distributed nav unfunded gain dpi rvpi tvpi netIrr irrNote calledPct estimatedPct estimatedInvestments pastDue lastStatementDate missingStatements coInvestCommitment';
@@ -96,6 +97,45 @@ export async function loadInvestor(host: SurfaceHost, investorId: string): Promi
   const failed = result.error?.message || result.data?.investorSurface.errors[0]?.message;
   if (failed || !result.data?.investorSurface.investor) return { data: null, error: failed || 'Nothing came back.' };
   return { data: result.data.investorSurface.investor, error: null };
+}
+
+const L = 'code label';
+const KYC = `query InvestorKyc($investorId: ID!, $asOfDate: Date, $knowledgeDate: DateTime) {
+  investorKyc(investorId: $investorId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+    kyc {
+      asOf investorId investorName
+      profile { rating { ${L} } approvedOn nextReview legalForm { ${L} } fatca { ${L} } crs { ${L} } giin lei registrationNo eligibility { ${L} } ongoingMonitoring sourceOfWealth }
+      standing { standing { ${L} } stored { ${L} } because reason nextReview reviewState holdHitId holdSubject holdList caseId fundId fundName byAdministrator }
+      risk { score rating ratingLabel prohibitedBy factors { factor label reads value valueLabel points band readFrom prohibits } bands hasPolicy }
+      policy { uboThresholdPct highRiskUboThresholdPct reviewNoticeDays refreshMonths approvalsByRating approvalsByHitList dueLevelByRating }
+      cases {
+        id code name type { ${L} } trigger { ${L} } status { ${L} } open level { ${L} } openedOn dueOn overdue decidedOn decidedBy score
+        proposedRating { ${L} } approvedRating { ${L} } overrideReason decisionNote conditions sourceOfFunds runId fundId fundName approvalsNeeded
+        requirements { id name type { ${L} } status { ${L} } storedStatus rule partyId partyName requestedOn receivedOn verifiedOn verifiedBy expiresOn expiringSoon waiverReason }
+        coverage { total met outstanding received expired blocked }
+      }
+      parties {
+        id code name kind { ${L} } naturalPerson legalName otherNames country { ${L} } nationalities { ${L} } pep { ${L} } pepPosition bearerShares
+        verified { ${L} } idType { ${L} } idExpiresOn birthDate address idNumber taxId masked { code hint } effectivePct chains { via pct }
+        beneficialOwner beneficialBecause roles { id name type { ${L} } ownershipPct throughId throughName controlBasis start end }
+        latestScreening { id runAt outcome { ${L} } provider { ${L} } } openHits
+      }
+      ownership { identifiedPct gaps { ofId ofName missingPct } layers thresholdPct seniorOfficialNamed beneficialOwners beneficialOwnersVerified
+        tree { key section parentKey depth partyId roleId label role { ${L} } directPct effectivePct gap } }
+      screenings { id name subjectId subjectName provider { ${L} } providerRef kind { ${L} } runAt lists outcome { ${L} } hitCount caseId
+        hits { id name matchedName listType { ${L} } listSource score matchedOn details disposition { ${L} } reason decidedBy decidedOn } }
+      openItems { hits cases requirements }
+    }
+    errors { message }
+  }
+}`;
+
+/** One investor's KYC, for holders of kyc.read. Identity fields come back only for kyc.pii.read. */
+export async function loadKyc(host: SurfaceHost, investorId: string): Promise<{ data: InvestorKyc | null; error: string | null }> {
+  const result = await host.query<{ investorKyc: { kyc: InvestorKyc | null; errors: Array<{ message: string }> } }>(KYC, { investorId, ...dates(host) }, 'network-only');
+  const failed = result.error?.message || result.data?.investorKyc.errors[0]?.message;
+  if (failed || !result.data?.investorKyc.kyc) return { data: null, error: failed || 'Nothing came back.' };
+  return { data: result.data.investorKyc.kyc, error: null };
 }
 
 /** The documents linked to the investor. A failure reads as none on file, with the reason. */

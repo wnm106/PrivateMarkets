@@ -4,6 +4,7 @@
  * carries no ids that only the screen uses. Amounts are dollars.
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { InvestorKyc, KycCase, KycParty } from './kyc-types';
 import type { DocumentRow, Investor, Pipeline, PipelineRow, TabKey } from './types';
 
 export type PublishKey = 'pipeline' | TabKey;
@@ -39,6 +40,16 @@ export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howT
     purpose: 'How the investor is in each fund: the fund program, the vehicle it comes in through and its role, its share of that vehicle, and what is missing on the investor and its investments.',
     howToRead: 'sharePct is the commitment over the vehicle\'s total commitments. ownershipPct is what the latest statement says. A co-invest vehicle and a separate account sit under the same fund program as its main fund.',
   },
+  kyc: {
+    label: 'KYC',
+    purpose: 'The investor\'s KYC standing, its risk rating and how it is scored, and its KYC cases (onboarding, periodic refresh, trigger review), each with the documents and checks it requires and how far they are met.',
+    howToRead: 'standing is worked out, not typed: On hold while an open sanctions match or an AML alert stands on the investor or one of its parties (calls and distributions stop), Refresh due once the next review date has passed, In review while a case is open, Cleared once a case is approved. riskScore is the sum of each factor\'s points; the policy\'s bands turn the score into Low, Medium or High, and a prohibiting factor makes it Prohibited whatever the score. A requirement is met when Verified or Waived; Received still waits for a reviewer; Expired is past its expiry at the As Of date. A case run by the fund administrator is for one fund only.',
+  },
+  parties: {
+    label: 'Parties',
+    purpose: 'Who stands behind the investor: its owners layer by layer with their effective ownership, who controls it, who signs for it, who counts as a beneficial owner, and each party\'s verification and latest screening.',
+    howToRead: 'directPct is the share one party holds of the next; effectivePct multiplies the shares along each chain and adds the chains. A beneficial owner holds at least the policy threshold effectively (lower for a high-risk investor), or controls the investor; when nobody does, a senior managing official is named instead. identifiedPct is how much of the investor\'s ownership is traced to named parties; a gap is ownership not yet traced. Personal details (identity numbers, birth dates, addresses) are never published here.',
+  },
 };
 
 const round = (value: number | null | undefined, digits = 2) => (value == null || !Number.isFinite(value) ? null : Math.round(value * 10 ** digits) / 10 ** digits);
@@ -71,12 +82,22 @@ export function buildTabs(args: {
   /** True while an investor is chosen and its figures are still loading. */
   investorChosen: boolean;
   documents: DocumentRow[] | null;
+  /** The investor's KYC records; null when the user may not read KYC. */
+  kyc: { data: InvestorKyc | null; failed: string | null } | null;
 }): Record<PublishKey, SurfaceTabPayload> {
   const { pipeline, investor, documents } = args;
   const tab = (key: PublishKey, data: Record<string, unknown> | null): SurfaceTabPayload => ({ ...TAB_INFO[key], data });
   // With no investor open the investor tabs have nothing to show: say that, rather than read as still loading.
   const closed = { note: 'No investor is open. Open one from the investor pipeline to see this tab.' };
   const detail = (key: TabKey, build: (open: Investor) => Record<string, unknown>) => tab(key, investor ? { investor: investor.profile.name, asOf: investor.asOf, ...build(investor) } : args.investorChosen ? null : closed);
+
+  // KYC records are restricted. Without kyc.read the tabs are not shown, and the assistant hears why rather than nothing.
+  const kycTab = (key: 'kyc' | 'parties', build: (kyc: InvestorKyc) => Record<string, unknown>) => {
+    if (!args.kyc) return tab(key, { note: 'KYC records need the permission to read KYC; this user does not have it, so the tab is not shown.' });
+    if (!investor && !args.investorChosen) return tab(key, closed);
+    if (!args.kyc.data) return tab(key, args.kyc.failed ? { note: `The KYC records could not be read: ${args.kyc.failed}` } : null);
+    return tab(key, { investor: args.kyc.data.investorName, asOf: args.kyc.data.asOf, ...build(args.kyc.data) });
+  };
 
   return {
     pipeline: tab('pipeline', !pipeline ? null : {
@@ -141,5 +162,63 @@ export function buildTabs(args: {
         sharePct: round(holding.sharePct), ownershipPct: round(holding.ownershipPct), status: holding.statusLabel || null, pastDue: holding.pastDue, missing: holding.gaps,
       })),
     })),
+    kyc: kycTab('kyc', kycStory),
+    parties: kycTab('parties', partiesStory),
+  };
+}
+
+const lbl = (value: { label: string | null } | null | undefined) => value?.label || null;
+
+function caseStory(record: KycCase) {
+  return {
+    case: record.name, type: lbl(record.type), trigger: lbl(record.trigger), status: lbl(record.status), open: record.open, dueDiligence: lbl(record.level),
+    fund: record.fundName, openedOn: record.openedOn, dueOn: record.dueOn, overdue: record.overdue, decidedOn: record.decidedOn, decidedBy: record.decidedBy,
+    score: record.score, proposedRating: lbl(record.proposedRating), approvedRating: lbl(record.approvedRating), overrideReason: record.overrideReason,
+    approvalsNeeded: record.approvalsNeeded, conditions: record.conditions, decisionNote: record.decisionNote,
+    requirementsMet: record.coverage.met, requirements: record.coverage.total, outstanding: record.coverage.outstanding, awaitingReview: record.coverage.received, expired: record.coverage.expired,
+    notMet: record.requirements.filter((one) => !['VERIFIED', 'WAIVED'].includes(one.status.code || '')).slice(0, 40).map((one) => ({
+      requirement: lbl(one.type) || one.name, for: one.partyName || 'the investor', status: lbl(one.status), requestedOn: one.requestedOn, receivedOn: one.receivedOn, expiresOn: one.expiresOn,
+    })),
+  };
+}
+
+function kycStory(kyc: InvestorKyc) {
+  const s = kyc.standing;
+  return {
+    standing: lbl(s?.standing), because: s?.reason || null, nextReview: kyc.profile.nextReview, review: s?.reviewState || null, approvedOn: kyc.profile.approvedOn,
+    rating: lbl(kyc.profile.rating),
+    riskScore: kyc.risk?.score ?? null, ratingFromScore: kyc.risk?.ratingLabel || kyc.risk?.rating || null, prohibitedBy: kyc.risk?.prohibitedBy || [],
+    riskFactors: (kyc.risk?.factors || []).map((factor) => ({ factor: factor.label, value: factor.valueLabel || factor.value, points: factor.points, prohibits: factor.prohibits })),
+    bands: kyc.risk?.bands || null,
+    legalForm: lbl(kyc.profile.legalForm), fatca: lbl(kyc.profile.fatca), crs: lbl(kyc.profile.crs), eligibility: kyc.profile.eligibility.map(lbl),
+    openItems: kyc.openItems,
+    cases: kyc.cases.slice(0, 20).map(caseStory),
+    screenings: kyc.screenings.slice(0, 30).map((one) => ({
+      subject: one.subjectName, provider: lbl(one.provider), kind: lbl(one.kind), runAt: one.runAt, outcome: lbl(one.outcome), hits: one.hitCount,
+      matches: one.hits.map((hit) => ({ matchedName: hit.matchedName, list: lbl(hit.listType), source: hit.listSource, score: hit.score, disposition: lbl(hit.disposition), reason: hit.reason, decidedOn: hit.decidedOn })),
+    })),
+  };
+}
+
+function partyStory(party: KycParty) {
+  return {
+    party: party.name, kind: lbl(party.kind), naturalPerson: party.naturalPerson, country: lbl(party.country), nationalities: party.nationalities.map(lbl),
+    pep: lbl(party.pep), pepPosition: party.pepPosition, bearerShares: party.bearerShares, verified: lbl(party.verified), idType: lbl(party.idType), idExpiresOn: party.idExpiresOn,
+    effectivePct: round(party.effectivePct), chains: party.chains.map((chain) => ({ via: chain.via, pct: round(chain.pct) })),
+    beneficialOwner: party.beneficialOwner, beneficialBecause: party.beneficialBecause,
+    roles: party.roles.map((role) => ({ role: lbl(role.type), ownershipPct: role.ownershipPct, through: role.throughName, controlBasis: role.controlBasis, from: role.start, to: role.end })),
+    latestScreening: party.latestScreening ? { runAt: party.latestScreening.runAt, outcome: lbl(party.latestScreening.outcome), provider: lbl(party.latestScreening.provider) } : null,
+    openMatches: party.openHits,
+  };
+}
+
+function partiesStory(kyc: InvestorKyc) {
+  const o = kyc.ownership;
+  return {
+    identifiedPct: round(o.identifiedPct), layers: o.layers, beneficialOwnerThresholdPct: o.thresholdPct,
+    beneficialOwners: o.beneficialOwners, beneficialOwnersVerified: o.beneficialOwnersVerified, seniorOfficialNamed: o.seniorOfficialNamed,
+    gaps: o.gaps.map((gap) => ({ of: gap.ofName, missingPct: round(gap.missingPct) })),
+    tree: o.tree.slice(0, 80).map((row) => ({ section: row.section, depth: row.depth, party: row.label, role: lbl(row.role), directPct: round(row.directPct), effectivePct: round(row.effectivePct), gap: row.gap })),
+    parties: kyc.parties.slice(0, 60).map(partyStory),
   };
 }
