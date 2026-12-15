@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { overlappingTerms, workflowInbox, type InboxInput } from './workflow-inbox';
-import { checksOf, historyOf, summaryOf, workflowTabs, type WorkflowsView } from './workflow-tabs';
-import { lockedOver, type WorkflowBatch } from './workflow-store';
+import { booksNotManaged, checksOf, historyOf, summaryOf, workflowTabs, type WorkflowsView } from './workflow-tabs';
+import { lockedOver, workflowInputOf, type WorkflowBatch } from './workflow-store';
 import { planPaydown, type ContractOnFile, type Holding, type RollCandidate } from './workflows';
 import type { AccountingBookSummary } from './tabs';
 
@@ -171,3 +171,25 @@ describe('drafts and maker-checker', () => {
 function plan() {
   return planPaydown({ securityId: 'S1', date: '2026-12-07', amount: 1_000_000 }, [holding('P2', 25_300_000)], { name: 'Bluewater Marine', outstandingOnFile: null });
 }
+
+describe('what the assistant checks before it offers to book', () => {
+  it('names the books a plan touches that the reader may not book on', () => {
+    const books = [
+      { bookId: 'B1', bookCode: 'B1', bookName: 'Halyard SCF II', bases: ['GAAP'], canManage: true, lockedThrough: null },
+      { bookId: 'B2', bookCode: 'B2', bookName: 'Bond Test Fund', bases: ['GAAP'], canManage: false, lockedThrough: null },
+    ];
+    const leg = (bookId: string, bookName: string) => ({ key: bookId, bookId, bookName, positionId: null, positionName: '', securityName: '', what: '', face: null, amount: null, sharePct: null, detail: null });
+    expect(booksNotManaged({ bookIds: ['B1'], legs: [leg('B1', 'Halyard SCF II')] }, { books })).toEqual([]);
+    expect(booksNotManaged({ bookIds: ['B1', 'B2'], legs: [] }, { books })).toEqual(['Bond Test Fund']);
+    // A book the reader cannot see at all is named from the plan's own leg, else by its id.
+    expect(booksNotManaged({ bookIds: ['B3', 'B4'], legs: [leg('B3', 'Hidden Fund')] }, { books })).toEqual(['Hidden Fund', 'B4']);
+  });
+
+  it('takes a workflow by its kind and input, and refuses one that is not a workflow or is missing its lists', () => {
+    expect(workflowInputOf('GLOBAL_PAYDOWN', { securityId: 'S1', date: '2026-12-04', amount: 100 })).toEqual({ kind: 'GLOBAL_PAYDOWN', input: { securityId: 'S1', date: '2026-12-04', amount: 100 } });
+    expect(() => workflowInputOf('MAGIC', {})).toThrow(/no workflow MAGIC/);
+    expect(() => workflowInputOf('GLOBAL_PAYDOWN', null)).toThrow(/input/);
+    expect(() => workflowInputOf('CONTRACT_ROLL', {})).toThrow(/rolls/);
+    expect(() => workflowInputOf('CROSS_TRANSFER', { fromBookId: 'B1' })).toThrow(/items/);
+  });
+});

@@ -26,11 +26,11 @@ import type { InterestTrueUp } from './true-up';
 import { positionRolls, type RollforwardData } from './rollforward';
 import { CARRY_LINK, ROLLED_BACK_STATUS } from './store';
 import {
-  planPaydown, planRestructure, planRoll, planTransfer, refKey, rollCandidates,
+  planPaydown, planRestructure, planRoll, planTransfer, refKey, rollCandidates, WORKFLOW_KINDS,
   type BatchKind, type ContractOnFile, type Holding, type PaydownInput, type RestructureInput, type RollInput,
   type TransferInput, type WorkflowInput, type WorkflowKind, type WorkflowPlan,
 } from './workflows';
-import { allWorkflowTabs, type WorkflowsView } from './workflow-tabs';
+import { allWorkflowTabs, approvalOn, booksNotManaged, checksOf, summaryOf, type WorkflowCheck, type WorkflowsView } from './workflow-tabs';
 import { planNewLoan, type NewLoanInput } from './new-loan';
 import { flagOn, NON_ACCRUAL_ATTRIBUTE, planInterestShortfall, planNonAccrual, type InterestShortfallInput, type NonAccrualInput } from './interest-shortfalls';
 import { FLOWS } from '../onboarding/flows';
@@ -371,6 +371,15 @@ export async function planWorkflow(supabase: SupabaseClient, workflow: WorkflowI
   }
 }
 
+/** A workflow's kind and input as the API or the assistant gives them, checked for kind; the plan checks the rest. */
+export function workflowInputOf(kind: string, input: unknown): WorkflowInput {
+  if (!(WORKFLOW_KINDS as readonly string[]).includes(kind)) throw Object.assign(new Error(`There is no workflow ${kind}.`), { code: '22023' });
+  if (!input || typeof input !== 'object') throw Object.assign(new Error('Give the workflow its input.'), { code: '22023' });
+  const list = { CONTRACT_ROLL: 'rolls', CROSS_TRANSFER: 'items', RESTRUCTURING: 'tranches', NEW_LOAN: 'pricing' }[kind as 'CONTRACT_ROLL'];
+  if (list && !Array.isArray((input as Record<string, unknown>)[list])) throw Object.assign(new Error(`Give the workflow its ${list}.`), { code: '22023' });
+  return { kind, input } as WorkflowInput;
+}
+
 /** A plan with the journal entries its cash flows book: what the Check step shows. */
 export type CheckedPlan = WorkflowPlan & { journal: PlanJournal | null };
 
@@ -531,7 +540,8 @@ export async function setWorkflowApproval(supabase: SupabaseClient, clientId: st
   return rpc(supabase, 'accounting_set_workflow_approval', { p_client_id: clientId, p_required: required });
 }
 
-async function loadApprovalSettings(supabase: SupabaseClient): Promise<{ approval: WorkflowApproval[]; approvers: WorkflowApprover[] }> {
+/** Maker-checker in each client the caller sees, and who can approve there. */
+export async function loadApprovalSettings(supabase: SupabaseClient): Promise<{ approval: WorkflowApproval[]; approvers: WorkflowApprover[] }> {
   const [approval, approvers] = await Promise.all([
     rpc<WorkflowApproval[]>(supabase, 'accounting_workflow_settings', {}),
     rpc<WorkflowApprover[]>(supabase, 'accounting_workflow_approvers', {}),
@@ -725,16 +735,26 @@ export function lockedOver(books: ReadonlyArray<{ bookId: string; bookName: stri
 }
 
 /**
- * Roll a booking back, with the reason. The cash flows it wrote are marked rolled back and the contracts
- * it added cancelled; what it changed is put back. Positions and tranches it created stay on file, holding
- * nothing once the books run.
+ * The booking a rollback would undo, once it may be: the database says the caller may roll it back (it is
+ * booked, they manage its books, a reason is given) and no book it touches has locked its effective day.
+ * Writes nothing: the rollback makes this check first, and the assistant makes it before it asks.
  */
-export async function rollBackWorkflow(supabase: SupabaseClient, batchId: string, reason: string, today: string): Promise<WorkflowBatch> {
+export async function checkRollback(supabase: SupabaseClient, batchId: string, reason: string): Promise<WorkflowBatch> {
   const batch = batchOf(await rpc<unknown>(supabase, 'accounting_workflow_rollback_check', { p_batch_id: batchId, p_reason: reason }));
   const locked = lockedOver(await loadAccountingBooks(supabase), batch);
   if (locked.length) {
     throw Object.assign(new Error(`${batch.title} cannot be rolled back: its effective day ${batch.effectiveDate} is locked in ${locked.map((row) => `${row.bookName} (${row.basis}, through ${row.lockedThrough})`).join(', ')}. Book a correcting workflow instead.`), { code: '22023' });
   }
+  return batch;
+}
+
+/**
+ * Roll a booking back, with the reason. The cash flows it wrote are marked rolled back and the contracts
+ * it added cancelled; what it changed is put back. Positions and tranches it created stay on file, holding
+ * nothing once the books run.
+ */
+export async function rollBackWorkflow(supabase: SupabaseClient, batchId: string, reason: string, today: string): Promise<WorkflowBatch> {
+  const batch = await checkRollback(supabase, batchId, reason);
   const created = (batch.records?.created || []).filter((row) => !row.reused);
   const flows = created.filter((row) => row.domain === 'CASH_FLOW');
   const contracts = created.filter((row) => row.domain === 'INTEREST_CONTRACT');
@@ -823,6 +843,36 @@ export async function loadWorkflowsView(supabase: SupabaseClient, date: string, 
     bookId: book.bookId, bookName: book.bookName, basis: book.basis, lockedThrough: book.lockedThrough, lastRunOn: book.lastRun?.finishedAt?.slice(0, 10) || null,
   }));
   return { ...picked, date, batches, inbox, locks, ...settings };
+}
+
+/** The Check step as the page shows it: the plan with its journal, the checks beside it and what it will book. */
+export interface CheckedWorkflow {
+  plan: CheckedPlan;
+  /** The plan's own stops and warnings, and what is on file around it. A stop blocks Book. */
+  checks: WorkflowCheck[];
+  summary: ReturnType<typeof summaryOf>;
+  /** Maker-checker is on: the booking is asked of a second person, who books it. */
+  approvalRequired: boolean;
+  approvers: WorkflowApprover[];
+  /** Books the plan touches that the caller may not manage, by name. Booking needs every one. */
+  cannotManage: string[];
+}
+
+/**
+ * Work a workflow out for the Check step, whole: what the Check screen shows beside a plan, from the
+ * functions it shows it with (previewWorkflow, checksOf, summaryOf) and the Workflows view read on the
+ * day. Writes nothing. The assistant reads this before it offers to book.
+ */
+export async function checkWorkflow(supabase: SupabaseClient, workflow: WorkflowInput, today: string): Promise<CheckedWorkflow> {
+  const [plan, view] = await Promise.all([previewWorkflow(supabase, workflow, today), loadWorkflowsView(supabase, today)]);
+  return {
+    plan,
+    checks: checksOf(plan, view),
+    summary: summaryOf(plan, view),
+    approvalRequired: approvalOn(view),
+    approvers: view.approvers,
+    cannotManage: booksNotManaged(plan, view),
+  };
 }
 
 /**

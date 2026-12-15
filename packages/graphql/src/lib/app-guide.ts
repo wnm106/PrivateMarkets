@@ -2068,6 +2068,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Have the assistant check, book or roll back a posting',
+        steps: [
+          'Open the assistant and say what happened in plain words, such as "we received 30,000 of interest on this facility today". It finds the fund, facility or position and works out the same Check the workflow screens show: each fund\'s share, the journal entries on each basis and the checks. Asking books nothing.',
+          'Read what it shows and tell it to go ahead. A card under its reply lists what will be booked, the journal entries and any warning. Choose Confirm to book it; nothing is booked until you do.',
+          'With maker-checker on, Confirm sends the booking to a second person instead, who approves it in the Inbox under Workflows.',
+          'The same way it can roll a booking back with your reason, run a fund\'s books and post a manual journal: it says what will change, and you choose Confirm on the card.',
+          'It books as you, so it needs your accounting.manage permission on the fund. Approving a booking or a journal, closing a month, capital calls and distributions, fee accruals and recurring journals stay on their screens.',
+        ],
+      },
+      {
         title: 'Find accounting figures on a position',
         steps: [
           'Open the record of the position. The Accounting section lists, for each basis, the cost, amortized cost, unamortized discount, accrued interest, realized and unrealized gain, funded par and mode, from source Accounting engine.',
