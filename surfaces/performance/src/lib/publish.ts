@@ -4,7 +4,7 @@
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Group } from './data';
-import { contextFor, metricsData, spread, type Ctx } from './view';
+import { contextFor, dealSecurities, fundLabel, fundVehicles, metricsData, sectorDealSecurities, spread, vehicleDealSecurities, type Ctx } from './view';
 import { adhocRows, GROUP_BY, MEASURES, STANDARD_PERIODS, type AdhocSpec } from './adhoc';
 import { FLAG_INFO, FLAG_ORDER, heldOutFundIds } from './signals';
 import { dealStory, fundsStory, investorStory, overviewStory, portfolioStory, vehicleStory, type NetScope } from './stories';
@@ -109,10 +109,31 @@ function portfolioData(ctx: Ctx, dealId: string | null) {
       vehicles: d.vehicles.length,
       shareOfFirmValue: r4(s.valueTotal ? (d.deal.gross?.closing ?? 0) / s.valueTotal : null),
       gross: g(d.deal),
-      byVehicle: cap(d.vehicles, 12).shown.map((v) => ({ vehicle: v.share.label, gross: g(v.share), instruments: v.instruments.map((i) => ({ instrument: i.name, gross: g(i.share) })) })),
+      securities: dealSecurities(ctx, d).map((x) => ({ security: x.name, gross: g(x.group) })),
     })),
     moreDeals: list.more,
-    bySector: s.sectors.map((x) => ({ sector: x.label, gross: g(x) })),
+    byFund: fundVehicles(ctx).map((v) => {
+      const tree = vehicleDealSecurities(ctx, v.key);
+      const deals = cap(tree.deals, 12);
+      return {
+        vehicle: fundLabel(ctx, v.key, v.label),
+        gross: g(v),
+        deals: deals.shown.map((d) => ({ deal: d.name, gross: g(d.group), securities: d.securities.map((x) => ({ security: x.name, gross: g(x.group) })) })),
+        moreDeals: deals.more,
+        positionsOnNoDeal: tree.loose.length,
+      };
+    }),
+    bySector: s.sectors.map((x) => {
+      const tree = sectorDealSecurities(ctx, x.key);
+      const deals = cap(tree.deals, 12);
+      return {
+        sector: x.label,
+        gross: g(x),
+        deals: deals.shown.map((d) => ({ deal: d.name, gross: g(d.group), securities: d.securities.map((y) => ({ security: y.name, gross: g(y.group) })) })),
+        moreDeals: deals.more,
+        positionsOnNoDeal: tree.loose.length,
+      };
+    }),
     chosenDeal: deal ? {
       deal: deal.node.deal.label,
       sector: deal.node.sector,

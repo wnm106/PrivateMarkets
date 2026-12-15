@@ -16,7 +16,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   },
   portfolio: {
     label: 'Portfolio',
-    purpose: 'How each deal has done across every vehicle that holds it, down to each instrument, over the chosen period; with a deal chosen, how its tranches and the funds holding them consolidate.',
+    purpose: 'How each deal has done over the chosen period, three ways: by deal then each security (pooled across every vehicle that holds it), by vehicle then deal then security, and by sector then deal then security. Every security is measured on its own, not folded into its deal. With a deal chosen, how its tranches and the funds holding them consolidate.',
   },
   funds: {
     label: 'Funds',

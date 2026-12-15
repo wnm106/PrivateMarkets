@@ -3759,8 +3759,9 @@ type PerformanceMetrics {
 }
 
 type PerformanceGroup {
-  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, SECTOR_DEAL, SECTOR_TRANCHE, POSITION, INVESTOR or INVESTOR_FUND.
   # A TRANCHE pools every fund that holds the deal tranche; a TRANCHE_FUND is one fund's share of it.
+  # A SECTOR_DEAL is a deal's positions in one sector; a SECTOR_TRANCHE is a tranche's, under its SECTOR_DEAL.
   dimension: String!
   key: String!
   label: String!
