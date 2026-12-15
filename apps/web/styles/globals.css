@@ -17946,3 +17946,7 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .an-check-info { border-left-color: var(--badge-info-fg); }
 .an-list { margin: 0; padding-left: 18px; font-size: 13px; }
 @media (max-width: 1500px) { .an-split { grid-template-columns: minmax(0, 1fr); } }
+
+/* A document's answer: section names in the list that the answer cites, numbered as its sources. */
+.dw-srcname { font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
+.dw-cited { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #0b5d73; color: #fff; font-size: 12px; font-weight: 700; vertical-align: 1px; }
