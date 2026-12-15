@@ -80,7 +80,7 @@ export async function issuerStatements(supabase: SupabaseClient, issuerId: strin
   ]);
   const ids = [...reported.periods, ...planned.periods].map((period) => period.entityId).filter((id): id is string => Boolean(id));
   const codes = new Map((await loadEntities(supabase, ids)).map((row) => [row.id, row.entity_code]));
-  // Each statement's key beyond its issuer and end: whether a plan is a budget or a forecast, and how long a period
+  // Each statement's key beyond its issuer and end: whether a plan is a budget, a forecast or our underwritten case, and how long a period
   // each covers. A reported statement is Actual by its link.
   const basisOf = new Map<string, PeriodBasis>();
   const typeOf = new Map<string, StatementPeriodType>();
@@ -92,7 +92,7 @@ export async function issuerStatements(supabase: SupabaseClient, issuerId: strin
     const typeId = fieldOf.get(PERIOD_TYPE_FIELD)?.id;
     for (const id of ids) {
       const basis = basisId ? text(values.get(`${id}|${basisId}`)).toUpperCase() : '';
-      if (basis === 'BUDGET' || basis === 'FORECAST' || basis === 'ACTUAL') basisOf.set(id, basis);
+      if (basis === 'BUDGET' || basis === 'FORECAST' || basis === 'UNDERWRITTEN' || basis === 'ACTUAL') basisOf.set(id, basis);
       const type = typeId ? text(values.get(`${id}|${typeId}`)).toUpperCase() : '';
       if (STATEMENT_PERIOD_TYPES.includes(type as StatementPeriodType)) typeOf.set(id, type as StatementPeriodType);
     }
@@ -103,7 +103,7 @@ export async function issuerStatements(supabase: SupabaseClient, issuerId: strin
   });
   return [
     ...reported.periods.map((period) => onFile(period, 'ACTUAL', reported.storedOf.get(period.entityId!))),
-    ...planned.periods.map((period) => onFile(period, basisOf.get(period.entityId!) === 'BUDGET' ? 'BUDGET' : 'FORECAST', planned.storedOf?.get(period.entityId!))),
+    ...planned.periods.map((period) => onFile(period, basisOf.get(period.entityId!) === 'BUDGET' || basisOf.get(period.entityId!) === 'UNDERWRITTEN' ? basisOf.get(period.entityId!)! : 'FORECAST', planned.storedOf?.get(period.entityId!))),
   ];
 }
 

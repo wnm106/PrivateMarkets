@@ -97,6 +97,9 @@ describe('figures and column headings', () => {
     expect(read('LTM Q3 2026')).toEqual(['2026-09-30', 'LTM', 'ACTUAL', false]);
     expect(read('FY 2026E')).toEqual(['2026-12-31', 'YEAR', 'FORECAST', false]);
     expect(read('Budget')).toEqual([null, 'UNKNOWN', 'BUDGET', false]);
+    // Our underwritten case, from the underwriting model, is neither the borrower's budget nor its forecast.
+    expect(read('Q4 2026 Underwritten')).toEqual(['2026-12-31', 'QUARTER', 'UNDERWRITTEN', false]);
+    expect(read('IC case Q1 2027')[2]).toBe('UNDERWRITTEN');
     expect(read('Fav / (unfav)')[3]).toBe(true);
     expect(read('% chg')[3]).toBe(true);
     // "September 30" is a day, not the year 2030.

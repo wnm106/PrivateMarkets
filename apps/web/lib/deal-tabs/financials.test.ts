@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { BOOK, loadFinancials, type Node } from './financials';
+import { BOOK, financialsTab, financialsView, loadFinancials, type Node } from './financials';
 import type { Run } from './common';
 
 const register = [
@@ -36,5 +36,44 @@ describe('the Financials tab', () => {
     assert.ok(loaded && 'value' in loaded);
     // The reported quarter wins over its forecast, and a budget is not a projection.
     assert.deepEqual(loaded.value.periods.map((period) => period.entityId), ['rep-jun', 'rep-sep', 'fc-dec', 'fc-mar']);
+  });
+});
+
+describe('the underwritten case on the Financials tab', () => {
+  it('keeps the case apart from the forecast and sets each reported quarter and the twelve months against it', async () => {
+    const quarters = ['2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30'];
+    const loaded = await loadFinancials(runWith(
+      quarters.map((end, index) => node(`rep-${index}`, end, 40 + index, 'STATEMENT_ISSUER')),
+      [
+        ...quarters.map((end, index) => ({ ...node(`uw-${index}`, end, 42 + index, 'STATEMENT_PLAN_ISSUER', 'UNDERWRITTEN'), attributes: { STATEMENT_END: end, STATEMENT_REVENUE: 42 + index, STATEMENT_BASIS: 'UNDERWRITTEN', STATEMENT_CASE_DATE: '2025-11-14' } })),
+        node('uw-next', '2026-12-31', 47, 'STATEMENT_PLAN_ISSUER', 'UNDERWRITTEN'),
+        node('fc-next', '2026-12-31', 45, 'STATEMENT_PLAN_ISSUER', 'FORECAST'),
+      ],
+    ), { borrowerId: 'borrower', asOfDate: '2026-12-01' });
+    assert.ok(loaded && 'value' in loaded);
+    // The forecast still follows the reports; the case is kept apart.
+    assert.deepEqual(loaded.value.periods.map((period) => period.entityId), ['rep-0', 'rep-1', 'rep-2', 'rep-3', 'fc-next']);
+    assert.deepEqual(loaded.value.underwritten.map((period) => period.entityId), ['uw-0', 'uw-1', 'uw-2', 'uw-3', 'uw-next']);
+    assert.equal(loaded.value.caseDate, '2025-11-14');
+
+    const view = financialsView({ ...loaded.value, asOfDate: '2026-12-01', grain: 'quarter', section: 'all', show: 'against' });
+    // The twelve months first, then each reported quarter the case covers; the case's later quarter has nothing to compare.
+    assert.deepEqual(view.columns.map((column) => column.key), ['ltm', ...quarters]);
+    const ltm = view.columns[0];
+    assert.equal(ltm.actualValues?.STATEMENT_REVENUE, 40 + 41 + 42 + 43);
+    assert.equal(ltm.caseValues?.STATEMENT_REVENUE, 42 + 43 + 44 + 45);
+    assert.equal(ltm.values.STATEMENT_REVENUE, -8);
+    assert.equal(ltm.caseEntityId, 'uw-3');
+
+    const statement = financialsView({ ...loaded.value, asOfDate: '2026-12-01', grain: 'statement', section: 'all', show: 'against' });
+    assert.deepEqual(statement.columns.map((column) => column.label), ['Actual', 'Underwritten', 'Variance', 'Variance %']);
+
+    const tab = financialsTab({ view: financialsView({ ...loaded.value, asOfDate: '2026-12-01', grain: 'quarter', section: 'all' }), loading: false, grain: 'quarter', layoutName: null });
+    const data = tab.data as { underwritten: { caseDate: string } | null; againstUnderwriting: Array<{ label: string; lines: Record<string, { variance: number; variancePercent: number }> }> };
+    // The assistant reads the case and the comparison whichever view is open.
+    assert.equal(data.underwritten?.caseDate, '2025-11-14');
+    assert.equal(data.againstUnderwriting[0].label, 'LTM');
+    assert.equal(data.againstUnderwriting[0].lines.Revenue.variance, -8);
+    assert.ok(Math.abs(data.againstUnderwriting[0].lines.Revenue.variancePercent - (-8 / 174)) < 1e-9);
   });
 });
