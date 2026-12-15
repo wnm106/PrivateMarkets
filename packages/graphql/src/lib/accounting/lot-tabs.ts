@@ -7,6 +7,7 @@
  */
 
 import { dayBefore } from './days';
+import { amortizedBy } from './lots-as-of';
 import { reliefMethod, reliefOrder, type ReliefMethod } from './lots';
 import { money } from './money';
 import { policiesInForce } from './policy-info';
@@ -19,7 +20,7 @@ export const LOT_TAB_INFO = {
     label: 'Activity',
     purpose: "Everything applied to the lot over its life, in date order: the purchase or opening balance that opened it, PIK capitalized into it, each month's discount accreted or premium amortized, and each sale or paydown that relieved it, with its face, cost, amortization and amortized cost after each.",
     howToRead:
-      'Face and cost go up with a purchase or PIK and down with a relief; amortization moves amortized cost towards face each month and comes out in proportion with the face relieved. Proceeds and gain show on reliefs: the gain is proceeds less the amortized cost relieved. Amortization is up to the end day; reliefs and PIK are every one booked.',
+      'Face and cost go up with a purchase or PIK and down with a relief; amortization moves amortized cost towards face each month and comes out in proportion with the face relieved. Proceeds and gain show on reliefs: the gain is proceeds less the amortized cost relieved. Everything is as of the end day: a relief, PIK or amortization after it is not in the lot.',
   },
   income: {
     label: 'Income',
@@ -66,7 +67,7 @@ export function lotTabs(view: AccountingPositionView | null, lotId: string | nul
     const what = MOVE_WHAT[move.cause] || 'Paydown';
     // A lot carried in brought its amortization with it: what it holds now, less what it amortized since and gave up.
     const carriedIn = move.cause === 'TRANSFER_IN'
-      ? Number(lot.amortized || 0) - amortization.reduce((sum, row) => sum + Number(row.amount || 0), 0)
+      ? Number(lot.amortized || 0) - amortization.reduce((sum, row) => sum + amortizedBy(row, view.to), 0)
         + reliefs.filter((item) => item.lotId === lot.id).reduce((sum, item) => sum + Number(item.amortization || 0), 0)
       : 0;
     rows.push({
@@ -85,7 +86,8 @@ export function lotTabs(view: AccountingPositionView | null, lotId: string | nul
   for (const row of amortization) {
     const month = `${row.startsOn.slice(0, 7)}|${moves.filter((move) => move.date <= row.startsOn).length}`;
     const held = byMonth.get(month) || { date: row.startsOn, what: Number(row.amount) >= 0 ? 'Discount accreted' : 'Premium amortized', face: 0, cost: 0, amortization: 0, proceeds: null, gain: null, method: null };
-    held.amortization = money(held.amortization + Number(row.amount));
+    // Up to the end day, as the lot is: a stretch that runs past it counts by its days.
+    held.amortization = money(held.amortization + amortizedBy(row, view.to));
     if (row.startsOn < held.date) held.date = row.startsOn;
     byMonth.set(month, held);
   }

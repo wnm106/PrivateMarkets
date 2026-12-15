@@ -13,6 +13,7 @@ import { bondCouponsOf } from './bond-trades';
 import { globalReadDays, type GlobalOnFile } from './facility-global';
 import { withElections } from './elections';
 import { HELD_ATTRIBUTES, heldName, type HeldAttributes } from './held';
+import { lotsAsOf } from './lots-as-of';
 import { facilityTabs, positionTabs, type AccountingFacilityView, type AccountingPositionView, type ActivityData, type OnFileValue } from './position-tabs';
 import type { RollforwardData } from './rollforward';
 import type { Setup } from './run';
@@ -408,6 +409,12 @@ export async function loadAccountingFacilities(supabase: SupabaseClient, asOf?: 
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** A read of accounting_activity with its lots, reliefs and face moves restated to the end day. */
+function activityAsOf(data: ActivityData, to: string): ActivityData {
+  if (!data) return data;
+  return { ...data, ...lotsAsOf({ lots: data.lots, reliefs: data.reliefs, faceMoves: data.faceMoves, amortization: data.amortization }, to) };
+}
+
 /** One position in one book: its roll-forward, activity, terms and values on file. */
 export async function loadAccountingPosition(
   supabase: SupabaseClient,
@@ -446,7 +453,8 @@ export async function loadAccountingPosition(
       }, [input.basis], input.to, knowledge),
     },
     rollforward,
-    activity: activity.data as ActivityData,
+    // Lots, reliefs and face moves as they stood on the end day, like the balances beside them.
+    activity: activityAsOf(activity.data as ActivityData, input.to),
     onFile: onFile[input.positionId] || {},
   };
 }
@@ -537,7 +545,8 @@ export async function loadAccountingFacility(
   ]);
   for (const read of [...rolls, ...activities]) if (read.error) throw fail(read.error);
   const rollforward = mergeByBook(rolls.map((read) => read.data as RollforwardData));
-  const held = mergeByBook(activities.map((read) => read.data as ActivityData));
+  // Lots, reliefs and face moves as they stood on the end day, like the balances beside them.
+  const held = activityAsOf(mergeByBook(activities.map((read) => read.data as ActivityData)), input.to);
   const asKnown = runs ? Object.values(runs) : [];
   const name = (id: string) => states.find((row) => row.id === id)?.entity_name || states.find((row) => row.id === id)?.entity_code || id;
   const books = new Map(rollforward.books.map((book) => [book.bookId, book]));
