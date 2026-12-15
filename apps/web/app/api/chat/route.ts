@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { fitScreenJson } from '@/lib/screen-fit';
+import { selectedValueBlock, splitSelected } from '@/lib/chat-selected';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { QUERY_DATA_GUIDE } from '@tapestrai/mcp-server/src/tools/query-data';
@@ -285,19 +286,23 @@ function screenContextBlock(context: Record<string, any> | null | undefined): st
   }
 
   const view = context.view;
+  // The right-clicked value goes to the model on its own, so the screen's size cut never drops it.
+  let selected: Record<string, unknown> | null = null;
   if (view && typeof view === 'object') {
     const activity = view.activity || 'viewing';
     lines.push(`Focus: ${activity} ${view.kind || 'item'} "${view.label || ''}"`.trim());
     if (view.summary) lines.push(`Summary: ${view.summary}`);
     if (view.id) lines.push(`Focus id: ${view.id}`);
-    if (view.snapshot && typeof view.snapshot === 'object') {
-      const { json, trimmed } = fitScreenJson(view.snapshot, MAX_SCREEN_JSON);
+    if (view.snapshot && typeof view.snapshot === 'object' && !Array.isArray(view.snapshot)) {
+      const split = splitSelected(view.snapshot);
+      selected = split.selected;
+      const { json, trimmed } = fitScreenJson(split.rest, MAX_SCREEN_JSON);
       lines.push(`Details${trimmed ? ' (long text and deep detail shortened for size; every list item is kept unless marked left out)' : ''}: ${json}`);
     }
   }
 
-  if (!lines.length) return '';
-  return `\n\n## Current screen\nThe user is working in the app as described below. When their question is about this page, record, or configuration, answer from the Details below first, and quote its figures as shown. Those are the numbers on their screen, and they can differ from what is saved in the database. Call a tool only when Details does not contain what you need, or is marked truncated, and then say that the answer comes from saved data and not from the screen. Use these identifiers (entity id, domain, attribute, as-of date) when you call tools. If the question is about something else, do not assume they mean this screen.\n${lines.join('\n')}`;
+  if (!lines.length) return selectedValueBlock(selected);
+  return `${selectedValueBlock(selected)}\n\n## Current screen\nThe user is working in the app as described below. When their question is about this page, record, or configuration, answer from the Details below first, and quote its figures as shown. Those are the numbers on their screen, and they can differ from what is saved in the database. Call a tool only when Details does not contain what you need, or is marked truncated, and then say that the answer comes from saved data and not from the screen. Use these identifiers (entity id, domain, attribute, as-of date) when you call tools. If the question is about something else, do not assume they mean this screen.\n${lines.join('\n')}`;
 }
 
 /**
