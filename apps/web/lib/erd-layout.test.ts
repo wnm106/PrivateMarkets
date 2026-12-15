@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { SchemaLink, SchemaModel, SchemaTable } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import type { SchemaLink, SchemaModel, SchemaTable } from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { BOX_WIDTH, boxRows, erdLayout, markerPath, markersFor, type ErdLayout } from './erd-layout';
 
 function table(name: string, extra: SchemaTable['columns'] = []): SchemaTable {

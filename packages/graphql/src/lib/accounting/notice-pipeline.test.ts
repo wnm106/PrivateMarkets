@@ -98,7 +98,7 @@ describe('agent notice pipeline on the sample notices', () => {
     expect(proposal.workflow).toBe('GLOBAL_PAYDOWN');
     const input = proposal.input as PaydownInput;
     expect(input).toMatchObject({ securityId: 'HSCF2-SEC-09', date: '2026-12-15', amount: 1_012_000, globalOutstanding: 40_480_000 });
-    const allocation = allocationOf(input.amount, reading, fac!);
+    const allocation = allocationOf(input.amount ?? null, reading, fac!);
     expect(allocation.sharePct).toBeCloseTo(62.5, 4);
     expect(allocation.ours).toBe(632_500);
     expect(check(checks, 'our-share')).toBe('ok');

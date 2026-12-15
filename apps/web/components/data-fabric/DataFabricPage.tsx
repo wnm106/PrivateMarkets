@@ -2,28 +2,28 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { KNOWLEDGE_GRAPH_TAB_INFO, knowledgeGraphTabs, longDate, timePoints, type KnowledgeTabKey } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import { DATA_FABRIC_TAB_INFO, dataFabricTabs, longDate, timePoints, type KnowledgeTabKey } from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs } from '@/lib/view-context';
 import { GraphTab, initialView, type GraphView } from './GraphTab';
 import { SchemaTab } from './SchemaTab';
-import { useKnowledgeGraph } from './use-knowledge-graph';
+import { useDataFabric } from './use-data-fabric';
 
 type PageTab = 'schema' | 'graph';
 
 /** Table schema first: the plain picture the graph is then read against. */
-const TABS: Array<{ key: PageTab; info: (typeof KNOWLEDGE_GRAPH_TAB_INFO)[KnowledgeTabKey] }> = [
-  { key: 'schema', info: KNOWLEDGE_GRAPH_TAB_INFO.tableSchema },
-  { key: 'graph', info: KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph },
+const TABS: Array<{ key: PageTab; info: (typeof DATA_FABRIC_TAB_INFO)[KnowledgeTabKey] }> = [
+  { key: 'schema', info: DATA_FABRIC_TAB_INFO.tableSchema },
+  { key: 'graph', info: DATA_FABRIC_TAB_INFO.dataFabric },
 ];
 
 /**
- * The Knowledge graph page, under Tools > Domains in the sidebar: the client's entity model as a diagram
- * and tables (Table schema) and as a 3D graph of entity types, sources and time (Knowledge graph).
+ * The Data Fabric page, under Tools > Domains in the sidebar: the client's entity model as a diagram
+ * and tables (Table schema) and as a 3D graph of entity types, sources and time (Data Fabric).
  * Both tabs read the one entity-type graph load, so they cannot disagree, and both are published to
  * the assistant whether or not they are open.
  */
-export function KnowledgeGraphPage() {
+export function DataFabricPage() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const asked = searchParams.get('tab');
@@ -31,7 +31,7 @@ export function KnowledgeGraphPage() {
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [reload, setReload] = useState(0);
-  const { graph, loading, error } = useKnowledgeGraph({ level: 'types' }, true, reload);
+  const { graph, loading, error } = useDataFabric({ level: 'types' }, true, reload);
   const [view, setViewState] = useState<GraphView>(() => initialView('types'));
   const [pointIndex, setPointIndex] = useState(7);
   const setView = useCallback((patch: Partial<GraphView>) => setViewState((current) => ({ ...current, ...patch })), []);
@@ -57,7 +57,7 @@ export function KnowledgeGraphPage() {
   const at = graph && points ? points[Math.min(pointIndex, points.length - 1)] : null;
 
   // Every tab is published, open or not, from the one builder the assistant also reads off the page.
-  const tabs = useMemo(() => knowledgeGraphTabs(graph, at), [graph, at]);
+  const tabs = useMemo(() => dataFabricTabs(graph, at), [graph, at]);
   usePublishTabs(tabs);
 
   const knownLabel = knowledgeDate && knowledgeDate.slice(0, 10) < new Date().toISOString().slice(0, 10) ? longDate(knowledgeDate.slice(0, 10)) : 'now';
@@ -91,7 +91,7 @@ export function KnowledgeGraphPage() {
         <div className="page-title-block">
           <div style={{ width: '4px', height: '48px', background: '#1b3a4b' }} />
           <div>
-            <div className="page-title">Knowledge graph</div>
+            <div className="page-title">Data Fabric</div>
             <div className="page-meta">
               {graph
                 ? `${graph.nodes.length.toLocaleString('en-US')} entity types · ${graph.edges.length.toLocaleString('en-US')} relationship types · As Of ${longDate(asOfDate)} · Known ${knownLabel}`

@@ -12,11 +12,11 @@ import {
   type KgLinkType,
   type KgNode,
   type KgSource,
-  type KnowledgeGraph,
-} from './knowledge-graph-model';
+  type DataFabric,
+} from './data-fabric-model';
 
 /**
- * Reads a client's entity model as one graph, for the knowledge graph pop-out.
+ * Reads a client's entity model as one graph, for the data fabric pop-out.
  *
  * Everything is read as the caller, so the person's client, role, restricted attributes and
  * view scope decide what is in it. Links come from the graph's own link reader (loadEdges, the
@@ -28,7 +28,7 @@ import {
  * was recorded.
  */
 
-export interface KnowledgeGraphArgs {
+export interface DataFabricArgs {
   asOfDate?: string | null;
   knowledgeDate?: string | null;
   focusEntityId?: string | null;
@@ -65,7 +65,7 @@ function attributeSummary(all: KgAttribute[]): Pick<KgDomain, 'attributes' | 'at
   };
 }
 
-export async function loadKnowledgeGraph(supabase: SupabaseClient, args: KnowledgeGraphArgs = {}): Promise<KnowledgeGraph> {
+export async function loadDataFabric(supabase: SupabaseClient, args: DataFabricArgs = {}): Promise<DataFabric> {
   const asOf = dateOnly(args.asOfDate) || new Date().toISOString().slice(0, 10);
   const cutoff = knowledgeCutoff(args.knowledgeDate);
   const windowStart = timePoints(asOf)[0];
@@ -314,8 +314,8 @@ const SAMPLE_PER_UNDECLARED = 20;
  */
 export async function loadEntityTypeGraph(
   supabase: SupabaseClient,
-  args: Pick<KnowledgeGraphArgs, 'asOfDate' | 'knowledgeDate'> = {},
-): Promise<KnowledgeGraph> {
+  args: Pick<DataFabricArgs, 'asOfDate' | 'knowledgeDate'> = {},
+): Promise<DataFabric> {
   const asOf = dateOnly(args.asOfDate) || new Date().toISOString().slice(0, 10);
   const cutoff = knowledgeCutoff(args.knowledgeDate);
   const points = timePoints(asOf);

@@ -113,7 +113,8 @@ export class Ctx {
 
 export interface TreeNode {
   key: string | null;
-  kind: 'firm' | 'fund' | 'account' | 'facility';
+  /** A group is a fund category: a heading that opens and closes, not a selection. */
+  kind: 'firm' | 'group' | 'fund' | 'account' | 'facility';
   label: string;
   sub: string;
   children: TreeNode[];
@@ -142,7 +143,15 @@ export function buildTree(ctx: Ctx): TreeNode {
     };
   };
   const tops = ctx.book.funds.filter((f) => !f.parentId || !ctx.fund.has(f.parentId));
-  return { key: null, kind: 'firm', label: 'All funds', sub: '', alert: null, children: tops.map(node) };
+  // Parent funds sit under their fund category, in the Funds list's order. A fund in no listed category stays under the firm.
+  const groups = ctx.book.fundGroups ?? [];
+  const listed = new Set(groups.map((g) => g.key));
+  const categories = groups.map((g): TreeNode => {
+    const members = tops.filter((f) => f.groupKey === g.key);
+    return { key: `group:${g.key}`, kind: 'group', label: g.label, sub: `${members.length} ${members.length === 1 ? 'fund' : 'funds'}`, alert: null, children: members.map(node) };
+  }).filter((g) => g.children.length);
+  const loose = tops.filter((f) => !f.groupKey || !listed.has(f.groupKey));
+  return { key: null, kind: 'firm', label: 'All funds', sub: '', alert: null, children: [...categories, ...loose.map(node)] };
 }
 
 const label = (code: string | null) => ({ SUBSCRIPTION: 'Subscription line', ASSET_BASED: 'Asset-based leverage', NAV: 'NAV facility' } as Record<string, string>)[code ?? ''] ?? 'Credit facility';
@@ -618,7 +627,7 @@ export function flows(ctx: Ctx, scope: Scope, horizonEnd = addDays(weekStart(ctx
   const add = (date: string, line: FlowLine) => { if (date && line.amount) out.push({ ...line, date: date < asOf ? asOf : date }); };
   for (const a of ctx.book.activities as OpsActivity[]) {
     if (!funds.has(a.fundId)) continue;
-    if (a.kind === 'CAPITAL_CALL' && a.status === 'FUNDED' && (a.outstanding ?? 0) > 0) add(asOf, { label: `${a.name} (receivable)`, amount: a.outstanding ?? 0, kind: 'Call receivable', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
+    if (a.kind === 'CAPITAL_CALL' && a.status === 'FUNDED' && (a.outstanding ?? 0) > 0) add(asOf, { label: `${a.name} (receivable)`, amount: a.outstanding ?? 0, kind: 'Call receivable', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId, attr: ['ACTIVITY_OUTSTANDING', 'Outstanding'] });
     else if (a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status) && a.date >= asOf) add(a.date, { label: a.name, amount: a.amount, kind: 'Capital call', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
     else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status) && a.date >= asOf) add(a.date, { label: a.name, amount: -a.amount, kind: 'Distribution', recordId: a.id, domain: 'CAPITAL_ACTIVITY', fundId: a.fundId });
   }

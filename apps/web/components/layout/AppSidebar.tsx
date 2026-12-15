@@ -374,7 +374,7 @@ export function AppSidebar({
 
   const domainRows = useMemo(() => nestDomainLinks(domains), [domains]);
 
-  const onDomainPage = navActive(pathname, '/knowledge-graph') || domains.some((domain) => navActive(pathname, domain.href));
+  const onDomainPage = navActive(pathname, '/data-fabric') || domains.some((domain) => navActive(pathname, domain.href));
 
   useEffect(() => {
     if (pathname.startsWith('/admin')) {
@@ -591,9 +591,9 @@ export function AppSidebar({
               {domainsOpen && (
                 <div className="sidebar-sub">
                   <Link
-                    href="/knowledge-graph"
-                    className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/knowledge-graph') ? 'active' : ''}`}
-                    aria-current={navActive(pathname, '/knowledge-graph') ? 'page' : undefined}
+                    href="/data-fabric"
+                    className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/data-fabric') ? 'active' : ''}`}
+                    aria-current={navActive(pathname, '/data-fabric') ? 'page' : undefined}
                     title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -602,7 +602,7 @@ export function AppSidebar({
                       <circle cx="12" cy="18" r="2.4" />
                       <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
                     </svg>
-                    <span className="sidebar-label">Knowledge graph</span>
+                    <span className="sidebar-label">Data Fabric</span>
                   </Link>
                   {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
                   {domainRows.map(({ domain, depth, showGroup }) => (

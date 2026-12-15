@@ -1,10 +1,28 @@
 import { describe, expect, it } from 'vitest';
 import { dryPowder, facilityAvailable, liveBook } from './fund-surface';
-import { totalFigures, type FundSummaryFigures } from './fund-summaries';
+import { assignFundGroups, orderedFundGroups, totalFigures, type FundSummaryFigures } from './fund-summaries';
 
 const fund = (over: Partial<FundSummaryFigures>): FundSummaryFigures => ({
   funds: 1, nav: null, marketValue: 0, positions: 0, cash: null, commitments: null, called: 0, uncalled: null,
   calledPct: null, facilityAvailability: null, dryPowder: 0, breaches: 0, warnings: 0, testsScored: 0, ...over,
+});
+
+describe('fund groups', () => {
+  const labels = new Map([['PUBLIC_BDC', { label: 'Public BDC', order: 1 }], ['CLOSED_END', { label: 'Closed-end', order: 2 }]]);
+  const structure: Record<string, string> = { fund: 'CLOSED_END', spv: '', bdc: 'PUBLIC_BDC', bare: '' };
+  const assigned = assignFundGroups({
+    fundIds: ['fund', 'spv', 'bdc', 'bare'], structureOf: (id) => structure[id], parentOf: new Map([['spv', 'fund']]), labels, handoffs: [], facts: new Map(),
+  });
+
+  it('groups a fund by its structure and a child with the top of its family', () => {
+    expect(assigned.get('fund')?.groupLabel).toBe('Closed-end');
+    expect(assigned.get('spv')?.groupKey).toBe('STRUCTURE:CLOSED_END');
+    expect(assigned.get('bare')?.groupKey).toBe('NONE');
+  });
+
+  it('orders groups by the structure list, with no structure last', () => {
+    expect(orderedFundGroups(assigned).map((g) => g.groupLabel)).toEqual(['Public BDC', 'Closed-end', 'Structure not set']);
+  });
 });
 
 describe('fund list figures', () => {

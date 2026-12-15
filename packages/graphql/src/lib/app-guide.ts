@@ -89,8 +89,8 @@ export const BASICS_GUIDE: PageGuide = {
     {
       title: 'See how entity types, links, sources and time fit together',
       steps: [
-        'Open Tools in the sidebar, then Domains, and choose Knowledge graph. Its Table schema tab draws the model as tables; its Knowledge graph tab draws it as a 3D graph.',
-        'To see one record\'s own links, open the record and choose its Knowledge graph tab.',
+        'Open Tools in the sidebar, then Domains, and choose Data Fabric. Its Table schema tab draws the model as tables; its Data Fabric tab draws it as a 3D graph.',
+        'To see one record\'s own links, open the record and choose its Data Fabric tab.',
       ],
     },
     {
@@ -254,7 +254,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See the record\'s own graph',
         steps: [
-          'Open the Knowledge graph tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
+          'Open the Data Fabric tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
           'Choose Relationships, Sources or Time in the View box to lay it out by what it connects to, by the source behind each record\'s values, or by the date its links began.',
           'Drag the slider along the bottom, or choose Play, to see it on another date. Choose a record to see its sources and links.',
         ],
@@ -497,9 +497,9 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [{ title: 'Review a run', steps: ['Choose a run under Recent reviews.', 'Go through each difference: Keep source takes the source\'s value, Accept golden keeps the golden one.'] }],
   },
   {
-    id: 'knowledge-graph',
-    title: 'Knowledge graph',
-    paths: ['/knowledge-graph'],
+    id: 'data-fabric',
+    title: 'Data Fabric',
+    paths: ['/data-fabric'],
     summary: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together: first as the tables a conventional design would need, then as one 3D graph. It uses your As Of and Known dates.',
     tasks: [
       {
@@ -516,7 +516,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Explore the 3D graph',
         steps: [
-          'Open the Knowledge graph tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
+          'Open the Data Fabric tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
           'In the View box choose Relationships, Sources or Time: the types laid out by what they connect to, standing on the plane of the source behind most of their values, or at the height of the date their first link began.',
           'Drag to turn the graph, right-drag to move it, scroll to zoom. Choose Controls or Details to hide either side panel.',
           'Choose a type to hide every unrelated entity type and see only it and the types it relates to, with its sources, relationships and dates on the right. Choose Clear selection, or click empty space, to bring the rest back. The Open button goes to its records.',
@@ -1062,7 +1062,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See how the types connect',
         steps: [
-          'Open Entity Management. Table schema draws the types as tables and relationships; Knowledge graph shows the same types as a 3D graph.',
+          'Open Entity Management. Table schema draws the types as tables and relationships; Data Fabric shows the same types as a 3D graph.',
           'Pick Relationships, Sources or Time to change what the 3D graph shows, and drag the time slider to read another date. The Entity types tab goes back to the list.',
         ],
       },
@@ -1943,7 +1943,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Needs attention lists each Awaiting your approval, Sent back, Roll due, Interest short, Interest unpaid, Negative accrual, Overlapping terms and Flags row with why it matters and when. Choose the Next step on a row: Review, Open draft, Start contract roll, Write off or reserve, Consider non-accrual, Review accruals, Fix terms or Close.',
           'Interest short or unpaid counts the positions with a payment due that came in short or not at all, and what is still owed.',
           'Drafts counts your own drafts; Awaiting approval counts bookings waiting for a second person, and says how many are yours to approve.',
-          'Start a workflow has a card for New loan, Global paydown, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
+          'Start a workflow has a card for New loan, Global activity, Contract roll, Cross transfer, Restructuring, Write off interest and Non-accrual. Books in scope lists each book\'s coverage, Locked through, Flags and Facilities. Recent bookings links to History.',
         ],
       },
       {
@@ -1976,11 +1976,39 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
-        title: 'Book a global paydown',
+        title: 'Post an interest payment, a principal draw, a principal payment or a fee on a facility',
         steps: [
-          'Choose Workflows in the tree, then the Global paydown tab.',
-          'Under Set up choose the Facility, the day it is Received on and the Paydown amount repaid across the whole facility. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount.',
-          'Choose Check. Allocation by book lists each fund\'s share and amount, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
+          'Choose the facility under Facilities in the tree, then Post activity above its tabs, then Interest payment, Principal draw, Principal payment or Fee received. The posting opens in place of the tabs, with the facility already chosen. Close without posting goes back to the tabs. Agent notices, in the same menu, opens the notices read from loan agents.',
+          'Give the day it is Received on (Drawn on for a draw) and the amount across the whole facility: Interest received, Draw amount, Paydown amount or Fee amount. Leave Interest received blank to book what each fund has accrued. Leave Global outstanding blank to read the facility\'s Current Outstanding Amount. A draw takes a Price (%), blank for par; a fee takes a Fee type.',
+          'Funds that hold it lists each fund\'s Face, Share of our funds and Accrued interest. Each fund takes its share by face; give an Amount set by hand on a row to book that fund a different amount.',
+          'Choose Check. Allocation by book lists each fund\'s share and amount, Journal entries the debits and credits each fund\'s books take on each basis, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
+          'Choose Book (or Request approval with maker-checker on). The page goes back to the facility\'s Activity tab, says Booked and that the books are running, and reads the ledger again when they finish.',
+          'To post on one fund only, open its position and choose Post activity there: the amount is that position\'s own, with no split.',
+        ],
+      },
+      {
+        title: 'Roll a contract from its facility',
+        steps: [
+          'Choose the facility under Facilities in the tree, then its Accruals tab. Choose Roll on the contract. Or choose Post activity, then Contract roll.',
+          'Contracts to roll lists the facility\'s floating contracts with no later contract after them, whenever they end, with the one you chose ticked. Give a New fixing (%), or leave it blank to read the base rate curve. Change New period ends if the period is not one reset.',
+          'To change the new version\'s terms, choose Change terms and fill in Spread (bps), Floor (%), PIK rate (%) or Base rate. Blank keeps the old contract\'s value.',
+          'Choose Check, look over New contract versions and the Checks, then choose Book. The old contract is marked Rolled and the facility\'s Accruals tab shows the new version once the books have run.',
+        ],
+      },
+      {
+        title: 'Find the operational tools for a fund or a position',
+        steps: [
+          'Choose the fund in the tree, then Post activity above its tabs. New loan and Cross transfer open in Workflows with the fund chosen. Capital call or distribution opens Fund, Capital; Management fee and carry opens Fund, Fees and carry; New journal opens Journals, New journal; Run the books opens Close. A fund with no books of its own yet shows Set up the fund\'s books in place of the first two.',
+          'Choose a position, then Post activity. Interest payment, Principal draw, Principal payment and Fee received post on the position in place. Write off or reserve interest, Non-accrual and Cross transfer open in Workflows with the position chosen. Adjust a position opens Journals, Adjust a position.',
+          'Post activity is shown to people who can manage the fund\'s books, with Known cleared.',
+        ],
+      },
+      {
+        title: 'Book global activity from Workflows',
+        steps: [
+          'Choose Workflows in the tree, then the Global activity tab.',
+          'Under Set up choose the Facility and the Activity: Principal payment, Interest payment, Principal draw or Fee received. Fill in the day, the amount and Global outstanding as on the facility\'s own page.',
+          'Choose Check. Allocation by book lists each fund\'s share and amount, Journal entries the debits and credits each fund\'s books take, Impact by basis what each basis relieves and realizes, and the rail on the right What this will book and the Checks.',
           'Choose Book. With maker-checker on, choose the Approver (or leave Anyone who can approve), add a Note to the approver and choose Request approval instead. A check marked with a cross stops it until cleared. Choose Back to set up, or Edit, to change what you filled in. The booking is listed on the Booked step.',
         ],
       },
@@ -2037,6 +2065,16 @@ export const PAGE_GUIDES: PageGuide[] = [
           'For one cash flow, open the book\'s Activity tab and choose Roll back on its row.',
           'Say why it is being rolled back and choose Roll back. The books run again; the booking stays listed as Rolled back. Choose Export on History for the bookings as a file.',
           'To book it again with changes, choose the rolled back booking on History and choose Reopen as a draft. It opens on Check with its inputs.',
+        ],
+      },
+      {
+        title: 'Have the assistant check, book or roll back a posting',
+        steps: [
+          'Open the assistant and say what happened in plain words, such as "we received 30,000 of interest on this facility today". It finds the fund, facility or position and works out the same Check the workflow screens show: each fund\'s share, the journal entries on each basis and the checks. Asking books nothing.',
+          'Read what it shows and tell it to go ahead. A card under its reply lists what will be booked, the journal entries and any warning. Choose Confirm to book it; nothing is booked until you do.',
+          'With maker-checker on, Confirm sends the booking to a second person instead, who approves it in the Inbox under Workflows.',
+          'The same way it can roll a booking back with your reason, run a fund\'s books and post a manual journal: it says what will change, and you choose Confirm on the card.',
+          'It books as you, so it needs your accounting.manage permission on the fund. Approving a booking or a journal, closing a month, capital calls and distributions, fee accruals and recurring journals stay on their screens.',
         ],
       },
       {
@@ -2190,7 +2228,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Charged on', meaning: 'What a facility charges interest on: what is drawn, or the minimum use times the commitment once the ramp ends, whichever is more.' },
       { term: 'Sweep due', meaning: 'After a facility\'s reinvestment end, principal collected on the loans pledged to it (or the whole book when none are linked) less what was repaid on it: what the waterfall still owes the lender.' },
       { term: 'First-out and last-out', meaning: 'The two pieces of a unitranche split under an agreement among lenders. The borrower pays one rate; the first-out earns a lower rate and is repaid first after a trigger, the last-out earns the rest.' },
-      { term: 'Global outstanding', meaning: 'What the borrower owes every lender on a facility, ours and others. A global paydown is split by each fund\'s face over it, so our funds take only their part.' },
+      { term: 'Global outstanding', meaning: 'What the borrower owes every lender on a facility, ours and others. Global activity (an interest payment, a draw, a principal payment or a fee) is split by each fund\'s face over it, so our funds take only their part.' },
       { term: 'Carry over', meaning: 'Moving a holding at carrying value, with no gain: each basis moves its cost, unamortized discount, premium and fees, unrealized and accrued interest, and the lots keep their trade dates. A cross transfer always carries over; a restructuring may.' },
       { term: 'Roll back', meaning: 'Undoing a booking without deleting it: its cash flows are marked Rolled back and its contracts cancelled, as current knowledge. The books as known before still show it.' },
       { term: 'Blocking flag', meaning: 'An event the engine could not post: no account mapped, no posting rule, not in balance, or an unknown event type. It stops the next lock.' },

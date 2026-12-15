@@ -38,6 +38,8 @@ const nextConfig = {
       // Fund reconciliation is a surface (surfaces/fund-rec): it reads the client's NAV schema.
       { source: '/fund-rec', destination: '/s/fund-rec', permanent: true },
       { source: '/fund-rec/:fundId', destination: '/s/fund-rec?fund=:fundId', permanent: true },
+      // The Knowledge graph page was renamed Data Fabric.
+      { source: '/knowledge-graph', destination: '/data-fabric', permanent: true },
     ];
   },
   async headers() {

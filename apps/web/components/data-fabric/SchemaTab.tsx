@@ -4,11 +4,11 @@ import { useMemo, useState } from 'react';
 import {
   longDate,
   schemaModel,
-  type KnowledgeGraph,
+  type DataFabric,
   type SchemaModel,
   type SchemaTable,
   type TableKind,
-} from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+} from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { Derived, type Derivation, type DerivationRow } from '@/components/detail/DerivedValue';
 import { ErdDiagram, type ErdSelection } from './ErdDiagram';
 
@@ -79,10 +79,10 @@ function diagramFor(model: SchemaModel, scope: string, chosen: string | null): {
 
 /**
  * The client's entity model as the tables a two-dimensional design would use. Everything here is
- * drawn from the same entity-type graph load as the Knowledge graph tab, through schemaModel, so
+ * drawn from the same entity-type graph load as the Data Fabric tab, through schemaModel, so
  * the two never disagree: the diagram, the table cards, the relationship list and the SQL.
  */
-export function SchemaTab({ graph, at }: { graph: KnowledgeGraph; at: string }) {
+export function SchemaTab({ graph, at }: { graph: DataFabric; at: string }) {
   const model = useMemo(() => schemaModel(graph, at), [graph, at]);
   const [selection, setSelection] = useState<ErdSelection>(null);
   const [scope, setScopeState] = useState<string>(BUSIEST);

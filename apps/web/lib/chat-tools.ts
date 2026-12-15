@@ -18,6 +18,7 @@ import { registerImportMapTools } from '@tapestrai/mcp-server/src/tools/import-m
 import { registerPositionFileTools } from '@tapestrai/mcp-server/src/tools/position-file-tools';
 import { registerSpecialistTools } from '@tapestrai/mcp-server/src/tools/specialist-tools';
 import { registerComplianceTools } from '@tapestrai/mcp-server/src/tools/compliance-tools';
+import { registerAccountingTools } from '@tapestrai/mcp-server/src/tools/accounting-tools';
 import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reporting-tools';
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrative-tools';
@@ -45,6 +46,7 @@ registerImportMapTools(toolRegistry);
 registerPositionFileTools(toolRegistry);
 registerSpecialistTools(toolRegistry);
 registerComplianceTools(toolRegistry);
+registerAccountingTools(toolRegistry);
 registerReportingTools(toolRegistry);
 registerQueryTools(toolRegistry);
 registerNarrativeTools(toolRegistry);

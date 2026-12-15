@@ -143,6 +143,68 @@ const groupOf = (pairs: Array<{ from: string; to: string }>) => {
 
 const structureLabels = (supabase: SupabaseClient) => attributeListLabels(supabase, 'FUND_STRUCTURE');
 
+/** The group a fund is listed under, and where that group sorts. */
+export interface FundGroup { groupKey: string; groupLabel: string; groupSource: 'STRUCTURE' | 'HANDOFF' | 'NONE'; order: number }
+
+/**
+ * The one rule for which group each fund sits in, shared by every list of funds (the Funds list,
+ * the Operations tree): its Structure, else the fund surface handoff it qualifies for, else
+ * "Structure not set". A child fund sits in the group of the fund at the top of its family.
+ */
+export function assignFundGroups(args: {
+  fundIds: readonly string[];
+  structureOf: (fundId: string) => string;
+  parentOf: ReadonlyMap<string, string>;
+  labels: ReadonlyMap<string, { label: string; order: number }>;
+  handoffs: readonly CatalogHandoff[];
+  facts: ReadonlyMap<string, Record<string, FactValue>>;
+}): Map<string, FundGroup> {
+  const own = new Map<string, FundGroup>();
+  for (const id of args.fundIds) {
+    const structure = args.structureOf(id);
+    const handoff = !structure && args.handoffs.length ? resolveHandoffs(args.handoffs, args.facts.get(id) || {}).winner : null;
+    own.set(id, structure
+      ? { groupKey: `STRUCTURE:${structure}`, groupLabel: args.labels.get(structure)?.label || structure, groupSource: 'STRUCTURE', order: args.labels.get(structure)?.order ?? 50 }
+      : handoff
+        ? { groupKey: `HANDOFF:${handoff.code}`, groupLabel: handoff.name, groupSource: 'HANDOFF', order: 100 }
+        : { groupKey: 'NONE', groupLabel: NOT_SET, groupSource: 'NONE', order: 1000 });
+  }
+  const out = new Map<string, FundGroup>();
+  for (const id of args.fundIds) {
+    const seen = new Set([id]);
+    let top = id;
+    for (let up = args.parentOf.get(top); up && own.has(up) && !seen.has(up); up = args.parentOf.get(top)) {
+      seen.add(up);
+      top = up;
+    }
+    out.set(id, own.get(top)!);
+  }
+  return out;
+}
+
+/** The groups in use, in list order: by the Structure list's order, then handoffs, then "Structure not set". */
+export function orderedFundGroups(assigned: ReadonlyMap<string, FundGroup>): FundGroup[] {
+  const byKey = new Map([...assigned.values()].map((g) => [g.groupKey, g]));
+  return [...byKey.values()].sort((a, b) => a.order - b.order || a.groupLabel.localeCompare(b.groupLabel));
+}
+
+/** The group of each fund, for a caller that has the funds' Structure and parents but not the labels and handoff facts. */
+export async function loadFundGroups(
+  supabase: SupabaseClient,
+  args: { fundIds: string[]; structureOf: (fundId: string) => string; parentOf: ReadonlyMap<string, string>; handoffs?: readonly CatalogHandoff[] | Promise<readonly CatalogHandoff[]>; asOf: string; knowledge: string },
+): Promise<Map<string, FundGroup>> {
+  const handoffs = await Promise.resolve(args.handoffs ?? []).catch(() => [] as readonly CatalogHandoff[]);
+  // Only a fund with no Structure is tested against the handoffs.
+  const unset = args.fundIds.filter((id) => !args.structureOf(id));
+  const [labels, facts] = await Promise.all([
+    structureLabels(supabase).catch(() => new Map<string, { label: string; order: number }>()),
+    handoffs.length && unset.length
+      ? handoffFacts(supabase, unset, handoffs, args.asOf, args.knowledge).catch(() => new Map<string, Record<string, FactValue>>())
+      : Promise.resolve(new Map<string, Record<string, FactValue>>()),
+  ]);
+  return assignFundGroups({ fundIds: args.fundIds, structureOf: args.structureOf, parentOf: args.parentOf, labels, handoffs, facts });
+}
+
 /**
  * The facts each handoff rule tests, for many funds at once: the attributes and relationships its
  * conditions name, and nothing else.
@@ -290,6 +352,8 @@ export async function loadFundSummaries(
   const n = (map: Map<string, ValueRow>, id: string, code: string) => numeric(read(map, id, defs.get(code)));
   const t = (map: Map<string, ValueRow>, id: string, code: string) => text(read(map, id, defs.get(code)));
 
+  const groupOfFund = assignFundGroups({ fundIds, structureOf: (id) => t(fundValues, id, 'FUND_STRUCTURE'), parentOf, labels, handoffs: handoffList, facts });
+
   const rows: FundSummaryRow[] = funds.map((fund) => {
     const book = liveBook((positionsOf.get(fund.id) || []).map((id) => ({
       id,
@@ -311,13 +375,7 @@ export async function loadFundSummaries(
     const cash = fundCash ?? cloCash.get(fund.id) ?? null;
     const cashSource = fundCash != null ? 'FUND' : cloCash.has(fund.id) ? 'CLO_ACCOUNTS' : 'NONE';
 
-    const structure = t(fundValues, fund.id, 'FUND_STRUCTURE');
-    const handoff = !structure && handoffList.length ? resolveHandoffs(handoffList, facts.get(fund.id) || {}).winner : null;
-    const group = structure
-      ? { groupKey: `STRUCTURE:${structure}`, groupLabel: labels.get(structure)?.label || structure, groupSource: 'STRUCTURE' as const }
-      : handoff
-        ? { groupKey: `HANDOFF:${handoff.code}`, groupLabel: handoff.name, groupSource: 'HANDOFF' as const }
-        : { groupKey: 'NONE', groupLabel: NOT_SET, groupSource: 'NONE' as const };
+    const { order: _order, ...group } = groupOfFund.get(fund.id)!;
 
     const failing = breaches.byFund.get(fund.id) || [];
     return {
@@ -345,20 +403,6 @@ export async function loadFundSummaries(
     };
   });
 
-  // A child sits in the group of the fund at the top of its family.
-  const byId = new Map(rows.map((r) => [r.fundId, r]));
-  const topOf = (row: FundSummaryRow) => {
-    const seen = new Set([row.fundId]);
-    let top = row;
-    for (let up = byId.get(top.parentFundId ?? ''); up && !seen.has(up.fundId); up = byId.get(up.parentFundId ?? '')) {
-      seen.add(up.fundId);
-      top = up;
-    }
-    return top;
-  };
-  const ownGroup = new Map(rows.map((r) => [r.fundId, { groupKey: r.groupKey, groupLabel: r.groupLabel, groupSource: r.groupSource }]));
-  for (const row of rows) Object.assign(row, ownGroup.get(topOf(row).fundId));
-
   // Names only for the positions listed in the working, not for every position.
   const shownPositions = [...new Set(rows.flatMap((r) => r.livePositions.map((p) => p.id)))];
   const chunks: string[][] = [];
@@ -366,12 +410,7 @@ export async function loadFundSummaries(
   const names = new Map((await Promise.all(chunks.map((chunk) => loadEntities(supabase, chunk)))).flat().map((r) => [r.id, r.entity_name]));
   for (const row of rows) for (const p of row.livePositions) p.name = names.get(p.id) || p.name;
 
-  const order = (row: FundSummaryRow) => (row.groupSource === 'STRUCTURE' ? labels.get(row.groupKey.slice(10))?.order ?? 50 : row.groupSource === 'HANDOFF' ? 100 : 1000);
-  const keys = [...new Set(rows.map((r) => r.groupKey))].sort((a, b) => {
-    const ra = rows.find((r) => r.groupKey === a)!;
-    const rb = rows.find((r) => r.groupKey === b)!;
-    return order(ra) - order(rb) || ra.groupLabel.localeCompare(rb.groupLabel);
-  });
+  const keys = orderedFundGroups(groupOfFund).map((g) => g.groupKey);
   const groups: FundSummaryGroup[] = keys.map((key) => {
     const members = rows.filter((r) => r.groupKey === key);
     return { key, label: members[0].groupLabel, source: members[0].groupSource, ...totalFigures(members) };

@@ -10,10 +10,10 @@ import {
 } from '@/lib/graphql';
 import { SchemaScopeBadge, SchemaScopeField } from '@/components/admin/SchemaScopeField';
 import { GroupField } from '@/components/admin/GroupField';
-import { GraphTab, initialView, type GraphView } from '@/components/knowledge-graph/GraphTab';
-import { SchemaTab } from '@/components/knowledge-graph/SchemaTab';
-import { useKnowledgeGraph } from '@/components/knowledge-graph/use-knowledge-graph';
-import { KNOWLEDGE_GRAPH_TAB_INFO, knowledgeGraphTabs, longDate, timePoints, KNOWN_ON_OPEN } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import { GraphTab, initialView, type GraphView } from '@/components/data-fabric/GraphTab';
+import { SchemaTab } from '@/components/data-fabric/SchemaTab';
+import { useDataFabric } from '@/components/data-fabric/use-data-fabric';
+import { DATA_FABRIC_TAB_INFO, dataFabricTabs, longDate, timePoints, KNOWN_ON_OPEN } from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { useTemporalStore } from '@/lib/store';
 import { usePublishTabs } from '@/lib/view-context';
 
@@ -66,13 +66,13 @@ export default function EntityManagementPage() {
   const searchParams = useSearchParams();
   const asked = searchParams.get('tab');
   const [tab, setOpenTab] = useState<PageTab>(asked === 'graph' || asked === 'schema' ? asked : 'types');
-  // The entity-type graph is read the first time the Table schema or Knowledge graph tab opens, then kept: it is the heavier load, and both tabs draw from it.
+  // The entity-type graph is read the first time the Table schema or Data Fabric tab opens, then kept: it is the heavier load, and both tabs draw from it.
   const [graphOpened, setGraphOpened] = useState(asked === 'graph' || asked === 'schema');
   const [graphReload, setGraphReload] = useState(0);
   const [graphView, setGraphViewState] = useState<GraphView>(() => initialView('types'));
   const [pointIndex, setPointIndex] = useState(7);
   const asOfDate = useTemporalStore((state) => state.asOfDate);
-  const { graph, loading: graphLoading, error: graphError } = useKnowledgeGraph({ level: 'types' }, graphOpened, graphReload);
+  const { graph, loading: graphLoading, error: graphError } = useDataFabric({ level: 'types' }, graphOpened, graphReload);
   const setGraphView = useCallback((patch: Partial<GraphView>) => setGraphViewState((current) => ({ ...current, ...patch })), []);
   const setTab = useCallback((next: PageTab) => {
     setOpenTab(next);
@@ -208,11 +208,11 @@ export default function EntityManagementPage() {
       },
     },
     tableSchema: graphOpened
-      ? knowledgeGraphTabs(graph, graphAt).tableSchema
-      : { ...KNOWLEDGE_GRAPH_TAB_INFO.tableSchema, data: { note: KNOWN_ON_OPEN } },
-    knowledgeGraph: graphOpened
-      ? knowledgeGraphTabs(graph, graphAt).knowledgeGraph
-      : { ...KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph, data: { note: KNOWN_ON_OPEN } },
+      ? dataFabricTabs(graph, graphAt).tableSchema
+      : { ...DATA_FABRIC_TAB_INFO.tableSchema, data: { note: KNOWN_ON_OPEN } },
+    dataFabric: graphOpened
+      ? dataFabricTabs(graph, graphAt).dataFabric
+      : { ...DATA_FABRIC_TAB_INFO.dataFabric, data: { note: KNOWN_ON_OPEN } },
   }), [domainTypes, graph, graphAt, graphOpened, groups, loading]);
   usePublishTabs(publishedTabs);
   const allCollapsed = bands.length > 0 && bands.every((band) => collapsed.has(band.group.groupCode));
@@ -274,11 +274,11 @@ export default function EntityManagementPage() {
         <button type="button" role="tab" aria-selected={tab === 'types'} className={tab === 'types' ? 'on' : ''} title={ENTITY_TYPES_TAB_INFO.purpose} onClick={() => setTab('types')}>
           {ENTITY_TYPES_TAB_INFO.label}
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'schema'} className={tab === 'schema' ? 'on' : ''} title={KNOWLEDGE_GRAPH_TAB_INFO.tableSchema.purpose} onClick={() => setTab('schema')}>
-          {KNOWLEDGE_GRAPH_TAB_INFO.tableSchema.label}
+        <button type="button" role="tab" aria-selected={tab === 'schema'} className={tab === 'schema' ? 'on' : ''} title={DATA_FABRIC_TAB_INFO.tableSchema.purpose} onClick={() => setTab('schema')}>
+          {DATA_FABRIC_TAB_INFO.tableSchema.label}
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'graph'} className={tab === 'graph' ? 'on' : ''} title={KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph.purpose} onClick={() => setTab('graph')}>
-          {KNOWLEDGE_GRAPH_TAB_INFO.knowledgeGraph.label}
+        <button type="button" role="tab" aria-selected={tab === 'graph'} className={tab === 'graph' ? 'on' : ''} title={DATA_FABRIC_TAB_INFO.dataFabric.purpose} onClick={() => setTab('graph')}>
+          {DATA_FABRIC_TAB_INFO.dataFabric.label}
         </button>
       </div>
 
