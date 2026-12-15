@@ -1873,6 +1873,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Receive agent notices and turn them into workflow drafts',
+        steps: [
+          'Choose Agent notices in the tree, then the Add notices tab. Choose Notice files (PDF with text, email .eml, HTML or text) or paste a notice under Or paste a notice, and choose Receive. Each notice is read, matched to a facility our books hold and put in the Queue; the file is also kept in Documents as an Agent notice, linked to the facility and its borrower.',
+          'The Queue tab lists each notice with its Facility, Kind, Effective day, Global amount and Stage. Needs review says what is missing under To do. Choose a notice to open it.',
+          'On the Notice tab, What was read lists each figure with how it was read and how sure the reader is, beside the notice with each figure outlined. Choose Correct to fix the Kind or a figure, then Save corrections.',
+          'On the Facility tab, choose Confirm when the match is not sure, or Use this beside another facility, or pick one under Pick any facility we hold and choose Use this facility. A facility picked by hand is remembered for later notices with the same names.',
+          'The Checks tab says whether the notice ties to the facility\'s global outstanding, its contract and its own arithmetic, and shows Our share by position. A Stop check blocks a draft.',
+          'The Booking tab shows the workflow it becomes (Contract roll, Global paydown or Restructuring) and that workflow\'s preview. Choose Make a draft: it opens in Workflows to check, approve and book. Interest, PIK and fee notices have nothing to book: choose File. To Reject a notice, give Why reject it first.',
+        ],
+      },
+      {
         title: 'Read the trial balance and an account\'s ledger',
         steps: [
           'Choose the book in the tree, then the Basis and the From day above the tabs. The period runs through the As Of date in the top bar, shown beside Through.',

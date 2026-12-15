@@ -634,6 +634,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: journals',
   },
   {
+    // The Agent notices item, read with a book's id: the Queue (notices read, matched to a facility and on their way
+    // to a workflow draft), Add notices and Closed, every tab from notice-desk.ts.
+    name: 'accounting agent notices',
+    question: 'In Accounting agent notices for Halyard Senior Credit Fund II, which agent notices need review, which facility is each one for, and which are ready to become a paydown or contract roll draft?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting: agent notices',
+  },
+  {
     // The New loan tab of the Workflows item: its Set up lists the funds a loan can go into; how a loan is booked
     // (pricing periods paid in cash or in kind, price as OID, fees, past interest and PIK) is in its howToRead.
     name: 'accounting new loan workflow',

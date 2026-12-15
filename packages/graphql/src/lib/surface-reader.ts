@@ -11,6 +11,8 @@ import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
 import { readAccountingJournalTabs } from './accounting/journal-store';
 import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
+import { readNoticeDeskTabs } from './accounting/notice-store';
+import { NOTICE_DESK_TAB_INFO } from './accounting/notice-desk';
 import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
@@ -113,6 +115,14 @@ const READABLE: Record<string, ReadableSurface> = {
     name: 'Accounting: journals',
     tabs: JOURNAL_TAB_INFO,
     read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readAccountingJournalTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The same page with Agent notices chosen: Queue, Add notices and Closed, every tab from its one builder (notice-desk.ts).
+  // Read with a book's id; the queue spans every notice the caller can see. See docs/AGENT_NOTICES.md.
+  ACCOUNTING_NOTICES: {
+    name: 'Accounting: agent notices',
+    tabs: NOTICE_DESK_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readNoticeDeskTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
   // The New records page (/onboarding): New security, New deal, New fund, New investor and Unfinished, each tab from its one builder.

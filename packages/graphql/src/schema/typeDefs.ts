@@ -5146,6 +5146,10 @@ type Query {
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
   """Accounting > Journals on the As Of day as known at Known: every book the caller reads with its rights, bases, lock and positions; manual journals, reversals, adjustments, recurring periods and files; drafts, templates, schedules, fund postings waiting for approval, maker-checker settings; and every tab the page draws (tabs). See docs/JOURNALS.md."""
   accountingJournals(asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Accounting > Agent notices on the As Of day as known at Known: every agent notice received (no body), the drafts made from them, the facilities they can be matched to, and every tab the page draws (tabs). See docs/AGENT_NOTICES.md."""
+  accountingAgentNotices(asOfDate: Date, knowledgeDate: DateTime): JSON
+  """One agent notice with its text, what was read from it, the facility it is matched to (holdings, contracts and global figures on its effective day as known at Known), the checks, the workflow it proposes with that workflow's preview, and its tabs (tabs)."""
+  accountingAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
   """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
@@ -5845,6 +5849,14 @@ type Mutation {
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
   """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
   closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
+  """Sets the facility an agent notice is for (null clears it). A person's match is remembered for later notices with the same names. Needs accounting.manage."""
+  confirmAgentNoticeFacility(id: ID!, securityId: ID): AccountingResult!
+  """Corrects what was read from an agent notice: corrections { kind, fields { name: value } }, a null value clears a correction. Needs accounting.manage."""
+  correctAgentNotice(id: ID!, corrections: JSON!, note: String): AccountingResult!
+  """Files an agent notice (nothing to book), rejects it with a reason, or reopens it (RECEIVED). Needs accounting.manage."""
+  decideAgentNotice(id: ID!, status: String!, note: String): AccountingResult!
+  """Makes the draft an agent notice proposes in its workflow (paydown, contract roll or restructuring), refused while a check stops it. The draft is approved and booked on Workflows. Needs accounting.manage."""
+  draftFromAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!
   """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
   postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID, options: JSON): AccountingResult!
   """Books many manual journals on a book from one file, all or none. journals: [{ ref, date, description, lines, options }]. file: { name }. A refusal names the journal (Journal N (ref): ...). Needs accounting.manage."""
