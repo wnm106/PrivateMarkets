@@ -20,6 +20,8 @@ import { loadSecurityTermRecords } from './cashflow-engine-store';
 import { projectOperations, type OperationsProjection } from './operations-projection';
 import { industryLabels } from './industry';
 import { isBookedStage, isDealProposalScenario } from './deal-bookings';
+import { loadFundGroups, orderedFundGroups } from './fund-summaries';
+import type { CatalogHandoff } from './surface-composition/resolve';
 
 const REL = {
   fundParent: 'FUND_PARENT',
@@ -101,7 +103,10 @@ const CODES = [
   'COMMITMENT_AMOUNT', 'COMMITMENT_STATUS', 'COMMITMENT_PAST_DUE', 'COMMITMENT_DATE',
 ] as const;
 
-export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
+export interface OpsFund { id: string; code: string; name: string; parentId: string | null;
+  /** The fund category it is listed under (the Funds list's groups); a child fund carries its top parent's. */
+  groupKey: string;
+  structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
   /** Management fee and expense terms (the fee rate, its basis and step-down), and the share of unfunded borrower commitments held in reserve. */
   feeRatePct: number | null; feeBasis: string | null; feeStepDownDate: string | null; feeStepDownRatePct: number | null; feeStepDownBasis: string | null;
   expensePct: number | null; unfundedReservePct: number | null }
@@ -156,6 +161,8 @@ export interface OperationsBook {
   asOfDate: string;
   knowledgeDate: string;
   funds: OpsFund[];
+  /** The fund categories in use, in list order (the same groups and order as the Funds list). */
+  fundGroups: Array<{ key: string; label: string }>;
   accounts: OpsAccount[];
   facilities: OpsFacility[];
   positions: OpsPosition[];
@@ -202,7 +209,8 @@ export function twelveMonthsFrom(asOf: string): string {
 
 export async function loadOperationsBook(
   supabase: SupabaseClient,
-  args: { asOfDate?: string | null; knowledgeDate?: string | null; fundIds?: string[] | null },
+  /** `handoffs` are the fund surface's, which group a fund with no Structure (a CLO fund); may be a promise so they are read alongside the funds. */
+  args: { asOfDate?: string | null; knowledgeDate?: string | null; fundIds?: string[] | null; handoffs?: readonly CatalogHandoff[] | Promise<readonly CatalogHandoff[]> },
 ): Promise<OperationsBook> {
   const asOf = asOfDate(args.asOfDate);
   const knowledge = knowledgeInstant(args.knowledgeDate);
@@ -305,8 +313,12 @@ export async function loadOperationsBook(
   const values = await valuesFor(supabase, recordIds, defs, asOf, knowledge, { concurrency: 4 });
   const f = new Facts(defs, values);
 
+  const groupOf = await loadFundGroups(supabase, { fundIds, structureOf: (id) => f.t(id, 'FUND_STRUCTURE'), parentOf, handoffs: args.handoffs, asOf, knowledge });
+  const fundGroups = orderedFundGroups(groupOf).map((g) => ({ key: g.groupKey, label: g.groupLabel }));
+
   const funds: OpsFund[] = fundRows.map((row) => ({
     id: row.id, code: row.entity_code, name: row.entity_name, parentId: parentOf.get(row.id) ?? null,
+    groupKey: groupOf.get(row.id)?.groupKey ?? 'NONE',
     structure: f.s(row.id, 'FUND_STRUCTURE'), strategy: f.s(row.id, 'FUND_STRATEGY'), nav: f.n(row.id, 'NAV'),
     recordedCash: f.n(row.id, 'FUND_CASH_BALANCE'), cashBuffer: f.n(row.id, 'FUND_MIN_CASH_BUFFER'),
     commitments: f.n(row.id, 'FUND_TOTAL_COMMITMENTS'), liquidityMin: f.n(row.id, 'FUND_LIQUIDITY_COVERAGE_MIN'),
@@ -506,7 +518,7 @@ export async function loadOperationsBook(
   });
 
   return {
-    asOfDate: asOf, knowledgeDate: knowledge, funds, accounts, facilities, positions, activities, forecast, fundings, draws,
+    asOfDate: asOf, knowledgeDate: knowledge, funds, fundGroups, accounts, facilities, positions, activities, forecast, fundings, draws,
     facilityMoves, certificates, affiliations, transfers, payments, allocations, commitments, cashRec, facilityRules, tests, unscoredFacilityIds, projection,
     industryLabels: Object.fromEntries([...industries].map(([code, entry]) => [code, entry.label])),
   };

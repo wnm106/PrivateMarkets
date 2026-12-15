@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import type { OperationsBook, OpsTest } from '@tapestrai-surfaces/operations/src/lib/data';
 import {
   borrowingBaseView, calendarView, cashView, commitmentsView, concentrationView, Ctx, dealFundingView, dueToday, eligibilityView, facilityView, forecastView, fundingView,
-  addDays, grainSpans, ladderSpans, ladderView, parseScope, paymentsView, weekStart,
+  addDays, buildTree, grainSpans, ladderSpans, ladderView, parseScope, paymentsView, weekStart,
 } from '@tapestrai-surfaces/operations/src/lib/view';
 import { transferCheck } from '@tapestrai-surfaces/operations/src/lib/transfers';
 import { buildTabs, DUE_TAB, FACILITY_TABS, facilityTabData, HUB_TABS } from '@tapestrai-surfaces/operations/src/lib/publish';
@@ -408,6 +408,28 @@ describe('operations hub: cash ladder, commitments and calendar', () => {
     assert.equal(spv.pushesBelow, true);
     assert.equal(spv.belowAnyway, false);
     assert.ok(v.calendar.events.every((e) => e.dealId === 'd2'));
+  });
+});
+
+describe('operations hub: the tree', () => {
+  it('lists parent funds under their fund category, in the order given, with vehicles under the parent', () => {
+    const b = book();
+    const [main, spv] = b.funds;
+    const other = { ...main, id: 'bdc', code: 'BDC', name: 'Listed BDC', groupKey: 'STRUCTURE:PUBLIC_BDC' };
+    const tree = buildTree(new Ctx({
+      ...b,
+      funds: [{ ...main, groupKey: 'STRUCTURE:CLOSED_END' }, { ...spv, groupKey: 'STRUCTURE:CLOSED_END' }, other],
+      fundGroups: [{ key: 'STRUCTURE:PUBLIC_BDC', label: 'Public BDC' }, { key: 'STRUCTURE:CLOSED_END', label: 'Closed-end' }, { key: 'NONE', label: 'Structure not set' }],
+    }));
+    assert.deepEqual(tree.children.map((g) => [g.kind, g.label, g.sub]), [['group', 'Public BDC', '1 fund'], ['group', 'Closed-end', '1 fund']]);
+    const parent = tree.children[1].children[0];
+    assert.equal(parent.key, 'fund:main');
+    assert.deepEqual(parent.children.map((c) => c.kind), ['fund', 'account']);
+    assert.deepEqual(parent.children[0].children.map((c) => c.kind), ['facility', 'account', 'account']);
+  });
+
+  it('keeps the funds under the firm when the book names no categories', () => {
+    assert.deepEqual(buildTree(new Ctx(book())).children.map((c) => c.key), ['fund:main']);
   });
 });
 
