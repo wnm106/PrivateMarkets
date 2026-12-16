@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { createCompany, createContact, decideStaged, makeCompanies, saveInternalDomains, type CrmStaged } from '../lib/data';
 import { dayOf, fmtCount, fmtDay, fmtDays, fmtPct, fmtSigned, STATUS_LABEL } from '../lib/format';
+import { companyDomainOf, domainFrom, matchCompany, nameFromDomain } from '../lib/company-match';
 import { recordHref } from '../lib/routes';
 import { coverageRows, coverageTotals, Ctx, STATUS_TONE, type CoverageRow, type Staleness } from '../lib/view';
 import { bind, Count, Derived, Facts, Nil, Section, Spinner, Status, Table, Val } from './common';
@@ -163,19 +164,94 @@ export function ContactsTab({ ctx, editable, onSaved, onSelect }: { ctx: Ctx; ed
   );
 }
 
+
+// ---------------------------------------------------------------------------
+// Company choice with inline add
+// ---------------------------------------------------------------------------
+
+const NEW_COMPANY = '__new';
+
+export interface CompanyChoice { companyId: string; newName: string; newWebsite: string }
+
+/**
+ * Which company a new person belongs to. The email's domain (never a mailbox provider's) is matched against each
+ * company's Email Domains and Website and that company is chosen for you until you choose another; with no match
+ * the person can add the company in place, named and with its website, and it is made when the person is saved.
+ */
+export function useCompanyChoice(ctx: Ctx, email: string, initialId: string) {
+  const domain = companyDomainOf(email);
+  const match = useMemo(() => matchCompany(ctx.book.companies, domain), [ctx.book.companies, domain]);
+  const [picked, setPicked] = useState<string | null>(initialId || null);
+  const [newName, setNewName] = useState('');
+  const [newWebsite, setNewWebsite] = useState('');
+  const [touched, setTouched] = useState({ name: false, site: false });
+  const companyId = picked ?? match?.id ?? '';
+  const adding = companyId === NEW_COMPANY;
+  const name = touched.name ? newName : newName || nameFromDomain(domain);
+  const website = touched.site ? newWebsite : newWebsite || domain;
+  const choice: CompanyChoice = { companyId: adding ? '' : companyId, newName: adding ? name.trim() : '', newWebsite: adding ? website.trim() : '' };
+  return {
+    choice, adding, domain, match, companyId, name, website,
+    pick: (id: string) => setPicked(id),
+    setName: (v: string) => { setNewName(v); setTouched((t) => ({ ...t, name: true })); },
+    setWebsite: (v: string) => { setNewWebsite(v); setTouched((t) => ({ ...t, site: true })); },
+  };
+}
+
+/** Makes the company a choice names, when it is a new one, and gives back the id to attach the person to. */
+async function resolveCompany(host: ReturnType<typeof useSurfaceHost>, c: CompanyChoice): Promise<{ id: string | null; error: string | null }> {
+  if (c.companyId || !c.newName) return { id: c.companyId || null, error: null };
+  const site = domainFrom(c.newWebsite);
+  const r = await createCompany(host, {
+    name: c.newName,
+    values: { COMPANY_WEBSITE: c.newWebsite, COMPANY_EMAIL_DOMAINS: site, COMPANY_ROLES: '', COMPANY_STATUS: 'ACTIVE' },
+  });
+  return r.error || !r.data ? { id: null, error: r.error || 'The company could not be added.' } : { id: r.data, error: null };
+}
+
+type CompanyChoiceState = ReturnType<typeof useCompanyChoice>;
+
+function CompanyPick({ ctx, st, label = 'Company', noneLabel = 'No company' }: { ctx: Ctx; st: CompanyChoiceState; label?: string; noneLabel?: string }) {
+  return (
+    <>
+      <select aria-label={label} value={st.companyId} onChange={(e) => st.pick(e.target.value)}>
+        <option value="">{noneLabel}</option>
+        <option value={NEW_COMPANY}>Add a new company…</option>
+        {ctx.book.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select>
+      {st.adding && (
+        <>
+          <input aria-label="New company name" placeholder="New company name" value={st.name} onChange={(e) => st.setName(e.target.value)} />
+          <input aria-label="New company website" placeholder="Website, e.g. theirfirm.com" value={st.website} onChange={(e) => st.setWebsite(e.target.value)} />
+        </>
+      )}
+    </>
+  );
+}
+
+function CompanyMatchNote({ st }: { st: CompanyChoiceState }) {
+  if (st.adding) return <span className="x-note">{st.domain ? `No company has ${st.domain} as its website or email domain. The new company is saved with it, so later addresses there match.` : 'The new company is made when the contact is saved.'}</span>;
+  if (st.match && st.companyId === st.match.id) return <span className="x-note">Matched {st.match.name} by {st.domain}.</span>;
+  if (st.domain && !st.match) return <span className="x-note">No company has {st.domain} as its website or email domain.</span>;
+  return null;
+}
+
 /** A new person, with their affiliation to the company given or chosen. */
 export function ContactForm({ ctx, companyId, onDone, title = 'Add a contact', start }: {
   ctx: Ctx; companyId: string | null; onDone: () => void; title?: string; start?: { firstName?: string; lastName?: string; email?: string };
 }) {
   const host = useSurfaceHost();
-  const [f, setF] = useState({ firstName: start?.firstName ?? '', lastName: start?.lastName ?? '', email: start?.email ?? '', phoneWork: '', phoneMobile: '', companyId: companyId ?? '', role: '', title: '' });
+  const [f, setF] = useState({ firstName: start?.firstName ?? '', lastName: start?.lastName ?? '', email: start?.email ?? '', phoneWork: '', phoneMobile: '', role: '', title: '' });
+  const co = useCompanyChoice(ctx, f.email, companyId ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((v) => ({ ...v, [k]: e.target.value }));
   const save = async () => {
     if (!f.firstName.trim() && !f.lastName.trim()) { setError('Give a first or last name.'); return; }
     setBusy(true); setError(null);
-    const r = await createContact(host, { ...f, companyId: f.companyId || null, role: f.role || null, title: f.title || null });
+    const made = companyId ? { id: companyId, error: null } : await resolveCompany(host, co.choice);
+    if (made.error) { setBusy(false); setError(made.error); return; }
+    const r = await createContact(host, { ...f, companyId: made.id, role: f.role || null, title: f.title || null });
     setBusy(false);
     if (r.error) { setError(r.error); return; }
     onDone();
@@ -189,12 +265,11 @@ export function ContactForm({ ctx, companyId, onDone, title = 'Add a contact', s
         <label>Work phone<input value={f.phoneWork} onChange={set('phoneWork')} /></label>
         <label>Mobile<input value={f.phoneMobile} onChange={set('phoneMobile')} /></label>
         {!companyId && (
-          <label>Company
-            <select value={f.companyId} onChange={set('companyId')}>
-              <option value="">None yet</option>
-              {ctx.book.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </select>
-          </label>
+          <div className="x-wide">
+            <span className="x-label">Company</span>
+            <div className="x-inline"><CompanyPick ctx={ctx} st={co} noneLabel="None yet" /></div>
+            <CompanyMatchNote st={co} />
+          </div>
         )}
         <label>Role
           <select value={f.role} onChange={set('role')}>
@@ -258,7 +333,7 @@ function StagedRow({ ctx, row, editable, onDone }: { ctx: Ctx; row: CrmStaged; e
   const [mode, setMode] = useState<'' | 'approve' | 'merge'>('');
   const [first, setFirst] = useState(row.firstName ?? '');
   const [last, setLast] = useState(row.lastName ?? '');
-  const [companyId, setCompanyId] = useState(row.companyId ?? '');
+  const co = useCompanyChoice(ctx, row.address, row.companyId ?? '');
   const [role, setRole] = useState('');
   const [title, setTitle] = useState('');
   const [contactId, setContactId] = useState('');
@@ -266,9 +341,15 @@ function StagedRow({ ctx, row, editable, onDone }: { ctx: Ctx; row: CrmStaged; e
   const [error, setError] = useState<string | null>(null);
   const decide = async (action: string) => {
     setBusy(true); setError(null);
+    let companyId: string | null = null;
+    if (action === 'APPROVE') {
+      const made = await resolveCompany(host, co.choice);
+      if (made.error) { setBusy(false); setError(made.error); return; }
+      companyId = made.id;
+    }
     const r = await decideStaged(host, {
       id: row.id, action, contactId: action === 'MERGE' ? contactId || null : null,
-      contact: action === 'APPROVE' ? { firstName: first, lastName: last, companyId: companyId || null, role: role || null, title: title || null } : null,
+      contact: action === 'APPROVE' ? { firstName: first, lastName: last, companyId, role: role || null, title: title || null } : null,
     });
     setBusy(false);
     if (r.error) { setError(r.error); return; }
@@ -296,16 +377,14 @@ function StagedRow({ ctx, row, editable, onDone }: { ctx: Ctx; row: CrmStaged; e
             <div className="x-inline">
               <input aria-label="First name" placeholder="First name" value={first} onChange={(e) => setFirst(e.target.value)} />
               <input aria-label="Last name" placeholder="Last name" value={last} onChange={(e) => setLast(e.target.value)} />
-              <select aria-label="Company" value={companyId} onChange={(e) => setCompanyId(e.target.value)}>
-                <option value="">No company</option>
-                {ctx.book.companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              <CompanyPick ctx={ctx} st={co} />
               <select aria-label="Role" value={role} onChange={(e) => setRole(e.target.value)}>
                 <option value="">Role…</option>
                 {(ctx.book.lists.CRM_CONTACT_ROLE || []).map((r) => <option key={r.code} value={r.code}>{r.label}</option>)}
               </select>
               <input aria-label="Title" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
               <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void decide('APPROVE')}>{busy ? <><Spinner />Creating…</> : 'Create contact'}</button>
+              <CompanyMatchNote st={co} />
             </div>
           ) : (
             <div className="x-inline">
