@@ -17,7 +17,6 @@ interface GoldenRecordHeaderProps {
   status: string;
   lastReviewed: string;
   conflicts: number;
-  entityPath: string;
   listPath: string;
   listLabel: string;
   accentColor: string;
@@ -44,7 +43,6 @@ export function GoldenRecordHeader({
   status,
   lastReviewed,
   conflicts,
-  entityPath,
   listPath,
   listLabel,
   accentColor,
@@ -230,9 +228,6 @@ export function GoldenRecordHeader({
                 Rename
               </button>
             )}
-            <Link href={`${entityPath}/lineage`}>
-              <button className="btn btn-sm">View Lineage</button>
-            </Link>
             {mergeHref && duplicates > 0 && (
               <Link href={mergeHref}>
                 <button className="btn btn-sm btn-warn">
