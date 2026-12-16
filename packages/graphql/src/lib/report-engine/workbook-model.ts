@@ -8,7 +8,8 @@
  * A column worked out from other columns of its row, and a table's subtotals and total,
  * are real Excel formulas over the sheet's cells; the value the report worked out is
  * kept as the formula's result. With `tap`, a figure read from a record is written as
- * =TAPESTRAI.TAP(attribute, record, as of), so the add-in can refresh it.
+ * =TAPESTRAI.TAP(attribute, record, as of, known), so the add-in can refresh it. The add-in
+ * writes each such cell again as =TAP(...) once it lands in a workbook with the TAP name.
  */
 import type { Binding } from './bindings';
 import { SETTINGS_SHEET_NAME, SHEET_SEPARATOR, STAMP_LABELS } from '../report-workbook-stamp';
