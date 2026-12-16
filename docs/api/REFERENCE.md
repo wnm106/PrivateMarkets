@@ -378,7 +378,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `tapOverridePreview(overrides: [TapOverrideInput!]!): [TapOverridePlan!]!`  
   What saving these manual entries from Excel would do. Writes nothing.
 - `tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!`  
-  Rows of report template queries for the Excel table functions (TAPESTRY.ALLROWS, TAPESTRY.ROWFIELD, TAPESTRY.ROWCOUNT).
+  Rows of report template queries for the Excel table functions (TAPESTRAI.ALLROWS, TAPESTRAI.ROWFIELD, TAPESTRAI.ROWCOUNT).
 - `tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!`  
   Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once.
 - `templateChoiceSlots(entityId: ID!): [TemplateChoiceSlot!]!`

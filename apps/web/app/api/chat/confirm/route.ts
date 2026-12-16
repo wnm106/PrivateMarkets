@@ -15,12 +15,12 @@ import { releaseAction } from '@/lib/held-actions';
  *
  * Runs one change the assistant held for confirmation, because the signed-in
  * person pressed Confirm on it: a write to one of the client's MCP servers, or
- * one of Tapestry's own tools that changes live records, rules or settings.
+ * one of Tapestrai's own tools that changes live records, rules or settings.
  *
  * The token says exactly which tool and arguments; nothing in the request can
  * change them. It must have been held for this person and client, within the
  * last few minutes, and is run at most once (chat_held_action_uses). A
- * Tapestry tool runs as the person, so row security applies; an outside tool
+ * Tapestrai tool runs as the person, so row security applies; an outside tool
  * must still be enabled on the client's connection. See lib/held-actions.ts.
  */
 export async function POST(request: NextRequest) {
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest) {
 
     let ok: boolean;
     let detail: string;
-    /** What a Tapestry tool says it did, in plain words. */
+    /** What a Tapestrai tool says it did, in plain words. */
     let headline = '';
     if (call.kind === 'internal') {
       if (toolRegistry.effectOf(call.name) !== 'write') {

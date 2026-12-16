@@ -85,14 +85,14 @@ async function post<T>(path: string, body: unknown): Promise<T> {
         body: JSON.stringify(body),
       });
     } catch {
-      throw new Error('Tapestry could not be reached.');
+      throw new Error('Tapestrai could not be reached.');
     }
     if (response.status === 401 && attempt === 0) continue;
     const data = await response.json().catch(() => null) as (T & { error?: string }) | null;
-    if (!response.ok || !data) throw new Error(data?.error || `Tapestry returned ${response.status}.`);
+    if (!response.ok || !data) throw new Error(data?.error || `Tapestrai returned ${response.status}.`);
     return data;
   }
-  throw new SignedOutError('Your Tapestry sign-in has ended. Sign in again.');
+  throw new SignedOutError('Your Tapestrai sign-in has ended. Sign in again.');
 }
 
 async function loadContext(): Promise<void> {
@@ -119,7 +119,7 @@ async function load(): Promise<void> {
     state.message = message;
     state.choices = { leftOff: new Set(), tags: [], private: false, attachments: defaultAttachments(state.message.attachments) };
     if (auth.session()) {
-      state.busy = 'Looking it up in Tapestry…';
+      state.busy = 'Looking it up in Tapestrai…';
       render();
       await loadContext();
       if (seq !== loadSeq) return;
@@ -212,7 +212,7 @@ async function readRecord(record: EmailRecord): Promise<void> {
     });
     const tabs = Object.values(read.tabs || {}).map((tab) => ({ label: tab.label, facts: tabFacts(tab.data, 8) })).filter((tab) => tab.facts.length);
     // read_surface's note is written for the assistant; the pane says it plainly.
-    state.reads.set(record.id, { loading: false, surface: read.surface, note: read.found === false ? `Tapestry has no page summary for a ${record.domainName.toLowerCase()} record yet. Open it in Tapestry to see its values and links.` : undefined, tabs });
+    state.reads.set(record.id, { loading: false, surface: read.surface, note: read.found === false ? `Tapestrai has no page summary for a ${record.domainName.toLowerCase()} record yet. Open it in Tapestrai to see its values and links.` : undefined, tabs });
   } catch (error) {
     state.reads.set(record.id, { loading: false, error: error instanceof Error ? error.message : String(error) });
   }
@@ -226,7 +226,7 @@ async function readRecord(record: EmailRecord): Promise<void> {
 function header(): HTMLElement {
   const session = auth.session();
   return el('div', {},
-    el('h1', { textContent: 'Tapestry CRM' }),
+    el('h1', { textContent: 'Tapestrai CRM' }),
     el('div', { className: 'who' },
       el('span', { textContent: session ? `${session.email} · ${session.clientName}` : 'Not signed in' }),
       el('button', { className: 'link', textContent: 'Refresh', title: 'Read the selected email again', onclick: () => { void load(); } }),
@@ -235,7 +235,7 @@ function header(): HTMLElement {
 
 function signInView(): HTMLElement {
   return el('section', {}, el('h2', { textContent: 'Sign in' }), el('div', { className: 'body' },
-    el('p', { textContent: 'Sign in with your Tapestry account and choose the client your emails go to.' }),
+    el('p', { textContent: 'Sign in with your Tapestrai account and choose the client your emails go to.' }),
     el('button', {
       className: 'primary', textContent: 'Sign in',
       onclick: async () => {
@@ -281,10 +281,10 @@ function crmCardBody(card: Record<string, unknown>): HTMLElement {
 function recordReadBody(record: EmailRecord): HTMLElement {
   // Reads are kept for this pane session: the same deal on the next email opens at once.
   const read = state.reads.get(record.id);
-  if (!read) return el('button', { className: 'secondary small', textContent: 'Show details from Tapestry', onclick: () => { void readRecord(record); } });
-  if (read.loading) return el('p', { className: 'line muted', textContent: `Reading the ${record.domainName.toLowerCase()} from Tapestry, as its page shows it. This can take a few seconds…` });
+  if (!read) return el('button', { className: 'secondary small', textContent: 'Show details from Tapestrai', onclick: () => { void readRecord(record); } });
+  if (read.loading) return el('p', { className: 'line muted', textContent: `Reading the ${record.domainName.toLowerCase()} from Tapestrai, as its page shows it. This can take a few seconds…` });
   if (read.error) return el('p', { className: 'error', textContent: read.error });
-  if (!read.tabs?.length) return el('p', { className: 'line muted', textContent: read.note || 'Nothing more to show here: open it in Tapestry.' });
+  if (!read.tabs?.length) return el('p', { className: 'line muted', textContent: read.note || 'Nothing more to show here: open it in Tapestrai.' });
   return el('div', {}, read.surface ? el('p', { className: 'line muted', textContent: `From the ${read.surface}` }) : null,
     ...read.tabs.slice(0, 4).map((tab) => el('div', { className: 'sub' }, el('h3', { textContent: tab.label }), factList(tab.facts))));
 }
@@ -306,12 +306,12 @@ function recordView(record: EmailRecord): HTMLElement {
     el('p', { className: 'why', textContent: record.why.join(' · ') }),
     isOpen ? el('div', { className: 'rec-body' },
       card ? crmCardBody(card) : recordReadBody(record),
-      el('div', { className: 'rec-acts' }, link(record.href, 'Open in Tapestry'),
+      el('div', { className: 'rec-acts' }, link(record.href, 'Open in Tapestrai'),
         canUntag ? el('button', { className: 'link', textContent: 'Untag', onclick: () => { void retag([], [record.id]); } }) : null)) : null);
 }
 
 function recordsView(context: EmailContext): HTMLElement {
-  return el('section', {}, el('h2', { textContent: `In Tapestry (${context.records.length})` }),
+  return el('section', {}, el('h2', { textContent: `In Tapestrai (${context.records.length})` }),
     el('div', { className: 'body' }, ...(context.records.length
       ? context.records.map(recordView)
       : [el('p', { className: 'line muted', textContent: 'Nobody on this email is in the CRM yet, and it is tagged to nothing.' })])));
@@ -369,7 +369,7 @@ function render(keepFocus = false): void {
   app.replaceChildren(header());
   if (state.error) app.append(el('p', { className: 'status error', role: 'alert', textContent: state.error }));
   if (!auth.session()) { app.append(signInView()); return; }
-  if (!state.item) { app.append(el('p', { className: 'status', textContent: 'Open an email to see it in Tapestry.' })); return; }
+  if (!state.item) { app.append(el('p', { className: 'status', textContent: 'Open an email to see it in Tapestrai.' })); return; }
   const { message, context } = state;
   if (!message || !context) { app.append(el('p', { className: 'status', textContent: state.busy || 'Reading the email…' })); return; }
   app.append(el('p', { className: 'subject', textContent: message.subject || '(no subject)' }), syncView(context));
@@ -426,5 +426,5 @@ Office.onReady(() => {
   window.addEventListener('focus', checkSelected);
   void load();
 }).catch((error: unknown) => {
-  root().replaceChildren(el('p', { className: 'status error', textContent: `Outlook could not start Tapestry: ${error instanceof Error ? error.message : String(error)}` }));
+  root().replaceChildren(el('p', { className: 'status error', textContent: `Outlook could not start Tapestrai: ${error instanceof Error ? error.message : String(error)}` }));
 });

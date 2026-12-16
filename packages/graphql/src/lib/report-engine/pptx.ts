@@ -149,7 +149,7 @@ export async function writePptx(
   pptx.layout = 'REPORT';
   pptx.title = info.title;
   pptx.subject = info.subject ?? '';
-  pptx.company = 'Tapestry';
+  pptx.company = 'Tapestrai';
   for (const page of report.pages) {
     const slide = pptx.addSlide();
     const natives = native ? page.charts ?? [] : [];

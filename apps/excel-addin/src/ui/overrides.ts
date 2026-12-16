@@ -231,7 +231,7 @@ export function mountOverrides(container: HTMLElement, deps: Deps): void {
   container.replaceChildren(
     h('h2', {}, ['Override values']),
     h('p', { className: 'help' }, [
-      'Select TAP cells and type new values. Each is saved as a manual entry, as on the record screen: it wins over every other source from its date until it is cleared in Tapestry. Values that have not changed are skipped.',
+      'Select TAP cells and type new values. Each is saved as a manual entry, as on the record screen: it wins over every other source from its date until it is cleared in Tapestrai. Values that have not changed are skipped.',
     ]),
     h('button', { type: 'button', onClick: () => { void loadSelection(); } }, ['Override selected cells']),
     editor,

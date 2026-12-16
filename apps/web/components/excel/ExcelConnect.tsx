@@ -266,7 +266,7 @@ export function ExcelConnect() {
         {step.kind === 'outside' && (
           <div className="space-y-2 text-sm text-gray-700">
             <p>Open this page from {app}.</p>
-            <p className="text-gray-500">In {app}, open the Tapestry pane and choose <span className="font-medium">Sign in</span>. {app} opens this page and receives your sign-in when you confirm.</p>
+            <p className="text-gray-500">In {app}, open the Tapestrai pane and choose <span className="font-medium">Sign in</span>. {app} opens this page and receives your sign-in when you confirm.</p>
           </div>
         )}
 
@@ -315,7 +315,7 @@ export function ExcelConnect() {
         {step.kind === 'confirm' && (
           <div className="space-y-3">
             <p className="text-sm text-gray-700">
-              {app === 'Outlook' ? 'Outlook will publish emails to the CRM' : 'Excel will read Tapestry data'} as <span className="font-medium">{step.email || 'you'}</span>
+              {app === 'Outlook' ? 'Outlook will publish emails to the CRM' : 'Excel will read Tapestrai data'} as <span className="font-medium">{step.email || 'you'}</span>
               {' '}in <span className="font-medium">{step.client.name}</span>. {app === 'Outlook' ? 'It matches people and companies this account can see in this client.' : 'Formulas show only what this account can see in this client.'}
             </p>
             {step.error && (

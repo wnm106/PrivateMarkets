@@ -58,7 +58,7 @@ describe('TapClient', () => {
     const client = new TapClient(graphql);
     const result = await client.cell('NAV', 'FUND-1', null);
     expect(result).toMatchObject({ ok: false, error: 'na' });
-    expect(result.ok ? '' : result.message).toMatch(/Sign in to Tapestry/);
+    expect(result.ok ? '' : result.message).toMatch(/Sign in to Tapestrai/);
   });
 });
 
@@ -113,7 +113,7 @@ describe('builder search results', () => {
 });
 
 describe('the Known argument', () => {
-  it('asks the server at the Known date, and reads blank as what Tapestry knows now', async () => {
+  it('asks the server at the Known date, and reads blank as what Tapestrai knows now', async () => {
     const sent: Array<Record<string, unknown>> = [];
     const client = new TapClient({ request: async (_q: string, variables?: Record<string, unknown>) => {
       sent.push(variables ?? {});

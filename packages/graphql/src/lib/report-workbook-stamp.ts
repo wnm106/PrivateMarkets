@@ -1,5 +1,5 @@
 /**
- * What a live report workbook records about the run that made it, so the Tapestry
+ * What a live report workbook records about the run that made it, so the Tapestrai
  * add-in can build the same report again for another record (Run for another record).
  *
  * The report builder writes these as labelled rows on the workbook's Live settings
@@ -12,7 +12,7 @@ export const SETTINGS_SHEET_NAME = 'Live settings';
 
 export const STAMP_LABELS = {
   record: 'Record',
-  /** The Known date the figures are read as at; blank is what Tapestry knows now. */
+  /** The Known date the figures are read as at; blank is what Tapestrai knows now. */
   known: 'Known',
   templateId: 'Template id',
   recordId: 'Record id',
@@ -34,7 +34,7 @@ export interface ReportStamp {
   sheets: string[];
   /** The As of on the settings sheet, YYYY-MM-DD, when it reads as a date. */
   asOf: string | null;
-  /** The Known on the settings sheet, YYYY-MM-DD; null when blank (what Tapestry knows now) or not there. */
+  /** The Known on the settings sheet, YYYY-MM-DD; null when blank (what Tapestrai knows now) or not there. */
   known: string | null;
 }
 

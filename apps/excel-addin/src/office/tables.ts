@@ -176,11 +176,11 @@ export async function writeTable(
       body.load('rowCount');
       await context.sync();
       if (headerRow.columnCount !== labels.length) {
-        throw new Error(`The table has ${headerRow.columnCount} columns and Tapestry writes ${labels.length}. Put your own columns next to the table, not inside it, or edit the table's columns in the pane.`);
+        throw new Error(`The table has ${headerRow.columnCount} columns and Tapestrai writes ${labels.length}. Put your own columns next to the table, not inside it, or edit the table's columns in the pane.`);
       }
       headerRow.values = [labels];
       // Rows already there keep their formats, so a format someone chose survives a refresh.
-      // New rows take the first row's format, column by column; Tapestry's only where it has none.
+      // New rows take the first row's format, column by column; Tapestrai's only where it has none.
       const firstRow = table.getDataBodyRange().getRow(0);
       firstRow.load('numberFormat');
       await context.sync();
@@ -220,7 +220,7 @@ export async function writeTable(
 /**
  * Change a table's columns where it stands (planColumns): formulas that refer to the
  * columns that stay keep working. A new column is formatted for its kind. False when the
- * change is not that shape, or the table is not as Tapestry left it; the caller rebuilds.
+ * change is not that shape, or the table is not as Tapestrai left it; the caller rebuilds.
  */
 export async function reshapeColumns(tableName: string, before: readonly string[], after: readonly TableColumn[]): Promise<boolean> {
   const plan = planColumns(before, after.map((column) => column.code));

@@ -12,7 +12,7 @@ import type { ReportDefinition } from '@tapestrai/graphql/src/lib/report-engine'
  *     -> runs the published definition, stores the PDF and the figures it printed.
  *   POST { action: 'workbook', templateId, entityId, asOfDate, knowledgeDate? }
  *     -> a workbook template built for the record as a live .xlsx (base64), nothing kept: the
- *        Tapestry add-in's Report (docs/EXCEL_ADDIN.md).
+ *        Tapestrai add-in's Report (docs/EXCEL_ADDIN.md).
  * Every read is the caller's own: the request carries their access token.
  */
 export const maxDuration = 120;

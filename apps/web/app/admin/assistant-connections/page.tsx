@@ -220,7 +220,7 @@ export default function AssistantConnectionsPage() {
       </div>
 
       {!loading && servers.length === 0 && (
-        <div style={hint}>No servers yet. The assistant uses Tapestry&apos;s own data only.</div>
+        <div style={hint}>No servers yet. The assistant uses Tapestrai&apos;s own data only.</div>
       )}
 
       {servers.length > 0 && (
@@ -378,7 +378,7 @@ export default function AssistantConnectionsPage() {
               </button>
             </div>
             <span style={hint}>
-              Use the data source&apos;s code for the server&apos;s own ids, or a Tapestry identifier such as LEI, ISIN or CUSIP.
+              Use the data source&apos;s code for the server&apos;s own ids, or a Tapestrai identifier such as LEI, ISIN or CUSIP.
             </span>
           </div>
 
@@ -452,7 +452,7 @@ export default function AssistantConnectionsPage() {
       </div>
       <div style={{ ...hint, maxWidth: 820, display: 'grid', gap: 6 }}>
         <div>
-          Tapestry keeps each record&apos;s id in other systems, by data source. The assistant looks these up first and passes the server its own id, so it does not guess from names.
+          Tapestrai keeps each record&apos;s id in other systems, by data source. The assistant looks these up first and passes the server its own id, so it does not guess from names.
         </div>
         <div>
           When no id is stored, the assistant searches the other system by name and identifiers, tells the user what it matched, and offers to remember the id once the user confirms. Ids are dated, so questions asked with an earlier As Of or Knowledge date see the ids known then.

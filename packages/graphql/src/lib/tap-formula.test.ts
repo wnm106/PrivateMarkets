@@ -17,6 +17,6 @@ describe('tapFormulaForValue', () => {
 
   it('quotes codes that hold quotes, and can use the qualified name', () => {
     expect(tapFormulaForValue({ attributeCode: 'NAV', entityCode: 'A "B" C' }, '2026-11-23', false))
-      .toBe('=TAPESTRY.TAP("NAV", "A ""B"" C")');
+      .toBe('=TAPESTRAI.TAP("NAV", "A ""B"" C")');
   });
 });

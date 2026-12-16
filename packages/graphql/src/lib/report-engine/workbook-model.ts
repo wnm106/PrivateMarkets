@@ -8,7 +8,8 @@
  * A column worked out from other columns of its row, and a table's subtotals and total,
  * are real Excel formulas over the sheet's cells; the value the report worked out is
  * kept as the formula's result. With `tap`, a figure read from a record is written as
- * =TAPESTRY.TAP(attribute, record, as of), so the add-in can refresh it.
+ * =TAPESTRAI.TAP(attribute, record, as of, known), so the add-in can refresh it. The add-in
+ * writes each such cell again as =TAP(...) once it lands in a workbook with the TAP name.
  */
 import type { Binding } from './bindings';
 import { SETTINGS_SHEET_NAME, SHEET_SEPARATOR, STAMP_LABELS } from '../report-workbook-stamp';
@@ -90,7 +91,7 @@ export interface WbSheet {
 export interface Workbook {
   code: string;
   sheets: WbSheet[];
-  /** How many cells Excel works out itself, and how many read Tapestry live. */
+  /** How many cells Excel works out itself, and how many read Tapestrai live. */
   formulas: number;
   tapped: number;
   /** Workbook names to define. None today: =TAP points straight at the As of cell, so a reader can follow it. */
@@ -102,7 +103,7 @@ export const SETTINGS_SHEET = SETTINGS_SHEET_NAME;
 export const AS_OF_REF = `'${SETTINGS_SHEET}'!$B$4`;
 /** The record a workbook that follows its record reads (followRecord), and the template whose queries it reads. */
 export const RECORD_REF = `'${SETTINGS_SHEET}'!$B$5`;
-/** The Known date every =TAP and table function reads: blank is what Tapestry knows now. */
+/** The Known date every =TAP and table function reads: blank is what Tapestrai knows now. */
 export const KNOWN_REF = `'${SETTINGS_SHEET}'!$B$6`;
 export const TEMPLATE_REF = `'${SETTINGS_SHEET}'!$B$12`;
 /** Rows a followed table keeps when its query has no limit and the template sets no reserve. */
@@ -162,7 +163,7 @@ export function buildWorkbook(
     if (def.tap && excelKeepsValue(format) && b?.kind === 'attr' && b.entityId && b.entityName && !b.attribute.startsWith('entity_')) {
       const q = (s: string) => `"${s.replace(/"/g, '""')}"`;
       // By code when the query returned one: two records can share a name (a fund's booked and proposed positions), and =TAP refuses a name that matches both.
-      out.f = `TAPESTRY.TAP(${q(b.attribute)},${q(b.entityCode || b.entityName)},${AS_OF_REF},${KNOWN_REF})`;
+      out.f = `TAPESTRAI.TAP(${q(b.attribute)},${q(b.entityCode || b.entityName)},${AS_OF_REF},${KNOWN_REF})`;
       tapped++;
     }
     return out;
@@ -481,8 +482,8 @@ export function buildWorkbook(
           : []),
         { r: 6, c: 1, v: STAMP_LABELS.known, display: STAMP_LABELS.known, style: 'label' },
         knownCell,
-        note(7, 'Figures read from Tapestry are =TAP formulas whose last two arguments are this As of cell (\'Live settings\'!$B$4) and this Known cell ($B$6). Known is the date Tapestry\'s knowledge is read as at: blank reads what Tapestry knows when you refresh. Change either and click Refresh TAP formulas in the Tapestry add-in to read every figure again; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run, or Run in the add-in\'s Report.'),
-        note(8, 'Open the Tapestry add-in once after opening this file: its Refresh re-enters any =TAP cell Excel could not read before the add-in loaded.'),
+        note(7, 'Figures read from Tapestrai are =TAP formulas whose last two arguments are this As of cell (\'Live settings\'!$B$4) and this Known cell ($B$6). Known is the date Tapestrai\'s knowledge is read as at: blank reads what Tapestrai knows when you refresh. Change either and click Refresh TAP formulas in the Tapestrai add-in to read every figure again; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run, or Run in the add-in\'s Report.'),
+        note(8, 'Open the Tapestrai add-in once after opening this file: its Refresh re-enters any =TAP cell Excel could not read before the add-in loaded.'),
       ],
       heights: follow ? { 7: 64, 8: 32, 9: 32 } : { 7: 64, 8: 32 },
       merges: follow ? [[7, 1, 7, 3], [8, 1, 8, 3], [9, 1, 9, 3]] : [[7, 1, 7, 3], [8, 1, 8, 3]],
@@ -528,11 +529,11 @@ export function buildWorkbook(
   return { code: def.code, sheets: built, formulas, tapped, names };
 }
 
-const STAMP_NOTE = 'The Tapestry add-in reads these rows to build this report again for another record. Leave them as they are.';
+const STAMP_NOTE = 'The Tapestrai add-in reads these rows to build this report again for another record. Leave them as they are.';
 
 /**
  * Record on the Live settings sheet which template and record the workbook was built
- * from, so the Tapestry add-in can build it again for another record
+ * from, so the Tapestrai add-in can build it again for another record
  * (lib/report-workbook-stamp.ts). A workbook without a settings sheet is left as it is.
  */
 export function stampWorkbook(book: Workbook, run: { templateId: string; subject: { id: string; name: string; domain: string } }): void {
@@ -560,7 +561,7 @@ export function stampWorkbook(book: Workbook, run: { templateId: string; subject
   settings.rows = 15;
 }
 
-/** The Known day a run read at, YYYY-MM-DD, or null when it read what Tapestry knows now. */
+/** The Known day a run read at, YYYY-MM-DD, or null when it read what Tapestrai knows now. */
 export function knownDay(knowledgeDate: string | null | undefined): string | null {
   const day = String(knowledgeDate ?? '').slice(0, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('9999')) return null;
