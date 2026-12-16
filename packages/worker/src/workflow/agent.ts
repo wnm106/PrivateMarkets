@@ -428,7 +428,11 @@ async function executeAgentStep(request: AgentRequest, deps: AgentDeps): Promise
 
   /** One decision about a group, written out as one change per record it covers. */
   const proposeGroup = async (input: Record<string, unknown>): Promise<{ content: string; isError: boolean }> => {
-    const listed = (await deps.tools.run(GROUP_MEMBERS_TOOL, { groupKey: input.groupKey, ...(input.where ? { where: input.where } : {}) }, request.actor, 'read')) as {
+    // A group change covers only the run's records: those it was started on, and in a full pass those its run was given.
+    const runInput = (request.scope.input && typeof request.scope.input === 'object' ? request.scope.input : {}) as Record<string, any>;
+    const runIds = strings(runInput.filters?.entityIds);
+    const pass = runInput.pass && typeof runInput.pass === 'object' ? { passId: runInput.pass.id, passRun: runInput.pass.run } : {};
+    const listed = (await deps.tools.run(GROUP_MEMBERS_TOOL, { groupKey: input.groupKey, ...(input.where ? { where: input.where } : {}), ...(runIds.length > 0 ? { entityIds: runIds } : {}), ...pass }, request.actor, 'read')) as {
       group?: { key: string; label: string; attributeCode: string | null; domainCode: string | null };
       count?: number;
       records?: Array<{ id: string; code?: string; name?: string; domainCode?: string }>;

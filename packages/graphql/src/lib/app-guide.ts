@@ -601,6 +601,8 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
           'It decides each group once. A decision that covers many records shows on Availability as one heading over them, and on the records a rule fails as One decision for N records, with Approve all and Reject all.',
           'Choose Show reviews, then Review the proposals. Nothing changes until a person approves it.',
+          'To have it work through every group rather than the ones ticked, choose Review everything under Full pass. It works out what is new since the reviewer last looked, says how many groups, records and runs that is and roughly what it costs, and starts only when you choose Start. The runs go on in the background; the Full pass line says how far they have got, and each run\'s proposals wait under Show reviews.',
+          'A full pass leaves out records the reviewer has already seen as they are now, and groups in a review already open. Choose Look again at everything to send them all.',
           'Tick Review new failures automatically to have records that begin failing reviewed after each data quality scan.',
           'After an upgrade, choose Update the reviewer to publish its workflow again from the latest template.',
         ],

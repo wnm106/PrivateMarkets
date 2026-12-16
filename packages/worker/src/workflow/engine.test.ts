@@ -709,6 +709,27 @@ describe('runAgentStep', () => {
     expect(results[0].content).toContain('reuse one word for word when a change rests on the same grounds: "SOFR loans are USD"');
   });
 
+  it('keeps a group change inside the run: its records, and in a full pass those the run was given', async () => {
+    const ran: Array<Record<string, unknown>> = [];
+    const groupSpecs = [...specs, { name: 'get_dq_group_members', description: 'List a group', inputSchema: { type: 'object', properties: {} } }];
+    const tools = {
+      names: () => new Set(groupSpecs.map((spec) => spec.name)),
+      specs: () => groupSpecs,
+      run: async (_name: string, args: Record<string, unknown>) => {
+        ran.push(args);
+        return { group: { key: 'RULE:COST:POSITION', label: 'Cost', attributeCode: 'COST', domainCode: 'POSITION' }, count: 1, records: [{ id: 'p1', name: 'Loan 1' }] };
+      },
+    };
+    const model = scripted([
+      { stop: 'tools', calls: [{ id: '1', name: 'propose_group_change', input: { groupKey: 'RULE:COST:POSITION', value: '0', label: 'Zero cost', confidence: 'HIGH', rationale: 'r' } }] },
+      { stop: 'end', text: 'Done.' },
+    ]);
+    const { request: built } = request({ instructions: 'Review', tools: ['get_dq_group_members'], proposable: ['submit_manual_override'] });
+    built.scope = { input: { filters: { entityIds: ['p1', 'p2'] }, pass: { id: 'pass-1', run: 3, of: 7 } }, steps: {} };
+    await runAgentStep(built, { tools, model: () => model });
+    expect(ran).toEqual([{ groupKey: 'RULE:COST:POSITION', entityIds: ['p1', 'p2'], passId: 'pass-1', passRun: 3 }]);
+  });
+
   it('gives every change its own id when one turn proposes from several calls at once', async () => {
     const listSpecs = [...specs, { name: 'add_attribute_list_value', description: 'Add a list value', inputSchema: { type: 'object', properties: {} } }, { name: 'get_dq_group_members', description: 'List a group', inputSchema: { type: 'object', properties: {} } }];
     const tools = {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { REVIEW_BATCH, defaultPick, pickedLine, proposalLine, reviewScope, reviewerTab, runStatusLine, type Reviewer, type ReviewerRun, type ReviewPlan } from './dq-reviewer';
+import { REVIEW_BATCH, defaultPick, passLeftOut, passLine, passStateLine, pickedLine, proposalLine, reviewScope, reviewerTab, runStatusLine, type FullPass, type PassPreview, type Reviewer, type ReviewerRun, type ReviewPlan } from './dq-reviewer';
 
 const rule = (code: string, severity: string, ids: string[]) => ({ ruleCode: code, ruleName: `${code} name`, severity, failingEntities: ids.map((id) => ({ id })) });
 
@@ -30,7 +30,7 @@ describe('data quality reviewer', () => {
 
   it('tells the assistant nothing until it has loaded, then the story the card shows', () => {
     assert.equal(reviewerTab(null, null).data, null);
-    const reviewer: Reviewer = { clientId: 'c', ready: true, workflowId: 'w', publishedVersion: 1, canManage: true, hasAgent: true, autoReview: null, runs: [run], openReviews: [], openItems: [],
+    const reviewer: Reviewer = { clientId: 'c', ready: true, workflowId: 'w', publishedVersion: 1, canManage: true, hasAgent: true, autoReview: null, runs: [run], fullPass: null, openReviews: [], openItems: [],
       suggestions: [{ id: 's', clientName: null, kind: 'CHANGE_RULE', ruleCode: 'R', ruleName: null, domainCode: null, attributeCode: null, ruleType: null, severity: 'HIGH', ruleExpression: null, ruleDescription: null, rationale: 'feeds leverage', evidence: [], sampled: 25, wouldFail: 2, status: 'OPEN', sourceRunId: null, decidedByName: null, decidedAt: null, decisionNote: null, updatedAt: '', canDecide: false, current: { ruleName: 'Rule R', severity: 'LOW', ruleExpression: 'x', active: true } }] };
     const data = reviewerTab(reviewer, reviewScope({ domainCode: 'FUND' })).data as Record<string, any>;
     assert.equal(data.openRuleSuggestions, 1);
@@ -43,7 +43,7 @@ describe('the review plan on the card', () => {
   const group = (key: string, records: number, ruleCode: string | null = null) => ({ key, kind: (ruleCode ? 'RULE' : 'MISSING') as 'RULE' | 'MISSING', domainCode: 'POSITION', label: key, ruleCode, ruleName: ruleCode, severity: null, attributeCode: null, attributeName: null, records, checked: 852, values: [], usedBy: 0, readBy: [], impact: records, why: '' });
   const plan: ReviewPlan = {
     groups: [group('a', 759), group('b', 62, 'COST'), group('c', 58, 'MV'), group('d', 7), group('e', 1), group('f', 1)],
-    totalGroups: 6, totalRecords: 888, defaultGroups: 5, maxGroups: 12, costPerRun: [0.25, 0.35, 0.45, 0.55, 0.65],
+    totalGroups: 6, totalRecords: 888, defaultGroups: 5, maxGroups: 12, costPerRun: [0.25, 0.35, 0.45, 0.55, 0.65], fullPass: { groups: 6, records: 888, runs: 1, cost: 0.75 },
   };
 
   it('ticks the open rule group, else the groups worth most', () => {
@@ -55,5 +55,27 @@ describe('the review plan on the card', () => {
   it('says what the picked groups cover and roughly what a run costs', () => {
     assert.deepEqual(pickedLine(plan, ['a', 'b']), { label: '2 groups, 821 records', records: 821, cost: 0.35 });
     assert.deepEqual(pickedLine(plan, []), { label: 'no groups', records: 0, cost: null });
+  });
+});
+
+describe('a full pass on the card', () => {
+  const pass: FullPass = {
+    id: 'p', startedAt: '2026-12-16T03:00:00Z', plannedRuns: 3, groups: 26, queued: 1, running: 0, waiting: 1, done: 1, stopped: 0, groupsReviewed: 24, finished: false,
+    runs: [{ id: 'a', run: 1, groups: 12, state: 'DONE' }, { id: 'b', run: 2, groups: 12, state: 'WAITING' }, { id: 'c', run: 3, groups: 2, state: 'QUEUED' }],
+  };
+
+  it('says how far a pass has got, and tells the assistant', () => {
+    assert.equal(passLine(pass), '24 of 26 groups reviewed, 1 of 3 runs still going, 1 waiting for your review');
+    assert.equal(passStateLine('WAITING'), 'Waiting for your review');
+    const reviewer = { clientId: 'c', ready: true, workflowId: 'w', publishedVersion: 1, canManage: true, hasAgent: true, autoReview: null, runs: [], fullPass: pass, openReviews: [], openItems: [], suggestions: [] } as Reviewer;
+    const data = reviewerTab(reviewer, null).data as Record<string, any>;
+    assert.equal(data.fullPass.progress, passLine(pass));
+    assert.deepEqual(data.fullPass.runs[2], { run: 3, groups: 2, status: 'Waiting to start' });
+  });
+
+  it('says what a pass leaves out', () => {
+    const preview: PassPreview = { groups: 3, records: 40, runs: 1, cost: 0.45, inScopeGroups: 10, inScopeRecords: 900, heldGroups: 2, seenGroups: 5, seenRecords: 860, remembers: true, fresh: false, top: [] };
+    assert.equal(passLeftOut(preview), 'Left out: 860 records the reviewer has already seen as they are (5 whole groups); 2 groups in reviews already under way or waiting for you.');
+    assert.equal(passLeftOut({ ...preview, heldGroups: 0, seenGroups: 0, seenRecords: 0 }), null);
   });
 });

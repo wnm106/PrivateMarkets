@@ -5672,6 +5672,8 @@ type Query {
   dqReviewer: DqReviewer!
   """The data quality failures in scope as groups (one per rule and type, one per missing required attribute and type), ranked by impact, for choosing what a reviewer run covers."""
   dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!
+  """What a full pass would send now: groups no open review holds, narrowed to records the reviewer has not seen with their current value (every record when fresh), and roughly what it costs. Reads every group's records, so ask for it on demand."""
+  dqFullReviewPreview(domainCode: String, entityId: ID, fresh: Boolean): DqFullReviewPreview!
   dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
@@ -6486,6 +6488,8 @@ type Mutation {
   setUpDqReviewer: DqReviewerResult!
   """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
   askDqReviewer(filters: JSON!, groups: [String!], focus: String, force: Boolean): DqAskResult!
+  """Starts a full pass: every group in scope with records the reviewer has not seen with their current value (all records when fresh), most valuable first, in runs of at most maxGroups, all done in the background. Groups an open run already holds are left out. Each run is given only its groups' new and changed records."""
+  startDqFullReview(domainCode: String, entityId: ID, focus: String, fresh: Boolean): DqFullReviewResult!
   """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
   setDqAutoReview(on: Boolean!): DqReviewerResult!
   """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
@@ -8974,8 +8978,10 @@ type DqReviewer {
   """The trigger that reviews new failures automatically, when there is one."""
   autoReview: WorkflowTrigger
   runs: [DqReviewerRun!]!
+  """The latest full pass, and how far its runs have got. Null when none was started."""
+  fullPass: DqFullPass
   suggestions: [DqRuleSuggestion!]!
-  """The reviews of the latest runs still waiting for a person, with how far the choices have got."""
+  """Every reviewer review still waiting for a person (the latest runs' and a full pass's), with how far the choices have got."""
   openReviews: [DqOpenReview!]!
   """Every change in those reviews, keyed to the record and attribute, or the rule, it touches. The data quality screen marks its rows with them."""
   openItems: [DqSuggestion!]!
@@ -9060,6 +9066,92 @@ type DqReviewPlan {
   maxGroups: Int!
   """A rough cost in dollars of a run over 1, 2, ... groups."""
   costPerRun: [Float!]!
+  """What a full pass over every group in scope takes."""
+  fullPass: DqPassPlan!
+}
+
+type DqPassPlan {
+  groups: Int!
+  records: Int!
+  """Runs of at most maxGroups each."""
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+}
+
+"""A full pass of the data quality reviewer: every group in scope, split into runs done in the background."""
+type DqFullPass {
+  id: ID!
+  startedAt: DateTime!
+  plannedRuns: Int!
+  runs: [DqPassRun!]!
+  groups: Int!
+  queued: Int!
+  running: Int!
+  """Runs whose proposals wait for a person's review."""
+  waiting: Int!
+  done: Int!
+  """Runs that failed or were cancelled."""
+  stopped: Int!
+  """Groups in runs the agent has finished."""
+  groupsReviewed: Int!
+  """No run is queued or running."""
+  finished: Boolean!
+}
+
+type DqFullReviewPreview {
+  """Groups and records a pass would send."""
+  groups: Int!
+  records: Int!
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+  inScopeGroups: Int!
+  inScopeRecords: Int!
+  """Groups left out because a review under way or waiting for you holds them."""
+  heldGroups: Int!
+  """Groups, and records, left out because the reviewer has seen them with their current value."""
+  seenGroups: Int!
+  seenRecords: Int!
+  """Whether the reviewer's memory is kept (false until the database has it: every record then counts as new)."""
+  remembers: Boolean!
+  fresh: Boolean!
+  """The first 20 groups it would send, most valuable first."""
+  top: [DqPreviewGroup!]!
+}
+
+type DqPreviewGroup {
+  key: String!
+  label: String!
+  domainCode: String
+  """Records sent: new or changed since the reviewer last saw them."""
+  records: Int!
+  """Records in the group now."""
+  inGroup: Int!
+}
+
+type DqPassRun {
+  id: ID!
+  run: Int!
+  groups: Int!
+  """QUEUED, RUNNING, WAITING, DONE or STOPPED."""
+  state: String!
+}
+
+type DqFullReviewStart {
+  id: ID!
+  """Runs started, of those planned."""
+  runs: Int!
+  plannedRuns: Int!
+  groups: Int!
+  records: Int!
+  """Rough cost in dollars; null when not every run started."""
+  cost: Float
+}
+
+type DqFullReviewResult {
+  pass: DqFullReviewStart
+  errors: [MutationError!]!
 }
 
 """One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""

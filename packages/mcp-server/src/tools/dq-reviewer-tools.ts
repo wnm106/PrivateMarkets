@@ -1,6 +1,7 @@
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
-import { DEFAULT_GROUPS, MAX_GROUPS, planAttributeCodes, planGroups, type PlanGroup } from '@tapestrai/graphql/src/lib/dq-review-plan';
+import { DEFAULT_GROUPS, MAX_GROUPS, missingGroupsOf, planAttributeCodes, planGroups, type PlanGroup } from '@tapestrai/graphql/src/lib/dq-review-plan';
+import { allGroupMembers, groupMembers } from '@tapestrai/graphql/src/lib/dq-review-members';
 import { attributeOf, profileAttributeTool, textOf, valuesOf } from './dq-rule-tools';
 
 /**
@@ -111,6 +112,8 @@ type PlanRow = Record<string, any>;
 const PACK_SAMPLES = 6;
 /** The most records a group lists for a change to cover. */
 const MEMBERS_MAX = 2000;
+/** Attributes read when counting missing values within chosen records, at most. */
+const MISSING_READS = 60;
 
 function isoToday(): string {
   return new Date().toISOString().slice(0, 10);
@@ -139,32 +142,23 @@ async function readPlan(supabase: any, args: Record<string, unknown>, asOf: stri
   const codes = planAttributeCodes(dashboard);
   const usage = codes.length > 0 ? await supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
   if (usage.error) throw usage.error;
-  const groups = planGroups(dashboard, (usage.data as PlanRow[] | null) || [], { entityIds: idList(args.entityIds), ruleCodes: idList(args.ruleCodes) });
+  const ids = idList(args.entityIds);
+  const ruleCodes = idList(args.ruleCodes);
+  // Records chosen by a run (a record's page, or new failures) keep the required values they miss.
+  const missingWithin = ids.length === 1 ? 'as-read' as const : ids.length > 1 && ruleCodes.length === 0 ? await missingAmong(supabase, dashboard, ids, asOf) : null;
+  const groups = planGroups(dashboard, (usage.data as PlanRow[] | null) || [], { entityIds: ids, ruleCodes, missingWithin });
   return { dashboard, groups };
 }
 
-/** The records in one group: who fails the rule, or who lacks the attribute. */
-async function groupMembers(supabase: any, dashboard: PlanRow, group: PlanGroup, asOf: string, entityIds: string[]): Promise<PlanRow[]> {
-  const only = entityIds.length > 0 ? new Set(entityIds) : null;
-  if (group.kind === 'RULE') {
-    const rule = ((dashboard.quality as PlanRow[] | undefined) || []).find((row) => String(row.ruleCode || '').toUpperCase() === group.ruleCode?.toUpperCase());
-    return (((rule?.failingEntities as PlanRow[] | undefined) || []))
-      .filter((row) => (!group.domainCode || !row.domainCode || row.domainCode === group.domainCode) && (!only || only.has(String(row.id))))
-      .map((row) => ({ id: row.id, code: row.entityCode, name: row.entityName, domainCode: row.domainCode, value: row.actualValue ?? null }));
-  }
-  const { data, error } = await supabase.rpc('dq_availability_detail', {
-    p_attribute_code: group.attributeCode,
-    p_domain_code: group.domainCode,
-    p_from_date: null,
-    p_to_date: asOf,
-    p_knowledge_date: null,
-    p_entity_id: null,
-  });
-  if (error) throw error;
-  return (((data as PlanRow | null)?.missingEntities as PlanRow[] | undefined) || [])
-    .filter((row) => !only || only.has(String(row.id)))
-    .map((row) => ({ id: row.id, code: row.entityCode, name: row.entityName, domainCode: row.domainCode, value: null }));
+/** How many of the chosen records miss each required attribute, by MISSING group key: one read per attribute missing anywhere. */
+async function missingAmong(supabase: any, dashboard: PlanRow, ids: string[], asOf: string): Promise<Map<string, number>> {
+  const wanted = missingGroupsOf(dashboard).slice(0, MISSING_READS);
+  const groups = wanted.map((group) => ({ key: group.key, kind: 'MISSING' as const, ruleCode: null, domainCode: group.domainCode, attributeCode: group.attributeCode }));
+  const members = await allGroupMembers(supabase, dashboard, groups as PlanGroup[], asOf, ids);
+  return new Map([...members.entries()].filter(([, rows]) => rows.length > 0).map(([key, rows]) => [key, rows.length]));
 }
+
+/** The records in one group: who fails the rule, or who lacks the attribute. */
 
 /** The profile of the group's attribute across every record of its type, cut to what decides a fix. */
 async function profileOf(supabase: any, group: PlanGroup): Promise<unknown> {
@@ -176,6 +170,31 @@ async function profileOf(supabase: any, group: PlanGroup): Promise<unknown> {
   } catch (error) {
     return { error: error instanceof Error ? error.message : String(error) };
   }
+}
+
+/** Narrows a group to what one run of a full pass was given. The run's input carries both. */
+const PASS_ARGS: Record<string, { type: 'string' | 'number'; description: string }> = {
+  passId: { type: 'string', description: 'The full pass this run belongs to (input.pass.id). With passRun, only the records this run was given: new to the reviewer, or changed since it last saw them.' },
+  passRun: { type: 'number', description: 'The run\'s place in the full pass (input.pass.run).' },
+};
+
+/**
+ * The records one run of a full pass was given for a group, or null when the
+ * run is not part of a pass. Null too when nothing is recorded for it (the run
+ * started before its records were written, or the database does not keep them
+ * yet): the run then covers the whole group, which costs more but misses nothing.
+ */
+async function passRecords(supabase: any, args: Record<string, unknown>, groupKey: string): Promise<Set<string> | null> {
+  const passId = String(args.passId || '');
+  const run = Math.trunc(Number(args.passRun));
+  if (!/^[0-9a-f-]{36}$/i.test(passId) || !(run > 0)) return null;
+  const { data, error } = await supabase.rpc('dq_reviewer_pass_records', { p_pass_id: passId, p_pass_run: run, p_group_key: groupKey });
+  if (error) {
+    if (error.code === 'PGRST202' || error.code === '42883') return null;
+    throw error;
+  }
+  const ids = Array.isArray(data) ? data.map(String) : [];
+  return ids.length > 0 ? new Set(ids) : null;
 }
 
 const getDqReviewPlan: ToolDefinition = {
@@ -192,6 +211,7 @@ const getDqReviewPlan: ToolDefinition = {
       ruleCodes: { type: 'array', items: { type: 'string' }, description: 'Only these rules.' },
       groups: { type: 'array', items: { type: 'string' }, description: 'The group keys to pack, from an earlier plan.' },
       maxGroups: { type: 'number', description: `How many groups to pack when groups is not given. Default ${DEFAULT_GROUPS}, at most ${MAX_GROUPS}.` },
+      ...PASS_ARGS,
       asOfDate: { type: 'string', description: 'YYYY-MM-DD. Default today.' },
     },
   },
@@ -204,15 +224,18 @@ const getDqReviewPlan: ToolDefinition = {
     const rules = new Map(((dashboard.quality as PlanRow[] | undefined) || []).map((rule) => [String(rule.ruleCode || '').toUpperCase(), rule]));
     const packs = [];
     for (const group of chosen) {
-      const members = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
+      const all = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
+      const given = await passRecords(supabase, args, group.key);
+      const members = given ? all.filter((row) => given.has(row.id)) : all;
       const rule = group.ruleCode ? rules.get(group.ruleCode.toUpperCase()) : null;
       packs.push({
         ...group,
         records: members.length || group.records,
+        ...(given ? { inGroup: all.length, onlyNewOrChanged: `This run covers the ${members.length} of the group's ${all.length} records that are new to the reviewer or whose value changed since it last saw them. The others were reviewed before; leave them.` } : {}),
         rule: rule ? { failsWhen: rule.ruleExpression ?? null, description: rule.ruleDescription ?? null, passing: rule.passingCount ?? null, accepted: rule.acceptedCount ?? null } : null,
         profile: await profileOf(supabase, group),
         samples: members.slice(0, PACK_SAMPLES),
-        note: members.length > PACK_SAMPLES ? `${members.length - PACK_SAMPLES} more records in this group; get_dq_group_members lists them, and can narrow them by another attribute.` : null,
+        note: members.length > PACK_SAMPLES ? `${members.length - PACK_SAMPLES} more records in this group; get_dq_group_members lists them${given ? ' (pass passId and passRun to list only this run\'s)' : ''}, and can narrow them by another attribute.` : null,
       });
     }
     const picked = new Set(chosen.map((group) => group.key));
@@ -238,6 +261,7 @@ const getDqGroupMembers: ToolDefinition = {
       groupKey: { type: 'string', description: 'A group key from get_dq_review_plan.' },
       domainCode: { type: 'string' },
       entityIds: { type: 'array', items: { type: 'string' }, description: 'Only these records.' },
+      ...PASS_ARGS,
       where: {
         type: 'object',
         properties: {
@@ -265,6 +289,8 @@ async function members(args: Record<string, unknown>, supabase: any) {
   const group = groups.find((candidate) => candidate.key.toUpperCase() === key);
   if (!group || (kind !== 'RULE' && kind !== 'MISSING')) throw new Error(`No group ${args.groupKey} in scope today. Read get_dq_review_plan for the current keys.`);
   let rows = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
+  const given = await passRecords(supabase, args, group.key);
+  if (given) rows = rows.filter((row) => given.has(row.id));
   const where = args.where && typeof args.where === 'object' ? (args.where as PlanRow) : null;
   let narrowed: string | null = null;
   if (where?.attributeCode) {
