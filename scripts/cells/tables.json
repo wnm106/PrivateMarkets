@@ -60,6 +60,8 @@
     "crm.interaction_attachments": "client",
     "crm.staged_contacts": "client",
     "crm.internal_domains": "client",
+    "crm.signal_decisions": "client",
+    "crm.excluded_records": "client",
     "data_quality.client_rule_settings": "client",
     "data_quality.dashboard_kept": "platform",
     "data_quality.dq_rule_suggestions": "client",

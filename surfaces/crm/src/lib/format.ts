@@ -45,7 +45,7 @@ export function addDays(day: string, days: number): string {
 }
 
 export const KIND_LABEL: Record<string, string> = { EMAIL: 'Email', MEETING: 'Meeting', CALL: 'Call', NOTE: 'Note', TASK: 'Task' };
-export const STATUS_LABEL: Record<string, string> = { CURRENT: 'Current', DUE: 'Due soon', STALE: 'Stale', NEVER: 'Never contacted' };
+export const STATUS_LABEL: Record<string, string> = { CURRENT: 'Current', DUE: 'Due soon', STALE: 'Stale', NEVER: 'Never contacted', UNSCORED: 'Not scored' };
 export const PARTY_LABEL: Record<string, string> = { FROM: 'From', TO: 'To', CC: 'Cc', BCC: 'Bcc', ATTENDEE: 'Attendee', ORGANIZER: 'Organizer', TAGGED: 'Tagged' };
 
 export const label = (code: string | null | undefined, fallback = '—') =>

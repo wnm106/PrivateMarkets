@@ -6,6 +6,7 @@
 const ROUTE: Record<string, string> = {
   COMPANY: 'companies', CONTACT: 'contacts', CONTACT_AFFILIATION: 'affiliations',
   ISSUER: 'issuers', SPONSOR: 'sponsors', INVESTOR: 'investors', LENDER: 'lenders', DEAL: 'deals', FUND: 'funds',
+  FUNDRAISE: 'fundraises', RAISE_INVESTOR: 'raise-investors',
 };
 
 export function recordHref(domainCode: string, id: string): string {

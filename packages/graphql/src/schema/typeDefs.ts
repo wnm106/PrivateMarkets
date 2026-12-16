@@ -6007,7 +6007,7 @@ type Mutation {
   crmPublishEmail(input: JSON!): JSON!
   """Tag a saved interaction to more records (add) or untag them (remove), by entity id. The people on it stay. Returns the interaction."""
   crmTagInteraction(id: ID!, add: [ID!], remove: [ID!]): JSON!
-  """Decide a staged address: APPROVE (a new contact, with contact: {firstName, lastName, companyId, role, title}), MERGE (into contactId), DISMISS or REOPEN."""
+  """Decide a staged address: APPROVE (a new contact, with contact: {firstName, lastName, companyId, role, title}), MERGE (into contactId), DISMISS, INTERNAL (one of our own people) or REOPEN (undo any decision)."""
   crmDecideStaged(id: ID!, action: String!, contactId: ID, note: String, contact: JSON): JSON!
   """Add a contact, with their affiliation when a company is given. input: {firstName, lastName, email, phoneWork, phoneMobile, companyId, role, title}."""
   crmCreateContact(input: JSON!): JSON!
@@ -6021,6 +6021,18 @@ type Mutation {
   crmMakeCompanies(recordIds: [ID!]!): JSON!
   """Replace the client's own email domains. People writing from them are our side and never staged."""
   crmSaveInternalDomains(domains: [String!]!): [String!]!
+  """Change a company's coverage in the CRM: values {COMPANY_COVERAGE_TIER, COMPANY_COVERAGE_OWNER, COMPANY_LENSES, COMPANY_EXPOSURE, COMPANY_STATUS: value}. Each is a manual entry with the reason."""
+  crmSetCompany(companyId: ID!, values: JSON!, reason: String): JSON!
+  """Act on a signal found in a CRM interaction: action TASK (makes a task, task: {subject, dueOn, companyId, teamMember}), DISMISS, or CLEAR to take either back."""
+  crmDecideSignal(interactionId: ID!, signalType: String!, action: String!, task: JSON): JSON!
+  """Keep role records (placeholders) out of CRM company mapping, or bring them back with exclude false. Returns how many changed."""
+  crmExcludeRecords(recordIds: [ID!]!, exclude: Boolean!, reason: String): Int!
+  """Add a fundraise. input: {name, target, hardCap, firstClose, owner, fundId}."""
+  crmCreateRaise(input: JSON!): ID!
+  """Add an investor company to a fundraise. input: {raiseId, companyId, stage, ask, note}. A company already in the raise is not added twice."""
+  crmAddRaiseInvestor(input: JSON!): ID!
+  """Change an investor's stage, ask or amount in a fundraise, with the stage rules applied: a stage that holds an amount takes the ask when the amount is zero, an earlier stage sets it to zero, and an amount on an earlier stage moves it to soft circle. input: {id, stage, ask, amount, note, reason}."""
+  crmSetRaiseInvestor(input: JSON!): JSON!
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
   "Set the surface an entity type's records open on. A client row with no surfaceUrl keeps that client on the record page."
   saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!
