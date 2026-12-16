@@ -1,6 +1,6 @@
 import katex from 'katex';
 import { domainHref } from './domain-routes';
-import { nestTable, parseChatAnswer, statusFor, toneFor, isTonedCell, type ChatAction, type ChatAnswer, type ChatStatus, type ChatChart, type ChatQuestion, type ChatTable } from '@tapestrai/mcp-server/src/lib/chat-answer';
+import { isSourceColumn, nestTable, parseChatAnswer, statusFor, tableLayout, toneFor, isTonedCell, type ChatAction, type ChatAnswer, type ChatStatus, type ChatChart, type ChatQuestion, type ChatTable } from '@tapestrai/mcp-server/src/lib/chat-answer';
 
 /** Returns the structured question embedded in a model message, if any. */
 export function parseChatMessageQuestion(text: string): ChatQuestion | null {
@@ -23,7 +23,7 @@ export type { ChatQuestion };
 /**
  * Simple markdown to HTML converter for chat messages
  * Handles: headers, bold, italic, bullet points, code blocks, links, and tables.
- * An ```answer block becomes KPI cards, bars, and a table.
+ * An ```answer block becomes KPI cards, bars, and a table or one card per row.
  */
 function esc(value: string): string {
   return value
@@ -84,8 +84,66 @@ function cellHtml(value: unknown, header: string): string {
   }
   const status = body && typeof raw !== 'number' ? statusFor(header, value) : null;
   if (status) body = `<span class="${PILL_CLASS[status]}">${body}</span>`;
-  const cls = [typeof raw === 'number' ? 'num' : '', tone && !status ? `tone-${tone}` : '', status ? 'has-pill' : ''].filter(Boolean).join(' ');
+  const cls = [typeof raw === 'number' ? 'num' : '', tone && !status ? `tone-${tone}` : '', status ? 'has-pill' : '', isLong(raw) ? 'is-long' : ''].filter(Boolean).join(' ');
   return `<td${cls ? ` class="${cls}"` : ''}>${body}</td>`;
+}
+
+/** A cell longer than this wraps; a shorter one stays on one line. */
+const LONG_CELL = 40;
+
+/** The length a cell reads at: a markdown link counts as its label. */
+function readLength(raw: unknown): number {
+  return typeof raw === 'string' ? raw.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1').length : 0;
+}
+
+function isLong(raw: unknown): boolean {
+  return readLength(raw) > LONG_CELL;
+}
+
+/** A cell as a card shows it: formatted like the table's cell, without the cell around it. */
+function cardValue(value: unknown, header: string): string {
+  return cellHtml(value, header).replace(/^<td[^>]*>/, '').replace(/<\/td>$/, '');
+}
+
+/**
+ * One card per row, for a few items that each carry sentences. The first column
+ * is the title, short values sit in a line under it, each long column is a
+ * labelled paragraph, and a source column is the link under the paragraph before it.
+ */
+function cardsHtml(table: ChatTable): string {
+  const columns = table.columns.map((name, index) => ({
+    name,
+    index,
+    source: index > 0 && isSourceColumn(name),
+    long: table.rows.some((row) => isLong(shown(row[index]))),
+  }));
+  const cards = table.rows.map((row) => {
+    const filled = (index: number) => { const raw = shown(row[index]); return raw != null && raw !== ''; };
+    const heading = filled(0) ? `<h4 class="chat-card-title">${cardValue(row[0], table.columns[0])}</h4>` : '';
+    const facts: string[] = [];
+    const fields: string[] = [];
+    let open = false;
+    for (const column of columns.slice(1)) {
+      if (!filled(column.index)) continue;
+      const body = cardValue(row[column.index], column.name);
+      if (column.source) {
+        const linked = /<a /.test(body);
+        const line = `<div class="chat-card-source"><span class="chat-card-source-label">${esc(column.name)}</span>${body}${linked ? '' : '<span class="chat-card-unlinked">no link</span>'}</div>`;
+        if (open) fields[fields.length - 1] = fields[fields.length - 1].replace(/<\/div>$/, `${line}</div>`);
+        else fields.push(`<div class="chat-card-field">${line}</div>`);
+        open = false;
+      } else if (column.long) {
+        fields.push(`<div class="chat-card-field"><div class="chat-card-label">${esc(column.name)}</div><p>${body}</p></div>`);
+        open = true;
+      } else {
+        facts.push(`<div class="chat-card-fact"><dt>${esc(column.name)}</dt><dd>${body}</dd></div>`);
+      }
+    }
+    const factRow = facts.length ? `<dl class="chat-card-facts">${facts.join('')}</dl>` : '';
+    return `<article class="chat-card">${heading}${factRow}${fields.join('')}</article>`;
+  }).join('');
+  const title = table.title ? `<div class="chat-answer-kicker">${esc(table.title)}</div>` : '';
+  return `${title}<div class="chat-cards">${cards}</div>`;
 }
 
 function groupedHtml(table: ChatTable): string | null {
@@ -116,6 +174,7 @@ function groupedHtml(table: ChatTable): string | null {
 function tableHtml(table: ChatTable): string {
   const grouped = groupedHtml(table);
   if (grouped) return grouped;
+  if (tableLayout(table) === 'cards') return cardsHtml(table);
   const head = table.columns.map((column) => `<th>${esc(column)}</th>`).join('');
   const body = table.rows.map((row) => `<tr>${table.columns.map((column, index) => cellHtml(row[index], column)).join('')}</tr>`).join('');
   const title = table.title ? `<div class="chat-answer-kicker">${esc(table.title)}</div>` : '';
@@ -317,7 +376,7 @@ function renderMarkdown(markdown: string, allowAnswer: boolean): string {
   });
 
   // Wrap consecutive rows. The first row is the header. The table sits in a
-  // scroller so wide columns stay intact instead of being crushed to the bubble.
+  // scroller, used only when its columns cannot fit the bubble once long cells wrap.
   html = html.replace(/(<tr>.*<\/tr>\n?)+/g, (match) => {
     const withHeader = match.replace(/<tr>([\s\S]*?)<\/tr>/, (row) =>
       row.replace(/<td>/g, '<th>').replace(/<\/td>/g, '</th>')
@@ -326,6 +385,9 @@ function renderMarkdown(markdown: string, allowAnswer: boolean): string {
   });
 
   html = paintChangeColumns(html);
+  // A cell that holds a sentence wraps; short cells and figures stay on one line.
+  html = html.replace(/<td>([\s\S]*?)<\/td>/g, (cell, content: string) =>
+    content.replace(/<[^>]+>/g, '').length > LONG_CELL ? `<td class="is-long">${content}</td>` : cell);
 
   // Unordered lists (- or * at start of line)
   html = html.replace(/^[\-\*] (.+)$/gm, '<li style="margin-left: 20px; margin-bottom: 4px;">$1</li>');
