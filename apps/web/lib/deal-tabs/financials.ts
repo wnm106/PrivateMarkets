@@ -13,13 +13,13 @@ import { type DealDates, type Loaded, type Run, type SurfaceTab } from './common
 /** What the Financials tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const FINANCIALS_TAB = {
   label: 'Financials',
-  purpose: 'The borrower\'s financial statements by period: actuals and the borrower\'s forecast, our underwritten case, and actuals against the underwritten case by quarter and for the last twelve months.',
+  purpose: 'The borrower\'s financial statements by period, latest first: the last twelve months, then each reported period going back, with the borrower\'s forecast on request; our underwritten case; and actuals against the underwritten case by quarter and for the last twelve months.',
 };
 
-/** What the statement grid shows: what was reported then the borrower's forecast, our underwritten case, or the one against the other. */
+/** What the statement grid shows: what was reported (with the borrower's forecast when Forecast is on), our underwritten case, or the one against the other. */
 export type FinancialsShow = 'reported' | 'underwritten' | 'against';
 export const SHOW_LABELS: Array<[FinancialsShow, string]> = [
-  ['reported', 'Actual and forecast'],
+  ['reported', 'Actual'],
   ['underwritten', 'Underwritten'],
   ['against', 'Against underwriting'],
 ];
@@ -199,8 +199,8 @@ export function rowClass(attr: StatementAttribute): string {
 }
 
 export const GRAIN_NOTE = {
-  quarter: 'The first column is the twelve months through the latest actual quarter.',
-  month: 'Monthly flows divide each quarter into three. Balances stay at the quarter end.',
+  quarter: 'The twelve months through the latest actual quarter, then each quarter from the latest back.',
+  month: 'Months from the latest back. Monthly flows divide each quarter into three. Balances stay at the quarter end.',
   statement: 'Twelve months through the latest actual quarter.',
 } as const;
 
@@ -354,19 +354,43 @@ export function formatVariancePercent(value: number | null): string {
 
 export const SHOW_NOTE: Record<FinancialsShow, string | null> = {
   reported: null,
-  underwritten: 'Our underwritten case. The first column is its twelve months to the latest actual quarter.',
+  underwritten: 'Our underwritten case: its twelve months to the latest actual quarter, then each quarter from the latest back.',
   against: 'Actual less underwritten. On the income statement a positive figure is better than the case. Margins are in points.',
 };
+
+/**
+ * The periods as the grid lays them out, latest first. The twelve months come first, then the actual
+ * periods from the latest back. With the forecast on, the forecast periods come before the twelve
+ * months, furthest first, so the whole row runs back in time and the latest actual period stays
+ * just right of the twelve months. forecastStart marks the edge between forecast and actual (its
+ * left rule), on the twelve months (or the latest actual period when there is no twelve months).
+ */
+export function newestFirst<T extends StatementColumn>(pinned: T | null, periods: T[], forecast: boolean): T[] {
+  const latestFirst = (list: T[]) => [...list].sort((a, b) => b.end.localeCompare(a.end));
+  const actual = latestFirst(periods.filter((column) => column.actual)).map((column) => ({ ...column, forecastStart: false }));
+  const later = forecast ? latestFirst(periods.filter((column) => !column.actual)).map((column) => ({ ...column, forecastStart: false })) : [];
+  const shown = [...(pinned ? [{ ...pinned, forecastStart: false }] : []), ...actual];
+  if (later.length && shown.length) shown[0] = { ...shown[0], forecastStart: true };
+  return [...later, ...shown];
+}
+
+/** Whether the book has periods after the latest actual one, which the Forecast switch shows. */
+export function hasForecast(columns: StatementColumn[]): boolean {
+  return columns.some((column) => !column.actual);
+}
 
 /** What the tab draws for the grain, section and view picked: the statement book, its columns and the lines shown. */
 export function financialsView(input: {
   periods: StatementPeriod[]; attributes: StatementAttribute[]; sections: RegisterSection[];
   asOfDate: string; grain: 'quarter' | 'month' | 'statement'; section: string;
   underwritten?: StatementPeriod[]; caseDate?: string | null; show?: FinancialsShow;
+  /** Show the periods after the latest actual one: the borrower's forecast, or the case's later quarters. Off by default. */
+  forecast?: boolean;
 }) {
   const { periods, attributes, sections, asOfDate, grain, section } = input;
   const underwritten = input.underwritten || [];
   const show: FinancialsShow = input.show || 'reported';
+  const forecast = input.forecast === true;
   const book = projectStatementBook(periods, attributes, asOfDate, grain);
   const shownSections = gridSections(attributes, sections);
   const openSection = section !== 'all' && shownSections.includes(section) ? section : 'all';
@@ -382,16 +406,16 @@ export function financialsView(input: {
   // months end on the same quarter as the reported twelve months and its quarters line up by key.
   const caseBook = projectStatementBook(underwritten, attributes, pinned?.end || asOfDate, grain);
   const asCase = (column: StatementColumn): FinancialsColumn => ({ ...column, kind: 'case', sublabel: column.pinned ? '' : 'Underwritten' });
-  const caseColumns: FinancialsColumn[] = [
-    ...(caseBook.pinned ? [asCase(caseBook.pinned)] : []),
-    ...(grain === 'statement' ? [] : caseBook.columns.map(asCase)),
-  ];
-  const caseByKey = new Map(caseColumns.map((column) => [column.key, column]));
-  const reportedColumns: FinancialsColumn[] = grain === 'statement'
-    ? (pinned ? [pinned] : [])
-    : [...(pinned ? [pinned] : []), ...book.columns];
+  const caseColumns: FinancialsColumn[] = newestFirst(
+    caseBook.pinned ? asCase(caseBook.pinned) : null,
+    grain === 'statement' ? [] : caseBook.columns.map(asCase),
+    forecast,
+  );
+  // The comparison pairs quarters by key, so it reads every case quarter, shown or not.
+  const caseByKey = new Map([...(caseBook.pinned ? [asCase(caseBook.pinned)] : []), ...caseBook.columns.map(asCase)].map((column) => [column.key, column]));
+  const reportedColumns: FinancialsColumn[] = newestFirst<FinancialsColumn>(pinned, grain === 'statement' ? [] : book.columns, forecast);
 
-  // Against the case: every actual column the case also has.
+  // Against the case: every actual column the case also has, the twelve months then the latest back.
   const compared = reportedColumns
     .filter((column) => column.actual && caseByKey.has(column.key))
     .map((column): FinancialsColumn => {
@@ -424,9 +448,10 @@ export function financialsView(input: {
   const columns: FinancialsColumn[] = show === 'underwritten' ? caseColumns : show === 'against' ? againstColumns : reportedColumns;
   const labelColumn = show === 'underwritten'
     ? caseColumns[0] || null
-    : pinned || [...reportedColumns].reverse().find((column) => column.entityId) || null;
+    : pinned || [...book.columns].reverse().find((column) => column.entityId) || null;
   return {
-    book, caseBook, show, caseDate: input.caseDate || null, hasCase: underwritten.length > 0,
+    book, caseBook, show, forecast, caseDate: input.caseDate || null, hasCase: underwritten.length > 0,
+    forecastOnFile: show === 'underwritten' ? hasForecast(caseBook.columns) : show === 'reported' && hasForecast(book.columns),
     shownSections, openSection, headlines, byCode, columns, pinned, labelColumn, visibleLines, compared,
   };
 }
@@ -437,17 +462,21 @@ export function financialsTab(input: {
   grain: 'quarter' | 'month' | 'statement'; layoutName: string | null;
 }): SurfaceTab {
   const { loading, borrowerName, grain, layoutName } = input;
-  const { book, caseBook, openSection, pinned, headlines, visibleLines, compared, show, caseDate, hasCase } = input.view;
-  const reported = [...(pinned ? [pinned] : []), ...book.columns];
+  const { book, caseBook, openSection, pinned, headlines, visibleLines, compared, show, caseDate, hasCase, forecast } = input.view;
+  // The tab's own order: the twelve months, then the actual periods from the latest back. The forecast is
+  // published whether or not it is switched on, nearest first.
+  const reported = newestFirst(pinned, book.columns, false);
+  const ahead = book.columns.filter((column) => !column.actual);
   const lineValues = (values: Record<string, number | null>) => Object.fromEntries(visibleLines.map((line) => [line.name, values[line.code] ?? null]));
   return {
   ...FINANCIALS_TAB,
-  howToRead: 'columns are the periods: actual is true for reported periods and false for the borrower\'s forecast for the quarters after its last report. headlines are the latest reported figures. underwritten is our underwritten case (the plan statements with basis Underwritten), dated caseDate; its first column is its twelve months to the latest actual quarter. againstUnderwriting sets each actual period the case also has beside the case: variance is actual less underwritten in stored figures (costs are stored positive, so a cost above the case is a positive variance); variancePercent is in the line\'s displayed sign, so on the income statement positive is better than the case. Ratios have no percent. Only the open section\'s lines are included. shownAs is the view open on the page.',
+  howToRead: 'columns are the twelve months (LTM) then the reported periods from the latest back, the order the grid shows them. forecast is the borrower\'s forecast for the quarters after its last report, nearest first; the grid hides it unless Forecast is on (forecastShown), and then shows it left of the twelve months, furthest first. headlines are the latest reported figures. underwritten is our underwritten case (the plan statements with basis Underwritten), dated caseDate; its first column is its twelve months to the latest actual quarter, then its quarters from the latest back; projected marks its quarters after the latest actual one. againstUnderwriting sets each actual period the case also has beside the case: variance is actual less underwritten in stored figures (costs are stored positive, so a cost above the case is a positive variance); variancePercent is in the line\'s displayed sign, so on the income statement positive is better than the case. Ratios have no percent. Only the open section\'s lines are included. shownAs is the view open on the page.',
   data: loading ? null : {
     borrower: borrowerName || null,
     grain,
     section: openSection,
     shownAs: show,
+    forecastShown: forecast,
     layout: layoutName,
     from: book.firstEnd,
     through: book.lastEnd,
@@ -462,11 +491,17 @@ export function financialsTab(input: {
       actual: column.actual,
       values: lineValues(column.values),
     })),
+    forecast: ahead.slice(0, 12).map((column) => ({
+      label: column.label,
+      end: column.end,
+      values: lineValues(column.values),
+    })),
     underwritten: hasCase ? {
       caseDate,
-      columns: [...(caseBook.pinned ? [caseBook.pinned] : []), ...caseBook.columns].slice(0, 16).map((column) => ({
+      columns: newestFirst(caseBook.pinned, caseBook.columns, true).slice(0, 20).map((column) => ({
         label: column.label,
         end: column.end,
+        projected: !column.actual,
         values: lineValues(column.values),
       })),
     } : null,

@@ -37,6 +37,39 @@ describe('the Financials tab', () => {
     // The reported quarter wins over its forecast, and a budget is not a projection.
     assert.deepEqual(loaded.value.periods.map((period) => period.entityId), ['rep-jun', 'rep-sep', 'fc-dec', 'fc-mar']);
   });
+
+  it('lays the periods out latest first, the twelve months then the latest actual quarter, with the forecast off until asked for', async () => {
+    const quarters = ['2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30'];
+    const loaded = await loadFinancials(runWith(
+      quarters.map((end, index) => node(`rep-${index}`, end, 40 + index, 'STATEMENT_ISSUER')),
+      [
+        node('fc-dec', '2026-12-31', 45, 'STATEMENT_PLAN_ISSUER', 'FORECAST'),
+        node('fc-mar', '2027-03-31', 46, 'STATEMENT_PLAN_ISSUER', 'FORECAST'),
+      ],
+    ), { borrowerId: 'borrower', asOfDate: '2026-12-01' });
+    assert.ok(loaded && 'value' in loaded);
+    const base = { ...loaded.value, asOfDate: '2026-12-01', section: 'all' } as const;
+
+    const off = financialsView({ ...base, grain: 'quarter' });
+    assert.deepEqual(off.columns.map((column) => column.key), ['ltm', '2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31']);
+    assert.ok(off.columns.every((column) => !column.forecastStart));
+    assert.equal(off.forecastOnFile, true);
+
+    // On, the forecast runs back in time into the twelve months, which keeps the latest actual quarter on its right.
+    const on = financialsView({ ...base, grain: 'quarter', forecast: true });
+    assert.deepEqual(on.columns.map((column) => column.key), ['2027-03-31', '2026-12-31', 'ltm', '2026-09-30', '2026-06-30', '2026-03-31', '2025-12-31']);
+    assert.deepEqual(on.columns.filter((column) => column.forecastStart).map((column) => column.key), ['ltm']);
+
+    const months = financialsView({ ...base, grain: 'month' });
+    assert.deepEqual(months.columns.slice(0, 4).map((column) => column.key), ['ltm', '2026-09-30', '2026-08-30', '2026-07-30']);
+    assert.ok(months.columns.every((column) => column.actual));
+
+    // The assistant reads the same order, and the forecast whether or not it is on.
+    const data = financialsTab({ view: off, loading: false, grain: 'quarter', layoutName: null }).data as { columns: Array<{ label: string }>; forecast: Array<{ end: string }>; forecastShown: boolean };
+    assert.deepEqual(data.columns.map((column) => column.label).slice(0, 2), ['LTM', off.columns[1].label]);
+    assert.deepEqual(data.forecast.map((column) => column.end), ['2026-12-31', '2027-03-31']);
+    assert.equal(data.forecastShown, false);
+  });
 });
 
 describe('the underwritten case on the Financials tab', () => {
@@ -57,8 +90,8 @@ describe('the underwritten case on the Financials tab', () => {
     assert.equal(loaded.value.caseDate, '2025-11-14');
 
     const view = financialsView({ ...loaded.value, asOfDate: '2026-12-01', grain: 'quarter', section: 'all', show: 'against' });
-    // The twelve months first, then each reported quarter the case covers; the case's later quarter has nothing to compare.
-    assert.deepEqual(view.columns.map((column) => column.key), ['ltm', ...quarters]);
+    // The twelve months first, then each reported quarter the case covers from the latest back; the case's later quarter has nothing to compare.
+    assert.deepEqual(view.columns.map((column) => column.key), ['ltm', ...[...quarters].reverse()]);
     const ltm = view.columns[0];
     assert.equal(ltm.actualValues?.STATEMENT_REVENUE, 40 + 41 + 42 + 43);
     assert.equal(ltm.caseValues?.STATEMENT_REVENUE, 42 + 43 + 44 + 45);

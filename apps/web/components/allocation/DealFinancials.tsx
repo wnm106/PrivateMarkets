@@ -35,6 +35,8 @@ export function DealFinancials({
   const [underwritten, setUnderwritten] = useState<StatementPeriod[]>([]);
   const [caseDate, setCaseDate] = useState<string | null>(null);
   const [show, setShow] = useState<FinancialsShow>('reported');
+  // The forecast (periods after the latest actual one) is hidden until asked for.
+  const [forecast, setForecast] = useState(false);
   const [attributes, setAttributes] = useState<StatementAttribute[]>([]);
   const [sections, setSections] = useState<RegisterSection[]>([]);
   const [layoutName, setLayoutName] = useState<string | null>(null);
@@ -68,10 +70,10 @@ export function DealFinancials({
   useEffect(() => { void load(); }, [load]);
 
   const view = useMemo(
-    () => financialsView({ periods, attributes, sections, asOfDate, grain, section, underwritten, caseDate, show }),
-    [asOfDate, attributes, caseDate, grain, periods, section, sections, show, underwritten],
+    () => financialsView({ periods, attributes, sections, asOfDate, grain, section, underwritten, caseDate, show, forecast }),
+    [asOfDate, attributes, caseDate, forecast, grain, periods, section, sections, show, underwritten],
   );
-  const { book, caseBook, shownSections, openSection, headlines, byCode, columns, pinned, labelColumn, compared, hasCase } = view;
+  const { book, caseBook, shownSections, openSection, headlines, byCode, columns, pinned, labelColumn, compared, hasCase, forecastOnFile } = view;
   const ltmAgainst = compared.find((column) => column.pinned) || null;
   usePublishTab('financials', useMemo(
     () => financialsTab({ view, loading, borrowerName, grain, layoutName }),
@@ -163,13 +165,13 @@ export function DealFinancials({
 
   const intro = show === 'underwritten'
     ? (hasCase
-      ? `${caseDate ? `Our underwritten case of ${longDay(caseDate)}` : 'Our underwritten case'}${caseBook.firstEnd && caseBook.lastEnd ? `, ${shortDay(caseBook.firstEnd)} to ${shortDay(caseBook.lastEnd)}` : ''}. The latest case in force at the Known date is shown.`
+      ? `${caseDate ? `Our underwritten case of ${longDay(caseDate)}` : 'Our underwritten case'}${caseBook.firstEnd && caseBook.lastEnd ? `, ${shortDay(caseBook.firstEnd)} to ${shortDay(forecast || !caseBook.pinned ? caseBook.lastEnd : caseBook.pinned.end)}` : ''}. The latest case in force at the Known date is shown.${forecastOnFile ? (forecast ? ' Its quarters after the latest actual one are left of the twelve months.' : ' Turn Forecast on for its quarters after the latest actual one.') : ''}`
       : 'No underwritten case is on file for this borrower.')
     : show === 'against'
       ? (compared.length
         ? `Actual against our underwritten case${caseDate ? ` of ${longDay(caseDate)}` : ''}, for each reported period the case covers.`
         : hasCase ? 'The underwritten case covers no reported period yet.' : 'No underwritten case is on file for this borrower.')
-      : `${book.firstEnd && book.lastEnd ? `Statements from ${shortDay(book.firstEnd)} to ${shortDay(book.lastEnd)}. ` : ''}${pinned?.end ? `Actuals run through ${shortDay(pinned.end)}; later periods are forecast.` : 'No reported periods yet.'}`;
+      : `${book.firstEnd && book.lastEnd ? `Statements from ${shortDay(book.firstEnd)} to ${shortDay(forecast || !pinned ? book.lastEnd : pinned.end)}. ` : ''}${pinned?.end ? `Actuals run through ${shortDay(pinned.end)}, latest first.` : 'No reported periods yet.'}${forecastOnFile ? (forecast ? ' The borrower\'s forecast is left of the twelve months.' : ' Turn Forecast on for the borrower\'s forecast.') : ''}`;
 
   return (
     <div className="da da-report">
@@ -220,6 +222,15 @@ export function DealFinancials({
               ))}
             </span>
           </span>
+          {show !== 'against' && grain !== 'statement' && (
+            <span className="re-stmt-pick">
+              <span>Forecast</span>
+              <span className="da-seg2" role="group" aria-label="Forecast" title={forecastOnFile ? undefined : 'No periods after the latest actual one are on file'}>
+                <button type="button" aria-pressed={!forecast} onClick={() => setForecast(false)}>Off</button>
+                <button type="button" aria-pressed={forecast} disabled={!forecastOnFile && !forecast} onClick={() => setForecast(true)}>On</button>
+              </span>
+            </span>
+          )}
         </div>
       )}
       {!loading && show !== 'reported' && columns.length === 0 && periods.length > 0 && (
@@ -301,7 +312,8 @@ function StatementTable({
     }
     const fit = Math.max(1, Math.floor(room / minimum));
     node.style.setProperty('--stmt-col', `${room / fit}px`);
-    node.scrollLeft = node.scrollWidth;
+    // Latest first: the grid opens at its left edge, on the forecast when it is on, else the twelve months.
+    node.scrollLeft = 0;
   }, [edge]);
   if (rows.length === 0) return null;
   return (
