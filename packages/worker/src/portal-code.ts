@@ -1,5 +1,6 @@
 import { createHash, randomInt } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { mailConfigured, sendMail } from './mailer';
 import { notifyEnv, type Fetch, type NotifyEnv } from './notify';
 import { JobError, type JobHandler } from './worker';
 
@@ -52,8 +53,8 @@ export function portalCodeHandler(supabase: SupabaseClient, env: NotifyEnv = not
   return async (run) => {
     const formId = typeof run.payload.formId === 'string' ? run.payload.formId : '';
     if (!/^[0-9a-f-]{36}$/i.test(formId)) throw new JobError('The job has no formId.');
-    if (!env.resendApiKey || !env.emailFrom) {
-      throw new JobError('The worker has no RESEND_API_KEY and NOTIFY_EMAIL_FROM, so it cannot email a sign-in code.');
+    if (!mailConfigured(env)) {
+      throw new JobError('The worker has no RESEND_API_KEY and NOTIFY_EMAIL_FROM, and no SMTP_USER and SMTP_PASSWORD, so it cannot email a sign-in code.');
     }
     const code = signInCode();
     const { data, error } = await supabase.rpc('workflow_worker_portal_code', { p_form_id: formId, p_code_hash: codeHash(code) });
@@ -64,13 +65,9 @@ export function portalCodeHandler(supabase: SupabaseClient, env: NotifyEnv = not
     if (target.clientId !== run.clientId) throw new JobError('This client has no form waiting for a code with that id.');
 
     const message = codeEmail(code, target.title, target.from);
-    const response = await fetcher('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.resendApiKey}`, 'Idempotency-Key': `portal-code-${run.id}` },
-      body: JSON.stringify({ from: env.emailFrom, to: [target.email], subject: message.subject, text: message.text }),
-    });
+    const failed = await sendMail(env, fetcher, { to: [target.email], subject: message.subject, text: message.text, idempotencyKey: `portal-code-${run.id}` });
     // The run's error is shown on the Jobs page, so it names the status only, never the address.
-    if (!response.ok) throw new JobError(`The sign-in code was not emailed: HTTP ${response.status}. The person can ask for another in a minute.`);
+    if (failed) throw new JobError(`The sign-in code was not emailed: ${failed.split(':')[0]}. The person can ask for another in a minute.`);
     return { sent: 1 };
   };
 }

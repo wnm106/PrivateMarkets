@@ -202,7 +202,7 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     code: 'notify.deliver',
     label: 'Send a notice',
     description:
-      'Sends one review notice by email and to Slack, on the channels the client turned on. Queued with each notice. Email needs RESEND_API_KEY and NOTIFY_EMAIL_FROM on the worker.',
+      'Sends one review notice by email and to Slack, on the channels the client turned on. Queued with each notice. Email needs SMTP_USER and SMTP_PASSWORD, or RESEND_API_KEY and NOTIFY_EMAIL_FROM, on the worker.',
     scope: 'CLIENT',
     payloadExample: { eventId: '' },
     schedulable: false,
@@ -211,7 +211,7 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     code: 'workflow.portal_code',
     label: 'Email a form sign-in code',
     description:
-      'Emails a one-time sign-in code to the person outside the firm a workflow form was sent to, when the form requires sign-in and they asked for a code. Only the code\'s hash is stored. Queued by the portal. Needs RESEND_API_KEY and NOTIFY_EMAIL_FROM on the worker.',
+      'Emails a one-time sign-in code to the person outside the firm a workflow form was sent to, when the form requires sign-in and they asked for a code. Only the code\'s hash is stored. Queued by the portal. Needs SMTP_USER and SMTP_PASSWORD, or RESEND_API_KEY and NOTIFY_EMAIL_FROM, on the worker.',
     scope: 'CLIENT',
     payloadExample: { formId: '' },
     schedulable: false,

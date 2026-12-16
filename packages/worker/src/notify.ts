@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sanitizeSupportHtml } from '@tapestrai/graphql/src/lib/support-html';
+import { mailConfigured, sendMail, smtpFromEnv, type MailEnv, type Transport } from './mailer';
 import { JobError, type JobHandler } from './worker';
 
 /**
@@ -17,9 +18,7 @@ import { JobError, type JobHandler } from './worker';
  * event must belong to the job's client before anything is sent.
  */
 
-export interface NotifyEnv {
-  resendApiKey?: string;
-  emailFrom?: string;
+export interface NotifyEnv extends MailEnv {
   appUrl?: string;
 }
 
@@ -60,6 +59,7 @@ export function notifyEnv(): NotifyEnv {
     resendApiKey: process.env.RESEND_API_KEY || undefined,
     emailFrom: process.env.NOTIFY_EMAIL_FROM || undefined,
     appUrl: process.env.APP_URL || undefined,
+    smtp: smtpFromEnv(),
   };
 }
 
@@ -133,6 +133,8 @@ async function post(fetcher: Fetch, url: string, headers: Record<string, string>
 export interface DeliverHooks {
   before?: (channel: Delivery['channel'], recipient: string) => Promise<boolean>;
   sent?: (delivery: Delivery) => Promise<void>;
+  /** Replaces the SMTP connection, for tests. */
+  transport?: Transport;
 }
 
 /** Sends what the collected event calls for. Returns one row per send, and why anything was skipped. */
@@ -141,26 +143,32 @@ export async function deliver(collected: Collected, env: NotifyEnv, fetcher: Fet
   const skipped: string[] = [];
   const summary = collected.summary || 'A workflow review needs you';
   const link = noticeLink(collected.href, env.appUrl);
-  const send = async (channel: Delivery['channel'], recipient: string, url: string, headers: Record<string, string>, body: unknown) => {
+  const send = async (channel: Delivery['channel'], recipient: string, go: () => Promise<string | null>) => {
     if (hooks.before && !(await hooks.before(channel, recipient))) return;
-    const error = await post(fetcher, url, headers, body);
+    const error = await go();
     const delivery: Delivery = { channel, recipient, status: error ? 'FAILED' : 'SENT', ...(error ? { error } : {}) };
     deliveries.push(delivery);
     await hooks.sent?.(delivery);
   };
 
   if (collected.emailEnabled) {
-    if (!env.resendApiKey || !env.emailFrom) {
-      skipped.push('Email is on for this client, but the worker has no RESEND_API_KEY and NOTIFY_EMAIL_FROM.');
+    if (!mailConfigured(env)) {
+      skipped.push('Email is on for this client, but the worker has no RESEND_API_KEY and NOTIFY_EMAIL_FROM, and no SMTP_USER and SMTP_PASSWORD.');
     } else {
       for (const recipient of collected.recipients || []) {
-        await send('EMAIL', recipient.email, 'https://api.resend.com/emails', { Authorization: `Bearer ${env.resendApiKey}` }, {
-          from: env.emailFrom,
-          to: [recipient.email],
-          subject: emailSubject(collected.kind),
-          text: emailText(summary, link, recipient.name, collected.kind, collected.message),
-          ...(collected.messageHtml ? { html: emailHtml(summary, link, recipient.name, collected.kind, collected.messageHtml) } : {}),
-        });
+        await send('EMAIL', recipient.email, () =>
+          sendMail(
+            env,
+            fetcher,
+            {
+              to: [recipient.email],
+              subject: emailSubject(collected.kind),
+              text: emailText(summary, link, recipient.name, collected.kind, collected.message),
+              ...(collected.messageHtml ? { html: emailHtml(summary, link, recipient.name, collected.kind, collected.messageHtml) } : {}),
+            },
+            hooks.transport,
+          ),
+        );
       }
     }
   }
@@ -169,7 +177,7 @@ export async function deliver(collected: Collected, env: NotifyEnv, fetcher: Fet
     if (!/^https:\/\/hooks\.slack\.com\//.test(collected.slackWebhookUrl)) {
       skipped.push('The Slack address is not a hooks.slack.com address.');
     } else {
-      await send('SLACK', 'webhook', collected.slackWebhookUrl, {}, { text: slackText(summary, link) });
+      await send('SLACK', 'webhook', () => post(fetcher, collected.slackWebhookUrl as string, {}, { text: slackText(summary, link) }));
     }
   }
   return { deliveries, skipped };

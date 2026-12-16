@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { publicFetch, type HttpOptions } from '../connectors';
+import { mailConfigured, sendMail } from '../mailer';
 import { notifyEnv, type Fetch, type NotifyEnv } from '../notify';
 import type { HttpCall, Outbound } from './engine';
 
@@ -10,7 +11,7 @@ import type { HttpCall, Outbound } from './engine';
  *          base address, with the connection's stored credential. https only,
  *          no private or internal hosts, no redirects, 30 seconds at most. The
  *          connection is made to the address that was checked (publicFetch).
- *   email  through Resend (RESEND_API_KEY, NOTIFY_EMAIL_FROM).
+ *   email  through SMTP (SMTP_USER, SMTP_PASSWORD) or Resend (RESEND_API_KEY, NOTIFY_EMAIL_FROM); see mailer.ts.
  *   slack  to the client's incoming webhook, set where review notices are.
  */
 
@@ -110,14 +111,9 @@ export function workflowOutbound(deps: OutboundDeps): Outbound {
     },
 
     async email(to, subject, text, idempotencyKey) {
-      if (!env.resendApiKey || !env.emailFrom) throw new Error('The worker has no RESEND_API_KEY and NOTIFY_EMAIL_FROM, so it cannot send email.');
-      const response = await (fetcher as unknown as Fetch)('https://api.resend.com/emails', {
-        method: 'POST',
-        // Resend keeps a key for 24 hours and does not send a second email with it.
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${env.resendApiKey}`, ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}) },
-        body: JSON.stringify({ from: env.emailFrom, to, subject, text }),
-      });
-      if (!response.ok) throw new Error(`The email was not sent: HTTP ${response.status} ${(await response.text().catch(() => '')).slice(0, 200)}`);
+      if (!mailConfigured(env)) throw new Error('The worker has no RESEND_API_KEY and NOTIFY_EMAIL_FROM, and no SMTP_USER and SMTP_PASSWORD, so it cannot send email.');
+      const error = await sendMail(env, fetcher as unknown as Fetch, { to, subject, text, idempotencyKey });
+      if (error) throw new Error(`The email was not sent: ${error}`);
     },
 
     async slack(clientId, text) {
