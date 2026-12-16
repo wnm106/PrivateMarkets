@@ -35,6 +35,7 @@ BEGIN
         (v_agent_a, 'Support agent A', TRUE), (v_agent_b, 'Support agent B', TRUE),
         (v_person_a, 'Person A', TRUE), (v_person_b, 'Person B', TRUE)
         ON CONFLICT (id) DO UPDATE SET is_active = TRUE;
+    INSERT INTO tenancy.client_users (client_id, user_id) VALUES (v_a, v_person_a), (v_b, v_person_b);
     PERFORM public.support_agent_account_set(v_a, v_agent_a);
     PERFORM public.support_agent_account_set(v_b, v_agent_b);
 
@@ -91,6 +92,12 @@ BEGIN
     IF v_msg.request_id <> v_req_a.id OR v_msg.author_kind <> 'AGENT' OR v_msg.author_id <> v_agent_a OR v_msg.body_html IS NULL THEN
         RAISE EXCEPTION 'the reply is not the agent''s on request A: %', to_jsonb(v_msg);
     END IF;
+    IF (SELECT count(*) FROM ops.activity_events WHERE kind = 'SUPPORT_REPLY' AND subject_id = v_req_a.id AND recipients = ARRAY[v_person_a]) <> 1 THEN
+        RAISE EXCEPTION 'the person was not told of the agent''s reply';
+    END IF;
+    IF EXISTS (SELECT 1 FROM ops.job_runs WHERE job_type = 'notify.deliver' AND client_id = v_b) THEN RAISE EXCEPTION 'a notice was queued for the wrong client'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM ops.job_runs WHERE job_type = 'notify.deliver' AND client_id = v_a) THEN RAISE EXCEPTION 'the notice was not queued'; END IF;
+    RAISE NOTICE 'ok: the person is emailed when the agent answers';
     IF (SELECT status FROM ops.support_requests WHERE id = v_req_a.id) <> 'ANSWERED' THEN RAISE EXCEPTION 'the request is not Answered'; END IF;
     IF EXISTS (SELECT 1 FROM ops.support_messages WHERE request_id = v_req_b.id) THEN RAISE EXCEPTION 'a reply reached client B''s request'; END IF;
     IF public.support_triage_pending(100) @> jsonb_build_array(jsonb_build_object('requestId', v_req_a.id, 'clientId', v_a, 'ref', v_req_a.ref)) THEN

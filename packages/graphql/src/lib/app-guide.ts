@@ -1015,7 +1015,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { title: 'Find a run', steps: ['Open the Runs tab.', 'Type in the search box, or choose Running, Waiting, Failed or Finished to narrow the list. Each column also has its own filter.', 'Choose a row to open the run.'] },
       { title: 'Build a workflow', steps: ['Choose New workflow on the Workflows tab, or open the Templates tab.', 'Choose a template. It opens as a draft.', 'Publish this version when it is ready. Drafts never run.'] },
       { title: 'Bring in a workflow from another environment', steps: ['Open the Templates tab and choose Import from file.', 'Pick the exported file. It opens here as a new, unpublished workflow.'] },
-      { title: 'Change where review notices go', steps: ['On the Inbox tab, choose the Notices button.', 'Tick email or paste a Slack incoming webhook, then Save.'] },
+      { title: 'Change where review notices go', steps: ['On the Inbox tab, choose the Notices button.', 'Email is on unless you untick it. Paste a Slack incoming webhook if you want one, then Save. Email goes to people when a review, form or step is waiting for them, and when support answers their request.'] },
     ],
     terms: [
       { term: 'Agent step', meaning: 'A model reads with the tools the step lists and proposes changes. It cannot change data itself.' },

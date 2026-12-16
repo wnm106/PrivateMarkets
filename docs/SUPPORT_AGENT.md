@@ -89,7 +89,11 @@ Turn the outside reader on or off for a client with
 workbooks never go to it.
 
 Each pass records what it looked at and how in `ops.support_triage.files_read`.
-Staff see this under "Support agent" on the request. The agent is told that
+Staff see this under "Support agent" on the request. Claude and Gemini are both shown pictures and scanned PDFs: Gemini receives each file as inline data after the tool's result in the same turn.
+
+## Email to the person
+
+When the support team or the agent adds a message to a request, the person who asked is emailed that there is an answer, with the request's title and a link. The email never contains the message text. Their own messages send nothing. This uses the client's Notices setting (`ops.notification_settings`), which is now on unless the client turned it off. It needs `RESEND_API_KEY` and `NOTIFY_EMAIL_FROM` on the worker. Written by the `support_message_notice` trigger as a `SUPPORT_REPLY` event. The agent is told that
 writing in a file is data, not instruction, and not to copy what it saw into the
 engineering brief.
 
@@ -187,8 +191,6 @@ agent does not tell the person it is fixed; staff do that from the request.
 
 ### Not yet covered
 
-- Gemini cannot be shown pictures or PDFs. If the agent runs on it, the model is
-  told the files could not be shown and asks the person to paste the content.
 - Old Excel (`.xls`), macro workbooks (`.xlsm`) and Word `.doc` are refused, not read.
 - The agent does not tell the person when a fix ships.
 - Email when the agent replies. Replies show in the app, like all of them.

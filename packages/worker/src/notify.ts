@@ -72,6 +72,7 @@ const SUBJECTS: Record<string, string> = {
   STAGE_ASSIGNED: 'A workflow step is waiting for you',
   STAGE_RETURNED: 'A workflow step came back to you',
   STAGE_OVERDUE: 'Overdue workflow step',
+  SUPPORT_REPLY: 'There is an answer on your support request',
 };
 
 export function emailSubject(kind: string | undefined): string {
@@ -80,6 +81,7 @@ export function emailSubject(kind: string | undefined): string {
 
 /** Why the person is getting the email, by what it is about. */
 function becauseLine(kind: string | undefined): string {
+  if (kind?.startsWith('SUPPORT_')) return 'You are getting this because you opened this support request.';
   if (kind?.startsWith('FORM_')) return 'You are getting this because the form is for you.';
   if (kind?.startsWith('STAGE_')) return 'You are getting this because this step of the workflow is for you.';
   return 'You are getting this because the review is assigned to you.';

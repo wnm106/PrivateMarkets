@@ -37,16 +37,28 @@ export function geminiModel(fetcher: typeof fetch = fetch, named?: string | null
     provider: 'gemini',
     model,
     userMessage: (text) => ({ role: 'user', parts: [{ text }] }),
+    // A function response carries text only. Each file goes after the responses in the same turn,
+    // as inline data under a line that says which tool call it came from.
     resultMessage: (results) => ({
       role: 'user',
-      parts: results.map((result) => ({
-        functionResponse: {
-          name: result.call.name,
-          response: result.isError
-            ? { error: result.content }
-            : { result: result.attachments?.length ? `${result.content}\n[${result.attachments.length} attached file(s) could not be shown to this model.]` : result.content },
-        },
-      })),
+      parts: [
+        ...results.map((result) => ({
+          functionResponse: {
+            name: result.call.name,
+            response: result.isError
+              ? { error: result.content }
+              : { result: result.attachments?.length ? `${result.content}\n[${result.attachments.length} attached file(s) follow in this message.]` : result.content },
+          },
+        })),
+        ...results.flatMap((result) =>
+          result.isError || !result.attachments?.length
+            ? []
+            : result.attachments.flatMap((file): Part[] => [
+                { text: `File${file.name ? ` "${file.name}"` : ''} from ${result.call.name}:` },
+                { inlineData: { mimeType: file.kind === 'pdf' ? 'application/pdf' : file.mediaType, data: file.data } },
+              ]),
+        ),
+      ],
     }),
     async turn(system, tools, messages): Promise<ModelTurn> {
       const { response } = await invokeAgent<{ candidates?: Array<{ content?: { role?: string; parts?: Part[] }; finishReason?: string }> }>({
