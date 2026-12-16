@@ -12,6 +12,8 @@ section > .body { padding: 8px; }
 .ok { color: var(--ok); }
 .person { display: grid; grid-template-columns: 18px 1fr; gap: 2px 6px; padding: 6px 0; border-top: 1px solid var(--line); }
 .person:first-child { border-top: 0; }
+.person.solo { grid-template-columns: 1fr; }
+.person.solo .meta { grid-column: 1; }
 .person .name { font-weight: 600; overflow-wrap: anywhere; }
 .person .meta { grid-column: 2; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .tag { display: inline-block; font-size: 12px; padding: 0 6px; border-radius: 9px; background: #f3f4f6; color: var(--ink-2); margin-left: 4px; }
@@ -46,7 +48,11 @@ a { color: var(--accent); }
 .rec-name { font-weight: 600; overflow-wrap: anywhere; }
 .why { margin: 0 0 2px 18px; font-size: 12px; color: var(--ink-3); }
 .rec-body { margin: 4px 0 6px 18px; }
-.rec-acts { display: flex; gap: 12px; align-items: center; margin-top: 6px; font-size: 12px; }
+.rec-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
+.rec-top .rec-head { width: auto; flex: 1 1 auto; }
+.rec-acts { display: flex; gap: 12px; align-items: center; font-size: 12px; }
+.group + .group { margin-top: 10px; }
+.group-head { font-size: 12px; margin: 0 0 2px; padding: 3px 6px; background: var(--band); border-left: 3px solid var(--accent); color: var(--ink-2); text-transform: none; }
 dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 10px; margin: 4px 0; font-size: 12px; }
 dl.facts dt { color: var(--ink-3); }
 dl.facts dd { margin: 0; overflow-wrap: anywhere; }

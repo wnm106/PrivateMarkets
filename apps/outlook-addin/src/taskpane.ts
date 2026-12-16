@@ -289,6 +289,14 @@ function recordReadBody(record: EmailRecord): HTMLElement {
     ...read.tabs.slice(0, 4).map((tab) => el('div', { className: 'sub' }, el('h3', { textContent: tab.label }), factList(tab.facts))));
 }
 
+function toggleRecord(record: EmailRecord): void {
+  if (state.open.has(record.id)) { state.open.delete(record.id); render(); return; }
+  state.open.add(record.id);
+  // A record with no CRM card is read from Tapestry as soon as it is opened.
+  if (!record.card && !state.reads.has(record.id)) { void readRecord(record); return; }
+  render();
+}
+
 function recordView(record: EmailRecord): HTMLElement {
   const isOpen = state.open.has(record.id);
   const card = record.card;
@@ -296,25 +304,49 @@ function recordView(record: EmailRecord): HTMLElement {
   const canUntag = record.tagged && Boolean(state.context?.synced) && state.context?.canWrite;
   const head = el('button', {
     type: 'button', className: 'rec-head', ariaExpanded: String(isOpen),
-    onclick: () => { if (isOpen) state.open.delete(record.id); else state.open.add(record.id); render(); },
+    onclick: () => toggleRecord(record),
   },
   el('span', { className: 'caret', textContent: isOpen ? '▾' : '▸' }),
   el('span', { className: 'rec-name', textContent: record.name }),
-  el('span', { className: 'tag', textContent: record.domainName }),
   status ? el('span', { className: `tag ${STALE_TONE[status] || 'plain'}`, textContent: STALE_LABEL[status] || status }) : null);
-  return el('div', { className: 'rec' }, head,
+  return el('div', { className: 'rec' },
+    el('div', { className: 'rec-top' }, head,
+      el('span', { className: 'rec-acts' }, link(record.href, 'Open in Tapestry'),
+        canUntag ? el('button', { className: 'link', textContent: 'Untag', onclick: () => { void retag([], [record.id]); } }) : null)),
     el('p', { className: 'why', textContent: record.why.join(' · ') }),
-    isOpen ? el('div', { className: 'rec-body' },
-      card ? crmCardBody(card) : recordReadBody(record),
-      el('div', { className: 'rec-acts' }, link(record.href, 'Open in Tapestry'),
-        canUntag ? el('button', { className: 'link', textContent: 'Untag', onclick: () => { void retag([], [record.id]); } }) : null)) : null);
+    isOpen ? el('div', { className: 'rec-body' }, card ? crmCardBody(card) : recordReadBody(record)) : null);
 }
 
+function plural(name: string): string { return /y$/i.test(name) ? `${name.slice(0, -1)}ies` : `${name}s`; }
+
+/** The order the types are listed in; any other type follows alphabetically. */
+const GROUP_ORDER = ['Deal', 'Fund', 'Company', 'Contact', 'Person'];
+
 function recordsView(context: EmailContext): HTMLElement {
+  const groups = new Map<string, EmailRecord[]>();
+  for (const record of context.records) groups.set(record.domainName, [...(groups.get(record.domainName) || []), record]);
+  const rank = (name: string) => { const i = GROUP_ORDER.indexOf(name); return i < 0 ? GROUP_ORDER.length : i; };
+  const names = [...groups.keys()].sort((x, y) => rank(x) - rank(y) || x.localeCompare(y));
   return el('section', {}, el('h2', { textContent: `In Tapestry (${context.records.length})` }),
-    el('div', { className: 'body' }, ...(context.records.length
-      ? context.records.map(recordView)
+    el('div', { className: 'body' }, ...(names.length
+      ? names.map((name) => el('div', { className: 'group' },
+        el('h3', { className: 'group-head', textContent: `${(groups.get(name) || []).length === 1 ? name : plural(name)} (${(groups.get(name) || []).length})` }),
+        ...(groups.get(name) || []).map(recordView)))
       : [el('p', { className: 'line muted', textContent: 'Nobody on this email is in the CRM yet, and it is tagged to nothing.' })])));
+}
+
+/** The people on an email already published: who they are now, staged or in the CRM. */
+function peopleOnEmailView(message: MessageRead, context: EmailContext): HTMLElement {
+  const rows = context.addresses.map((m) => {
+    const outcome = addressOutcome(m);
+    const name = displayName(message, m);
+    return el('div', { className: 'person solo' },
+      el('span', {}, el('span', { className: 'name', textContent: name }), el('span', { className: `tag ${outcome.tone}`, textContent: outcome.label })),
+      el('span', { className: 'meta', textContent: `${name === m.address ? '' : `${m.address} · `}${outcome.note}` }));
+  });
+  return el('section', {}, el('h2', { textContent: `People on this email (${context.addresses.length})` }),
+    el('div', { className: 'body' }, ...rows,
+      el('p', { className: 'note', textContent: 'Staged people are waiting for review in the CRM\'s Staged contacts.' })));
 }
 
 function peopleView(message: MessageRead, context: EmailContext): HTMLElement {
@@ -346,7 +378,7 @@ function tagsView(): HTMLElement {
     el('button', { type: 'button', textContent: '×', ariaLabel: `Remove ${t.name}`, onclick: () => { state.choices.tags = state.choices.tags.filter((x) => x.id !== t.id); render(); } }))));
   return el('section', { id: 'tags' }, el('h2', { textContent: 'Tag to a deal or other record' }), el('div', { className: 'body' }, kinds, input, results, chips,
     el('p', { className: 'note', textContent: synced
-      ? 'Choosing a record tags this email to it now. Untag it from its card above.'
+      ? 'Choosing a record tags this email to it now. Untag it from its entry above.'
       : 'For a deal, fund or anyone not on the email. The people on it and their companies are tagged already.' })));
 }
 
@@ -382,6 +414,7 @@ function render(keepFocus = false): void {
       ...d.problems.map((p) => el('p', { className: 'error', textContent: p })));
   }
   app.append(recordsView(context));
+  if (context.synced && !state.open.has('__republish')) app.append(peopleOnEmailView(message, context));
   if (context.canWrite) app.append(tagsView());
   if (!context.synced || state.open.has('__republish')) {
     app.append(peopleView(message, context));
