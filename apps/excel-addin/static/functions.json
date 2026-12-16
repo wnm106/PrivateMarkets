@@ -28,6 +28,13 @@
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     },
@@ -74,6 +81,13 @@
         {
           "name": "across",
           "description": "Optional. TRUE spills the rows across a row instead of down a column.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
@@ -125,6 +139,13 @@
           "description": "The report template's id: the Template id cell on Live settings.",
           "type": "any",
           "dimensionality": "scalar"
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     },
@@ -161,6 +182,13 @@
           "description": "The report template's id: the Template id cell on Live settings.",
           "type": "any",
           "dimensionality": "scalar"
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     }

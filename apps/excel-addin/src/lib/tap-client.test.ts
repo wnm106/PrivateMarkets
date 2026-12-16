@@ -111,3 +111,18 @@ describe('builder search results', () => {
     expect(entityChoices(hits, null).map((row) => row.code)).toEqual(['ISS-1', 'FUND-1']);
   });
 });
+
+describe('the Known argument', () => {
+  it('asks the server at the Known date, and reads blank as what Tapestry knows now', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const client = new TapClient({ request: async (_q: string, variables?: Record<string, unknown>) => {
+      sent.push(variables ?? {});
+      return { tapValues: (variables!.requests as unknown[]).map(() => answer({ value: 1, valueType: 'NUMBER' })) } as never;
+    } });
+    await Promise.all([client.cell('NAV', 'FUND-1', null, 46296), client.cell('NAV', 'FUND-1', null, '')]);
+    expect(sent).toHaveLength(2);
+    expect(sent.find((v) => v.knowledgeDate)).toMatchObject({ knowledgeDate: '2026-10-01', requests: [{ attribute: 'NAV', entity: 'FUND-1', asOfDate: null }] });
+    expect(sent.find((v) => !v.knowledgeDate)).not.toHaveProperty('knowledgeDate');
+    expect(await client.cell('NAV', 'FUND-1', null, 'soon')).toMatchObject({ ok: false, error: 'value', message: expect.stringMatching(/^Known/) });
+  });
+});

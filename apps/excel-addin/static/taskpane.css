@@ -149,3 +149,7 @@ label.inline input { width: auto; }
 .report { border-top: 1px solid var(--line); padding-top: 12px; }
 .report[hidden] { display: none; }
 .report-now { margin: 4px 0 8px; }
+.report-now[hidden] { display: none; }
+.report-dates { display: flex; gap: 8px; }
+.report-dates > div { flex: 1 1 0; min-width: 0; }
+.report input:disabled { opacity: 0.6; }
