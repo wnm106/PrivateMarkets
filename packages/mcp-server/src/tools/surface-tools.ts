@@ -23,8 +23,9 @@ import { buildTabs as buildFundHomeTabs, TAB_INFO as FUND_HOME_TAB_INFO } from '
 import type { Home as FundHomeBook } from '../../../../surfaces/fund-home/src/lib/data';
 import { manifest as fundHomeManifest } from '../../../../surfaces/fund-home/src/manifest';
 import { loadSecurityBook } from '@tapestrai/graphql/src/lib/security-book-store';
+import { loadSecurityValuation } from '@tapestrai/graphql/src/lib/security-valuation-store';
 import { buildTabs as buildSecurityTabs, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
-import type { AssetClass as SecurityAssetClass, SecurityBook } from '../../../../surfaces/security/src/lib/data';
+import { VALUES as SECURITY_VALUES, type AssetClass as SecurityAssetClass, type SecurityBook, type Valuation as SecurityValuation } from '../../../../surfaces/security/src/lib/data';
 import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
@@ -160,9 +161,14 @@ for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BO
     name: manifest.title,
     tabs: Object.fromEntries(SECURITY_TABS[assetClass].map((key) => [key, info[key]])),
     read: async (supabase, securityId, { asOfDate, knowledgeDate }) => {
-      const book = await loadSecurityBook(supabase, { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
-      // The book is the JSON the surface's securityBook query returns.
-      return buildSecurityTabs(assetClass, book as unknown as SecurityBook);
+      const dates = { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null };
+      // The Valuation tab runs the model with its default inputs, as the page does before anyone changes them.
+      const [book, valuation] = await Promise.all([
+        loadSecurityBook(supabase, dates),
+        SECURITY_VALUES(assetClass as SecurityAssetClass) ? loadSecurityValuation(supabase, dates).catch(() => null) : Promise.resolve(null),
+      ]);
+      // The book and the valuation are the JSON the surface's securityBook and securityValuation queries return.
+      return buildSecurityTabs(assetClass, book as unknown as SecurityBook, valuation as unknown as SecurityValuation | null);
     },
   });
 }

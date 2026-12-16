@@ -153,7 +153,7 @@ const defMap = (defs: AttrDef[]) => new Map(defs.map((d) => [d.code, { id: d.id,
 
 export async function loadSecurityBook(
   supabase: SupabaseClient,
-  args: { securityId: string; assetClass?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+  args: { securityId: string; assetClass?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; /** Skip the quarter-end history and the issuer's other securities (a valuation run needs neither). */ light?: boolean },
 ): Promise<SecurityBook> {
   const asOf = asOfDate(args.asOfDate);
   const knowledge = knowledgeInstant(args.knowledgeDate);
@@ -270,7 +270,7 @@ export async function loadSecurityBook(
   const dates = historyDates(asOf, SECURITY_HISTORY_QUARTERS);
   const historyPositionDefs = new Map([...positionDefs].filter(([code]) => (HISTORY_CODES as readonly string[]).includes(code)));
   const priceDef = allDefs.get(S.price);
-  const history: HistoryPoint[] = await inChunks(dates, 1, async ([date]) => {
+  const history: HistoryPoint[] = args.light ? [] : await inChunks(dates, 1, async ([date]) => {
     const [pvs, sv] = await Promise.all([
       positionIds.length ? values(supabase, positionIds, historyPositionDefs, date, knowledge) : Promise.resolve(new Map<string, ValueRow>()),
       priceDef ? valuesFor(supabase, [row.id], new Map([[S.price, priceDef]]), date, knowledge) : Promise.resolve(new Map<string, ValueRow>()),
@@ -307,7 +307,7 @@ export async function loadSecurityBook(
 
   // ---------- the issuer's other securities ----------
   let issuerExposure: IssuerExposure[] = [];
-  if (issuerId) {
+  if (issuerId && !args.light) {
     issuerExposure = await (async () => {
       const siblings = (await links(supabase, REL.issuer, 'child_entity_id', [issuerId], ...tie)).map((r) => r.parent_entity_id).slice(0, ISSUER_SIBLINGS);
       const ids = [...new Set([row.id, ...siblings])];
