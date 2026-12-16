@@ -5,6 +5,7 @@ import { ATTR } from '../lib/data';
 import { fmtBps, fmtDay, fmtRange, fmtRate, fmtShare } from '../lib/format';
 import { countHow } from '../lib/how';
 import { STANDARD_PERIODS } from '../lib/adhoc';
+import { FLAG_INFO } from '../lib/signals';
 import type { OverviewStory } from '../lib/stories';
 import type { TabKey } from '../lib/tab-info';
 import { grossForNet, type Ctx } from '../lib/view';
@@ -18,14 +19,13 @@ import { Badge, Col, IssueList, Section, ShareBar, Tile } from './ui';
 const PERIOD_SHORT: Record<string, string> = { ITD: 'Inception', LTM: 'LTM', YTD: 'YTD', QTD: 'QTD' };
 
 /** The firm, a family or a fund at a glance: what could mislead, the headline figures, and the four stories under them. */
-export function OverviewTab({ tree, selected, onScope, loading, ctx, netCtx, story, onTab, onDeal }: {
+export function OverviewTab({ tree, selected, onScope, loading, ctx, story, onTab, onDeal }: {
   tree: ScopeNode[];
   selected: string | null;
   onScope: (key: string | null) => void;
   /** The chosen scope is being measured: its figures are not in yet. */
   loading: boolean;
   ctx: Ctx | null;
-  netCtx: Ctx | null;
   story: OverviewStory | null;
   onTab: (tab: TabKey) => void;
   onDeal: (dealId: string) => void;
@@ -34,24 +34,24 @@ export function OverviewTab({ tree, selected, onScope, loading, ctx, netCtx, sto
     <div className="x-scope-layout">
       <ScopeTree tree={tree} selected={selected} onSelect={onScope} />
       {ctx && story
-        ? <ScopePanel ctx={ctx} netCtx={netCtx} story={story} onTab={onTab} onDeal={onDeal} onScope={onScope} />
+        ? <ScopePanel ctx={ctx} story={story} onTab={onTab} onDeal={onDeal} onScope={onScope} />
         : <div className="acct-tab">{loading ? <Loading text="Measuring the funds you picked…" /> : <Empty>Nothing came back for this pick.</Empty>}</div>}
     </div>
   );
 }
 
-function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; netCtx: Ctx | null; story: OverviewStory; onTab: (tab: TabKey) => void; onDeal: (dealId: string) => void; onScope: (key: string | null) => void }) {
+function ScopePanel({ ctx, story, onTab, onDeal, onScope }: { ctx: Ctx; story: OverviewStory; onTab: (tab: TabKey) => void; onDeal: (dealId: string) => void; onScope: (key: string | null) => void }) {
   const t = story.total;
   const s = story;
   const net = s.net;
   const firm = s.scope.level === 'firm';
   const noun = s.scope.noun;
   const rowNoun = firm ? 'fund family' : 'vehicle';
-  const netShown = net.heldOut.length ? (netCtx && net.group ? <Metric ctx={netCtx} group={net.group} basis="net" k="irr" /> : <span className="x-nil" title="Held out: net TVPI reads above 3x">—</span>) : (net.group ? <Metric ctx={ctx} group={net.group} basis="net" k="irr" /> : null);
+  const netShown = net.group ? <Metric ctx={ctx} group={net.group} basis="net" k="irr" /> : null;
   const cov = s.coverage;
   const familyRange = (name: string, basis: 'gross' | 'net', range: [number, number] | null) => (
-    <Counted name={name} value={fmtRange(range)} formula={`The lowest and highest ${basis} IRR of the fund families${basis === 'net' ? ', held-out families left out. Each is pooled from that family\'s capital accounts' : '. Each is pooled from that family\'s positions'}. Not averaged: no figure here is a return any investor earned.`}
-      rows={s.rows.filter((f) => (basis === 'gross' ? f.row.group.gross?.legs : !f.row.heldOut && f.row.group.net?.irr != null) && f.row.group[basis]?.irr != null).map((f) => ({ label: f.row.label, value: fmtRate(f.row.group[basis]?.irr) }))} />
+    <Counted name={name} value={fmtRange(range)} formula={`The lowest and highest ${basis} IRR of the fund families${basis === 'net' ? '. Each is pooled from that family\'s capital accounts' : '. Each is pooled from that family\'s positions'}. Not averaged: no figure here is a return any investor earned.`}
+      rows={s.rows.filter((f) => (basis === 'gross' ? f.row.group.gross?.legs : f.row.group.net?.irr != null) && f.row.group[basis]?.irr != null).map((f) => ({ label: f.row.label, value: fmtRate(f.row.group[basis]?.irr) }))} />
   );
   const coverageTile = (
     <Tile label="Coverage" sub={<>Positions measured · <button type="button" className="acct-linkbtn" onClick={() => onTab('portfolio')}>see why {(cov.total - cov.measured).toLocaleString('en-US')} left out</button></>}>
@@ -77,7 +77,7 @@ function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; 
           <Tile label="Gross IRR · range across families" sub={<>Firm aggregate <Metric ctx={ctx} group={t} basis="gross" k="irr" /> pools every fund: a size of the money at work, not a return.</>}>
             <span className="x-hero">{familyRange('Family gross IRR range', 'gross', s.grossRange)}</span>
           </Tile>
-          <Tile label="Net IRR · range across families" sub={<>{net.heldOut.length ? `Leaves out ${net.heldOut.join(', ')}. ` : ''}No firm net: each family has its own fees, timing and leverage{net.statementEnd ? `. LP statements to ${fmtDay(net.statementEnd)}` : ''}.</>}>
+          <Tile label="Net IRR · range across families" sub={<>No firm net: each family has its own fees, timing and leverage{net.statementEnd ? `. LP statements to ${fmtDay(net.statementEnd)}` : ''}.</>}>
             {familyRange('Family net IRR range', 'net', net.range)}
           </Tile>
           <Tile label="Value · all funds" sub={<><Metric ctx={ctx} group={t} basis="gross" k="gain" /> gain on <Metric ctx={ctx} group={t} basis="gross" k="paidIn" /> paid in. <Metric ctx={ctx} group={t} basis="gross" k="distributed" /> distributed, <Metric ctx={ctx} group={t} basis="gross" k="dpi" /> DPI.</>}>
@@ -87,9 +87,7 @@ function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; 
         </div>
       ) : (
         <div className="acct-tiles">
-          <Tile label="Gross IRR → net IRR" sub={net.heldOut.length
-            ? <>Net held out: TVPI reads above 3x, so it waits until contributions are checked.</>
-            : <>Net from LP statements{net.statementEnd ? ` to ${fmtDay(net.statementEnd)}` : ''}.</>}>
+          <Tile label="Gross IRR → net IRR" sub={<>Net from LP statements{net.statementEnd ? ` to ${fmtDay(net.statementEnd)}` : ''}.</>}>
             <span className="x-hero"><Metric ctx={ctx} group={t} basis="gross" k="irr" /></span> <span className="x-arrow">→</span> {netShown}
           </Tile>
           <Tile label="Gross MOIC" sub={<><Metric ctx={ctx} group={t} basis="gross" k="gain" /> gain on <Metric ctx={ctx} group={t} basis="gross" k="paidIn" /> paid in</>}>
@@ -110,14 +108,14 @@ function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; 
               rows={s.rows.map((f) => ({
                 label: f.row.label,
                 // Gross over the same dates as net, so the line between the dots is the drag.
-                gross: (f.row.heldOut ? f.row.group.gross : grossForNet(f.row.group) ?? f.row.group.gross)?.irr ?? null,
-                net: f.row.heldOut ? null : f.row.group.net?.irr ?? null,
-                reported: f.row.group.net?.legs && !f.row.heldOut ? null : f.reportedNet,
-                right: f.row.heldOut ? (f.reportedNet != null ? 'Reported only' : 'Held out') : f.spread != null ? `${fmtBps(f.spread)}${f.spread > 0 ? ' ⚑' : ''}` : f.row.group.net?.legs ? '—' : f.reportedNet != null ? 'Reported only' : 'No net yet',
+                gross: (grossForNet(f.row.group) ?? f.row.group.gross)?.irr ?? null,
+                net: f.row.group.net?.irr ?? null,
+                reported: f.row.group.net?.legs ? null : f.reportedNet,
+                right: f.spread != null ? `${fmtBps(f.spread)}${f.spread > 0 ? ' ⚑' : ''}` : f.row.group.net?.legs ? '—' : f.reportedNet != null ? 'Reported only' : 'No net yet',
                 warn: (f.spread ?? 0) > 0,
               }))}
             />
-            {s.rows.some((f) => !f.row.heldOut && f.row.group.netEndDate) && <p className="acct-muted">Where a {rowNoun}'s net stops at an LP statement before {fmtDay(ctx.window.endDate)}, its gross here is measured to that statement, so both cover the same months.</p>}
+            {s.rows.some((f) => f.row.group.netEndDate) && <p className="acct-muted">Where a {rowNoun}'s net stops at an LP statement before {fmtDay(ctx.window.endDate)}, its gross here is measured to that statement, so both cover the same months.</p>}
             {s.rows.some((f) => (f.spread ?? 0) > 0) && <p className="acct-muted">⚑ Net above gross over the same dates: fees, expenses and carry cannot explain it. Check the LP statements against the positions.</p>}
           </Col>
           {firm ? <GainByFamily ctx={ctx} story={s} onScope={onScope} onDeal={onDeal} /> : <GainByDeal ctx={ctx} story={s} onTab={onTab} onDeal={onDeal} />}
@@ -130,10 +128,10 @@ function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; 
             <thead><tr><th>{firm ? 'Family' : 'Vehicle'}</th>{STANDARD_PERIODS.map((p) => <th key={p.key} className="num">{PERIOD_SHORT[p.key]}</th>)}<th className="num">Net ITD</th></tr></thead>
             <tbody>
               {s.periods.rows.map((row) => (
-                <tr key={row.row.group.key} className={row.row.heldOut ? 'x-flagged' : undefined}>
-                  <td>{firm ? <button type="button" className="acct-linkbtn" onClick={() => onScope(row.row.group.key)}>{row.row.label}</button> : row.row.label}{row.row.heldOut && <> <Badge tone="warn">Held out of net</Badge></>}</td>
+                <tr key={row.row.group.key} className={row.row.flags.includes('implausibleTvpi') ? 'x-flagged' : undefined}>
+                  <td>{firm ? <button type="button" className="acct-linkbtn" onClick={() => onScope(row.row.group.key)}>{row.row.label}</button> : row.row.label}{row.row.flags.includes('implausibleTvpi') && <> <Badge tone="warn" title={FLAG_INFO.implausibleTvpi.detail}>{FLAG_INFO.implausibleTvpi.label}</Badge></>}</td>
                   {row.cells.map((c) => <td key={c.key} className="num">{c.group && c.ctx ? <Metric ctx={c.ctx} group={c.group} basis="gross" k="irr" toned /> : <span className="x-nil" title="Not measured in this period">—</span>}</td>)}
-                  <td className="num"><NetItd ctx={row.cells.find((c) => c.key === 'ITD')?.ctx ?? null} group={row.netItd} fund={row.row.fund} heldOut={row.row.heldOut} /></td>
+                  <td className="num"><NetItd ctx={row.cells.find((c) => c.key === 'ITD')?.ctx ?? null} group={row.netItd} fund={row.row.fund} /></td>
                 </tr>
               ))}
             </tbody>
@@ -263,8 +261,8 @@ function GainByDeal({ ctx, story: s, onTab, onDeal }: { ctx: Ctx; story: Overvie
 }
 
 /** A family's net ITD: measured from capital accounts, else the fund's reported figure marked "rep.". */
-function NetItd({ ctx, group, fund, heldOut }: { ctx: Ctx | null; group: Group | undefined; fund: Fund | undefined; heldOut: boolean }) {
-  if (ctx && group?.net?.legs && !(heldOut && fund?.reportedNetIrr != null)) return <Metric ctx={ctx} group={group} basis="net" k="irr" />;
+function NetItd({ ctx, group, fund }: { ctx: Ctx | null; group: Group | undefined; fund: Fund | undefined }) {
+  if (ctx && group?.net?.legs) return <Metric ctx={ctx} group={group} basis="net" k="irr" />;
   if (fund?.reportedNetIrr != null) return <span className="x-mut"><BoundOr bind={{ entityId: fund.id, entityName: fund.name, domainCode: 'FUND', code: ATTR.netIrr, name: 'Net IRR (reported)' }} value={fund.reportedNetIrr} shown={`${fund.reportedNetIrr.toFixed(1)}%`} /> rep.</span>;
   return <span className="x-nil" title="No capital accounts">—</span>;
 }

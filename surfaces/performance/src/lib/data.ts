@@ -96,6 +96,7 @@ export interface Statement {
   contributions: number;
   distributions: number;
   closing: number;
+  opening: number | null;
   commitment: number | null;
   contributedItd: number | null;
   distributedItd: number | null;
@@ -147,6 +148,7 @@ export const ATTR = {
   contributions: 'CAPACCT_CONTRIBUTIONS',
   distributions: 'CAPACCT_DISTRIBUTIONS',
   closing: 'CAPACCT_CLOSING',
+  opening: 'CAPACCT_OPENING',
   commitment: 'CAPACCT_COMMITMENT',
   contributedItd: 'CAPACCT_CONTRIBUTED_ITD',
   distributedItd: 'CAPACCT_DISTRIBUTED_ITD',
@@ -163,7 +165,7 @@ const BOOK = `
   deals { id name sector }
   tranches { id name dealId }
   investors { id name type }
-  accounts { id investorId fundId statements { recordId recordName periodEnd contributions distributions closing commitment contributedItd distributedItd unfunded } }`;
+  accounts { id investorId fundId statements { recordId recordName periodEnd contributions distributions closing opening commitment contributedItd distributedItd unfunded } }`;
 
 const FUNDS = `query PerformanceFunds($asOfDate: Date, $knowledgeDate: DateTime) {
   funds: entities(filter: { domainCode: "FUND", isActive: true }, pagination: { first: 2000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { edges { node { id } } }

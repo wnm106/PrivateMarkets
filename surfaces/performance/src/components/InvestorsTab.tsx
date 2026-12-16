@@ -8,10 +8,11 @@ import type { InvestorStory } from '../lib/stories';
 import type { Ctx } from '../lib/view';
 import { BoundOr, Empty, RecordLink } from './common';
 import { Caret, Counted, Metric, Sum } from './cells';
-import { Badge, Col, Section, Seg } from './ui';
+import { Badge, Col, Section } from './ui';
+import { IMPLAUSIBLE_TVPI } from '../lib/signals';
 
 /** Every investor, net, by fund; where one fund reads differently by investor; how fresh the statements are. */
-export function InvestorsTab({ ctx, story, exclude, onExclude }: { ctx: Ctx; story: InvestorStory; exclude: boolean; onExclude: (on: boolean) => void }) {
+export function InvestorsTab({ ctx, story }: { ctx: Ctx; story: InvestorStory }) {
   // Every investor starts collapsed; a caret opens one, Expand all opens them all.
   const [open, setOpen] = useState<Set<string>>(new Set());
   const toggle = (key: string) => setOpen((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
@@ -19,18 +20,11 @@ export function InvestorsTab({ ctx, story, exclude, onExclude }: { ctx: Ctx; sto
   if (!story.rows.length) return <Empty>No capital account statement is held for these funds in this period.</Empty>;
   const rows = story.rows;
   const allOpen = rows.length > 0 && rows.every((r) => open.has(r.investor.key));
-  const held = story.heldOut.length > 0;
   return (
     <div className="acct-tab">
       <div className="x-split-rail">
         <Section title="Investors and their funds" aside={<>{story.rows.length} investors · net, from LP capital statements</>}>
           <div className="x-toolbar">
-            {held && (
-              <>
-                <Seg label="Funds" value={exclude ? 'ex' : 'all'} onChange={(k) => onExclude(k === 'ex')} options={[{ key: 'all', label: 'All funds' }, { key: 'ex', label: `Excluding ${story.heldOut.join(', ')}` }]} />
-                <span className="acct-muted">{exclude ? 'Every figure here is measured again without the held-out family.' : 'Figures include the held-out family, marked Excluded where it would be left out.'}</span>
-              </>
-            )}
             <button type="button" className="acct-linkbtn" onClick={() => setOpen(allOpen ? new Set() : new Set(rows.map((r) => r.investor.key)))}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
           </div>
           <div className="acct-tablewrap x-investors-wrap">
@@ -56,23 +50,24 @@ export function InvestorsTab({ ctx, story, exclude, onExclude }: { ctx: Ctx; sto
                         <td className="num"><Sum name={`Contributed, ${name}`} value={row.contributed} formula="Contributed to date on the last statement in each fund, added up." rows={row.funds.map((f) => ({ label: f.group.label, value: f.latest?.contributedItd }))} /></td>
                         <td className="num"><Sum name={`NAV, ${name}`} value={row.nav} formula="Closing balance on the last statement in each fund, added up." rows={row.funds.map((f) => ({ label: f.group.label, value: f.latest?.closing }))} /></td>
                         <td className="num"><Sum name={`Unfunded, ${name}`} value={row.unfunded} formula="Unfunded on the last statement in each fund, added up." rows={row.funds.map((f) => ({ label: f.group.label, value: f.latest?.unfunded }))} /></td>
-                        <td className="num">{row.range ? <Counted name={`Net IRR range, ${name}`} value={fmtRange(row.range)} formula={`The lowest and highest net IRR of ${name}'s funds${exclude && held ? ', the held-out family left out' : ''}. Not a pooled figure.`} rows={row.funds.map((f) => ({ label: f.group.label, value: fmtRate(f.group.net?.irr) }))} /> : <span className="x-nil">—</span>}</td>
+                        <td className="num">{row.range ? <Counted name={`Net IRR range, ${name}`} value={fmtRange(row.range)} formula={`The lowest and highest net IRR of ${name}'s funds. Not a pooled figure.`} rows={row.funds.map((f) => ({ label: f.group.label, value: fmtRate(f.group.net?.irr) }))} /> : <span className="x-nil">—</span>}</td>
                         <td className="num"><Metric ctx={ctx} group={row.investor} basis="net" k="moic" /></td>
                         <td className="num"><Metric ctx={ctx} group={row.investor} basis="net" k="dpi" /></td>
                         <td>{row.dates.length > 1 ? <Badge tone="warn">Mixed dates</Badge> : row.dates[0] ? fmtDay(row.dates[0]) : <span className="x-nil">—</span>}</td>
                       </tr>
                       {isOpen && row.funds.map((f) => {
                         const s = f.latest;
-                        const out = row.heldOut.has(f.accountId);
+                        // A TVPI this high reads as missing contributions, not a result: flagged on the fund's own row.
+                        const odd = (f.group.net?.moic ?? 0) > IMPLAUSIBLE_TVPI;
                         return (
                           <tr key={f.accountId} className="x-child">
-                            <td className="x-indent-1">{f.group.label}{out && <> <Badge tone="warn">Excluded</Badge></>}</td>
+                            <td className="x-indent-1">{f.group.label}{odd && <> <Badge tone="warn" title={`Net TVPI above ${IMPLAUSIBLE_TVPI}x: NAV is far above the contributions on file. Right-click TVPI for the statements behind it.`}>Implausible TVPI</Badge></>}</td>
                             <td className="num">{s ? <BoundOr bind={onStatement(s, ATTR.commitment, 'Commitment') ?? null} value={s.commitment} shown={fmtUsd(s.commitment)} /> : <span className="x-nil">—</span>}</td>
                             <td className="num">{s ? <BoundOr bind={onStatement(s, ATTR.contributedItd, 'Contributed to date') ?? null} value={s.contributedItd} shown={fmtUsd(s.contributedItd)} /> : <span className="x-nil">—</span>}</td>
                             <td className="num">{s ? <BoundOr bind={onStatement(s, ATTR.closing, 'Closing balance') ?? null} value={s.closing} shown={fmtUsd(s.closing)} /> : <span className="x-nil">—</span>}</td>
                             <td className="num">{s ? <BoundOr bind={onStatement(s, ATTR.unfunded, 'Unfunded') ?? null} value={s.unfunded} shown={fmtUsd(s.unfunded)} /> : <span className="x-nil">—</span>}</td>
                             <td className="num"><Metric ctx={ctx} group={f.group} basis="net" k="irr" /></td>
-                            <td className={`num${out ? ' acct-warn' : ''}`}><Metric ctx={ctx} group={f.group} basis="net" k="moic" /></td>
+                            <td className={`num${odd ? ' acct-warn' : ''}`}><Metric ctx={ctx} group={f.group} basis="net" k="moic" /></td>
                             <td className="num"><Metric ctx={ctx} group={f.group} basis="net" k="dpi" /></td>
                             <td>{s ? <BoundOr bind={onStatement(s, ATTR.periodEnd, 'Period end') ?? null} value={s.periodEnd} shown={fmtDay(s.periodEnd)} /> : <span className="x-nil">—</span>}</td>
                           </tr>
@@ -84,7 +79,7 @@ export function InvestorsTab({ ctx, story, exclude, onExclude }: { ctx: Ctx; sto
               </tbody>
             </table>
           </div>
-          <p className="acct-muted">Rollups show the range of fund-level net IRRs rather than a pooled figure. TVPI and DPI pool the investor's accounts{exclude && held ? ', without the held-out family' : ''}.</p>
+          <p className="acct-muted">Rollups show the range of fund-level net IRRs rather than a pooled figure. TVPI and DPI pool the investor's accounts.</p>
         </Section>
 
         <div className="x-rail">

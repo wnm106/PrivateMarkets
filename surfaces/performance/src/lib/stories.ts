@@ -18,13 +18,11 @@ const median = (list: number[]) => {
   const mid = Math.floor(s.length / 2);
   return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
 };
-/** The pooled net figures to quote firm-wide: the book measured without the held-out families, when there are any. */
-export interface NetScope { ctx: Ctx | null; heldOut: string[] }
 
 // ---------- Overview ----------
 
 /** One row of the Overview's by-row figures: a fund family (firm), a vehicle (family), or the fund itself. */
-export interface ScopeRow { group: Group; label: string; fund: Fund | undefined; flags: FlagKey[]; heldOut: boolean }
+export interface ScopeRow { group: Group; label: string; fund: Fund | undefined; flags: FlagKey[] }
 export interface GainRow { group: Group; gainShare: number | null; valueShare: number | null }
 /** A family's part of the firm's gain, with the deal that gave it the most. */
 export interface FamilyGain { row: ScopeRow; gain: number; share: number | null; topDeal: { dealId: string; name: string; gain: number; shareOfFamily: number | null } | null }
@@ -32,7 +30,7 @@ export interface OverviewStory {
   scope: OverviewScope;
   issues: Issue[];
   total: Group;
-  net: { group: Group | null; heldOut: string[]; range: [number, number] | null; statementEnd: string | null };
+  net: { group: Group | null; range: [number, number] | null; statementEnd: string | null };
   /** Firm only: the lowest and highest gross IRR of the families, with the rows behind it. */
   grossRange: [number, number] | null;
   coverage: ReturnType<typeof coverage>;
@@ -58,7 +56,7 @@ export const TOP_DEALS = 3;
 /** The rows a scope is broken into: families for the firm, vehicles for a family, the fund itself for one fund. */
 export function scopeRows(ctx: Ctx, scope: OverviewScope): ScopeRow[] {
   const views = familyViews(ctx);
-  if (scope.level === 'firm') return views.map((v) => ({ group: v.family, label: v.family.label, fund: v.fund, flags: v.flags, heldOut: v.heldOut }));
+  if (scope.level === 'firm') return views.map((v) => ({ group: v.family, label: v.family.label, fund: v.fund, flags: v.flags }));
   const view = views.find((v) => v.family.key === scope.familyId) ?? views[0];
   if (!view) return [];
   const rows = scope.vehicleId ? view.rows.filter((r) => r.key === scope.vehicleId) : view.rows;
@@ -67,7 +65,6 @@ export function scopeRows(ctx: Ctx, scope: OverviewScope): ScopeRow[] {
     label: group === view.family ? view.family.label : group.key === view.family.key ? `${view.family.label} (held directly)` : ctx.fund.get(group.key)?.name ?? group.label,
     fund: ctx.fund.get(group.key),
     flags: view.vehicleFlags.get(group.key) ?? view.flags,
-    heldOut: view.heldOut,
   }));
 }
 
@@ -95,7 +92,7 @@ export function gainByFamily(ctx: Ctx, rows: ScopeRow[], firmGain: number): Fami
   }).sort((a, b) => b.gain - a.gain);
 }
 
-export function overviewStory(ctx: Ctx, scope: NetScope, where: OverviewScope = FIRM_SCOPE): OverviewStory {
+export function overviewStory(ctx: Ctx, where: OverviewScope = FIRM_SCOPE): OverviewStory {
   const firm = where.level === 'firm';
   const rows = scopeRows(ctx, where);
   const total = ctx.window.total;
@@ -149,8 +146,7 @@ export function overviewStory(ctx: Ctx, scope: NetScope, where: OverviewScope = 
     noItd.length ? `${noItd.map((r) => r.row.label).join(', ')} ${noItd.length === 1 ? 'has' : 'have'} no inception figures: check ${noItd.length === 1 ? 'its' : 'their'} opening balances.` : '',
   ].filter(Boolean).join(' ') || null;
 
-  const netCtx = scope.heldOut.length ? scope.ctx : ctx;
-  const netRates = rows.filter((r) => !r.heldOut && r.group.net?.irr != null).map((r) => r.group.net!.irr!);
+  const netRates = rows.filter((r) => r.group.net?.irr != null).map((r) => r.group.net!.irr!);
   const grossRates = rows.filter((r) => r.group.gross?.legs && r.group.gross.irr != null).map((r) => r.group.gross!.irr!);
 
   return {
@@ -158,8 +154,7 @@ export function overviewStory(ctx: Ctx, scope: NetScope, where: OverviewScope = 
     issues: [...confidenceIssues(ctx), ...(firm ? doubleCounted(ctx) : [])],
     total,
     net: {
-      group: netCtx ? netCtx.window.total : null,
-      heldOut: scope.heldOut,
+      group: total,
       range: netRates.length ? [Math.min(...netRates), Math.max(...netRates)] : null,
       statementEnd: latestStatementDate(ctx, total.accountIds),
     },
@@ -320,14 +315,13 @@ export interface FundsStory {
   attention: ReturnType<typeof attention>;
   total: Group;
   netTotal: Group | null;
-  heldOut: string[];
   irrDots: Array<{ label: string; group: Group }>;
   irrMedian: number | null;
   spreadDots: Array<{ label: string; group: Group; spread: number }>;
   bases: Map<string, ReturnType<typeof netBasis>>;
 }
 
-export function fundsStory(ctx: Ctx, scope: NetScope): FundsStory {
+export function fundsStory(ctx: Ctx): FundsStory {
   const views = familyViews(ctx);
   const vehicles = views.flatMap((v) => v.rows.map((group) => ({ label: v.rows.length > 1 ? `${v.family.label}: ${group.label}` : group.label, group })));
   const irrDots = vehicles.filter((v) => v.group.gross?.irr != null);
@@ -341,8 +335,7 @@ export function fundsStory(ctx: Ctx, scope: NetScope): FundsStory {
     views,
     attention: attention(views),
     total: ctx.window.total,
-    netTotal: scope.heldOut.length ? scope.ctx?.window.total ?? null : ctx.window.total,
-    heldOut: scope.heldOut,
+    netTotal: ctx.window.total,
     irrDots,
     irrMedian: median(irrDots.map((d) => d.group.gross!.irr!)),
     spreadDots,
@@ -390,16 +383,14 @@ export function vehicleStory(ctx: Ctx, fundId: string): VehicleStory | null {
 // ---------- Investors ----------
 
 export interface InvestorStory {
-  rows: Array<ReturnType<typeof investorRows>[number] & { range: [number, number] | null; contributed: number | null; nav: number | null; unfunded: number | null; dates: string[]; heldOut: Set<string> }>;
+  rows: Array<ReturnType<typeof investorRows>[number] & { range: [number, number] | null; contributed: number | null; nav: number | null; unfunded: number | null; dates: string[] }>;
   sameFund: Array<{ fundId: string; name: string; tiers: Array<{ irr: number; investors: string[] }> }>;
   freshness: Array<{ date: string | null; families: string[] }>;
-  heldOut: string[];
 }
 
-export function investorStory(ctx: Ctx, heldOutFunds: Set<string>, heldOutNames: string[]): InvestorStory {
+export function investorStory(ctx: Ctx): InvestorStory {
   const rows = investorRows(ctx).map((row) => {
-    const counted = row.funds.filter((f) => !heldOutFunds.has(fundOfShare(f.group)));
-    const rates = counted.map((f) => f.group.net?.irr).filter((v): v is number => v != null);
+    const rates = row.funds.map((f) => f.group.net?.irr).filter((v): v is number => v != null);
     const sum = (pick: (s: NonNullable<typeof row.funds[number]['latest']>) => number | null) => {
       const vals = row.funds.map((f) => (f.latest ? pick(f.latest) : null)).filter((v): v is number => v != null);
       return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
@@ -411,7 +402,6 @@ export function investorStory(ctx: Ctx, heldOutFunds: Set<string>, heldOutNames:
       nav: sum((s) => s.closing),
       unfunded: sum((s) => s.unfunded),
       dates: [...new Set(row.funds.map((f) => f.latest?.periodEnd).filter((d): d is string => Boolean(d)))].sort(),
-      heldOut: new Set(row.funds.filter((f) => heldOutFunds.has(fundOfShare(f.group))).map((f) => f.accountId)),
     };
   });
 
@@ -437,7 +427,7 @@ export function investorStory(ctx: Ctx, heldOutFunds: Set<string>, heldOutNames:
     }
   }
   const freshness = [...fresh.entries()].sort((a, b) => (a[0] === '' ? 1 : b[0] === '' ? -1 : b[0].localeCompare(a[0]))).map(([date, families]) => ({ date: date || null, families }));
-  return { rows, sameFund, freshness, heldOut: heldOutNames };
+  return { rows, sameFund, freshness };
 }
 
 export { latestStatement };
