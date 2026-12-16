@@ -19,7 +19,7 @@
  */
 
 const EXACT = new Set(['/welcome', '/login', '/no-access', '/auth/callback', '/auth/native', '/excel/connect']);
-const PREFIXES = ['/portal/', '/excel/addin/', '/.well-known/'];
+const PREFIXES = ['/portal/', '/excel/addin/', '/outlook/addin/', '/.well-known/'];
 
 export function isPublicPath(pathname: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;

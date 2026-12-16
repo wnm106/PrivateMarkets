@@ -31,6 +31,7 @@ import { bdcResolvers } from './bdc';
 import { fundHomeResolvers } from './fund-home';
 import { securityBookResolvers } from './security-book';
 import { operationsResolvers } from './operations';
+import { crmResolvers } from './crm';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
 import { workflowResolvers } from './workflows';
@@ -105,6 +106,7 @@ export const resolvers = {
     ...fundHomeResolvers.Query,
     ...securityBookResolvers.Query,
     ...operationsResolvers.Query,
+    ...crmResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
     ...feedResolvers.Query,
@@ -134,6 +136,7 @@ export const resolvers = {
   PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
+    ...crmResolvers.Mutation,
     ...fundRecResolvers.Mutation,
     ...securityBookResolvers.Mutation,
     ...cloResolvers.Mutation,

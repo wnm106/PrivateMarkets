@@ -5594,6 +5594,14 @@ type Query {
   securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this."""
+  crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else."""
+  crmInteraction(id: ID!): JSON
+  """CRM interactions whose subject or body has the words, newest first, with a highlighted extract."""
+  crmSearch(query: String!, limit: Int): JSON!
+  """Who each email address is in the CRM: the contact holding it, else the company whose Email Domains has its domain, and whether it is our own, staged or dismissed."""
+  crmMatchAddresses(addresses: [String!]!): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
@@ -5991,6 +5999,40 @@ type Query {
 }
 
 type Mutation {
+  """Save a CRM email, meeting, call, note or task. input: {id, kind, subject, occurredAt, endsAt, direction, bodyText, location, private, dueOn, done, parties: [{entityId, address, name, role}]}. Addresses are matched to contacts; an unknown one is staged."""
+  crmSaveInteraction(input: JSON!): JSON!
+  """Take a CRM interaction off the record. It stays known as it was before now."""
+  crmRemoveInteraction(id: ID!): Boolean!
+  """Publish an email from Outlook to the CRM: its subject, body, people and attachments, tagged to every contact and company it involves and any further records given. Publishing the same email again updates it. Unknown addresses are staged."""
+  crmPublishEmail(input: JSON!): JSON!
+  """Tag a saved interaction to more records (add) or untag them (remove), by entity id. The people on it stay. Returns the interaction."""
+  crmTagInteraction(id: ID!, add: [ID!], remove: [ID!]): JSON!
+  """Decide a staged address: APPROVE (a new contact, with contact: {firstName, lastName, companyId, role, title}), MERGE (into contactId), DISMISS, INTERNAL (one of our own people) or REOPEN (undo any decision)."""
+  crmDecideStaged(id: ID!, action: String!, contactId: ID, note: String, contact: JSON): JSON!
+  """Add a contact, with their affiliation when a company is given. input: {firstName, lastName, email, phoneWork, phoneMobile, companyId, role, title}."""
+  crmCreateContact(input: JSON!): JSON!
+  """Add a person's affiliation with a company. input: {contactId, companyId, role, title, primary, start}."""
+  crmCreateAffiliation(input: JSON!): ID!
+  """Add a company, optionally linking role records (an Issuer, a Sponsor...) to it. input: {name, values: {ATTRIBUTE_CODE: value}, roleRecordIds}."""
+  crmCreateCompany(input: JSON!): ID!
+  """Point role records (an Issuer, a Sponsor, an Investor...) at a company."""
+  crmLinkRoleRecords(companyId: ID!, recordIds: [ID!]!): Int!
+  """One company per firm for role records with none: records with the same firm name share one, and a company of that name already there is used."""
+  crmMakeCompanies(recordIds: [ID!]!): JSON!
+  """Replace the client's own email domains. People writing from them are our side and never staged."""
+  crmSaveInternalDomains(domains: [String!]!): [String!]!
+  """Change a company's coverage in the CRM: values {COMPANY_COVERAGE_TIER, COMPANY_COVERAGE_OWNER, COMPANY_LENSES, COMPANY_EXPOSURE, COMPANY_STATUS: value}. Each is a manual entry with the reason."""
+  crmSetCompany(companyId: ID!, values: JSON!, reason: String): JSON!
+  """Act on a signal found in a CRM interaction: action TASK (makes a task, task: {subject, dueOn, companyId, teamMember}), DISMISS, or CLEAR to take either back."""
+  crmDecideSignal(interactionId: ID!, signalType: String!, action: String!, task: JSON): JSON!
+  """Keep role records (placeholders) out of CRM company mapping, or bring them back with exclude false. Returns how many changed."""
+  crmExcludeRecords(recordIds: [ID!]!, exclude: Boolean!, reason: String): Int!
+  """Add a fundraise. input: {name, target, hardCap, firstClose, owner, fundId}."""
+  crmCreateRaise(input: JSON!): ID!
+  """Add an investor company to a fundraise. input: {raiseId, companyId, stage, ask, note}. A company already in the raise is not added twice."""
+  crmAddRaiseInvestor(input: JSON!): ID!
+  """Change an investor's stage, ask or amount in a fundraise, with the stage rules applied: a stage that holds an amount takes the ask when the amount is zero, an earlier stage sets it to zero, and an amount on an earlier stage moves it to soft circle. input: {id, stage, ask, amount, note, reason}."""
+  crmSetRaiseInvestor(input: JSON!): JSON!
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
   "Set the surface an entity type's records open on. A client row with no surfaceUrl keeps that client on the record page."
   saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!

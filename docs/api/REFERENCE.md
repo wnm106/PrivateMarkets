@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 271 | 127 |
-| Mutations | 343 | 141 |
+| Queries | 275 | 131 |
+| Mutations | 360 | 158 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -127,6 +127,14 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Covenant definitions to copy from, house standards included.
 - `covenantTest(covenantId: ID!, asOfDate: Date, history: Int): CovenantTest`  
   One covenant tested on a date, with its definition line by line and quarter-end history.
+- `crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this.
+- `crmInteraction(id: ID!): JSON`  
+  One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else.
+- `crmMatchAddresses(addresses: [String!]!): JSON!`  
+  Who each email address is in the CRM: the contact holding it, else the company whose Email Domains has its domain, and whether it is our own, staged or dismissed.
+- `crmSearch(query: String!, limit: Int): JSON!`  
+  CRM interactions whose subject or body has the words, newest first, with a highlighted extract.
 - `dashboard(id: ID, dashboardCode: String): Dashboard`
 - `dashboards(domainCode: String, isActive: Boolean): [Dashboard!]!`
 - `dataConnection(id: ID, code: String): DataConnection`
@@ -524,6 +532,40 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `createSupportRequest(input: CreateSupportRequestInput!): CreateSupportRequestResult!`  
   Files a support request in one of the caller's clients, with the page and dates they were on.
 - `createTemplate(input: CreateTemplateInput!): CreateTemplateResult!`
+- `crmAddRaiseInvestor(input: JSON!): ID!`  
+  Add an investor company to a fundraise. input: {raiseId, companyId, stage, ask, note}. A company already in the raise is not added twice.
+- `crmCreateAffiliation(input: JSON!): ID!`  
+  Add a person's affiliation with a company. input: {contactId, companyId, role, title, primary, start}.
+- `crmCreateCompany(input: JSON!): ID!`  
+  Add a company, optionally linking role records (an Issuer, a Sponsor...) to it. input: {name, values: {ATTRIBUTE_CODE: value}, roleRecordIds}.
+- `crmCreateContact(input: JSON!): JSON!`  
+  Add a contact, with their affiliation when a company is given. input: {firstName, lastName, email, phoneWork, phoneMobile, companyId, role, title}.
+- `crmCreateRaise(input: JSON!): ID!`  
+  Add a fundraise. input: {name, target, hardCap, firstClose, owner, fundId}.
+- `crmDecideSignal(interactionId: ID!, signalType: String!, action: String!, task: JSON): JSON!`  
+  Act on a signal found in a CRM interaction: action TASK (makes a task, task: {subject, dueOn, companyId, teamMember}), DISMISS, or CLEAR to take either back.
+- `crmDecideStaged(id: ID!, action: String!, contactId: ID, note: String, contact: JSON): JSON!`  
+  Decide a staged address: APPROVE (a new contact, with contact: {firstName, lastName, companyId, role, title}), MERGE (into contactId), DISMISS, INTERNAL (one of our own people) or REOPEN (undo any decision).
+- `crmExcludeRecords(recordIds: [ID!]!, exclude: Boolean!, reason: String): Int!`  
+  Keep role records (placeholders) out of CRM company mapping, or bring them back with exclude false. Returns how many changed.
+- `crmLinkRoleRecords(companyId: ID!, recordIds: [ID!]!): Int!`  
+  Point role records (an Issuer, a Sponsor, an Investor...) at a company.
+- `crmMakeCompanies(recordIds: [ID!]!): JSON!`  
+  One company per firm for role records with none: records with the same firm name share one, and a company of that name already there is used.
+- `crmPublishEmail(input: JSON!): JSON!`  
+  Publish an email from Outlook to the CRM: its subject, body, people and attachments, tagged to every contact and company it involves and any further records given. Publishing the same email again updates it. Unknown addresses are staged.
+- `crmRemoveInteraction(id: ID!): Boolean!`  
+  Take a CRM interaction off the record. It stays known as it was before now.
+- `crmSaveInteraction(input: JSON!): JSON!`  
+  Save a CRM email, meeting, call, note or task. input: {id, kind, subject, occurredAt, endsAt, direction, bodyText, location, private, dueOn, done, parties: [{entityId, address, name, role}]}. Addresses are matched to contacts; an unknown one is staged.
+- `crmSaveInternalDomains(domains: [String!]!): [String!]!`  
+  Replace the client's own email domains. People writing from them are our side and never staged.
+- `crmSetCompany(companyId: ID!, values: JSON!, reason: String): JSON!`  
+  Change a company's coverage in the CRM: values {COMPANY_COVERAGE_TIER, COMPANY_COVERAGE_OWNER, COMPANY_LENSES, COMPANY_EXPOSURE, COMPANY_STATUS: value}. Each is a manual entry with the reason.
+- `crmSetRaiseInvestor(input: JSON!): JSON!`  
+  Change an investor's stage, ask or amount in a fundraise, with the stage rules applied: a stage that holds an amount takes the ask when the amount is zero, an earlier stage sets it to zero, and an amount on an earlier stage moves it to soft circle. input: {id, stage, ask, amount, note, reason}.
+- `crmTagInteraction(id: ID!, add: [ID!], remove: [ID!]): JSON!`  
+  Tag a saved interaction to more records (add) or untag them (remove), by entity id. The people on it stay. Returns the interaction.
 - `deactivateClientUser(clientId: ID!, userId: ID!): MutationResult!`
 - `decideAgentNotice(id: ID!, status: String!, note: String): AccountingResult!`  
   Files an agent notice (nothing to book), rejects it with a reason, or reopens it (RECEIVED). Needs accounting.manage.
