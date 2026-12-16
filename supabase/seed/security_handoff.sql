@@ -67,3 +67,11 @@ ON CONFLICT (surface_id, handoff_code) DO UPDATE SET
 INSERT INTO public.record_surfaces (client_id, domain_code, surface_name, surface_url)
 VALUES (NULL, 'SECURITY', 'Security', '/securities/{id}/surface')
 ON CONFLICT (client_id, domain_code) DO NOTHING;
+
+-- A capital stack tranche that is one of a deal's securities (linked to it by
+-- CAPSTACK_TRANCHE_SECURITY) opens on that security's surface, so it lands on the loan, bond or
+-- equity surface for its asset class. A tranche with no security (the sponsor's equity, an
+-- outside lender's debt) keeps its record page. An existing default is left alone.
+INSERT INTO public.record_surfaces (client_id, domain_code, surface_name, surface_url)
+VALUES (NULL, 'CAPITAL_STACK_TRANCHE', 'Security', '/records/{id}/linked?link=CAPSTACK_TRANCHE_SECURITY')
+ON CONFLICT (client_id, domain_code) DO NOTHING;

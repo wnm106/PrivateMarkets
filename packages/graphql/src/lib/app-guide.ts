@@ -456,10 +456,11 @@ export const PAGE_GUIDES: PageGuide[] = [
   {
     id: 'security-surface',
     title: 'Security surface',
-    paths: ['/securities/:id/surface'],
+    paths: ['/securities/:id/surface', '/records/:id/linked'],
     summary: 'One security on the surface for its asset class: a loan, a bond, an equity or an interest in another fund. It shows every attribute, which funds hold it and what it is worth, its risk and its returns; an interest in a fund adds the fund\'s NAV statements, look-through holdings and commitment.',
     tasks: [
       { title: 'Open a security on its surface', steps: ['Open the security from Securities or a fund\'s positions. A loan, bond, equity or fund interest opens here; any other security opens its record page.', 'Record in the top bar, or Open record in the header, opens the record page with every source and conflict.'] },
+      { title: 'Open a capital stack tranche', steps: ['Open a tranche from a deal\'s Capital structure tab, a list or search. A tranche that is one of the deal\'s securities opens here, on that security\'s surface.', 'A tranche with no security, such as the sponsor\'s equity or an outside lender\'s loan, opens its record page.', 'To see the tranche\'s own record, add ?view=record to its address.'] },
       { title: 'Read a figure', steps: ['Right-click a value to see its sources, or a worked-out figure to see how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
       { title: 'Change which securities open here', steps: ['An administrator changes it under Record surfaces for the Security type, or turns it off for the client.', 'Which surface a security opens on follows its asset class, instrument type and template, as the security surface rules set them.'] },
     ],
