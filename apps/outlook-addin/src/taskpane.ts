@@ -229,6 +229,7 @@ function header(): HTMLElement {
     el('h1', { textContent: 'Tapestry CRM' }),
     el('div', { className: 'who' },
       el('span', { textContent: session ? `${session.email} · ${session.clientName}` : 'Not signed in' }),
+      el('button', { className: 'link', textContent: 'Refresh', title: 'Read the selected email again', onclick: () => { void load(); } }),
       session ? el('button', { className: 'link', textContent: 'Sign out', onclick: () => { void auth.signOut().then(() => render()); } }) : null));
 }
 
@@ -412,6 +413,17 @@ Office.onReady(() => {
   } catch {
     /* pinning is not supported here */
   }
+  // Outlook does not always send ItemChanged (an unpinned pane, some Outlook builds), so
+  // the pane also checks which email is selected and when it is shown again.
+  const checkSelected = () => {
+    const now = currentMessage();
+    const nowId = now ? (now.itemId || now.internetMessageId || null) : null;
+    const shownId = state.item ? (state.item.itemId || state.item.internetMessageId || null) : null;
+    if (nowId !== shownId && !state.busy) void load();
+  };
+  window.setInterval(checkSelected, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkSelected(); });
+  window.addEventListener('focus', checkSelected);
   void load();
 }).catch((error: unknown) => {
   root().replaceChildren(el('p', { className: 'status error', textContent: `Outlook could not start Tapestry: ${error instanceof Error ? error.message : String(error)}` }));
