@@ -78,7 +78,7 @@ export const REC_TAB_INFO = {
   roll: {
     label: 'Position roll-forward',
     purpose: 'Each position rolled forward from the prior period twice, built from the transactions on file and as the administrator presents it, with the difference in every column, and whether the roll-forward ties to the NAV statement.',
-    howToRead: 'fromTransactions compares the two build-ups: ours is the opening value at the prior certification plus the period\'s transactions on the position by kind, whichever ledger loaded them; administrator is their roll-forward as presented; difference is ours less theirs, in dollars. state is Ties (every column within tolerance), Differs (furthestApart names the column), No transactions (nothing of ours to compare: a gap, never a tie) or No administrator roll-forward. unexplained is what our transactions leave of our own book\'s ending value: a transaction never loaded. A transaction with column null is of a type the roll-forward does not know. flags on a position are what has been said about it. rows, total, statement and ties are the roll-forward the statement ties are run on: Ties, Break or Missing per line.',
+    howToRead: 'fromTransactions compares the two build-ups: ours is the opening value at the prior certification plus the period\'s transactions on the position by kind, whichever ledger loaded them; administrator is their roll-forward as presented; difference is ours less theirs, in dollars. state is Ties (every column within tolerance), Differs (furthestApart names the column), Ending not built (missing says which closing balance of ours is not on file; never a tie), No transactions (nothing of ours to compare: a gap, never a tie) or No administrator roll-forward. unexplained is what our transactions leave of our own book\'s ending value: a transaction never loaded. A transaction with column null is of a type the roll-forward does not know. flags on a position are what has been said about it. rows, total, statement and ties are the roll-forward the statement ties are run on: Ties, Break or Missing per line.',
   },
   integrity: {
     label: 'Statement integrity',
@@ -132,6 +132,7 @@ function rollCompareData(rec: FundRec) {
     positions: head(compare.rows, 60).map((row) => ({
       name: row.name, group: row.group, state: row.state,
       furthestApart: row.worst ? { column: row.worst.label, ours: row.worst.ours, administrator: row.worst.admin, difference: row.worst.difference } : null,
+      missing: row.missing ?? null,
       ours: named(row.ours), administrator: named(row.admin), difference: named(row.diff),
       ourBookEnding: row.bookEnding, unexplained: row.unexplained, unrealizedFromBalances: row.unrealizedFromBalances,
       transactionCount: row.transactions.length, unmapped: row.unmapped,

@@ -89,8 +89,10 @@ export const manifest: SurfaceManifest = {
       {
         title: 'Compare our roll-forward with the administrator\'s',
         steps: [
-          'Open Position roll-forward. Built from our transactions lists every position with its Result: Ties, Differs, No transactions or No administrator roll-forward, and the column Furthest apart.',
-          'Choose a position. Below, both build-ups are shown column by column (From our transactions, Administrator, as presented, and Ours less the administrator\'s), then the transactions on file for the period.',
+          'Open Position roll-forward. Built from our transactions lists every position with its Result: Ties, Differs, Ending not built, No transactions or No administrator roll-forward, and the column Furthest apart.',
+          'Click a position\'s name to open it under its row: both build-ups line by line (From our transactions, Administrator, as presented, and Ours less the administrator\'s), then the transactions on file for the period. Click the name again to close it.',
+          'Right-click any figure of a roll-forward to see it worked out in the assistant panel: the beginning value, each movement signed as it moves the value, the ending value as their total, and what it is held against. Each amount opens its own sources.',
+          'Ending not built means our transactions are on file but our accrued interest at period end is not (in our book or on the period\'s roll-forward), so our ending value cannot be worked out: it is never counted as a tie.',
           'Our side is built only from the transactions loaded on the position, whichever ledger they came from. A position with No transactions has nothing of ours to compare: load the period\'s transactions. A transaction marked In no column is of a type the roll-forward does not know.',
           'Not reached in our book is what our transactions leave of our own ending value: a transaction that was never loaded.',
           'A position that Differs is a review item on the Decision desk, named for the position with "period activity".',

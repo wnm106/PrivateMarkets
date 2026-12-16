@@ -6,6 +6,8 @@ export interface TableRow {
   label: string;
   sub?: string;
   level?: 0 | 1;
+  /** A line of a running sum: plain, neither a group nor a member. */
+  plain?: boolean;
   total?: boolean;
   cells: Array<{ value: string; amount?: number | null }>;
 }

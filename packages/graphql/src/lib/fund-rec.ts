@@ -940,9 +940,24 @@ export interface RecReview {
   sources: RecSources;
 }
 
+/**
+ * One figure a roll-forward column is worked out from (a balance or a flow), as recorded: positive is the amount itself,
+ * whichever way it moves the position's value. A flow summed from several transactions lists them.
+ */
+export interface RecRollPart {
+  label: string;
+  value: number | null;
+  sources: RecBind[];
+  items?: Array<{ label: string; date: string; value: number; sources: RecBind[] }>;
+}
+
+/** The parts of a roll-forward row, by RecRoll field (begin, beginAccrued, purchases, ..., endAccrued, endFv). */
+export type RecRollParts = Partial<Record<keyof RecRoll | 'unrealizedNow' | 'unrealizedPrior', RecRollPart>>;
+
 export interface RecRollResult {
   columns: Array<{ key: string; label: string; group: string }>;
-  rows: Array<{ id: string; name: string; group: string; values: number[]; header: boolean; sources: RecBind[][] }>;
+  /** A position's row carries the parts its columns are worked out from; a group's row does not. */
+  rows: Array<{ id: string; name: string; group: string; values: number[]; header: boolean; sources: RecBind[][]; parts?: RecRollParts }>;
   total: number[];
   totalSources: RecBind[][];
   statement: Array<number | null>;
@@ -952,7 +967,8 @@ export interface RecRollResult {
   present: boolean;
 }
 
-export type RollCompareState = 'Ties' | 'Differs' | 'No transactions' | 'No administrator roll-forward';
+/** Ending not built: our transactions are on file but a closing balance our ending value needs (accrued interest) is not. */
+export type RollCompareState = 'Ties' | 'Differs' | 'Ending not built' | 'No transactions' | 'No administrator roll-forward';
 
 export interface RecRollCompareRow {
   id: string;
@@ -965,6 +981,11 @@ export interface RecRollCompareRow {
   diff: Array<number | null>;
   oursSources: RecBind[][];
   adminSources: RecBind[][];
+  /** The figures each side's columns are worked out from, with their sources. */
+  oursParts: RecRollParts;
+  adminParts: RecRollParts;
+  /** What our ending value is missing, when it could not be built. */
+  missing: string | null;
   /** The column furthest apart, when the two differ. */
   worst: { key: string; label: string; ours: number; admin: number; difference: number } | null;
   /** Our book's own ending value (fair value and accrued interest), and what our transactions leave of it unexplained. */
@@ -988,7 +1009,7 @@ export interface RecRollCompare {
   columns: Array<{ key: string; label: string; group: string }>;
   rows: RecRollCompareRow[];
   total: { ours: Array<number | null>; admin: Array<number | null>; diff: Array<number | null> };
-  counts: { positions: number; ties: number; differs: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
+  counts: { positions: number; ties: number; differs: number; notBuilt: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
   tolerance: number;
   note: string;
 }
@@ -1236,6 +1257,54 @@ function rollColumnSources(position: RecPosition, asOf: string | null | undefine
   return ROLL_FIELDS.map((fields) => binds(...fields.map((field) => rollAmountBind(position, field, asOf, knowledge))));
 }
 
+/* ----------------------------------------------------------------- roll-forward parts */
+
+const PART_LABEL: Record<keyof RecRollParts, string> = {
+  begin: 'Fair value at the prior certification',
+  beginAccrued: 'Accrued interest at the prior certification',
+  beginUnrealized: 'Unrealized at the prior certification',
+  purchases: 'Purchases',
+  repayments: 'Repayments',
+  sales: 'Sales at cost',
+  realized: 'Realized gain',
+  interest: 'Interest earned',
+  fees: 'Fees and other income',
+  pik: 'PIK capitalized',
+  amort: 'Net amortization',
+  unrealizedChg: 'Change in unrealized',
+  endAccrued: 'Accrued interest at period end',
+  endFv: 'Fair value at period end',
+  ourAccrued: 'Our accrued interest at period end',
+  unrealizedNow: 'Unrealized at period end',
+  unrealizedPrior: 'Unrealized at the prior certification',
+};
+
+const txnBind = (txn: RecTxn): RecBind => ({
+  entityId: txn.id, entityName: txn.name, domainCode: 'CASH_FLOW', code: 'AMOUNT', name: txn.name, dataType: 'CURRENCY', asOfDate: txn.date,
+});
+
+/** The transactions in a flow bucket, each with its amount, oldest first. */
+function txnItems(txns: RecTxn[], bucket: FlowBucket): RecRollPart['items'] {
+  const mine = txns.filter((txn) => txn.bucket === bucket).sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name));
+  return mine.length ? mine.map((txn) => ({ label: txn.name, date: txn.date, value: txn.amount, sources: [txnBind(txn)] })) : undefined;
+}
+
+function part(key: keyof RecRollParts, value: number | null | undefined, sources: RecBind[], items?: RecRollPart['items']): RecRollPart {
+  return { label: PART_LABEL[key], value: value ?? null, sources, ...(items?.length ? { items } : {}) };
+}
+
+const PART_FIELDS: Array<keyof RecRoll> = ['begin', 'beginAccrued', 'purchases', 'repayments', 'sales', 'realized', 'interest', 'fees', 'pik', 'amort', 'unrealizedChg', 'endAccrued', 'endFv'];
+
+/** A statement roll-forward row's parts: the roll as worked, each field with its sources and, for a flow from transactions, the transactions. */
+function rollParts(position: RecPosition, roll: RecRoll, asOf: string | null | undefined, knowledge: string | null | undefined): RecRollParts {
+  const out: RecRollParts = {};
+  for (const field of PART_FIELDS) {
+    const fromFlows = Boolean(position.flowSources?.[field as FlowBucket]?.length);
+    out[field] = part(field, roll[field] as number, binds(rollAmountBind(position, field, asOf, knowledge)), fromFlows ? txnItems(position.txns ?? [], field as FlowBucket) : undefined);
+  }
+  return out;
+}
+
 /* ----------------------------------------------------------------- engine */
 
 function rollColumns(): RecRollResult['columns'] {
@@ -1308,9 +1377,6 @@ export function compareRollForward(
   const none = () => columns.map(() => null as number | null);
   const noSources = () => columns.map(() => [] as RecBind[]);
   const rows: RecRollCompareRow[] = [];
-  const txnBind = (txn: RecTxn): RecBind => ({
-    entityId: txn.id, entityName: txn.name, domainCode: 'CASH_FLOW', code: 'AMOUNT', name: txn.name, dataType: 'CURRENCY', asOfDate: txn.date,
-  });
   for (const position of positions) {
     const txns = position.txns ?? [];
     const admin = position.adminRoll ?? null;
@@ -1328,7 +1394,10 @@ export function compareRollForward(
     let unrealizedFromBalances = false;
     let bookEnding: number | null = null;
     let unexplained: number | null = null;
-    const bookEndingSources = binds(attrBind(position.id, position.name, 'MARKET_VALUE'), attrBind(position.id, position.name, 'ACCRUED_CASH_INTEREST_AMOUNT'));
+    let endAccrued: number | null = null;
+    let endAccruedSources: RecBind[] = [];
+    let oursParts: RecRollParts = {};
+    let missing: string | null = null;
     if (mapped.length) {
       const open = begin + beginAccrued;
       const hasUnrealized = mapped.some((txn) => txn.bucket === 'unrealizedChg');
@@ -1336,7 +1405,11 @@ export function compareRollForward(
       const unrealized = hasUnrealized ? of('unrealizedChg')
         : balances && present(balances.now) && present(balances.prior) ? balances.now - balances.prior : null;
       unrealizedFromBalances = !hasUnrealized && unrealized != null;
-      const endAccrued = position.ourEndAccrued ?? null;
+      // Our closing accrued interest: our book's balance at period end, else the accrued we recorded on the period's roll-forward.
+      const rollAccrued = present(position.ourEndAccrued) ? null : position.roll?.ourAccrued ?? admin?.ourAccrued ?? null;
+      endAccrued = present(position.ourEndAccrued) ? position.ourEndAccrued : present(rollAccrued) ? rollAccrued : null;
+      endAccruedSources = present(position.ourEndAccrued) ? binds(attrBind(position.id, position.name, 'ACCRUED_CASH_INTEREST_AMOUNT'))
+        : present(rollAccrued) ? binds(rollBind(position, 'ROLL_OUR_ACCRUED')) : [];
       const interest = of('interest');
       const fees = of('fees');
       // Cash received is what was earned less what is still owed: opening accrued, plus earned, less closing accrued.
@@ -1349,23 +1422,40 @@ export function compareRollForward(
         : binds(attrBind(position.id, position.name, 'UNREALIZED_GAIN_LOSS'), opening('beginUnrealized'));
       oursSources = COMPARE_BUCKETS.map((buckets, index) => (
         index === 0 ? openSources
-          : index === 3 ? binds(opening('beginAccrued'), flowsOf(['interest', 'fees']), attrBind(position.id, position.name, 'ACCRUED_CASH_INTEREST_AMOUNT'))
+          : index === 3 ? binds(opening('beginAccrued'), flowsOf(['interest', 'fees']), endAccruedSources)
             : index === 9 ? unrealizedSources
               : index === 10 ? binds(flowsOf(buckets!.filter((bucket) => bucket !== 'unrealizedChg')), unrealizedSources)
-                : index === 11 ? binds(openSources, mapped.map(txnBind), unrealizedFromBalances ? unrealizedSources : [])
+                : index === 11 ? binds(openSources, mapped.map(txnBind), unrealizedFromBalances ? unrealizedSources : [], endAccruedSources)
                   : flowsOf(buckets!)
       ));
+      oursParts = {
+        begin: part('begin', begin, binds(opening('begin'))),
+        beginAccrued: part('beginAccrued', beginAccrued, binds(opening('beginAccrued'))),
+        ...Object.fromEntries((['purchases', 'repayments', 'sales', 'realized', 'interest', 'fees', 'pik', 'amort'] as FlowBucket[])
+          .map((bucket) => [bucket, part(bucket, of(bucket), flowsOf([bucket]), txnItems(mapped, bucket))])),
+        unrealizedChg: part('unrealizedChg', unrealized, unrealizedSources, hasUnrealized ? txnItems(mapped, 'unrealizedChg') : undefined),
+        ...(unrealizedFromBalances ? {
+          unrealizedNow: part('unrealizedNow', balances?.now, binds(attrBind(position.id, position.name, 'UNREALIZED_GAIN_LOSS'))),
+          unrealizedPrior: part('unrealizedPrior', balances?.prior, binds(opening('beginUnrealized'))),
+        } : {}),
+        endAccrued: part('endAccrued', endAccrued, endAccruedSources),
+      };
+      if (!present(endAccrued)) missing = 'Our accrued interest at period end is not on file';
       bookEnding = present(position.marketValue) && present(endAccrued) ? position.marketValue + endAccrued : null;
       unexplained = present(bookEnding) && present(ending) ? bookEnding - ending : null;
     }
+    const bookEndingSources = binds(attrBind(position.id, position.name, 'MARKET_VALUE'), endAccruedSources.length ? endAccruedSources : attrBind(position.id, position.name, 'ACCRUED_CASH_INTEREST_AMOUNT'));
 
     let theirs = none();
     let adminSources = noSources();
+    let adminParts: RecRollParts = {};
     if (admin) {
       const values = rollValues({ ...admin, begin, beginAccrued });
       // rollValues ends on worked-out ending, reported ending and their difference: the comparison takes the reported one.
       theirs = [...values.slice(0, 11), values[12]];
       const code = (field: keyof RecRoll) => (ROLL_CODE[field] ? rollBind(position, ROLL_CODE[field]!) : null);
+      adminParts = Object.fromEntries(PART_FIELDS.map((field) => [field, part(field, field === 'begin' ? begin : field === 'beginAccrued' ? beginAccrued : admin[field] as number,
+        field === 'begin' || field === 'beginAccrued' ? binds(opening(field)) : binds(code(field)))]));
       adminSources = [
         openSources, binds(code('purchases')), binds(code('repayments'), code('sales'), code('realized')),
         binds(opening('beginAccrued'), code('interest'), code('endAccrued'), code('fees')),
@@ -1383,9 +1473,12 @@ export function compareRollForward(
         worst = { key: columns[index].key, label: columns[index].label, ours: ours[index] as number, admin: theirs[index] as number, difference: value };
       }
     });
-    const state: RollCompareState = !mapped.length ? 'No transactions' : !admin ? 'No administrator roll-forward' : worst ? 'Differs' : 'Ties';
+    // A tie is judged on every column. An ending we could not build leaves the comparison open, never a tie.
+    const state: RollCompareState = !mapped.length ? 'No transactions' : !admin ? 'No administrator roll-forward'
+      : worst ? 'Differs' : !present(ours[11]) ? 'Ending not built' : 'Ties';
     rows.push({
-      id: position.id, name: position.name, group: position.group, state, ours, admin: theirs, diff, oursSources, adminSources, worst,
+      id: position.id, name: position.name, group: position.group, state, ours, admin: theirs, diff, oursSources, adminSources, oursParts, adminParts,
+      missing: mapped.length ? missing : null, worst,
       bookEnding, bookEndingSources, unexplained: present(unexplained) && Math.abs(unexplained) >= tolerance ? unexplained : present(unexplained) ? 0 : null,
       unrealizedFromBalances,
       transactions: [...txns].sort((left, right) => left.date.localeCompare(right.date) || left.name.localeCompare(right.name))
@@ -1393,7 +1486,7 @@ export function compareRollForward(
       unmapped: txns.length - mapped.length,
     });
   }
-  const rank: Record<RollCompareState, number> = { Differs: 0, 'No transactions': 1, 'No administrator roll-forward': 2, Ties: 3 };
+  const rank: Record<RollCompareState, number> = { Differs: 0, 'Ending not built': 1, 'No transactions': 2, 'No administrator roll-forward': 3, Ties: 4 };
   rows.sort((left, right) => rank[left.state] - rank[right.state]
     || Math.abs(right.worst?.difference ?? 0) - Math.abs(left.worst?.difference ?? 0)
     || left.group.localeCompare(right.group) || left.name.localeCompare(right.name));
@@ -1409,12 +1502,13 @@ export function compareRollForward(
   const count = (state: RollCompareState) => rows.filter((row) => row.state === state).length;
   const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
   const counts = {
-    positions: rows.length, ties: count('Ties'), differs: count('Differs'), noTransactions: count('No transactions'),
+    positions: rows.length, ties: count('Ties'), differs: count('Differs'), notBuilt: count('Ending not built'), noTransactions: count('No transactions'),
     noAdmin: count('No administrator roll-forward'), unmapped: sum(rows.map((row) => row.unmapped)),
     unexplained: rows.filter((row) => (row.unexplained ?? 0) !== 0).length,
   };
   const parts = [
     counts.differs ? `${plural(counts.differs, 'position')} where our build-up and the administrator's differ` : '',
+    counts.notBuilt ? `${plural(counts.notBuilt, 'position')} where our ending value cannot be built: a closing balance is not on file` : '',
     counts.noTransactions ? `${plural(counts.noTransactions, 'position')} with no transactions on file, so nothing of ours to compare` : '',
     counts.noAdmin ? `${plural(counts.noAdmin, 'position')} the administrator sent no roll-forward for` : '',
     counts.unexplained ? `${plural(counts.unexplained, 'position')} where our transactions do not reach our own ending value` : '',
@@ -1457,7 +1551,7 @@ function buildRoll(
       const sources = rollColumnSources(item, priorAsOf, priorKnowledge);
       values.forEach((value, index) => { sub[index] += value; });
       bodySources.push(sources);
-      return { id: item.id, name: item.name, group, values, header: false, sources };
+      return { id: item.id, name: item.name, group, values, header: false, sources, parts: rollParts(item, item.roll!, priorAsOf, priorKnowledge) };
     });
     sub.forEach((value, index) => { total[index] += value; });
     rows.push({ id: `group:${group}`, name: group, group, values: sub, header: true, sources: stackSources(body.map((row) => row.sources)) }, ...body);

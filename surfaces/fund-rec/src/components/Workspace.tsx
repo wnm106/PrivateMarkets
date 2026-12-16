@@ -5,7 +5,7 @@ import {
 } from '../lib/data';
 import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions } from '../lib/format';
 import { TABS, TAB_LABEL, pendingRecTabs, recTabs, type TabKey } from '../lib/publish';
-import type { BreakEntry, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
+import type { BreakEntry, FundRec, FundRecClose, RecBind, RecRollPartKey, RecStage, StageKey, StageState } from '../lib/types';
 import { BreakDetail, BreaksTab, clearable, subjectOf } from './BreakDesk';
 import { FundRecTree } from './FundRecTree';
 import { NavPackTab } from './NavPackTab';
@@ -13,7 +13,8 @@ import { AgentTab, CertifyTab, certifyBlockFor } from './SignoffTabs';
 import { RollCompareSection, RowFlags } from './DataAudit';
 import { PackIntakeSection, usePackIntake, type PackIntakeState } from './PackIntake';
 import { InputFillPanel } from './InputFills';
-import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
+import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources, useRecLink } from './RecInspect';
+import { rollWorking, type RollSide } from './roll-working';
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
 const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready', open: 'To do', blocked: 'With admin', waiting: 'Waiting' };
@@ -418,9 +419,57 @@ function StatementCols() {
   );
 }
 
+/** The roll-forward parts each statement tie line adds up; Total investment P&L is the P&L column. */
+const TIE_PARTS: Record<string, RecRollPartKey[] | undefined> = {
+  'Beginning fair value': ['begin'],
+  Purchases: ['purchases'],
+  'Proceeds from sales and repayments': ['repayments', 'sales', 'realized'],
+  'Realized gain': ['realized'],
+  'PIK capitalized': ['pik'],
+  'Net change in unrealized': ['unrealizedChg'],
+  'Ending fair value': ['endFv'],
+  'Interest receivable, beginning': ['beginAccrued'],
+  'Interest receivable, ending': ['endAccrued'],
+  'Interest earned (cash pay)': ['interest'],
+  'Fees and other income': ['fees'],
+};
+
 function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   const { roll } = rec;
+  const link = useRecLink();
   if (!roll.present) return <RollCompareSection rec={rec} onOpen={onOpen} />;
+  const keys = roll.columns.map((column) => column.key);
+  const labels = roll.columns.map((column) => column.label);
+  // A position's roll-forward as the statement ties work it, for its worked-out panels.
+  const sideOf = (row: FundRec['roll']['rows'][number]): RollSide => {
+    const side: RollSide = {
+      name: row.name, side: 'as the roll-forward to the statements works it', keys, labels, values: row.values, sources: row.sources, parts: row.parts,
+    };
+    side.checks = [
+      { label: labels[12], value: row.values[12], sources: row.sources[12], how: (() => { const how = rollWorking(side, 'reported', link); return how ? () => how : undefined; })() },
+      { label: labels[13], value: row.values[13], difference: true, how: () => rollWorking(side, 'diff', link)! },
+    ];
+    return side;
+  };
+  const positionHow = (row: FundRec['roll']['rows'][number], index: number) => (row.header ? null : rollWorking(sideOf(row), keys[index], link));
+  // A tie line's roll-forward figure, position by position, each opening where it comes from.
+  const tieHow = (line: string, total: number) => {
+    const fields = TIE_PARTS[line];
+    const positions = roll.rows.filter((row) => !row.header);
+    return {
+      title: `${line}: roll-forward`,
+      value: millions(total),
+      formula: 'The roll-forward\'s figure for this line, added up over every position.',
+      rows: positions.map((row) => {
+        if (!fields || !row.parts) {
+          return { label: row.name, value: millions(row.values[10]), ...(fields ? {} : (() => { const how = positionHow(row, 10); return how ? { how: () => how } : {}; })()) };
+        }
+        const parts = fields.map((field) => row.parts![field]).filter((part): part is NonNullable<typeof part> => Boolean(part));
+        const amount = parts.reduce((sum, part) => sum + (part.value ?? 0), 0);
+        return { label: row.name, value: millions(amount), ...link(parts.flatMap((part) => part.sources), millions(amount), `${row.name}: ${line}`) };
+      }),
+    };
+  };
   const groups: Array<{ label: string; span: number }> = [];
   for (const column of roll.columns) {
     const last = groups[groups.length - 1];
@@ -456,9 +505,12 @@ function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void 
                         title: `${row.name}: ${roll.columns[index]?.label ?? ''}`,
                         value: text,
                         formula: `The sum of the ${members.length} position${members.length === 1 ? '' : 's'} in ${row.name}.`,
-                        rows: members.map((member) => ({ label: member.name, value: millions(member.values[index]) })),
+                        rows: members.map((member) => {
+                          const how = positionHow(member, index);
+                          return { label: member.name, value: millions(member.values[index]), ...(how ? { how: () => how } : link(member.sources[index], millions(member.values[index]), `${member.name}: ${roll.columns[index]?.label ?? ''}`)) };
+                        }),
                       };
-                    } : () => ({
+                    } : () => positionHow(row, index) ?? ({
                       // A figure with no record behind it (an opening value read before the position had one on file) still says what it is.
                       title: `${row.name}: ${roll.columns[index]?.label ?? ''}`,
                       value: text,
@@ -476,7 +528,22 @@ function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void 
                   return (
                     <RecCell
                       key={index} className="num" sources={roll.totalSources[index]} display={text}
-                      how={() => ({ title: `Total fund: ${roll.columns[index]?.label ?? ''}`, value: text, formula: 'The sum of every position in the roll-forward.', rows: roll.rows.filter((row) => row.header).map((row) => ({ label: row.name, value: millions(row.values[index]) })) })}
+                      how={() => ({
+                        title: `Total fund: ${roll.columns[index]?.label ?? ''}`, value: text, formula: 'The sum of every position in the roll-forward, group by group.',
+                        rows: roll.rows.filter((row) => row.header).map((row) => {
+                          const members = roll.rows.filter((other) => !other.header && other.group === row.group);
+                          return {
+                            label: row.name, value: millions(row.values[index]),
+                            how: () => ({
+                              title: `${row.name}: ${roll.columns[index]?.label ?? ''}`, value: millions(row.values[index]), formula: `The sum of the positions in ${row.name}.`,
+                              rows: members.map((member) => {
+                                const how = positionHow(member, index);
+                                return { label: member.name, value: millions(member.values[index]), ...(how ? { how: () => how } : link(member.sources[index], millions(member.values[index]))) };
+                              }),
+                            }),
+                          };
+                        }),
+                      })}
                     >
                       {text}
                     </RecCell>
@@ -520,7 +587,7 @@ function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void 
                 return (
                   <tr key={tie.line}>
                     <RecCell sources={both} display={tie.line}>{tie.line}</RecCell>
-                    <RecCell className="num" sources={tie.rollSources} display={millions(tie.rollforward)} how={() => ({ title: `${tie.line}: roll-forward`, value: millions(tie.rollforward), formula: 'The roll-forward\'s total for this line, added up over every position.', rows: [] })}>{millions(tie.rollforward)}</RecCell>
+                    <RecCell className="num" sources={tie.rollSources} display={millions(tie.rollforward)} how={() => tieHow(tie.line, tie.rollforward)}>{millions(tie.rollforward)}</RecCell>
                     <RecCell className="num" sources={tie.statementSources} display={millions(tie.statement)}>{millions(tie.statement)}</RecCell>
                     <RecCell className="num" sources={both} display={result}><span className={`da-st ${tie.result === 'Ties' ? 'ok' : tie.result === 'Break' ? 'breach' : 'na'}`}>{result}</span></RecCell>
                   </tr>

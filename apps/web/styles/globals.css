@@ -5094,8 +5094,12 @@
     flex: 1 1 auto;
   }
 
+  /* The title gives way to the buttons, never the other way round. */
+  .chat-inspect-head > .chat-icon-btn { flex-shrink: 0; }
+
   /* Brings the right-clicked value to the conversation as "Selected:". */
   .chat-icon-btn.chat-inspect-ask {
+    flex-shrink: 0;
     padding: 0 10px;
     font-size: 12px;
     font-weight: 600;
@@ -14748,6 +14752,17 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-byhand { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 9px; background: #fdf6e7; border: 1px solid #ecd9a6; color: #8a5a00; font-size: 12px; font-style: normal; font-weight: 600; }
 .rec-rollpick tbody tr.on td { background: #eef4fa; }
 .rec-rollpick tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-rollpick .rec-pick { display: inline-flex; align-items: center; gap: 6px; }
+.rec-chev { flex-shrink: 0; color: var(--da-muted); transition: transform 0.15s; }
+.rec-chev.open { transform: rotate(90deg); color: var(--accent-2); }
+/* A position opened in place: its build-ups and transactions sit under its row, indented on the row's accent edge. */
+.rec-rollpick tbody tr.rec-rollopen > td { padding: 4px 12px 16px 28px; background: #f8fafc; box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-rolldetail h4 { margin: 12px 0 6px; padding: 5px 10px; border-left: 3px solid var(--accent-2); background: #eef2f7; font-size: 13px; font-weight: 700; }
+.rec-rolldetail .da-grid { background: var(--surface); }
+/* The position list grows with an opened position, so the page has the one scroll bar; the detail's own heads do not pin. */
+.fund-rec .da-gridwrap:has(> .rec-rollpick) { max-height: none; overflow-x: auto; overflow-y: visible; }
+.rec-rolldetail .da-grid thead th { position: static; }
+.rec-rolldetail .rec-note { margin: 8px 0 0; }
 .rec-worklist tbody tr.rec-under td:first-child { padding-left: 28px; box-shadow: inset 3px 0 0 var(--da-line); }
 .rec-worklist tbody tr.rec-under.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 /* Submit and certify, with the reason beside them when either cannot be pressed. */
