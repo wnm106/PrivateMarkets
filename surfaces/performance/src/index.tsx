@@ -12,7 +12,7 @@ import { buildTabs } from './lib/publish';
 import { TAB_INFO, TAB_MOVED, TABS, type TabKey } from './lib/tab-info';
 import { fmtDay } from './lib/format';
 import { heldOutFundIds } from './lib/signals';
-import { fundsStory, investorStory, overviewStory, portfolioStory, type PortfolioGroupBy } from './lib/stories';
+import { fundsStory, investorStory, overviewStory, type PortfolioGroupBy } from './lib/stories';
 import { BusyBar, ErrorPanel, Loading, Spinner } from './components/common';
 import { OverviewTab } from './components/OverviewTab';
 import { DealView, PortfolioTab, type DealLayout } from './components/PortfolioTab';
@@ -169,14 +169,17 @@ function Performance() {
   const incomeData = income?.key === incomeKey ? income.data : null;
   const story = useMemo(() => (book && incomeData ? incomeStory(book, incomeData, basisParam, incomeBy) : null), [book, incomeData, basisParam, incomeBy]);
 
-  const dealId = tab === 'portfolio' && dealParam && ctx?.group('DEAL', dealParam) ? dealParam : null;
+  // Portfolio is measured over the same pick as Overview, so its rows and totals tie to Overview's.
+  const scopeUsed = tab === 'overview' || tab === 'portfolio';
+  const scopeLoading = where.level !== 'firm' && !scopedCtx && !(scoped?.key === where.key && scoped.error);
+  const dealId = tab === 'portfolio' && dealParam && (overviewCtx ? overviewCtx.group('DEAL', dealParam) : scopeLoading) ? dealParam : null;
   const fundId = tab === 'funds' && fundParam && ctx && (ctx.group('FUND', fundParam) || ctx.group('FAMILY', fundParam)) ? fundParam : null;
   const openTab = (t: TabKey) => { setDealParam(null); setFundParam(null); setTabParam(t === 'overview' ? null : t); };
-  const openScope = (key: string | null) => { setTabParam(null); setScopeParam(key); };
+  const openScope = (key: string | null) => { setDealParam(null); if (tab !== 'portfolio') setTabParam(null); setScopeParam(key); };
   const openDeal = (id: string) => { setFundParam(null); setTabParam('portfolio'); setDealParam(id); };
   const openFund = (id: string) => { setDealParam(null); setTabParam('funds'); setFundParam(id); };
 
-  const sub = dealId ? ctx?.group('DEAL', dealId)?.label : fundId ? (ctx?.group('FUND', fundId) ?? ctx?.group('FAMILY', fundId))?.label : null;
+  const sub = dealId ? (overviewCtx ?? ctx)?.group('DEAL', dealId)?.label : fundId ? (ctx?.group('FUND', fundId) ?? ctx?.group('FAMILY', fundId))?.label : null;
   const scopeCrumbs = tab === 'overview' && where.level !== 'firm' && where.familyId
     ? [
       { label: 'Overview', href: host.basePath },
@@ -212,10 +215,11 @@ function Performance() {
               story={overviewCtx ? overviewStory(overviewCtx, overviewNet, where) : null}
               onTab={openTab} onDeal={openDeal} />
           )}
-          {tab === 'overview' && where.level !== 'firm' && scoped?.key === where.key && scoped.error && <ErrorPanel message={`Could not measure ${where.name}: ${scoped.error}`} onRetry={() => setScopeRetry((n) => n + 1)} />}
+          {scopeUsed && where.level !== 'firm' && scoped?.key === where.key && scoped.error && <ErrorPanel message={`Could not measure ${where.name}: ${scoped.error}`} onRetry={() => setScopeRetry((n) => n + 1)} />}
           {tab === 'portfolio' && (dealId
-            ? <DealView ctx={ctx} dealId={dealId} layout={layout} onLayout={(l) => setLayoutParam(l === 'tranche' ? null : l)} onFund={openFund} />
-            : <PortfolioTab ctx={ctx} story={portfolioStory(ctx)} groupBy={groupBy} onGroupBy={(g) => setGroupParam(g === 'deal' ? null : g)} onDeal={openDeal} onFund={openFund} />)}
+            ? (overviewCtx ? <DealView ctx={overviewCtx} scope={where} dealId={dealId} layout={layout} onLayout={(l) => setLayoutParam(l === 'tranche' ? null : l)} onFund={openFund} /> : <Loading text="Measuring the funds you picked…" />)
+            : <PortfolioTab tree={tree} selected={where.key} onScope={openScope} scope={where} loading={scopeLoading} ctx={overviewCtx}
+              groupBy={groupBy} onGroupBy={(g) => setGroupParam(g === 'deal' ? null : g)} onDeal={openDeal} onFund={openFund} />)}
           {tab === 'funds' && (fundId
             ? <VehicleView ctx={ctx} fundId={fundId} onDeal={openDeal} />
             : <FundsTab ctx={ctx} netCtx={netCtx} story={fundsStory(ctx, scope)} filter={fundsFilter} onFilter={(f) => setShowParam(f === 'all' ? null : f)} onFund={openFund} />)}
@@ -238,8 +242,8 @@ function Performance() {
     );
   }
 
-  const title = tab === 'overview' ? (where.level === 'firm' ? 'All funds, firm aggregate' : where.name) : TAB_INFO[tab].label;
-  const statementEnd = tab === 'overview' ? (overviewCtx ? overviewNetEnd(overviewCtx) : null) : ctx ? overviewNetEnd(ctx) : null;
+  const title = tab === 'overview' ? (where.level === 'firm' ? 'All funds, firm aggregate' : where.name) : tab === 'portfolio' ? `${TAB_INFO[tab].label} · ${where.name}` : TAB_INFO[tab].label;
+  const statementEnd = scopeUsed ? (overviewCtx ? overviewNetEnd(overviewCtx) : null) : ctx ? overviewNetEnd(ctx) : null;
   return (
     <div className="view-fade da performance">
       <style>{PERF_CSS}</style>

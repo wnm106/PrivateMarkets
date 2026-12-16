@@ -126,5 +126,8 @@ export function confidenceIssues(ctx: Ctx): Issue[] {
 export function coverage(ctx: Ctx): { measured: number; total: number; excluded: number; unmeasured: number } {
   const measured = ctx.window.total.gross?.legs ?? 0;
   const excluded = ctx.window.total.gross?.excluded ?? 0;
-  return { measured, excluded, unmeasured: ctx.book.unmeasuredPositions, total: measured + excluded + ctx.book.unmeasuredPositions };
+  // Positions the book carries (on a tranche) with no cash flow or value in the window count as unmeasured too.
+  const idle = Math.max(0, ctx.window.total.positionIds.length - measured - excluded);
+  const unmeasured = ctx.book.unmeasuredPositions + idle;
+  return { measured, excluded, unmeasured, total: measured + excluded + unmeasured };
 }

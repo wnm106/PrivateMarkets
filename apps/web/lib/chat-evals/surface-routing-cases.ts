@@ -792,6 +792,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Performance Portfolio measured over the Overview's pick (scope=; read_surface reads the fund's family): only deals with
+    // a measured position are listed, total ties to Overview, deals with nothing put in are under notMeasured.
+    name: 'performance portfolio scope',
+    question: 'On the Performance portfolio for Meridian Direct Lending IV, which deals are measured, does the total tie to the overview, and which deals on file had nothing put in?',
+    recordName: 'Meridian Direct Lending IV',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     // Performance Income: ledger income by accounting basis for the fund's family (Halyard keeps Cash and GAAP books).
     // rows by deal (or fund/sector) carry each basis's total, the difference and why (OID accreted on GAAP vs realized on Cash).
     name: 'performance income by basis',
