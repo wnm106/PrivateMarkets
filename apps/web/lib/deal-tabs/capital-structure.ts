@@ -4,7 +4,7 @@
  */
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 import {
-  periodEndValue, projectStatementBook, readStatementAmounts, statementAttributesFromRegister,
+  periodEndValue, periodTypeOf, projectStatementBook, readStatementAmounts, statementAttributesFromRegister,
   type RegisterAttribute, type StatementPeriod,
 } from '@tapestrai/graphql/src/lib/statement-book';
 import {
@@ -151,7 +151,7 @@ export async function loadCapitalStructure(
       .filter((node) => node.childRelationships.some((rel) => rel.childEntityId === borrowerId))
       .map((node): StatementPeriod | null => {
         const end = periodEndValue(catalog, node.attributes, text);
-        return end ? { end, values: readStatementAmounts(catalog, node.attributes, (raw) => amount(raw) ?? 0), entityId: node.id, entityName: node.entityName } : null;
+        return end ? { end, values: readStatementAmounts(catalog, node.attributes, (raw) => amount(raw) ?? 0), entityId: node.id, entityName: node.entityName, periodType: periodTypeOf(node.attributes, text) } : null;
       })
       .filter((period): period is StatementPeriod => period != null);
     // The statement book works out EBITDA and LTM EBITDA the way the Financials tab does.

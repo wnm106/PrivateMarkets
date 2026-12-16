@@ -389,6 +389,16 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Start the twelve months from a reported LTM',
+        steps: [
+          'Open the Financials tab. The LTM column is the four latest actual quarters added up. With fewer than four on file its heading says Partial, and the LTM figures at the top are blank.',
+          'Choose Enter LTM. Set the Period end, pick Last twelve months or Full year, and Actual or Underwritten. Under Source say where the figures come from, such as the CIM page. Type each figure in dollars, costs as positive amounts, then Save twelve months.',
+          'The LTM column then reads Pro forma: the twelve months you entered, plus each quarter reported since, less the same quarter a year before. Where that quarter is not on file, a quarter of the entered figure is taken off. Once four quarters are on file it is their sum again.',
+          'Right-click an LTM figure to see each step, each opening its own sources. Covenant tests at that quarter end use the same twelve months.',
+          'A file loaded with the Borrower financials workflow that has an LTM or full-year column loads that column as a twelve-month statement too.',
+        ],
+      },
+      {
         title: 'Read the operating statement of a property',
         steps: [
           'On a real estate credit deal, open the Property financials tab. The figures at the top add up every property.',

@@ -33,8 +33,10 @@ export { BASIS_FIELD, PERIOD_TYPE_FIELD };
 /** How long a period a statement covers, as STATEMENT_PERIOD_TYPE holds it. */
 export type StatementPeriodType = 'MONTH' | 'QUARTER' | 'YTD' | 'LTM' | 'YEAR';
 /**
- * The reader keeps statements by quarter: a year-to-date, twelve-month or full-year
- * column is checked against its quarters, and a month is skipped (statement-reading.ts).
+ * The reader keeps statements by quarter: a year-to-date column is checked against its quarters, and a month is
+ * skipped (statement-reading.ts). A twelve-month or full-year column is checked against its quarters too, and is
+ * also loaded as its own statement with period type LTM or YEAR, where the twelve months start from when fewer than
+ * four quarters are on file.
  */
 export const READ_PERIOD_TYPE: StatementPeriodType = 'QUARTER';
 
@@ -112,7 +114,8 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
   // A line the platform calculates is loaded too, as the borrower reported it: the calculation is the value in
   // use whenever it works out, and the reported figure is kept beside it for the record and for comparison.
   const figuresOf = (statement: ReadStatement) => ({ ...statement.calculated, ...statement.figures });
-  const statements = reading.statements.filter((statement) => Object.keys(figuresOf(statement)).length > 0);
+  // Quarters, then twelve-month columns (LTM, full year) as statements of their own period type.
+  const statements = [...reading.statements, ...(reading.twelveMonths || [])].filter((statement) => Object.keys(figuresOf(statement)).length > 0);
   const codes = [...new Set(statements.flatMap((statement) => Object.keys(figuresOf(statement))))]
     .filter((code) => byCode.has(code))
     .sort((a, b) => (plan.catalog.findIndex((line) => line.code === a)) - (plan.catalog.findIndex((line) => line.code === b)));
@@ -131,16 +134,17 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
 
   const rows: Record<string, string>[] = [];
   const locations: Array<Array<CellBox | null>> = [];
-  const ordered = [...statements].sort((a, b) => a.basis.localeCompare(b.basis) || a.end.localeCompare(b.end));
+  const ordered = [...statements].sort((a, b) => a.basis.localeCompare(b.basis) || a.end.localeCompare(b.end) || (a.periodType || '').localeCompare(b.periodType || ''));
   for (const statement of ordered) {
-    const record = plan.recordFor(statement.end, statement.basis, READ_PERIOD_TYPE);
+    const periodType: StatementPeriodType = statement.periodType || READ_PERIOD_TYPE;
+    const record = plan.recordFor(statement.end, statement.basis, periodType);
     const plan_ = statement.basis !== 'ACTUAL';
     const row: Record<string, string> = {
       [COLUMN.statement]: record.code,
       [COLUMN.name]: record.name,
       [COLUMN.borrower]: plan_ ? '' : plan.issuer.name,
       [COLUMN.periodEnd]: statement.end,
-      [COLUMN.periodType]: READ_PERIOD_TYPE,
+      [COLUMN.periodType]: periodType,
       [COLUMN.basis]: statement.basis,
       [COLUMN.asOf]: statement.end,
     };
@@ -162,7 +166,7 @@ export function statementLoadTable(reading: StatementReading, plan: LoadPlan): L
     { sourceColumn: COLUMN.name, role: 'name', domainCode: STATEMENT_DOMAIN, attributeCode: null, parentDomainCode: null, confidence: 0.99, reason: "The statement's name." },
     { sourceColumn: COLUMN.borrower, role: 'parent', domainCode: STATEMENT_DOMAIN, attributeCode: null, parentDomainCode: ISSUER_DOMAIN, relationshipCode: REPORTED_LINK, confidence: 0.99, reason: 'A reported quarter is a statement of the borrower.' },
     { sourceColumn: COLUMN.periodEnd, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PERIOD_END_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'The quarter end, read from the column headings. Part of the statement\'s key.' },
-    { sourceColumn: COLUMN.periodType, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PERIOD_TYPE_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'Statements are kept by quarter. Part of the statement\'s key.' },
+    { sourceColumn: COLUMN.periodType, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: PERIOD_TYPE_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'Statements are kept by quarter; a twelve-month column loads as LTM or YEAR. Part of the statement\'s key.' },
     { sourceColumn: COLUMN.basis, role: 'attribute', domainCode: STATEMENT_DOMAIN, attributeCode: BASIS_FIELD, parentDomainCode: null, confidence: 0.99, reason: 'Actual, Budget or Forecast, read from the column headings. Part of the statement\'s key.' },
     { sourceColumn: COLUMN.asOf, role: 'as_of', domainCode: null, attributeCode: null, parentDomainCode: null, confidence: 0.99, reason: "Each statement's figures are dated from its own quarter end, so a restated quarter restates that quarter." },
   ];

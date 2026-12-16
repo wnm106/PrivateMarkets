@@ -4,7 +4,7 @@ import { mapCovenantTest, type CovenantTest } from './covenant-test';
 import { asOfDate, knowledgeInstant, links, loadEntities, numeric, text, valuesFor } from './fund-surface';
 import { writeGoldenValue } from './golden-write';
 import { setAttributes } from './rec-actions';
-import { BASIS_FIELD, PLAN_STATEMENT_LINK, periodEndValue, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters, type RegisterAttribute, type StatementPeriod } from './statement-book';
+import { BASIS_FIELD, PLAN_STATEMENT_LINK, periodEndValue, periodTypeOf, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters, type RegisterAttribute, type StatementPeriod } from './statement-book';
 
 /**
  * Reads and changes a borrower's financials for the tools and the review.
@@ -110,7 +110,7 @@ export async function readStatementSeries(
     storedOf.set(statement.id, Object.fromEntries(Object.entries(raw).filter((entry): entry is [string, number | string] => typeof entry[1] === 'number' || typeof entry[1] === 'string')));
     const end = periodEndValue(attributes, raw, (value) => String(value ?? ''));
     if (!end) continue;
-    periods.push({ end, entityId: statement.id, entityName: statement.entity_name, values: readStatementAmounts(attributes, raw, (value) => (typeof value === 'number' ? value : Number(value) || 0)) });
+    periods.push({ end, entityId: statement.id, entityName: statement.entity_name, periodType: periodTypeOf(raw, (value) => String(value ?? '')), values: readStatementAmounts(attributes, raw, (value) => (typeof value === 'number' ? value : Number(value) || 0)) });
     if (typeof raw[REVIEW_NOTES_CODE] === 'string') notesOf.set(end.slice(0, 7), raw[REVIEW_NOTES_CODE] as string);
   }
   return { register, periods, notesOf, storedOf };

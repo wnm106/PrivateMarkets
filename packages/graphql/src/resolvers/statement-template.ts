@@ -5,6 +5,10 @@ import { statementKindCode } from '../lib/statement-template/entities';
 import { applyStatementTemplate, requireDomain } from '../lib/statement-template/persist';
 import type { StatementSource } from '../lib/statement-template/types';
 import { ok } from '../lib/db-result';
+import { enterStatementFigures } from '../lib/statement-entry';
+import type { Context } from '../context';
+import { resolveEntityClientId } from './schema-scope';
+import { loadEntities } from '../lib/fund-surface';
 
 function mapSection(row: any) {
   return {
@@ -89,6 +93,17 @@ export const statementTemplateResolvers = {
   Mutation: {
     applyStatementTemplate: async (_: unknown, args: { input: any }, context: { supabase: SupabaseClient }) => {
       return applyStatementTemplate(context.supabase, args.input);
+    },
+    // Twelve-month figures typed on a deal's Financials tab: Manual Entry values on the borrower's statement record.
+    enterStatementFigures: async (
+      _: unknown,
+      args: { issuerId: string; periodEnd: string; periodType: string; basis?: string | null; figures: Record<string, unknown>; reason: string },
+      context: Context,
+    ) => {
+      // The statement belongs to the borrower's client, as its other statements do.
+      const [issuer] = await loadEntities(context.supabase, [args.issuerId]);
+      const clientId = await resolveEntityClientId(context, issuer?.client_id ?? null);
+      return enterStatementFigures(context.supabase, { ...args, clientId });
     },
   },
 

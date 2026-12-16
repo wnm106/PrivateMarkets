@@ -176,6 +176,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Financials tab's twelve months: four quarters added up, or a reported LTM rolled forward (pro forma) when fewer are on file.
+    name: 'deal financials twelve months',
+    question: 'Is the LTM EBITDA on Project Northwind four reported quarters or a pro forma figure, and what does it start from?',
+    recordName: 'Project Northwind',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Narrative tab: the latest written report on the deal (the IC credit update), its as-of date and schedule.
     name: 'deal narrative',
     question: 'What did the latest credit update on Project Brightwater conclude, when was it written, and is it scheduled to run again?',
