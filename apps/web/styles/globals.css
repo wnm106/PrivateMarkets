@@ -17981,3 +17981,17 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .cert-rules-foot small { color: var(--text-secondary); font-size: 12px; }
 .cert-tag { margin-left: 8px; padding: 1px 6px; border-radius: 10px; background: var(--badge-ok-bg, #e6f4ea); color: var(--badge-ok-fg, #1e6b3a); font-size: 12px; }
 .cert-control li small { font-size: 12px; }
+
+/* Deal Financials: entering a reported twelve months (LTM or full year) by hand. */
+.re-stmt-bar .da-ltm-open { margin-left: auto; }
+.da-ltm-entry { border: 1px solid var(--da-line); border-left: 3px solid #0b5d73; border-radius: 8px; padding: 12px 14px; background: var(--surface); }
+.da-ltm-key { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; margin: 10px 0 14px; }
+.da-ltm-key label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--da-muted, #64748b); }
+.da-ltm-key input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--da-line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.da-ltm-key .da-seg2 button { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.da-ltm-reason { flex: 1 1 280px; }
+.da-ltm-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 24px; }
+.da-ltm-group h4 { margin: 0 0 6px; padding: 5px 8px; font-size: 13px; font-weight: 600; background: #eef5f7; border-left: 3px solid #0b5d73; border-radius: 4px; }
+.da-ltm-group label { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 0; font-size: 13px; }
+.da-ltm-group input { width: 150px; font: inherit; font-size: 13px; padding: 4px 8px; text-align: right; border: 1px solid var(--da-line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.da-ltm-actions { display: flex; justify-content: flex-end; margin-top: 12px; }

@@ -6054,6 +6054,14 @@ type Mutation {
   reorderTemplateAttributes(input: ReorderTemplateAttributesInput!): ReorderTemplateAttributesResult!
   unassignAttributeFromTemplate(templateId: ID!, attributeId: ID!): MutationResult!
   applyStatementTemplate(input: ApplyStatementTemplateInput!): ApplyStatementTemplateResult!
+  """
+  Enter a borrower's twelve-month figures (an LTM, or a full year) by hand, from the CIM, the model or a lender
+  presentation. They go onto the borrower's statement record for that period end, period type and basis (made when
+  there is none) as Manual Entry values, valid from the period end, with the reason. With fewer than four quarters on
+  file the deal's Financials roll them forward as a pro forma twelve months. figures maps a statement line code to an
+  amount in the stored sign (costs positive), whole units. Returns entityId, entityCode, entityName, created, written.
+  """
+  enterStatementFigures(issuerId: ID!, periodEnd: Date!, periodType: String!, basis: String, figures: JSON!, reason: String!): JSON!
   updateTemplateSourcePreference(input: UpdateTemplateSourcePreferenceInput!): UpdateTemplateSourcePreferenceResult!
   mergeEntities(survivorId: ID!, retiredId: ID!, fieldChoices: [MergeFieldChoiceInput!], matchScore: Int, matchReasons: JSON): MergeEntitiesResult!
   updateMatchRule(input: UpdateMatchRuleInput!): UpdateMatchRuleResult!
