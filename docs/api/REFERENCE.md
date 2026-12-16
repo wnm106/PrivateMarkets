@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 269 | 125 |
-| Mutations | 340 | 138 |
+| Queries | 271 | 127 |
+| Mutations | 343 | 141 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -158,6 +158,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `domainTypes: [DomainTypeRecord!]!`
 - `dqAvailabilityDetail(attributeCode: String!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): AvailabilityDetail!`
 - `dqExceptions(filter: DQExceptionFilter, pagination: PaginationInput): DQExceptionConnection!`
+- `dqFullReviewPreview(domainCode: String, entityId: ID, fresh: Boolean): DqFullReviewPreview!`  
+  What a full pass would send now: groups no open review holds, narrowed to records the reviewer has not seen with their current value (every record when fresh), and roughly what it costs. Reads every group's records, so ask for it on demand.
 - `dqGateHolds(ruleId: ID!, domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean, limit: Int, offset: Int): DQGateHoldPage!`  
   One gating rule's held values, record by record, open ones first.
 - `dqGateSummary(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DQGateSummary!`  
@@ -353,6 +355,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on.
 - `securityCapacity(security: String!, asOfDate: Date!, knowledgeDate: DateTime, limitKind: String): SecurityCapacityReport!`
+- `securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
+  A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund).
 - `sessionCatalogClient: SessionCatalogClient!`
 - `staleAttributes(domainCode: String, olderThanDays: Int, asOfDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): StaleAttributeReport!`
 - `supportRequest(id: ID!): SupportRequest`  
@@ -592,6 +596,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Ends a recurring journal after a day: periods after it are not booked. Needs accounting.manage.
 - `enqueueComplianceRun(input: EnqueueComplianceRunInput!): EnqueueComplianceRunResult!`
 - `enterClient(clientId: ID!): EnterClientResult!`
+- `enterStatementFigures(issuerId: ID!, periodEnd: Date!, periodType: String!, basis: String, figures: JSON!, reason: String!): JSON!`  
+  Enter a borrower's twelve-month figures (an LTM, or a full year) by hand, from the CIM, the model or a lender presentation. They go onto the borrower's statement record for that period end, period type and basis (made when there is none) as Manual Entry values, valid from the period end, with the reason. With fewer than four quarters on file the deal's Financials roll them forward as a pro forma twelve months. figures maps a statement line code to an amount in the stored sign (costs positive), whole units. Returns entityId, entityCode, entityName, created, written.
 - `evaluateComplianceRule(input: EvaluateComplianceRuleInput!): EvaluateComplianceRuleResult!`
 - `executeImportMap(input: ExecuteImportMapInput!): ExecuteImportMapResult!`
 - `fillRecInput(fundId: ID!, periodEnd: Date!, inputKey: String!, entityId: ID!, attributeCode: String!, value: String!, reason: String!): JSON!`  
@@ -745,6 +751,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `saveReportDraft(templateId: ID!, definition: JSON!): ReportTemplateResult!`
 - `saveResponsibility(input: SaveResponsibilityInput!): SaveResponsibilityResult!`  
   Names a person or a role as responsible for a record or a domain. Needs responsibility.manage.
+- `saveSecurityValuationMark(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
+  Write the model valuation as Valuation Model values on the security and its positions, dated As Of. The server runs the valuation again from the inputs.
 - `saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!`
 - `saveViewScope(id: ID, input: ViewScopeInput!): SaveViewScopeResult!`
 - `saveWorkflow(input: SaveWorkflowInput!): WorkflowResult!`  
@@ -817,6 +825,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Starts an AML alert review on the alerts named, as the signed-in person.
 - `startBundle(input: StartBundleInput!): BundleResult!`  
   Start a draft. anchorEntityId adds a live record to work from, such as the deal or fund new records hang off.
+- `startDqFullReview(domainCode: String, entityId: ID, focus: String, fresh: Boolean): DqFullReviewResult!`  
+  Starts a full pass: every group in scope with records the reviewer has not seen with their current value (all records when fresh), most valuable first, in runs of at most maxGroups, all done in the background. Groups an open run already holds are left out. Each run is given only its groups' new and changed records.
 - `startScreeningReview(resultIds: [ID!], hitIds: [ID!]): JSON!`  
   Starts a Screening alert review on screening results or hits, as the signed-in person.
 - `startWorkflowRun(workflowId: ID!, input: JSON, version: Int): WorkflowRunResult!`  
