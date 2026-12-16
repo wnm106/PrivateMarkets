@@ -26,6 +26,9 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JobWorker"] }],
   "vars": {
     "SUPABASE_URL": "https://yxougybcfuignxydipes.supabase.co",
+    // The public anon key, the same one the web app ships to every browser. Workflow steps run as the
+    // person who started them and call the API with it; without it every run stops at its first step.
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl4b3VneWJjZnVpZ254eWRpcGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk5OTMyNDAsImV4cCI6MjEwNTU2OTI0MH0.EdKBD3Pkr868UiwLPrAQkuNsEGFkKx4CTkfBfSqBgZI",
     "WORKER_NAME": "cloudflare"
   }
   // Secrets (wrangler secret put <NAME>): SUPABASE_SERVICE_ROLE_KEY is required.
