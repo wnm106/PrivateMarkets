@@ -4,7 +4,7 @@
  */
 import { attributeText } from '@tapestrai/graphql/src/lib/attribute-text';
 import {
-  applyStatementLayout, gridSections, headlineAttributes, linesForSection, mergeStatementLayouts, periodEndValue,
+  applyStatementLayout, gridSections, headlineAttributes, linesForSection, mergeStatementLayouts, periodEndValue, periodTypeOf,
   BASIS_FIELD, PLAN_STATEMENT_LINK, projectStatementBook, readStatementAmounts, statementAttributesFromRegister, withForecastQuarters,
   type RegisterAttribute, type RegisterSection, type StatementAttribute, type StatementColumn, type StatementLayout, type StatementPeriod,
 } from '@tapestrai/graphql/src/lib/statement-book';
@@ -176,10 +176,21 @@ export function formatHeadline(attr: StatementAttribute, value: number | null): 
   return millions(value * attr.sign);
 }
 
+/** How the twelve months behind a figure were arrived at, when not from four quarters: "pro forma", "as reported" or "partial". */
+export function twelveMonthNote(attr: StatementAttribute, column: StatementColumn): string {
+  if (!column.pinned || !column.twelve) return '';
+  const formula = attr.formula;
+  const code = formula && 'op' in formula && formula.op === 'trail' && 'ref' in formula.args[0] ? formula.args[0].ref : attr.code;
+  const way = column.twelve[code];
+  if (!way) return '';
+  return way.kind === 'rolled' ? 'pro forma' : way.kind === 'reported' ? 'as reported' : way.kind === 'partial' ? 'partial' : '';
+}
+
 export function formatCaption(attr: StatementAttribute, column: StatementColumn, byCode: Map<string, StatementAttribute>): string {
   if (attr.captionDate) {
     const body = attr.captionDate === 'long' ? longDay(column.end) : shortDay(column.end);
-    return `${attr.captionPrefix}${body}${attr.captionSuffix}`;
+    const note = twelveMonthNote(attr, column);
+    return `${attr.captionPrefix}${body}${attr.captionSuffix}${note ? `, ${note}` : ''}`;
   }
   if (!attr.captionCode) return attr.captionPrefix || attr.captionSuffix ? `${attr.captionPrefix}${attr.captionSuffix}` : '';
   const target = byCode.get(attr.captionCode);
@@ -252,6 +263,7 @@ export async function loadFinancials(
           values: readStatementAmounts(catalog, node.attributes, amountOf),
           entityId: node.id,
           entityName: node.entityName || shortDay(end),
+          periodType: periodTypeOf(node.attributes, text),
         };
       })
       .filter((period): period is StatementPeriod => period != null);
@@ -381,7 +393,7 @@ export function financialsView(input: {
   // The case is projected the way the reports are, cut at the latest actual quarter, so its twelve
   // months end on the same quarter as the reported twelve months and its quarters line up by key.
   const caseBook = projectStatementBook(underwritten, attributes, pinned?.end || asOfDate, grain);
-  const asCase = (column: StatementColumn): FinancialsColumn => ({ ...column, kind: 'case', sublabel: column.pinned ? '' : 'Underwritten' });
+  const asCase = (column: StatementColumn): FinancialsColumn => ({ ...column, kind: 'case', sublabel: column.pinned ? column.sublabel : 'Underwritten' });
   const caseColumns: FinancialsColumn[] = [
     ...(caseBook.pinned ? [asCase(caseBook.pinned)] : []),
     ...(grain === 'statement' ? [] : caseBook.columns.map(asCase)),
@@ -401,7 +413,7 @@ export function financialsView(input: {
       return {
         ...column,
         kind: 'variance',
-        sublabel: column.pinned ? '' : 'vs underwritten',
+        sublabel: column.pinned ? column.sublabel : 'vs underwritten',
         forecastStart: false,
         values,
         actualValues: column.values,
@@ -442,7 +454,7 @@ export function financialsTab(input: {
   const lineValues = (values: Record<string, number | null>) => Object.fromEntries(visibleLines.map((line) => [line.name, values[line.code] ?? null]));
   return {
   ...FINANCIALS_TAB,
-  howToRead: 'columns are the periods: actual is true for reported periods and false for the borrower\'s forecast for the quarters after its last report. headlines are the latest reported figures. underwritten is our underwritten case (the plan statements with basis Underwritten), dated caseDate; its first column is its twelve months to the latest actual quarter. againstUnderwriting sets each actual period the case also has beside the case: variance is actual less underwritten in stored figures (costs are stored positive, so a cost above the case is a positive variance); variancePercent is in the line\'s displayed sign, so on the income statement positive is better than the case. Ratios have no percent. Only the open section\'s lines are included. shownAs is the view open on the page.',
+  howToRead: 'columns are the periods: actual is true for reported periods and false for the borrower\'s forecast for the quarters after its last report. headlines are the latest reported figures. twelveMonths says how the LTM column was arrived at: four quarters added up; partial when fewer than four quarters are on file and no twelve-month statement (it is then not a full year); as reported from a twelve-month statement (LTM or full year) at the same quarter end; or pro forma, that statement plus each quarter since less the same quarter a year before (a quarter of the statement where that quarter is not on file). underwritten is our underwritten case (the plan statements with basis Underwritten), dated caseDate; its first column is its twelve months to the latest actual quarter. againstUnderwriting sets each actual period the case also has beside the case: variance is actual less underwritten in stored figures (costs are stored positive, so a cost above the case is a positive variance); variancePercent is in the line\'s displayed sign, so on the income statement positive is better than the case. Ratios have no percent. Only the open section\'s lines are included. shownAs is the view open on the page.',
   data: loading ? null : {
     borrower: borrowerName || null,
     grain,
@@ -452,6 +464,11 @@ export function financialsTab(input: {
     from: book.firstEnd,
     through: book.lastEnd,
     actualThrough: pinned?.end || null,
+    twelveMonths: pinned ? {
+      shownAs: pinned.sublabel || 'Four quarters',
+      startsFrom: pinned.start ? { statement: pinned.start.label, end: pinned.start.end } : null,
+      lines: Object.fromEntries(visibleLines.filter((line) => pinned.twelve?.[line.code]).map((line) => [line.name, twelveMonthNote(line, pinned) || (pinned.twelve?.[line.code]?.kind === 'balance' ? 'balance' : 'four quarters')])),
+    } : null,
     headlines: headlines.map((attr) => ({
       name: attr.name,
       value: pinned ? pinned.values[attr.code] ?? null : null,

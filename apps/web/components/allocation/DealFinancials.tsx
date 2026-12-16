@@ -8,12 +8,14 @@ import { usePublishTab } from '@/lib/view-context';
 import {
   linesForSection,
   statementWorking,
+  type StatementColumn as BookColumn,
   type RegisterSection,
   type StatementAttribute,
   type StatementColumn,
   type StatementPeriod,
 } from '@tapestrai/graphql/src/lib/statement-book';
 import { useLatestRequest } from '@/lib/use-latest-request';
+import { graphqlMutation } from '@/lib/graphql';
 import {
   financialsTab, financialsView, loadFinancials, FINANCIALS_TAB, GRAIN_NOTE, SHOW_LABELS, SHOW_NOTE,
   formatAmount, formatCaption, formatExact, formatHeadline, formatVariance, formatVariancePercent, longDay, rowClass, shortDay, variancePercentOf,
@@ -43,6 +45,7 @@ export function DealFinancials({
   const [grain, setGrain] = useState<'quarter' | 'month' | 'statement'>('quarter');
   const [section, setSection] = useState('all');
   const inspect = useAttributeInspect();
+  const [entering, setEntering] = useState(false);
 
   const latest = useLatestRequest();
   const load = useCallback(async () => {
@@ -208,19 +211,35 @@ export function DealFinancials({
       {(error || book.error) && <div className="xp-error">{error || book.error}</div>}
       {loading && <div className="xp-empty">Loading financials…</div>}
       {!loading && !borrowerId && <div className="xp-empty">This deal has no borrower, so there are no financials.</div>}
-      {!loading && borrowerId && periods.length === 0 && <div className="xp-empty">No quarterly statements for this borrower.</div>}
+      {!loading && borrowerId && periods.length === 0 && <div className="xp-empty">No statements for this borrower. Load quarters with the Borrower financials workflow, or use Enter LTM to start from a reported twelve months.</div>}
 
-      {!loading && borrowerId && periods.length > 0 && (
+      {!loading && borrowerId && (
         <div className="re-stmt-bar">
-          <span className="re-stmt-pick">
-            <span>Show</span>
-            <span className="da-seg2" role="group" aria-label="Show">
-              {SHOW_LABELS.map(([key, label]) => (
-                <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key)}>{label}</button>
-              ))}
+          {periods.length > 0 && (
+            <span className="re-stmt-pick">
+              <span>Show</span>
+              <span className="da-seg2" role="group" aria-label="Show">
+                {SHOW_LABELS.map(([key, label]) => (
+                  <button key={key} type="button" aria-pressed={show === key} onClick={() => setShow(key)}>{label}</button>
+                ))}
+              </span>
             </span>
-          </span>
+          )}
+          <button type="button" className="btn btn-sm da-ltm-open" aria-expanded={entering} onClick={() => setEntering((open) => !open)}>
+            {entering ? 'Close entry' : 'Enter LTM'}
+          </button>
         </div>
+      )}
+      {!loading && borrowerId && entering && (
+        <TwelveMonthEntry
+          borrowerId={borrowerId}
+          attributes={attributes}
+          sectionOrder={shownSections}
+          starts={[...(book.pinned?.start ? [book.pinned.start] : [])]}
+          suggestedEnd={book.pinned?.end || book.lastEnd || null}
+          onOpenSource={(event, attr, column) => openLine(event, attr, column, attr.name)}
+          onSaved={() => { setEntering(false); void load(); }}
+        />
       )}
       {!loading && show !== 'reported' && columns.length === 0 && periods.length > 0 && (
         <div className="xp-empty">
@@ -322,7 +341,7 @@ function StatementTable({
               {columns.map((column) => (
                 <th key={column.key} className={`num${column.pinned ? ' sum' : ''}${column.forecastStart ? ' cut' : ''}${column.actual ? ' actual' : ''}`}>
                   {column.label}
-                  <span>{column.pinned ? shortDay(column.end) : column.sublabel}</span>
+                  <span>{column.pinned ? [shortDay(column.end), column.sublabel].filter(Boolean).join(', ') : column.sublabel}</span>
                 </th>
               ))}
             </tr>
@@ -373,3 +392,122 @@ function StatementTable({
     </section>
   );
 }
+
+/** The lines a twelve-month statement is entered on: stored amounts, flows and balances, in the template's order. */
+function entryLines(attributes: StatementAttribute[]): StatementAttribute[] {
+  return attributes.filter((attr) => !attr.formula && attr.role !== 'section' && attr.visible
+    && (attr.rollup === 'SUM' || attr.rollup === 'PERIOD_END')
+    && ['CURRENCY', 'NUMBER', 'DECIMAL', 'INTEGER'].includes(attr.dataType));
+}
+
+/**
+ * Enter a borrower's reported twelve months (an LTM or a full year) by hand. With fewer than four quarters on file the
+ * twelve months start from it and roll forward as quarters come in. Each figure is a Manual Entry value with the reason.
+ */
+function TwelveMonthEntry({
+  borrowerId, attributes, sectionOrder, starts, suggestedEnd, onOpenSource, onSaved,
+}: {
+  borrowerId: string;
+  attributes: StatementAttribute[];
+  sectionOrder: string[];
+  starts: BookColumn[];
+  suggestedEnd: string | null;
+  onOpenSource: (event: MouseEvent, attr: StatementAttribute, column: BookColumn) => void;
+  onSaved: () => void;
+}) {
+  const lines = useMemo(() => entryLines(attributes), [attributes]);
+  const [periodEnd, setPeriodEnd] = useState(suggestedEnd || '');
+  const [periodType, setPeriodType] = useState<'LTM' | 'YEAR'>('LTM');
+  const [basis, setBasis] = useState<'ACTUAL' | 'UNDERWRITTEN'>('ACTUAL');
+  const [reason, setReason] = useState('');
+  const [figures, setFigures] = useState<Record<string, string>>({});
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  // The statement already on file for this period end, whose figures the entry starts from.
+  const onFile = starts.find((column) => column.end === periodEnd && (periodType === 'YEAR' ? column.label.startsWith('FY') : column.label.startsWith('LTM'))) || null;
+  useEffect(() => {
+    setFigures(onFile ? Object.fromEntries(lines.map((attr) => [attr.code, onFile.values[attr.code] == null ? '' : String(onFile.values[attr.code])])) : {});
+  }, [onFile, lines]);
+
+  const rank = (section: string) => (sectionOrder.includes(section) ? sectionOrder.indexOf(section) : sectionOrder.length);
+  const sections = [...new Set(lines.map((attr) => attr.section))].sort((a, b) => rank(a) - rank(b));
+  const save = async () => {
+    setSaving(true);
+    setFailed(null);
+    const result = await graphqlMutation<{ enterStatementFigures: { written: string[] } }>(
+      `mutation EnterStatementFigures($issuerId: ID!, $periodEnd: Date!, $periodType: String!, $basis: String, $figures: JSON!, $reason: String!) {
+        enterStatementFigures(issuerId: $issuerId, periodEnd: $periodEnd, periodType: $periodType, basis: $basis, figures: $figures, reason: $reason)
+      }`,
+      { issuerId: borrowerId, periodEnd, periodType, basis, figures, reason },
+    );
+    setSaving(false);
+    if (result.error) {
+      setFailed(String(result.error.message || result.error).replace(/^\[GraphQL\]\s*/, ''));
+      return;
+    }
+    onSaved();
+  };
+
+  return (
+    <section className="da-sec da-ltm-entry" aria-label="Enter twelve months">
+      <div className="da-sechead">
+        <h2>Enter twelve months</h2>
+        <p>Figures as reported for the twelve months, in dollars, costs as positive amounts. With fewer than four quarters on file the LTM column starts from these and rolls forward as quarters come in.</p>
+      </div>
+      <div className="da-ltm-key">
+        <label>
+          <span>Period end</span>
+          <input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} />
+        </label>
+        <label>
+          <span>Period</span>
+          <span className="da-seg2" role="group" aria-label="Period">
+            <button type="button" aria-pressed={periodType === 'LTM'} onClick={() => setPeriodType('LTM')}>Last twelve months</button>
+            <button type="button" aria-pressed={periodType === 'YEAR'} onClick={() => setPeriodType('YEAR')}>Full year</button>
+          </span>
+        </label>
+        <label>
+          <span>Basis</span>
+          <span className="da-seg2" role="group" aria-label="Basis">
+            <button type="button" aria-pressed={basis === 'ACTUAL'} onClick={() => setBasis('ACTUAL')}>Actual</button>
+            <button type="button" aria-pressed={basis === 'UNDERWRITTEN'} onClick={() => setBasis('UNDERWRITTEN')}>Underwritten</button>
+          </span>
+        </label>
+        <label className="da-ltm-reason">
+          <span>Source</span>
+          <input type="text" value={reason} placeholder="Where the figures come from, e.g. CIM page 42" onChange={(event) => setReason(event.target.value)} />
+        </label>
+      </div>
+      <div className="da-ltm-lines">
+        {sections.map((section) => (
+          <div key={section} className="da-ltm-group">
+            <h4>{section}</h4>
+            {lines.filter((attr) => attr.section === section).map((attr) => (
+              <label
+                key={attr.code}
+                className="attr-inspectable"
+                title={onFile ? 'Right-click to view sources' : undefined}
+                onContextMenu={(event) => { if (onFile) onOpenSource(event, attr, onFile); else event.preventDefault(); }}
+              >
+                <span>{attr.name}</span>
+                <input
+                  inputMode="decimal"
+                  aria-label={attr.name}
+                  value={figures[attr.code] ?? ''}
+                  onChange={(event) => setFigures((current) => ({ ...current, [attr.code]: event.target.value }))}
+                />
+              </label>
+            ))}
+          </div>
+        ))}
+      </div>
+      {failed && <div className="xp-error">{failed}</div>}
+      <div className="da-ltm-actions">
+        <button type="button" className="btn btn-primary" disabled={saving || !periodEnd || !reason.trim()} onClick={() => { void save(); }}>
+          {saving ? 'Saving…' : onFile ? 'Save changes' : 'Save twelve months'}
+        </button>
+      </div>
+    </section>
+  );
+}
+

@@ -224,14 +224,21 @@ export async function statementLineValues(supabase: SupabaseClient, issuerId: st
     const def = stored.get(code);
     return period?.entityId && def ? numeric(raw.get(`${period.entityId}|${def.id}`)) : null;
   };
+  // The book's twelve months at the test date: with fewer than four quarters on file, a reported LTM rolled forward (pro forma).
+  const twelve = projection.pinned && month(projection.pinned.end) === month(testDate) ? projection.pinned : null;
+  const fromTwelve = (code: string) => {
+    const way = twelve?.twelve?.[code];
+    return way && way.kind !== 'partial' ? twelve?.values[code] ?? null : null;
+  };
   return (code: string, measure: Measure) => {
-    if (index < 0) return null;
+    const point = measure === 'POINT' || measure === 'QUARTER' || rollup.get(code) === 'PERIOD_END';
+    if (index < 0) return measure === 'QUARTER' ? null : fromTwelve(code);
     const at = (offset: number) => projection.columns[index - offset]?.values[code] ?? rawAt(offset, code);
-    if (measure === 'POINT' || measure === 'QUARTER' || rollup.get(code) === 'PERIOD_END') return at(0);
+    if (point) return at(0);
     let total = 0;
     for (let offset = 0; offset < 4; offset += 1) {
       const value = at(offset);
-      if (value == null) return null;
+      if (value == null) return fromTwelve(code);
       total += value;
     }
     return total;

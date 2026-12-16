@@ -46,6 +46,8 @@ export interface StatementPeriod {
   values: Record<string, number | null>;
   entityId?: string;
   entityName?: string;
+  /** How long a period the statement covers (STATEMENT_PERIOD_TYPE): QUARTER when not said. */
+  periodType?: string;
 }
 
 /** A plan statement's link to its borrower. */
@@ -57,6 +59,20 @@ export const PLAN_STATEMENT_LINK = 'STATEMENT_PLAN_ISSUER';
  */
 export const BASIS_FIELD = 'STATEMENT_BASIS';
 export const PERIOD_TYPE_FIELD = 'STATEMENT_PERIOD_TYPE';
+
+/** A statement's period type as stored, upper case; QUARTER when it says none. */
+export function periodTypeOf(raw: Record<string, unknown>, textOf: (value: unknown) => string): string {
+  return textOf(raw[PERIOD_TYPE_FIELD]).trim().toUpperCase() || 'QUARTER';
+}
+
+/** A statement of twelve months (a reported LTM, or a full year): the start the twelve months roll forward from. */
+export function isTwelveMonthPeriod(periodType: string | undefined): boolean {
+  return periodType === 'LTM' || periodType === 'YEAR';
+}
+
+function isQuarterPeriod(periodType: string | undefined): boolean {
+  return !periodType || periodType === 'QUARTER';
+}
 
 /**
  * A borrower's reported quarters, then its forecast for the quarters after them.
@@ -72,6 +88,7 @@ export function withForecastQuarters(reported: StatementPeriod[], forecasts: Sta
   const asOfMonth = month(asOf);
   const taken = new Map<string, StatementPeriod>();
   for (const period of forecasts) {
+    if (!isQuarterPeriod(period.periodType)) continue;
     const key = month(period.end);
     if (key <= lastReported || period.end.slice(0, 10) <= asOf.slice(0, 10) || key < asOfMonth) continue;
     if (!taken.has(key)) taken.set(key, period);
@@ -98,7 +115,36 @@ export interface StatementColumn {
   history?: StatementColumn[];
   /** A month: the quarter it is a third of. */
   quarter?: StatementColumn;
+  /** Twelve months: how each line's figure was arrived at. */
+  twelve?: Record<string, TwelveMonthWay>;
+  /** A twelve-month statement on file (LTM or full year) the figures roll forward from. */
+  start?: StatementColumn | null;
 }
+
+/** One quarter taken off a twelve-month figure as a new quarter is added. */
+export interface DroppedQuarter {
+  /** The quarter a year before the one added, when it is on file. */
+  quarter: StatementColumn | null;
+  /** The quarter added. */
+  for: StatementColumn;
+  value: number | null;
+}
+
+/**
+ * How a line's twelve-month figure was arrived at.
+ * - quarters: four actual quarters added up.
+ * - partial: fewer than four quarters on file and no twelve-month statement to start from, so it is not twelve months.
+ * - reported: a twelve-month statement on file for the same quarter end.
+ * - rolled: a twelve-month statement on file, plus each quarter since, less the same quarter a year before
+ *   (or a quarter's share of the statement when that quarter is not on file): pro forma until four quarters are in.
+ * - balance: a balance, at the end of the twelve months.
+ */
+export type TwelveMonthWay =
+  | { kind: 'quarters' }
+  | { kind: 'partial'; count: number }
+  | { kind: 'reported' }
+  | { kind: 'rolled'; added: StatementColumn[]; dropped: DroppedQuarter[] }
+  | { kind: 'balance'; from: StatementColumn };
 
 export interface StatementProjection {
   columns: StatementColumn[];
@@ -528,69 +574,143 @@ interface TwelveMonths {
   last: StatementColumn;
 }
 
+function monthIndex(iso: string): number {
+  return Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
+}
+
 /** The actual quarters the twelve months add up, the quarter before them, and every quarter through the last. */
 function twelveMonths(quarters: StatementColumn[]): TwelveMonths | null {
   const actuals = quarters.filter((column) => column.actual);
   const last = actuals[actuals.length - 1];
   if (!last) return null;
-  const window = actuals.slice(-4);
+  // Only quarters inside the twelve months count: a gap in the reports leaves fewer than four.
+  const window = actuals.slice(-4).filter((column) => monthIndex(last.end) - monthIndex(column.end) < 12);
   const before = [...quarters].reverse().find((column) => column.end < window[0].end) || null;
   return { window, before, through: quarters.filter((column) => column.end <= last.end), last };
 }
 
-function twelveMonthScope(months: TwelveMonths, values: Record<string, number | null>): Scope {
-  const { window, before, through } = months;
+function twelveMonthScope(months: TwelveMonths | null, values: Record<string, number | null>, ways?: Record<string, TwelveMonthWay>): Scope {
+  const window = months?.window || [];
   return {
     ref: (code) => values[code] ?? null,
-    prior: (code) => before?.values[code] ?? null,
-    cumsum: (code) => sumOf(through.map((column) => column.values[code] ?? null)),
-    trail: (code, periods) => (window.length < periods ? null : sumOf(window.slice(-periods).map((column) => column.values[code] ?? null))),
-    hasPrior: Boolean(before),
+    prior: (code) => months?.before?.values[code] ?? null,
+    cumsum: (code) => sumOf((months?.through || []).map((column) => column.values[code] ?? null)),
+    trail: (code, periods) => {
+      // Four quarters is the twelve months, however they were arrived at.
+      const way = ways?.[code];
+      if (periods === 4 && way && way.kind !== 'partial' && way.kind !== 'balance') return values[code] ?? null;
+      return window.length < periods ? null : sumOf(window.slice(-periods).map((column) => column.values[code] ?? null));
+    },
+    hasPrior: Boolean(months?.before),
   };
 }
 
-function windowValues(
-  months: TwelveMonths,
-  attributes: StatementAttribute[],
-  order: string[],
-): Record<string, number | null> {
-  const { window, last } = months;
+/** The twelve-month statement on file to start from: the latest actual one that ends no later than the end given. */
+function startingStatement(starts: StatementColumn[], end: string | null): StatementColumn | null {
+  const usable = starts.filter((column) => column.actual && (!end || column.end <= end));
+  return usable[usable.length - 1] || null;
+}
+
+/** A line's twelve months rolled forward from a twelve-month statement: the start, plus each quarter since, less the same quarter a year before. */
+function rolledForward(code: string, start: StatementColumn, added: StatementColumn[], quarters: StatementColumn[]): { value: number | null; dropped: DroppedQuarter[] } {
+  const base = start.values[code];
+  if (base == null) return { value: null, dropped: [] };
+  let total = base;
+  const dropped: DroppedQuarter[] = [];
+  for (const quarter of added) {
+    const gain = quarter.values[code];
+    if (gain == null) return { value: null, dropped: [] };
+    const yearBefore = quarters.find((column) => monthIndex(column.end) === monthIndex(quarter.end) - 12 && column.values[code] != null) || null;
+    const off = yearBefore ? yearBefore.values[code] ?? 0 : base / 4;
+    dropped.push({ quarter: yearBefore, for: quarter, value: off });
+    total += gain - off;
+  }
+  return { value: total, dropped };
+}
+
+function twelveMonthColumn(quarters: StatementColumn[], starts: StatementColumn[], attributes: StatementAttribute[], order: string[]): StatementColumn | null {
+  const months = twelveMonths(quarters);
+  const lastQuarter = months?.last || null;
+  const latestStart = startingStatement(starts, null);
+  // A twelve-month statement later than any reported quarter stands as the twelve months, as reported.
+  const startAhead = latestStart && (!lastQuarter || latestStart.end > lastQuarter.end) ? latestStart : null;
+  const start = startAhead || startingStatement(starts, lastQuarter?.end || null);
+  const end = startAhead ? startAhead : lastQuarter;
+  if (!end) return null;
+  const window = startAhead ? [] : months?.window || [];
+  const full = window.length === 4;
+  const added = start && !startAhead ? (months?.through || []).filter((column) => column.actual && column.end > start.end) : [];
+
   const values: Record<string, number | null> = {};
+  const ways: Record<string, TwelveMonthWay> = {};
   for (const attr of attributes) {
     if (attr.formula && attr.rollup === 'NONE') continue;
-    values[attr.code] = attr.rollup === 'SUM'
-      ? sumOf(window.map((column) => column.values[attr.code] ?? null))
-      : last.values[attr.code] ?? null;
+    if (attr.rollup !== 'SUM') {
+      const from = startAhead || lastQuarter!;
+      values[attr.code] = from.values[attr.code] ?? (start && start.end === from.end ? start.values[attr.code] ?? null : null);
+      ways[attr.code] = { kind: 'balance', from };
+      continue;
+    }
+    if (startAhead) {
+      values[attr.code] = startAhead.values[attr.code] ?? null;
+      ways[attr.code] = { kind: 'reported' };
+      continue;
+    }
+    if (full || !start || start.values[attr.code] == null) {
+      values[attr.code] = sumOf(window.map((column) => column.values[attr.code] ?? null));
+      ways[attr.code] = full ? { kind: 'quarters' } : { kind: 'partial', count: window.length };
+      continue;
+    }
+    if (added.length === 0) {
+      values[attr.code] = start.values[attr.code] ?? null;
+      ways[attr.code] = { kind: 'reported' };
+      continue;
+    }
+    const rolled = rolledForward(attr.code, start, added, quarters);
+    if (rolled.value == null) {
+      values[attr.code] = sumOf(window.map((column) => column.values[attr.code] ?? null));
+      ways[attr.code] = { kind: 'partial', count: window.length };
+      continue;
+    }
+    values[attr.code] = rolled.value;
+    ways[attr.code] = { kind: 'rolled', added, dropped: rolled.dropped };
   }
-  const scope = twelveMonthScope(months, values);
+  const scope = twelveMonthScope(startAhead ? null : months, values, ways);
   const byCode = new Map(attributes.map((attr) => [attr.code, attr]));
   for (const code of order) {
     const attr = byCode.get(code);
     if (!attr?.formula || attr.rollup !== 'NONE') continue;
     values[code] = evaluate(attr.formula, scope);
   }
-  return values;
-}
-
-function pinnedColumn(quarters: StatementColumn[], attributes: StatementAttribute[], order: string[]): StatementColumn | null {
-  const months = twelveMonths(quarters);
-  if (!months) return null;
-  const { last } = months;
+  const kinds = new Set(Object.values(ways).map((way) => way.kind));
+  const sublabel = kinds.has('rolled') ? 'Pro forma' : kinds.has('reported') ? 'Reported' : kinds.has('partial') ? 'Partial' : '';
   return {
     key: 'ltm',
     label: 'LTM',
-    sublabel: '',
-    end: last.end,
+    sublabel,
+    end: end.end,
     actual: true,
     forecastStart: false,
     pinned: true,
-    values: windowValues(months, attributes, order),
-    entityId: last.entityId,
-    entityName: last.entityName,
-    window: months.window,
-    before: months.before,
-    history: months.through,
+    values,
+    entityId: end.entityId,
+    entityName: end.entityName,
+    window,
+    before: startAhead ? null : months?.before || null,
+    history: startAhead ? [] : months?.through || [],
+    twelve: ways,
+    start: start || null,
   };
+}
+
+/** Twelve-month statements on file (LTM or full year), each with its own calculated lines, oldest first. */
+function startColumns(periods: StatementPeriod[], attributes: StatementAttribute[], order: string[], asOf: string): StatementColumn[] {
+  return [...periods].sort((a, b) => a.end.localeCompare(b.end)).map((period) => {
+    const [column] = buildQuarters([period], attributes, order, asOf);
+    const kind = period.periodType === 'YEAR' ? 'FY' : 'LTM';
+    const label = kind === 'FY' ? `FY ${column.end.slice(0, 4)}` : `LTM ${MONTHS[Number(column.end.slice(5, 7)) - 1]} ${column.end.slice(0, 4)}`;
+    return { ...column, key: `start:${column.end}`, label, sublabel: kind === 'FY' ? 'Full year' : 'Last twelve months', history: [] };
+  });
 }
 
 function monthlyColumns(quarters: StatementColumn[], attributes: StatementAttribute[], asOf: string): StatementColumn[] {
@@ -627,16 +747,19 @@ export function projectStatementBook(
   try {
     const order = derivedOrder(attributes);
     const asOf = day(asOfDate || '9999-12-31');
-    const quarters = buildQuarters(periods, attributes, order, asOf);
+    // Quarters make the columns. A twelve-month statement (LTM, full year) is where the twelve months start
+    // when fewer than four quarters are on file. Other period types (months, year to date) are not projected.
+    const quarters = buildQuarters(periods.filter((period) => isQuarterPeriod(period.periodType)), attributes, order, asOf);
+    const starts = startColumns(periods.filter((period) => isTwelveMonthPeriod(period.periodType)), attributes, order, asOf);
     markForecast(quarters);
-    const pinned = pinnedColumn(quarters, attributes, order);
+    const pinned = twelveMonthColumn(quarters, starts, attributes, order);
     const columns = grain === 'month' ? monthlyColumns(quarters, attributes, asOf) : quarters;
     if (grain === 'month') markForecast(columns);
     return {
       columns: grain === 'statement' ? [] : columns,
       pinned,
-      firstEnd: quarters[0]?.end || null,
-      lastEnd: quarters[quarters.length - 1]?.end || null,
+      firstEnd: quarters[0]?.end || pinned?.end || null,
+      lastEnd: quarters[quarters.length - 1]?.end || pinned?.end || null,
       error: null,
     };
   } catch (error) {
@@ -653,6 +776,8 @@ export interface StatementWorkingPart {
   value: number | null;
   /** The column the value sits in, when it is a figure of the statement book that can be opened in turn. */
   column?: StatementColumn;
+  /** Added to or taken from the total; added when not said. */
+  op?: 'add' | 'less';
 }
 
 /** How a statement figure is worked out: in words, and the values it comes from. */
@@ -689,11 +814,68 @@ function scopeOf(column: StatementColumn): Scope | null {
   if (column.pinned) {
     const window = column.window || [];
     const last = window[window.length - 1];
-    if (!last) return null;
-    return twelveMonthScope({ window, before: column.before || null, through: column.history || window, last }, column.values);
+    const months = last ? { window, before: column.before || null, through: column.history || window, last } : null;
+    return twelveMonthScope(months, column.values, column.twelve);
   }
   const history = column.history || [];
   return quarterScope(history.length, history.map((quarter) => quarter.values), column.values);
+}
+
+/** How a line's twelve-month figure was arrived at, as parts. Null when the line has no twelve-month way (a margin). */
+function twelveMonthWorking(attr: StatementAttribute, column: StatementColumn): StatementWorking | null {
+  const way = column.twelve?.[attr.code];
+  if (!way) return null;
+  const window = column.window || [];
+  const last = window[window.length - 1];
+  const start = column.start || null;
+  if (way.kind === 'balance') {
+    return {
+      formula: `A balance, not a flow: the figure at the end of the twelve months, ${way.from.label}.`,
+      parts: [{ label: way.from.label, sub: 'End of period', code: attr.code, value: column.values[attr.code] ?? null, column: way.from }],
+      sums: false,
+    };
+  }
+  if (way.kind === 'quarters') {
+    return {
+      formula: `The twelve months to ${last?.label || column.end}: the four actual quarters added up.`,
+      parts: window.map((quarter) => ({ label: quarter.label, sub: 'Actual', code: attr.code, value: quarter.values[attr.code] ?? null, column: quarter })),
+      sums: true,
+    };
+  }
+  if (way.kind === 'partial') {
+    return {
+      formula: way.count === 0
+        ? 'No actual quarter and no twelve-month statement is on file, so there is no twelve-month figure.'
+        : `Only ${way.count} actual quarter${way.count === 1 ? ' is' : 's are'} on file to ${last?.label || column.end}, and no twelve-month statement to start from, so this is not a full twelve months. Enter a reported LTM to show a pro forma twelve months.`,
+      parts: window.map((quarter) => ({ label: quarter.label, sub: 'Actual', code: attr.code, value: quarter.values[attr.code] ?? null, column: quarter })),
+      sums: true,
+    };
+  }
+  if (!start) return null;
+  if (way.kind === 'reported') {
+    return {
+      formula: `The twelve months as reported on the ${start.label} statement, until four quarters are on file.`,
+      parts: [{ label: start.label, sub: start.sublabel, code: attr.code, value: start.values[attr.code] ?? null, column: start }],
+      sums: false,
+    };
+  }
+  const parts: StatementWorkingPart[] = [
+    { label: start.label, sub: start.sublabel, code: attr.code, value: start.values[attr.code] ?? null, column: start, op: 'add' },
+  ];
+  way.added.forEach((quarter, index) => {
+    parts.push({ label: `Add ${quarter.label}`, sub: 'Actual, since the twelve-month statement', code: attr.code, value: quarter.values[attr.code] ?? null, column: quarter, op: 'add' });
+    const dropped = way.dropped[index];
+    if (!dropped) return;
+    parts.push(dropped.quarter
+      ? { label: `Less ${dropped.quarter.label}`, sub: `The same quarter a year before ${quarter.label}`, code: attr.code, value: dropped.value, column: dropped.quarter, op: 'less' }
+      : { label: `Less a quarter of ${start.label}`, sub: `${start.label} divided by 4: ${quarter.label} a year before is not on file`, code: attr.code, value: dropped.value, op: 'less' });
+  });
+  const shares = way.dropped.filter((one) => !one.quarter).length;
+  return {
+    formula: `Pro forma twelve months to ${column.end.slice(0, 7) === start.end.slice(0, 7) ? start.label : (way.added[way.added.length - 1]?.label || column.end)}: ${start.label} as reported, plus each quarter since, less the same quarter a year before${shares ? ' (a quarter of the reported figure where that quarter is not on file)' : ''}. It becomes the sum of four quarters once they are on file.`,
+    parts,
+    sums: true,
+  };
 }
 
 /**
@@ -721,31 +903,20 @@ export function statementWorking(
     }
     return statementWorking(attr, column.quarter, attributes);
   }
-  if (column.pinned && column.window && !(attr.formula && attr.rollup === 'NONE')) {
-    const window = column.window;
-    const last = window[window.length - 1];
-    if (!last) return null;
-    if (attr.rollup === 'SUM') {
-      const count = window.length;
-      return {
-        formula: count === 4
-          ? `The twelve months to ${last.label}: the four actual quarters added up.`
-          : `The ${count} actual quarter${count === 1 ? '' : 's'} on file to ${last.label}, added up. Fewer than four quarters are reported.`,
-        parts: window.map((quarter) => ({ label: quarter.label, sub: 'Actual', code: attr.code, value: quarter.values[attr.code] ?? null, column: quarter })),
-        sums: true,
-      };
-    }
-    return {
-      formula: `A balance, not a flow: the figure at the end of the latest actual quarter, ${last.label}.`,
-      parts: [{ label: last.label, sub: 'Actual, end of quarter', code: attr.code, value: last.values[attr.code] ?? null, column: last }],
-      sums: false,
-    };
+  if (column.pinned && !(attr.formula && attr.rollup === 'NONE')) {
+    return twelveMonthWorking(attr, column);
   }
   if (!attr.formula) return null;
   const formula = attr.formula;
   if ('op' in formula && formula.op === 'trail' && 'ref' in formula.args[0]) {
     // A trailing total: the quarters it adds up, each opening in turn.
     const code = formula.args[0].ref;
+    const way = column.pinned && formula.periods === 4 ? column.twelve?.[code] : undefined;
+    const line = attributes.find((item) => item.code === code);
+    if (way && way.kind !== 'quarters' && line) {
+      const working = twelveMonthWorking(line, column);
+      if (working) return { ...working, formula: `${attr.name} = ${nameOf(code)} for the twelve months. ${working.formula}` };
+    }
     const series = column.pinned ? column.window || [] : [...(column.history || []), column];
     const quarters = series.slice(-formula.periods);
     if (quarters.length < formula.periods) {
