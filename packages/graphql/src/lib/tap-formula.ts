@@ -2,9 +2,10 @@
  * Writing and reading =TAP formulas.
  *
  * Excel custom functions always carry a namespace, so the function itself is
- * TAPESTRAI.TAP. The add-in also defines a workbook name TAP, a LAMBDA that calls it,
- * so a person can write =TAP("NAV", "FUND-1"). The builder writes =TAP when that
- * name is in the workbook and =TAPESTRAI.TAP when it is not.
+ * TAPESTRAI.TAP. The add-in also defines a workbook name TAP, a LAMBDA that calls it
+ * with the same four arguments (as-of and Known optional), so a person can write
+ * =TAP("NAV", "FUND-1"). Everything the add-in writes is =TAP when that name is in the
+ * workbook and =TAPESTRAI.TAP when it is not (another TAP name, or an Excel without LAMBDA).
  *
  * Until December 2026 the namespace was TAPESTRY. An add-in has one namespace, so
  * TAPESTRY.* calls in older workbooks are rewritten to TAPESTRAI.* when the pane opens
@@ -26,10 +27,31 @@ export const SHORT_NAME = 'TAP';
  */
 export const STORED_FUNCTION = `_xldudf_${FUNCTION_NAMESPACE}_${FUNCTION_ID}`;
 
-/** The workbook name that makes =TAP(...) work. ISOMITTED keeps the as-of optional. */
+/**
+ * The workbook name that makes =TAP(...) work. ISOMITTED keeps the as-of and the Known
+ * optional; either left out, or blank, reads today / what Tapestrai knows now, as the
+ * function itself does.
+ */
 export const SHORT_NAME_FORMULA =
-  `=LAMBDA(attribute, entity, [as_of], ${QUALIFIED_FUNCTION}(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))`;
-export const SHORT_NAME_COMMENT = 'Tapestrai: =TAP(attribute, record, [as_of]). Added by the Tapestrai add-in.';
+  `=LAMBDA(attribute, entity, [as_of], [known], ${QUALIFIED_FUNCTION}(attribute, entity, IF(ISOMITTED(as_of), "", as_of), IF(ISOMITTED(known), "", known)))`;
+export const SHORT_NAME_COMMENT = 'Tapestrai: =TAP(attribute, record, [as_of], [known]). Added by the Tapestrai add-in.';
+
+/**
+ * What a workbook's TAP name is, read from its formula as Excel gives it back:
+ * - 'current': the add-in's name as it is now (takes the Known);
+ * - 'older': a TAP name an earlier add-in wrote (three arguments, or over the old
+ *   TAPESTRY namespace), to be rewritten as SHORT_NAME_FORMULA;
+ * - 'other': the workbook's own TAP name for something else, left alone.
+ * Excel may return LAMBDA parameters as _xlpm.known and drop spaces, so this reads words, not text.
+ */
+export function shortNameState(formula: unknown): 'current' | 'older' | 'other' {
+  const text = String(formula ?? '').toUpperCase().replace(/_XLFN\.|_XLPM\./g, '').replace(/\s+/g, '');
+  if (!text.includes('LAMBDA(')) return 'other';
+  const current = text.includes(`${QUALIFIED_FUNCTION}(`);
+  const legacy = text.includes(`${LEGACY_FUNCTION_NAMESPACE}.${FUNCTION_ID}(`);
+  if (!current && !legacy) return 'other';
+  return current && /\[KNOWN\]|ISOMITTED\(KNOWN\)/.test(text) ? 'current' : 'older';
+}
 
 /** An argument is either a literal the builder quotes, or a cell reference or expression kept as written. */
 export type FormulaArgument = { kind: 'text'; value: string } | { kind: 'expression'; value: string };
@@ -65,8 +87,7 @@ export function asOfArgument(input: string): FormulaArgument | null {
 }
 
 export function buildTapFormula(formula: TapFormula, useShortName: boolean): string {
-  // The TAP name takes three arguments; a Known date needs the function itself.
-  const name = useShortName && !formula.known ? SHORT_NAME : QUALIFIED_FUNCTION;
+  const name = useShortName ? SHORT_NAME : QUALIFIED_FUNCTION;
   const args = [render(formula.attribute), render(formula.entity)];
   if (formula.asOf || formula.known) args.push(formula.asOf ? render(formula.asOf) : '""');
   if (formula.known) args.push(render(formula.known));

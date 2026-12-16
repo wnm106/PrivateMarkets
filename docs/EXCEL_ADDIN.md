@@ -1,6 +1,6 @@
 # Excel add-in: `=TAP`
 
-`=TAP(attribute, record, [as_of])` puts one attribute of one Tapestrai record into a cell, as of a date. Each person signs in with their own Tapestrai account, and a formula shows only what that account can see. A person who belongs to more than one client picks one when they sign in, and Excel works in that client only ([One client per sign-in](#one-client-per-sign-in)).
+`=TAP(attribute, record, [as_of], [known])` puts one attribute of one Tapestrai record into a cell, as of a date. Each person signs in with their own Tapestrai account, and a formula shows only what that account can see. A person who belongs to more than one client picks one when they sign in, and Excel works in that client only ([One client per sign-in](#one-client-per-sign-in)).
 
 ```
 =TAP("NAV", "FUND-1")
@@ -50,8 +50,10 @@ The pane also brings whole tables into the workbook: the records of one entity t
 Excel custom functions always carry a namespace, so the function is `TAPESTRAI.TAP`. The add-in adds a workbook name `TAP`, a `LAMBDA` that calls it, so people can write `=TAP(...)`:
 
 ```
-=LAMBDA(attribute, entity, [as_of], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))
+=LAMBDA(attribute, entity, [as_of], [known], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of), IF(ISOMITTED(known), "", known)))
 ```
+
+`=TAP` takes the same four arguments as the function, as-of and Known both optional: left out or blank, they read today and what Tapestrai knows now. Everything the add-in writes (the builder, Edit, a report's cells) is `=TAP(...)` when the workbook has this name. Why a name and not a second function: Office gives an add-in one namespace, and every function it registers is shown under it, so the add-in cannot register a bare `TAP`, nor the same function under two names outside the namespace. A workbook name is the only way to `=TAP`.
 
 The name is added when the person signs in, opens the pane while signed in, or inserts a formula. It is never added silently on open, so opening a workbook does not mark it changed. A `TAP` name the workbook already uses for something else is left alone, and the builder then writes `=TAPESTRAI.TAP(...)`. `LAMBDA` names need Excel for Microsoft 365. Both forms work wherever the add-in is installed. A workbook opened without the add-in shows `#NAME?`.
 
@@ -263,7 +265,7 @@ A live report workbook records on its **Live settings** sheet which template and
 
 Live settings holds **As of** (B4) and **Known** (B6). Every =TAP and table function the report writes takes both: `TAPESTRAI.TAP(attribute, record, 'Live settings'!$B$4, 'Live settings'!$B$6)`. Known is the date Tapestrai's knowledge is read as at, the end of that day in UTC; blank reads what Tapestrai knows when the workbook refreshes. A run at today's Known writes Known blank, so the workbook keeps reading the latest; a run at an earlier Known writes that date, so refreshing it later still shows what was known then. The add-in sends each distinct Known in its own `tapValues` or `tapRows` call (`sendByKnown` in `lib/batcher.ts`), since the server takes one Known per call.
 
-Because =TAP's short workbook name takes three arguments, a cell with a Known is written with `TAPESTRAI.TAP`. A workbook written before Known existed has no B6 and its formulas have no fourth argument; it reads what Tapestrai knows now until it is run again.
+The `TAP` name takes the Known too, so the add-in writes these cells as `=TAP(attribute, record, 'Live settings'!$B$4, 'Live settings'!$B$6)` once they land (the file stores them as `_xldudf_TAPESTRAI_TAP`, and the pane writes them again, as above). A workbook whose `TAP` name an earlier add-in wrote, with three arguments, gets the four-argument name when the pane opens; its `=TAP` cells keep working, since as-of and Known are both optional. A workbook written before Known existed has no B6 and its formulas have no fourth argument; it reads what Tapestrai knows now until it is run again.
 
 What a run changes and leaves:
 
