@@ -3,7 +3,7 @@
     {
       "id": "TAP",
       "name": "TAP",
-      "description": "One attribute of one Tapestry record, as of a date. Open the Tapestry pane to search attributes and records.",
+      "description": "One attribute of one Tapestrai record, as of a date. Open the Tapestrai pane to search attributes and records.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
         "type": "any",
@@ -31,7 +31,7 @@
         },
         {
           "name": "known",
-          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
@@ -87,7 +87,7 @@
         },
         {
           "name": "known",
-          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
@@ -142,7 +142,7 @@
         },
         {
           "name": "known",
-          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
@@ -185,7 +185,7 @@
         },
         {
           "name": "known",
-          "description": "Optional. The date Tapestry's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestry knows now.",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
           "type": "any",
           "dimensionality": "scalar",
           "optional": true

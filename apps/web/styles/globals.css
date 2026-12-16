@@ -16712,7 +16712,7 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .dqr-plan { display: grid; gap: 6px; margin-top: 10px; }
 .dqr-plan-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 /* The full pass under the review plan: every group, in runs done in the background. */
-.dqr-pass { display: grid; gap: 6px; margin-top: 10px; }
+.dqr-pass { display: grid; gap: 6px; margin: 10px 0; }
 .dqr-pass-preview { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); font-size: 13px; }
 .dqr-plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .dqr-plan-row {

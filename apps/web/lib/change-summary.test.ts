@@ -10,7 +10,7 @@ test('words names and codes', () => {
 
 test('uses the wording the server made', () => {
   const summary = { title: 'Set up 2 covenants on Brightwater', items: [] };
-  assert.equal(changeSummary({ tool: 'set_up_covenants', serverName: 'Tapestry', kind: 'internal', args: {}, summary }), summary);
+  assert.equal(changeSummary({ tool: 'set_up_covenants', serverName: 'Tapestrai', kind: 'internal', args: {}, summary }), summary);
 });
 
 test('lays out any other call as labelled facts', () => {

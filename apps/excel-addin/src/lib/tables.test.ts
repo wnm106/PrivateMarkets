@@ -157,8 +157,8 @@ describe('helpers', () => {
   });
 
   it('names tables uniquely', () => {
-    expect(tableNameFor('FUND', ['Tapestry_FUND_1', 'tapestry_fund_2'])).toBe('Tapestry_FUND_3');
-    expect(tableNameFor('CASH FLOW', [])).toBe('Tapestry_CASH_FLOW_1');
+    expect(tableNameFor('FUND', ['Tapestrai_FUND_1', 'tapestrai_fund_2'])).toBe('Tapestrai_FUND_3');
+    expect(tableNameFor('CASH FLOW', [])).toBe('Tapestrai_CASH_FLOW_1');
   });
 
   it('changes a table body in place', () => {

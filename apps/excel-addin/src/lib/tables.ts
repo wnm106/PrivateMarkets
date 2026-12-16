@@ -89,7 +89,7 @@ export function kindForDataType(dataType: string | null | undefined): FieldKind 
 
 /** A table name Excel accepts, not used yet in this workbook. */
 export function tableNameFor(domainCode: string, taken: readonly string[]): string {
-  const base = `Tapestry_${domainCode.replace(/[^A-Za-z0-9_]/g, '_')}`.slice(0, 200);
+  const base = `Tapestrai_${domainCode.replace(/[^A-Za-z0-9_]/g, '_')}`.slice(0, 200);
   const used = new Set(taken.map((name) => name.toLowerCase()));
   for (let index = 1; ; index += 1) {
     const name = `${base}_${index}`;

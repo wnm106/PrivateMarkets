@@ -26,7 +26,7 @@ export interface TapRequest {
   attribute: string;
   entity: string;
   asOfDate: string | null;
-  /** The Known date, YYYY-MM-DD; null or absent reads what Tapestry knows now. */
+  /** The Known date, YYYY-MM-DD; null or absent reads what Tapestrai knows now. */
   knowledgeDate?: string | null;
 }
 
@@ -79,7 +79,7 @@ export function cellResult(answer: TapValue): CellResult {
 
 export function errorResult(error: unknown): CellResult {
   if (error instanceof SignedOutError) return { ok: false, error: 'na', message: error.message };
-  const message = error instanceof Error ? error.message : 'Tapestry could not answer.';
+  const message = error instanceof Error ? error.message : 'Tapestrai could not answer.';
   return { ok: false, error: 'na', message };
 }
 

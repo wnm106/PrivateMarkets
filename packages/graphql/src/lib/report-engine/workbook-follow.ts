@@ -1,7 +1,7 @@
 /**
  * A workbook that follows its Record cell (`followRecord`, docs/EXCEL_ADDIN.md "Tables that
  * follow a record"). Each figure read from a query row is written as
- * =TAPESTRY.ROWFIELD(query, field, n, Record, As of, Template id, Known) instead of =TAP on one named
+ * =TAPESTRAI.ROWFIELD(query, field, n, Record, As of, Template id, Known) instead of =TAP on one named
  * record, so typing another record's name on Live settings reads that record's rows.
  * Tables keep room for more rows than this record has: a row past the record's last
  * shows blanks, so the table looks shorter, and its totals stay where they are.
@@ -18,7 +18,7 @@ export interface FollowRefs {
   record: string;
   asOf: string;
   template: string;
-  /** The Known cell: blank reads what Tapestry knows now. */
+  /** The Known cell: blank reads what Tapestrai knows now. */
   known: string;
 }
 
@@ -93,17 +93,17 @@ export class Follow {
 
   field(query: string, field: string, n: number): string {
     const { record, asOf, template, known } = this.refs;
-    return `TAPESTRY.ROWFIELD(${q(query)},${q(field)},${n},${record},${asOf},${template},${known})`;
+    return `TAPESTRAI.ROWFIELD(${q(query)},${q(field)},${n},${record},${asOf},${template},${known})`;
   }
 
   rows(query: string, field: string): string {
     const { record, asOf, template, known } = this.refs;
-    return `TAPESTRY.ALLROWS(${q(query)},${q(field)},${record},${asOf},${template},FALSE,${known})`;
+    return `TAPESTRAI.ALLROWS(${q(query)},${q(field)},${record},${asOf},${template},FALSE,${known})`;
   }
 
   count(query: string): string {
     const { record, asOf, template, known } = this.refs;
-    return `TAPESTRY.ROWCOUNT(${q(query)},${record},${asOf},${template},${known})`;
+    return `TAPESTRAI.ROWCOUNT(${q(query)},${record},${asOf},${template},${known})`;
   }
 
   /** A field cell in the given format: quarters as text, others raw for the cell's number format. */
@@ -178,7 +178,7 @@ export class Follow {
   private ref(name: string, depth: number): string | null {
     if (name === 'SUBJECT_NAME') return this.refs.record;
     if (name === 'AS_OF') return this.refs.asOf;
-    // The Known cell, or today when it is blank (what Tapestry knows now).
+    // The Known cell, or today when it is blank (what Tapestrai knows now).
     if (name === 'KNOWN_AT') return `IF(${this.refs.known}="",TODAY(),${this.refs.known})`;
     const named = this.named.get(name);
     if (named !== undefined) return this.expr(named, depth + 1);

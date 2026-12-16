@@ -7,11 +7,11 @@ import { errorResult, type CellResult } from './tap-client';
  * The table functions (docs/EXCEL_ADDIN.md, "Tables that follow a record"): a query of a
  * published report template, run for the record in a cell.
  *
- *   =TAPESTRY.ALLROWS(query, field, record, as_of, template, [across], [known])  every row's field, spilled
- *   =TAPESTRY.ROWFIELD(query, field, n, record, as_of, template, [known])        the nth row's field, "" past the end
- *   =TAPESTRY.ROWCOUNT(query, record, as_of, template, [known])                  how many rows the query matched
+ *   =TAPESTRAI.ALLROWS(query, field, record, as_of, template, [across], [known])  every row's field, spilled
+ *   =TAPESTRAI.ROWFIELD(query, field, n, record, as_of, template, [known])        the nth row's field, "" past the end
+ *   =TAPESTRAI.ROWCOUNT(query, record, as_of, template, [known])                  how many rows the query matched
  *
- * Known is the date Tapestry's knowledge is read as at; blank is what it knows now.
+ * Known is the date Tapestrai's knowledge is read as at; blank is what it knows now.
  * Every cell naming the same query, record and dates shares one read.
  */
 
@@ -20,7 +20,7 @@ export interface TapRowsRequest {
   query: string;
   record: string;
   asOfDate: string | null;
-  /** The Known date, YYYY-MM-DD; null or absent reads what Tapestry knows now. */
+  /** The Known date, YYYY-MM-DD; null or absent reads what Tapestrai knows now. */
   knowledgeDate?: string | null;
 }
 

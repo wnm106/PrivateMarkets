@@ -148,7 +148,7 @@ message ribbon opens a pane for the open email that shows:
 1. **Synced or not.** A banner says whether the email is already in the CRM (found by its
    message id, `crm_interaction_by_external`), when it was published and updated, how many
    records it is tagged to and how many files were kept.
-2. **In Tapestry.** Every record the email touches, with why it is listed: the people on it,
+2. **In Tapestrai.** Every record the email touches, with why it is listed: the people on it,
    their companies (or the company an unknown address's domain points to), each company's
    role records (its borrower or sponsor record), the records tied to those by the role's
    `related` relationships (`CRM_COMPANY_ROLE` metadata: a deal to its issuer or sponsor),
@@ -156,7 +156,7 @@ message ribbon opens a pane for the open email that shows:
    `recordCard` in `surfaces/crm/src/lib/publish.ts`, from the same pieces as the Overview,
    People and Profile tabs): staleness against its cadence, touches in 90 days and the trend,
    people touched, open tasks, key people and the latest activity. Any other record (a deal,
-   a fund) offers **Show details from Tapestry**, which reads it through its registered surface,
+   a fund) offers **Show details from Tapestrai**, which reads it through its registered surface,
    as `read_surface` does, and shows each tab's headline figures. That read can take seconds
    for a deal, so it runs only when asked and is kept for the pane session.
 3. **Tag to a deal or other record.** Search any record, filtered to Deals, Funds, Companies

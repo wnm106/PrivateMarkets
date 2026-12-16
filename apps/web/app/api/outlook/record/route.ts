@@ -16,7 +16,7 @@ const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
 
 export async function POST(request: NextRequest) {
   const context = await createRequestContext(request, { supabaseUrl, supabaseAnonKey });
-  if (!context.user) return NextResponse.json({ error: 'Sign in to Tapestry.' }, { status: 401 });
+  if (!context.user) return NextResponse.json({ error: 'Sign in to Tapestrai.' }, { status: 401 });
   const body = (await request.json().catch(() => null)) as { entityId?: string; asOfDate?: string; tabs?: unknown } | null;
   const entityId = String(body?.entityId || '').trim();
   if (!/^[0-9a-f-]{36}$/i.test(entityId)) return NextResponse.json({ error: 'Give the record id (entityId).' }, { status: 400 });

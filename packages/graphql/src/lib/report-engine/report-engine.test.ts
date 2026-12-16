@@ -578,7 +578,7 @@ describe('workbooks', () => {
   it('writes =TAP for record figures when the template asks', () => {
     const tapped = renderDocument({ ...book, tap: true }, data, ts, HOUSE_THEME).workbook!;
     const nav = tapped.sheets[0].cells.find((x) => x.style === 'kpiValue' && typeof x.v === 'number')!;
-    expect(nav.f).toBe(`TAPESTRY.TAP("NAV_BS_NET_ASSETS","Q3 statement",'Live settings'!$B$4,'Live settings'!$B$6)`);
+    expect(nav.f).toBe(`TAPESTRAI.TAP("NAV_BS_NET_ASSETS","Q3 statement",'Live settings'!$B$4,'Live settings'!$B$6)`);
     // Every =TAP reads its date from one cell, kept on a settings sheet the PDF leaves out.
     expect(tapped.names).toEqual([]);
     const settings = tapped.sheets[tapped.sheets.length - 1];
@@ -689,7 +689,7 @@ describe('the company tear sheet', () => {
   });
 
   it('follows its Record cell: each figure reads a query row by number for the record named on Live settings', async () => {
-    const F = (query: string, field: string, n: number) => `TAPESTRY.ROWFIELD("${query}","${field}",${n},'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$12,'Live settings'!$B$6)`;
+    const F = (query: string, field: string, n: number) => `TAPESTRAI.ROWFIELD("${query}","${field}",${n},'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$12,'Live settings'!$B$6)`;
     const tear = wb.sheets[0];
     const at = (sheet: typeof tear, r: number, c: number) => sheet.cells.find((x) => x.r === r && x.c === c)!;
     // The record the workbook reads, and the template whose queries it names, where the formulas point.
@@ -705,31 +705,31 @@ describe('the company tear sheet', () => {
     const first = facility[0].r;
     expect(at(tear, first + 2, 6).f).toBe(`IFERROR((E${first + 2}/D${first + 2}),"")`);
     expect(at(tear, first + 6, 4).f).toBe(`SUBTOTAL(9,D${first}:D${first + 5})`);
-    expect(at(tear, first + 7, 1).f).toMatch(/^IF\(IFERROR\(TAPESTRY\.ROWCOUNT\("tranches",.*\)>6,"Showing 6 of "/);
+    expect(at(tear, first + 7, 1).f).toMatch(/^IF\(IFERROR\(TAPESTRAI\.ROWCOUNT\("tranches",.*\)>6,"Showing 6 of "/);
     // Cards and the Statement read the record's rows directly.
     const card = (label: string) => {
       const head = tear.cells.find((c) => c.style === 'kpiLabel' && c.v === label)!;
       return tear.cells.find((c) => c.style === 'kpiValue' && c.c === head.c && c.r === head.r + 1)!;
     };
-    expect(card('LTM revenue').f).toBe(`SUM(TAPESTRY.ALLROWS("ltm","STATEMENT_REVENUE",'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$12,FALSE,'Live settings'!$B$6))`);
+    expect(card('LTM revenue').f).toBe(`SUM(TAPESTRAI.ALLROWS("ltm","STATEMENT_REVENUE",'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$12,FALSE,'Live settings'!$B$6))`);
     expect(card('Net leverage').f).toBe(F('financials', 'STATEMENT_COV_NET_LEVERAGE', 1));
     expect(tear.cells.find((x) => x.style === 'cell' && x.v === 'Project Example')!.f).toBe(F('deal', 'entity_name', 1));
     // Quarters run oldest first, so the latest quarter is the query's first row, at the bottom.
     const fin = wb.sheets[1];
     const quarters = fin.cells.filter((x) => x.c === 2 && x.f?.includes('"STATEMENT_REVENUE"') && x.style === 'cell').slice(0, 8);
     expect(quarters.map((x) => x.f)).toEqual([8, 7, 6, 5, 4, 3, 2, 1].map((n) => F('financials', 'STATEMENT_REVENUE', n)));
-    expect(at(fin, quarters[0].r, 1).f).toMatch(/^IF\(TAPESTRY\.ROWFIELD\("financials","STATEMENT_END",8,.*"Q"&INT\(\(MONTH\(/);
-    expect(at(fin, 1, 1).f).toMatch(/^"Quarterly results to "&IF\(MAX\(TAPESTRY\.ALLROWS\("financials","STATEMENT_END"/);
+    expect(at(fin, quarters[0].r, 1).f).toMatch(/^IF\(TAPESTRAI\.ROWFIELD\("financials","STATEMENT_END",8,.*"Q"&INT\(\(MONTH\(/);
+    expect(at(fin, 1, 1).f).toMatch(/^"Quarterly results to "&IF\(MAX\(TAPESTRAI\.ALLROWS\("financials","STATEMENT_END"/);
     // A table with its own filter, or with groups, keeps the run's records and says so.
     const notes = wb.sheets.flatMap((x) => x.cells).filter((x) => x.style === 'note' && String(x.v).includes('does not follow the Record cell'));
     expect(notes.length).toBe(2);
-    expect(wb.sheets[2].cells.find((x) => x.c === 2 && x.style === 'cell')!.f).toMatch(/^TAPESTRY\.TAP\(/);
+    expect(wb.sheets[2].cells.find((x) => x.c === 2 && x.style === 'cell')!.f).toMatch(/^TAPESTRAI\.TAP\(/);
     // In the file, each function is stored under the name Excel saves it as.
     const bytes = await writeXlsx(wb, themeFor(def.theme, HOUSE_THEME), { title: 'Tear sheet' });
     const sheet1 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet1.xml')!.async('string');
-    expect(sheet1).toContain('_xldudf_TAPESTRY_ROWFIELD(&quot;tranches&quot;');
-    expect(sheet1).toContain('SUM(_xldudf_TAPESTRY_ALLROWS(');
-    expect(sheet1).not.toMatch(/TAPESTRY\.(ROWFIELD|ALLROWS|ROWCOUNT)/);
+    expect(sheet1).toContain('_xldudf_TAPESTRAI_ROWFIELD(&quot;tranches&quot;');
+    expect(sheet1).toContain('SUM(_xldudf_TAPESTRAI_ALLROWS(');
+    expect(sheet1).not.toMatch(/TAPESTRAI\.(ROWFIELD|ALLROWS|ROWCOUNT)/);
   });
 
   it('without followRecord, reads record figures with =TAP and writes gross profit, EBITDA, cushions and totals as live Excel formulas over them', async () => {
@@ -737,7 +737,7 @@ describe('the company tear sheet', () => {
     const gross = fin.cells.find((c) => c.c === 4 && c.style === 'cell' && c.f)!;
     expect(gross.f).toBe(`(B${gross.r}-C${gross.r})`);
     // Revenue is read from the record live through the add-in; gross profit is worked out over that cell.
-    expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRY.TAP("STATEMENT_REVENUE","Q0",'Live settings'!$B$4,'Live settings'!$B$6)`);
+    expect(fin.cells.find((c) => c.c === 2 && c.r === gross.r)!.f).toBe(`TAPESTRAI.TAP("STATEMENT_REVENUE","Q0",'Live settings'!$B$4,'Live settings'!$B$6)`);
     expect(fixed.tapped).toBeGreaterThan(100);
     const ebitda = fin.cells.find((c) => c.c === 8 && c.r === gross.r)!;
     expect(ebitda.f).toMatch(/^\(\(\(\(B\d+-C\d+\)-E\d+\)-F\d+\)-G\d+\)$/);
@@ -750,10 +750,10 @@ describe('the company tear sheet', () => {
     const read = new ExcelJS.Workbook();
     await read.xlsx.load(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
     expect(read.worksheets.map((w) => w.name)).toEqual(['Tear sheet', 'Financials', 'Positions', 'Live settings']);
-    // In the file, =TAPESTRY.TAP is stored under the name Excel saves it as, reading the As of cell directly.
+    // In the file, =TAPESTRAI.TAP is stored under the name Excel saves it as, reading the As of cell directly.
     const sheet2 = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet2.xml')!.async('string');
-    expect(sheet2).toContain(`<f>_xldudf_TAPESTRY_TAP(&quot;STATEMENT_REVENUE&quot;,&quot;Q0&quot;,&apos;Live settings&apos;!$B$4,&apos;Live settings&apos;!$B$6)</f>`);
-    expect(sheet2).not.toContain('TAPESTRY.TAP');
+    expect(sheet2).toContain(`<f>_xldudf_TAPESTRAI_TAP(&quot;STATEMENT_REVENUE&quot;,&quot;Q0&quot;,&apos;Live settings&apos;!$B$4,&apos;Live settings&apos;!$B$6)</f>`);
+    expect(sheet2).not.toContain('TAPESTRAI.TAP');
   });
 
   it('records its template and record on Live settings, so the add-in can run it for another record', async () => {
@@ -788,7 +788,7 @@ describe('the company tear sheet', () => {
     const twins = [0, 1].map((i) => ({ entity_id: `twin-${i}`, entity_code: `POS-TWIN-${i}`, entity_name: 'Project X: Fund A', 'fund.entity_id': 'f-1', 'fund.entity_name': 'Fund A', 'sec.entity_id': 's-1', 'sec.entity_name': 'Term loan', FUNDED_PAR_AMOUNT: 1_000_000 * (i + 1), UNFUNDED_COMMITMENT_AMOUNT: 0, MARKET_VALUE: 990_000 * (i + 1) }));
     const book = renderDocument(def, { ...data, results: { ...data.results, positions: twins } }, ts, HOUSE_THEME).workbook!;
     const taps = book.sheets[2].cells.filter((c) => c.style === 'cell' && c.c === 2).map((c) => c.f);
-    expect(taps).toEqual([`TAPESTRY.TAP("FUNDED_PAR_AMOUNT","POS-TWIN-1",'Live settings'!$B$4,'Live settings'!$B$6)`, `TAPESTRY.TAP("FUNDED_PAR_AMOUNT","POS-TWIN-0",'Live settings'!$B$4,'Live settings'!$B$6)`]);
+    expect(taps).toEqual([`TAPESTRAI.TAP("FUNDED_PAR_AMOUNT","POS-TWIN-1",'Live settings'!$B$4,'Live settings'!$B$6)`, `TAPESTRAI.TAP("FUNDED_PAR_AMOUNT","POS-TWIN-0",'Live settings'!$B$4,'Live settings'!$B$6)`]);
   });
 
   it('leaves proposed (hypothetical) positions out of our positions', () => {
@@ -847,7 +847,7 @@ describe('the company tear sheet', () => {
 });
 
 describe('the Known cell on Live settings', () => {
-  it('holds the day a run read its knowledge at, and is blank when it read what Tapestry knows now', async () => {
+  it('holds the day a run read its knowledge at, and is blank when it read what Tapestrai knows now', async () => {
     const { knownDay } = await import('./workbook-model');
     expect(knownDay('2026-12-06T23:59:59.999Z')).toBe('2026-12-06');
     expect(knownDay('9999-12-31T00:00:00.000Z')).toBeNull();

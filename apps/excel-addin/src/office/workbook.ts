@@ -1,12 +1,14 @@
-import { SHORT_NAME, SHORT_NAME_COMMENT, SHORT_NAME_FORMULA, QUALIFIED_FUNCTION, parseTapFormula, tapCellsToReenter } from '../lib/formula';
+import { SHORT_NAME, SHORT_NAME_COMMENT, SHORT_NAME_FORMULA, shortNameState, parseTapFormula, tapCellsToReenter } from '../lib/formula';
 import { cellAddressAt, referenceKey, referencesIn, type SelectedCell } from '../lib/overrides';
 
 /** Workbook actions the pane takes. Each is one Excel.run. */
 
 /**
  * Make =TAP(...) work in this workbook by adding the TAP name (a LAMBDA over
- * TAPESTRY.TAP). A TAP name the workbook already has for something else is left alone.
- * True when =TAP can be used.
+ * TAPESTRAI.TAP that takes the as-of and the Known). A TAP name an earlier add-in wrote
+ * (three arguments, or over the old TAPESTRY.TAP) is rewritten to take the Known; its
+ * =TAP cells keep working, since both added arguments are optional. A TAP name the
+ * workbook already has for something else is left alone. True when =TAP can be used.
  */
 export async function ensureShortName(): Promise<boolean> {
   try {
@@ -15,25 +17,32 @@ export async function ensureShortName(): Promise<boolean> {
       existing.load('formula');
       await context.sync();
       if (!existing.isNullObject) {
-        return String(existing.formula || '').toUpperCase().includes(QUALIFIED_FUNCTION);
+        const state = shortNameState(existing.formula);
+        if (state === 'current') return true;
+        if (state === 'other') return false;
+        existing.formula = SHORT_NAME_FORMULA;
+        existing.comment = SHORT_NAME_COMMENT;
+        await context.sync();
+        return true;
       }
       context.workbook.names.add(SHORT_NAME, SHORT_NAME_FORMULA, SHORT_NAME_COMMENT);
       await context.sync();
       return true;
     });
   } catch {
-    // LAMBDA names need a recent Excel. =TAPESTRY.TAP works everywhere the add-in does.
+    // LAMBDA names need a recent Excel. =TAPESTRAI.TAP works everywhere the add-in does.
     return false;
   }
 }
 
+/** True when the workbook's TAP name is the add-in's current one, so =TAP can carry a Known. */
 export async function hasShortName(): Promise<boolean> {
   try {
     return await Excel.run(async (context) => {
       const existing = context.workbook.names.getItemOrNullObject(SHORT_NAME);
       existing.load('formula');
       await context.sync();
-      return !existing.isNullObject && String(existing.formula || '').toUpperCase().includes(QUALIFIED_FUNCTION);
+      return !existing.isNullObject && shortNameState(existing.formula) === 'current';
     });
   } catch {
     return false;
@@ -69,8 +78,9 @@ const MAX_SCAN = 200_000;
 
 /**
  * Write again every TAP cell Excel read before the add-in loaded (it shows #NAME?,
- * or =@TAPESTRY.TAP / _xldudf_ in the formula bar), as =TAP(...) when the workbook
- * has the TAP name. That is what typing into each cell did by hand. Returns how many.
+ * or =@TAPESTRAI.TAP / _xldudf_ in the formula bar), as =TAP(...) when the workbook
+ * has the TAP name, and every cell still calling the old TAPESTRY namespace under
+ * TAPESTRAI. That is what typing into each cell did by hand. Returns how many.
  */
 export async function reenterTapCells(): Promise<number> {
   const useShortName = await hasShortName();
