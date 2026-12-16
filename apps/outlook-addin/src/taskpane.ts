@@ -372,7 +372,10 @@ function render(keepFocus = false): void {
   if (!state.item) { app.append(el('p', { className: 'status', textContent: 'Open an email to see it in Tapestry.' })); return; }
   const { message, context } = state;
   if (!message || !context) { app.append(el('p', { className: 'status', textContent: state.busy || 'Reading the email…' })); return; }
-  app.append(el('p', { className: 'subject', textContent: message.subject || '(no subject)' }), syncView(context));
+  app.append(
+    el('p', { className: 'subject', textContent: message.subject || '(no subject)' }),
+    el('p', { className: 'note', textContent: 'This is the email the pane was opened on. After selecting another email, open Tapestry CRM from Apps again.' }),
+    syncView(context));
   if (state.done) {
     const d = state.done;
     app.append(el('p', { className: 'ok', textContent: `${d.created ? 'Published' : 'Updated'}${d.files ? `, with ${d.files} file${d.files === 1 ? '' : 's'}` : ''}.${d.staged ? ` ${d.staged} new address${d.staged === 1 ? ' is' : 'es are'} waiting in Staged contacts.` : ''}` }),
