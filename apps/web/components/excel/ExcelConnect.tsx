@@ -83,11 +83,33 @@ function loadOffice(): Promise<OfficeDialogHost | null> {
   });
 }
 
+/**
+ * The add-in this page connects: Excel, or Outlook when the Outlook add-in opens it with
+ * ?app=outlook. Remembered for the dialog's tab, so a single sign-on round trip keeps it.
+ * Both get the same kind of session (packages/graphql/src/lib/excel-session.ts).
+ */
+const APP_KEY = 'tapestry.connect.app';
+function useConnectingApp(): 'Excel' | 'Outlook' {
+  const [app, setApp] = useState<'Excel' | 'Outlook'>('Excel');
+  useEffect(() => {
+    try {
+      const asked = new URLSearchParams(window.location.search).get('app');
+      if (asked) window.sessionStorage.setItem(APP_KEY, asked.toLowerCase());
+      if ((asked || window.sessionStorage.getItem(APP_KEY) || '').toLowerCase() === 'outlook') setApp('Outlook');
+    } catch {
+      if (new URLSearchParams(window.location.search).get('app') === 'outlook') setApp('Outlook');
+    }
+  }, []);
+  return app;
+}
+
 function canSendToAddIn(office: OfficeDialogHost | null): boolean {
   return typeof office?.context?.ui?.messageParent === 'function';
 }
 
 export function ExcelConnect() {
+  const app = useConnectingApp();
+
   const [step, setStep] = useState<Step>({ kind: 'loading' });
   const [working, setWorking] = useState(false);
   const officeRef = useRef<OfficeDialogHost | null>(null);
@@ -115,7 +137,7 @@ export function ExcelConnect() {
     // The clients this sign-in may work in. Excel works in one.
     const { data: rows, error: choicesError } = await client.schema('tenancy').rpc('session_client_choices');
     if (choicesError) {
-      setStep({ kind: 'blocked', reason: 'Your clients could not be read, so Excel was not connected. Close this window and try again.' });
+      setStep({ kind: 'blocked', reason: `Your clients could not be read, so ${app} was not connected. Close this window and try again.` });
       return;
     }
     const email = userData.user.email || '';
@@ -180,7 +202,7 @@ export function ExcelConnect() {
       if (!step.chosen) {
         const { error } = await client.schema('tenancy').rpc('choose_session_client', { p_client_id: step.client.id });
         if (error) {
-          setStep({ ...step, error: `Excel was not connected: ${step.client.name} could not be set as this sign-in's client. Try again, or use a different account.` });
+          setStep({ ...step, error: `${app} was not connected: ${step.client.name} could not be set as this sign-in's client. Try again, or use a different account.` });
           return;
         }
       }
@@ -218,7 +240,7 @@ export function ExcelConnect() {
     return (
       <SignInForm
         store="excel"
-        subtitle="Sign in to connect Excel"
+        subtitle={`Sign in to connect ${app}`}
         initialError={step.error}
         nextPath={() => EXCEL_CONNECT_PATH}
         onSignedIn={() => { void evaluate(); }}
@@ -236,15 +258,15 @@ export function ExcelConnect() {
           <div className="flex justify-center mb-2">
             <BrandLogo size={44} />
           </div>
-          <div className="text-sm text-ink-3">Connect Excel</div>
+          <div className="text-sm text-ink-3">Connect {app}</div>
         </div>
 
         {step.kind === 'loading' && <div className="text-sm text-gray-500 text-center">Checking your sign-in…</div>}
 
         {step.kind === 'outside' && (
           <div className="space-y-2 text-sm text-gray-700">
-            <p>Open this page from Excel.</p>
-            <p className="text-gray-500">In Excel, open the Tapestry pane and choose <span className="font-medium">Sign in</span>. Excel opens this page and receives your sign-in when you confirm.</p>
+            <p>Open this page from {app}.</p>
+            <p className="text-gray-500">In {app}, open the Tapestry pane and choose <span className="font-medium">Sign in</span>. {app} opens this page and receives your sign-in when you confirm.</p>
           </div>
         )}
 
@@ -255,7 +277,7 @@ export function ExcelConnect() {
         {step.kind === 'client' && (
           <div className="space-y-3">
             <p className="text-sm text-gray-700">
-              <span className="font-medium">{step.email || 'Your account'}</span> belongs to more than one client. Choose the client Excel will work in.
+              <span className="font-medium">{step.email || 'Your account'}</span> belongs to more than one client. Choose the client {app} will work in.
             </p>
             <ul className="space-y-2" aria-label="Clients">
               {step.clients.map((choice) => (
@@ -278,7 +300,7 @@ export function ExcelConnect() {
                 </li>
               ))}
             </ul>
-            <p className="text-xs text-gray-500">Every formula and table in Excel reads this client until you sign out of Excel.</p>
+            <p className="text-xs text-gray-500">{app === 'Outlook' ? 'Every email you publish from Outlook goes to this client until you sign out of Outlook.' : 'Every formula and table in Excel reads this client until you sign out of Excel.'}</p>
             <button
               type="button"
               onClick={() => { void switchAccount(); }}
@@ -293,8 +315,8 @@ export function ExcelConnect() {
         {step.kind === 'confirm' && (
           <div className="space-y-3">
             <p className="text-sm text-gray-700">
-              Excel will read Tapestry data as <span className="font-medium">{step.email || 'you'}</span>
-              {' '}in <span className="font-medium">{step.client.name}</span>. Formulas show only what this account can see in this client.
+              {app === 'Outlook' ? 'Outlook will publish emails to the CRM' : 'Excel will read Tapestry data'} as <span className="font-medium">{step.email || 'you'}</span>
+              {' '}in <span className="font-medium">{step.client.name}</span>. {app === 'Outlook' ? 'It matches people and companies this account can see in this client.' : 'Formulas show only what this account can see in this client.'}
             </p>
             {step.error && (
               <div className="p-3 bg-red-50 border border-red-200 rounded text-sm text-red-800" role="alert">{step.error}</div>
@@ -305,7 +327,7 @@ export function ExcelConnect() {
               disabled={working}
               className="w-full px-4 py-2 bg-accent text-white rounded-lg hover:brightness-110 font-medium disabled:bg-none disabled:bg-gray-300"
             >
-              {working ? 'Connecting…' : 'Connect Excel'}
+              {working ? 'Connecting…' : `Connect ${app}`}
             </button>
             {step.others.length > 1 && (
               <button
@@ -330,7 +352,7 @@ export function ExcelConnect() {
 
         {step.kind === 'sent' && (
           <p className="text-sm text-gray-700 text-center">
-            Excel is connected as <span className="font-medium">{step.email}</span>
+            {app} is connected as <span className="font-medium">{step.email}</span>
             {step.clientName ? <> in <span className="font-medium">{step.clientName}</span></> : null}. You can close this window.
           </p>
         )}

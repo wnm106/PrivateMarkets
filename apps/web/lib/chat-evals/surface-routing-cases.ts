@@ -224,6 +224,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Client Management',
   },
   {
+    // The CRM's company view: staleness against the company's cadence, its last touch and its interaction KPIs.
+    name: 'crm company coverage',
+    question: 'In the CRM, when did we last speak with Ashgrove Partners, is the relationship going stale against its coverage tier, and who there have we not been in touch with in the last 90 days?',
+    recordName: 'Ashgrove Partners',
+    expectSurface: true,
+    surfaceName: 'CRM',
+  },
+  {
     // The Operations hub's Cash ladder and Calendar for a fund: the lowest point, a shortfall and the steps with their last days.
     name: 'operations cash ladder',
     question: 'In the operations hub, where does Halyard Senior Credit Fund II\'s free cash hit its lowest point over the next year, and which capital call or draw notices must go out in the next two weeks?',

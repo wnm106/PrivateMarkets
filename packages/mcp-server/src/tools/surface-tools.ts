@@ -40,6 +40,11 @@ import { listCashRules } from '@tapestrai/graphql/src/lib/cash-rule-store';
 import { loadCashRec } from '@tapestrai/graphql/src/lib/cash-rec-store';
 import type { OperationsBook } from '../../../../surfaces/operations/src/lib/data';
 import { manifest as operationsManifest } from '../../../../surfaces/operations/src/manifest';
+import { companyOfRoleRecord, loadCrmBook } from '@tapestrai/graphql/src/lib/crm-store';
+import { buildTabs as buildCrmTabs, TAB_INFO as CRM_TAB_INFO } from '../../../../surfaces/crm/src/lib/publish';
+import { parseScope as parseCrmScope } from '../../../../surfaces/crm/src/lib/view';
+import type { CrmBook } from '../../../../surfaces/crm/src/lib/data';
+import { manifest as crmManifest } from '../../../../surfaces/crm/src/manifest';
 import { manifest as fundRecManifest } from '../../../../surfaces/fund-rec/src/manifest';
 import { REC_TAB_INFO, recTabs } from '../../../../surfaces/fund-rec/src/lib/publish';
 import { closeCertification, coversFundRec, loadFundRecClose } from '@tapestrai/graphql/src/lib/fund-rec-close';
@@ -212,6 +217,36 @@ registerReadableSurface(performanceManifest.code, {
       scope: `${family?.name ?? fund?.name ?? 'This fund'} and its vehicles, not the whole firm`,
       income,
     });
+  },
+});
+
+/**
+ * The CRM (/s/crm), read on the server for a company, a person, an affiliation or a role record
+ * (an Issuer, a Sponsor...) linked to a company. No surface rule opens a record on it, so
+ * read_surface lists it under alsoOn for those records and reads it when asked for by `surface`.
+ * The book is the one the surface's crmBook query returns, and its tabs are built by the surface's
+ * own builder with the company or person selected in its tree, as the page shows it: a role record
+ * reads as its company, an affiliation as its person. The firm's tabs (Coverage, Contacts, Staged
+ * contacts, Setup) cover every company whatever is chosen.
+ */
+registerReadableSurface(crmManifest.code, {
+  name: crmManifest.title,
+  tabs: CRM_TAB_INFO,
+  covers: async (supabase, entityId) => {
+    const domain = (await loadEntities(supabase, [entityId]))[0]?.domain_code ?? '';
+    if (crmManifest.domains?.includes(domain)) return true;
+    return Boolean(await companyOfRoleRecord(supabase, entityId));
+  },
+  read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+    const book = (await loadCrmBook(supabase, { asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null })) as unknown as CrmBook;
+    const record = (await loadEntities(supabase, [entityId]))[0];
+    const companyOfRole = book.roleLinks.find((link) => link.recordId === entityId)?.companyId;
+    const contactOfAffiliation = book.affiliations.find((a) => a.id === entityId)?.contactId;
+    const item = record?.domain_code === 'COMPANY' ? `company:${entityId}`
+      : record?.domain_code === 'CONTACT' ? `contact:${entityId}`
+      : contactOfAffiliation ? `contact:${contactOfAffiliation}`
+      : companyOfRole ? `company:${companyOfRole}` : null;
+    return buildCrmTabs({ book, scope: parseCrmScope(book, item) });
   },
 });
 

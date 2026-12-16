@@ -1,0 +1,22 @@
+{
+  "name": "@tapestrai/outlook-addin",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Outlook add-in: publish an email, its people and its files to the CRM. Served by the web app at /outlook/addin/.",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/build.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf ../web/public/outlook/addin .turbo"
+  },
+  "dependencies": {
+    "@tapestrai/graphql": "*"
+  },
+  "devDependencies": {
+    "@types/office-js": "^1.0.618",
+    "esbuild": "^0.28.0",
+    "typescript": "^5.7.0",
+    "vitest": "^1.6.0"
+  }
+}
