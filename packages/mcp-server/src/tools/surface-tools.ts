@@ -32,7 +32,7 @@ import type { CloModel } from '../../../../surfaces/clo/src/lib/model';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
 import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store';
 import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
-import { Ctx as OperationsCtx, parseScope as parseOperationsScope, recFundOf } from '../../../../surfaces/operations/src/lib/view';
+import { concentrationRuleIds, Ctx as OperationsCtx, parseScope as parseOperationsScope, recFundOf } from '../../../../surfaces/operations/src/lib/view';
 import type { CashRec as OperationsCashRec } from '../../../../surfaces/operations/src/lib/cash-rec';
 import type { RuleBook as OperationsRuleBook } from '../../../../surfaces/operations/src/lib/cash-rules';
 import { listCashRules } from '@tapestrai/graphql/src/lib/cash-rule-store';
@@ -218,13 +218,15 @@ registerReadableSurface(performanceManifest.code, {
  * own builder with the record selected in its tree, as the page shows it. A facility reads as the
  * page shows it: its stored test results for the As Of date, or not scored. The reader never scores.
  * A fund or bank account also reads the fund's cash reconciliation for the period now closing.
+ * A facility's Concentration limits tab is Tools > Compliance's Results for its concentration
+ * rules, built by the platform's builder as host.useComplianceResults builds it on the page.
  */
 const OPERATIONS_DOMAINS: Record<string, 'fund' | 'facility' | 'account'> = { FUND: 'fund', CREDIT_FACILITY: 'facility', BANK_ACCOUNT: 'account' };
 registerReadableSurface(operationsManifest.code, {
   name: operationsManifest.title,
   tabs: OPERATIONS_TAB_INFO,
   covers: async (supabase, entityId) => Boolean(OPERATIONS_DOMAINS[(await loadEntities(supabase, [entityId]))[0]?.domain_code ?? '']),
-  read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+  read: async (supabase, entityId, { asOfDate, knowledgeDate, run }) => {
     const record = (await loadEntities(supabase, [entityId]))[0];
     const kind = OPERATIONS_DOMAINS[record?.domain_code ?? ''] ?? 'fund';
     // The book is the JSON the surface's operationsBook query returns.
@@ -241,7 +243,10 @@ registerReadableSurface(operationsManifest.code, {
         listCashRules(supabase, recFund, book.asOfDate, knowledgeDate ?? null).catch(() => null) as Promise<unknown> as Promise<OperationsRuleBook | null>,
       ])
       : [null, null];
-    return buildOperationsTabs({ book, scope, cashRec, cashRules: recFund && rules ? { fundId: recFund, book: rules, finder: null } : null });
+    const concentration = scope.kind === 'facility'
+      ? { facilityId: scope.id, tab: await readEntityComplianceTab(run, { domainCode: 'CREDIT_FACILITY', entityIds: [scope.id], entityId: scope.id, asOfDate: book.asOfDate, knowledgeDate, ruleIds: concentrationRuleIds(book) }) }
+      : null;
+    return buildOperationsTabs({ book, scope, cashRec, cashRules: recFund && rules ? { fundId: recFund, book: rules, finder: null } : null, concentration });
   },
 });
 

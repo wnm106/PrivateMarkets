@@ -8,7 +8,7 @@ import { OPS_CSS } from './styles';
 import { loadBook, scoreFacilities, type OperationsBook } from './lib/data';
 import { buildTabs } from './lib/publish';
 import { DUE_TAB, RENAMED_TABS, TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
-import { buildTree, Ctx, facilityView, parseScope, recFundOf, scopeKey, type Scope } from './lib/view';
+import { buildTree, concentrationRuleIds, Ctx, facilityView, parseScope, recFundOf, scopeKey, type Scope } from './lib/view';
 import { loadCashRec, type CashRec } from './lib/cash-rec';
 import { loadCashRules, type FinderStatus, type RuleBook } from './lib/cash-rules';
 import { fmtDay, fmtUsd, label } from './lib/format';
@@ -65,12 +65,15 @@ function Operations() {
   const facility = onFacility && ctx ? ctx.facility.get(scope.id) ?? null : null;
   const editable = host.permissions.includes('entity.write');
 
+  const [scoreRevision, setScoreRevision] = useState(0);
   /** Score a facility's rules once when it is opened and nothing is stored for the As Of date, as the deal's Borrowing base tab does. */
   const score = useCallback(async (facilityId: string) => {
     if (!book) return;
     setScoring(true); setScoreError(null);
     const failed = await scoreFacilities(host, book, [facilityId]);
     setScoring(false);
+    // The Concentration limits grid reads the results just stored.
+    setScoreRevision((value) => value + 1);
     if (failed) setScoreError(failed);
     await load();
   }, [book, host, load]);
@@ -119,7 +122,25 @@ function Operations() {
   const recSaved = useCallback(async () => { await Promise.all([loadRec(), loadRules()]); void load(); }, [loadRec, loadRules, load]);
 
   const [callOptions, setCallOptions] = useState<CallChoices | null>(null);
-  const published = useMemo(() => buildTabs({ book, scope, cashRec, cashRules, callOptions }), [book, scope, cashRec, cashRules, callOptions]);
+  // Concentration limits is Tools > Compliance's Results for the open facility, narrowed to its concentration rules.
+  const concentrationRules = useMemo(() => (book ? concentrationRuleIds(book) : []), [book]);
+  const facilityId = facility?.id ?? null;
+  const limits = host.useComplianceResults({
+    domainCode: 'CREDIT_FACILITY', entityIds: facilityId ? [facilityId] : [], entityId: facilityId, enabled: Boolean(facilityId && book),
+    ruleIds: concentrationRules, revision: scoreRevision,
+  });
+  // A limit changed or a rule recalculated in the grid changes the facility's tests: read the book again.
+  const gridSeen = useRef<{ key: string; data: unknown } | null>(null);
+  useEffect(() => {
+    const data = limits.tab.data;
+    if (!facilityId || !data || limits.loading) return;
+    const key = `${facilityId}|${host.asOfDate}|${host.knowledgeDate}|${scoreRevision}`;
+    const seen = gridSeen.current;
+    gridSeen.current = { key, data };
+    if (seen && seen.key === key && seen.data !== data) void load();
+  }, [limits.tab.data, limits.loading, facilityId, host.asOfDate, host.knowledgeDate, scoreRevision]);
+  const concentration = useMemo(() => (facilityId ? { facilityId, tab: limits.tab } : null), [facilityId, limits.tab]);
+  const published = useMemo(() => buildTabs({ book, scope, cashRec, cashRules, callOptions, concentration }), [book, scope, cashRec, cashRules, callOptions, concentration]);
   host.usePublishTabs(published);
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
@@ -174,7 +195,7 @@ function Operations() {
             {tab === 'cashRec' && <CashRecTab ctx={ctx} scope={scope} recFund={recFund} rec={cashRec} recError={recError} editable={editable} onSelectFund={(id) => setItem(`fund:${id}`)} onSaved={recSaved} onRetry={() => void loadRec()} />}
             {facility && tab === 'borrowingBase' && <BorrowingBaseTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
             {facility && tab === 'eligibility' && <EligibilityTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
-            {facility && tab === 'concentration' && <ConcentrationTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
+            {facility && tab === 'concentration' && <ConcentrationTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} results={limits} />}
             {facility && tab === 'covenants' && <CovenantsTab ctx={ctx} facility={facility} scoring={scoring} onScore={() => void score(facility.id)} />}
             {facility && tab === 'draws' && <DrawsTab ctx={ctx} facility={facility} />}
             {facility && tab === 'certificates' && <CertificatesTab ctx={ctx} facility={facility} />}

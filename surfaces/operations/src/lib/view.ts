@@ -508,6 +508,14 @@ export function industryName(book: OperationsBook, code: string | null): string 
   return book.industryLabels?.[code] ?? code;
 }
 
+/** The kinds of facility test the Concentration limits tab shows, as the rules' own metadata names them. */
+const CONCENTRATION_TESTS = ['CONCENTRATION', 'OBLIGOR', 'INDUSTRY'];
+
+/** The concentration rules among the facility rules: the ones the tab's Results grid is narrowed to. */
+export function concentrationRuleIds(book: OperationsBook): string[] {
+  return book.facilityRules.filter((rule) => CONCENTRATION_TESTS.includes(rule.test)).map((rule) => rule.id);
+}
+
 export function concentrationView(ctx: Ctx, facility: OpsFacility): ConcentrationView {
   const tests = ctx.book.tests.filter((t) => t.facilityId === facility.id);
   const row = (t: OpsTest, text: string): LimitRow => ({ test: t, label: text, sharePct: t.computed, limitPct: t.hard, watchPct: t.soft, excess: groupedExcessOf(t), status: t.status });

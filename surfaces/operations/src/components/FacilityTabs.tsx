@@ -2,11 +2,11 @@
 
 import { useMemo } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
-import type { SurfaceGridColumn } from '@tapestrai/surface-sdk';
+import type { SurfaceComplianceResults, SurfaceGridColumn } from '@tapestrai/surface-sdk';
 import type { OpsFacility, OpsTest } from '../lib/data';
 import {
   borrowingBaseView, certificatesView, concentrationView, covenantView, drawsView, eligibilityView, facilityView,
-  type Ctx, type EligibilityRow, type LimitRow,
+  type Ctx, type EligibilityRow,
 } from '../lib/view';
 import { fmtCount, fmtDay, fmtPct, fmtTest, fmtUsd, fmtX, label } from '../lib/format';
 import { recordHref } from '../lib/routes';
@@ -150,20 +150,13 @@ export function EligibilityTab({ ctx, facility, scoring, onScore }: { ctx: Ctx; 
 
 // ---------- Concentration limits ----------
 
-function LimitTable({ rows, empty }: { rows: LimitRow[]; empty: string }) {
-  return (
-    <Table head={['Limit', 'Share', 'Limit', 'Excess', 'Status']} numeric={[1, 2, 3]} empty={empty}
-      rows={rows.map((r) => [
-        r.label,
-        <TestValue key="s" t={r.test} />,
-        <Derived key="l" name={`${r.label} limit`} how={() => testHow(r.test)}>{fmtPct(r.limitPct, 1)}</Derived>,
-        r.excess > 0.5 ? <Derived key="e" name={`${r.label} excess`} className="x-dn" how={() => ({ title: `${r.label}: excess`, value: fmtUsd(r.excess), formula: 'The amount above the limit: numerator − limit × eligible collateral.', rows: [{ label: 'Amount', value: fmtUsd(r.test.numerator) }, { label: 'Eligible collateral', value: fmtUsd(r.test.denominator) }, { label: 'Limit', value: fmtPct(r.limitPct, 1) }] })}>{fmtUsd(r.excess)}</Derived> : <Nil why="Inside the limit" />,
-        <Status key="st" code={r.status} />,
-      ])} />
-  );
-}
-
-export function ConcentrationTab({ ctx, facility, scoring, onScore }: { ctx: Ctx; facility: OpsFacility; scoring: boolean; onScore: () => void }) {
+/**
+ * The limits are Tools > Compliance's Results grid for the facility's concentration rules, so a
+ * limit is read, edited, recalculated and explained here as it is there. The figures above it are
+ * the facility's own: the dollars above each limit, which the borrowing base takes out.
+ */
+export function ConcentrationTab({ ctx, facility, scoring, onScore, results }: { ctx: Ctx; facility: OpsFacility; scoring: boolean; onScore: () => void; results: SurfaceComplianceResults }) {
+  const host = useSurfaceHost();
   const v = useMemo(() => concentrationView(ctx, facility), [ctx, facility]);
   if (facilityView(ctx, facility).unscored) return <NotScored ctx={ctx} facility={facility} scoring={scoring} onScore={onScore} />;
   const all = [...v.buckets, ...v.obligors, ...v.industries];
@@ -174,9 +167,10 @@ export function ConcentrationTab({ ctx, facility, scoring, onScore }: { ctx: Ctx
         { label: 'In breach', tone: v.breaches ? 'dn' : null, value: <Derived name="Limits in breach" how={() => ({ title: 'Limits in breach', value: fmtCount(v.breaches), formula: 'Limits whose share is above the limit.', rows: all.filter((r) => r.status === 'HARD_BREACH').map((r) => ({ label: r.label, value: fmtPct(r.sharePct, 2) })) })}>{fmtCount(v.breaches)}</Derived> },
         { label: 'On watch', value: <Derived name="Limits on watch" how={() => ({ title: 'Limits on watch', value: fmtCount(v.watches), formula: 'Limits whose share is above nine tenths of the limit.', rows: all.filter((r) => r.status === 'SOFT_BREACH').map((r) => ({ label: r.label, value: fmtPct(r.sharePct, 2) })) })}>{fmtCount(v.watches)}</Derived> },
       ]} />
-      <Section title="Collateral type limits"><LimitTable rows={v.buckets} empty="No collateral type limits scored." /></Section>
-      <Section title="Largest obligors"><LimitTable rows={v.obligors.slice(0, 8)} empty="No obligor limits scored." /></Section>
-      <Section title="Largest industries"><LimitTable rows={v.industries.slice(0, 6)} empty="No industry limits scored." /></Section>
+      <host.ComplianceResults
+        results={results}
+        intro={`The concentration limits ${facility.name} is scored for: collateral type limits, and the obligor and industry limits by rank. It is the Results grid from Tools > Compliance for these rules, at your As Of and Knowledge dates.`}
+      />
     </>
   );
 }

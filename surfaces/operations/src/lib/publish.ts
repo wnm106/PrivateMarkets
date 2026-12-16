@@ -277,6 +277,17 @@ export function facilityTabData(ctx: Ctx, facilityId: string, key: FacilityTab):
 }
 
 /**
+ * One facility's Concentration limits as the tab draws it: the figures above the grid, then the
+ * grid's own story. Null until the grid is read; a facility not yet scored says so instead.
+ */
+function concentrationData(ctx: Ctx, facilityId: string, grid: SurfaceTabPayload): Record<string, unknown> | null {
+  const { limits: _limits, largestObligors: _obligors, largestIndustries: _industries, ...summary } = facilityTabData(ctx, facilityId, 'concentration');
+  if (summary.scored === false) return { asOf: ctx.asOf, ...summary };
+  if (!grid.data) return null;
+  return { asOf: ctx.asOf, ...summary, resultsHowToRead: grid.howToRead ?? null, results: grid.data };
+}
+
+/**
  * Every tab, open or not. Due today describes the selection in the tree. The hub tabs describe the
  * selected fund, account or the whole firm. The facility tabs describe the selected facility; with
  * none selected, every facility in view, by name.
@@ -290,6 +301,11 @@ export function buildTabs(input: {
   cashRules?: { fundId: string; book: RuleBook; finder: FinderStatus | null } | null;
   /** The Capital calls tab's choices for the fund it is building a call for (call date, window, parts left out, cash). */
   callOptions?: (CallOptions & { fundId: string }) | null;
+  /**
+   * The open facility's Concentration limits grid: Tools > Compliance's Results for its concentration
+   * rules, as the platform builds it (host.useComplianceResults). Its data is null until it is read.
+   */
+  concentration?: { facilityId: string; tab: SurfaceTabPayload } | null;
 }): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
   if (!input.book) {
@@ -316,6 +332,11 @@ export function buildTabs(input: {
   }
   const facilities = input.scope.kind === 'facility' ? [input.scope.id] : ctx.facilities(input.scope).map((f) => f.id);
   for (const key of FACILITY_TABS) {
+    const grid = key === 'concentration' && facilities.length === 1 && input.concentration?.facilityId === facilities[0] ? input.concentration.tab : null;
+    if (grid) {
+      out[key] = tab(key, concentrationData(ctx, facilities[0], grid));
+      continue;
+    }
     out[key] = tab(key, !facilities.length
       ? { asOf: ctx.asOf, note: 'No credit facility in view.' }
       : facilities.length === 1
