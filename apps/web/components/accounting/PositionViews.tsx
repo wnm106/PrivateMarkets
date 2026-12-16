@@ -12,6 +12,7 @@ import type { AccountingFacilityView, AccountingPositionView } from '@tapestrai/
 import { ADJUSTMENT_ONLY_FIELDS, CONTRACT_FIELDS, NOT_ON_ADJUSTMENT_FIELDS, POSITION_LEDGER_PARTS, POSITION_TAB_INFO, POSITION_TAB_KEYS, positionParts, type PositionTabKey } from '@tapestrai/graphql/src/lib/accounting/position-tabs';
 import { PositionOverviewTab } from './OverviewViews';
 import { JournalTab, PnlTab, TrialBalanceTab } from './LedgerViews';
+import { ScheduleTab, type TriedPrepayment } from './ScheduleViews';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import { MOVE_LABELS, type BalanceKey, type MoveColumn } from '@tapestrai/graphql/src/lib/accounting/rollforward';
 
@@ -226,11 +227,11 @@ export function PositionsTab({ tabs, onOpen }: { tabs: AccountingParts; onOpen: 
 
 /**
  * A position in a book, told in the facility's arc: Overview (with what changes the numbers), Accruals
- * (the terms it accrues on and any commitment), Balances (the roll-forward build), Activity, P&L and
+ * (the terms it accrues on and any commitment), Schedule (the principal to come), Balances (the roll-forward build), Activity, P&L and
  * Ledger (Trial balance, Journal, Tax lots). The page receives the published tabs; the parts are read
  * back out of them for the views that draw each figure set.
  */
-export function PositionPanel({ view, tabs: published, tab, onTab, part, onPart, onFacility, onLot, account, onAccount }: { view: AccountingPositionView; tabs: PositionTabs; tab: PositionTabKey; onTab: (key: PositionTabKey) => void; part: string | null; onPart: (part: string) => void; onFacility: (securityId: string) => void; onLot: (lotId: string) => void; account: string | null; onAccount: (code: string | null) => void }) {
+export function PositionPanel({ view, tabs: published, tab, onTab, part, onPart, onFacility, onLot, account, onAccount, tried, onTry }: { tried: TriedPrepayment | null; onTry: (next: TriedPrepayment | null) => void; view: AccountingPositionView; tabs: PositionTabs; tab: PositionTabKey; onTab: (key: PositionTabKey) => void; part: string | null; onPart: (part: string) => void; onFacility: (securityId: string) => void; onLot: (lotId: string) => void; account: string | null; onAccount: (code: string | null) => void }) {
   const tabs = positionParts(published);
   const issues = published.overview.data?.issues || [];
   const ledgerKeys = Object.keys(POSITION_LEDGER_PARTS) as Array<keyof typeof POSITION_LEDGER_PARTS>;
@@ -248,6 +249,7 @@ export function PositionPanel({ view, tabs: published, tab, onTab, part, onPart,
         {tabs.terms.data ? <TermsTab view={view} tabs={tabs} onFacility={onFacility} /> : <p className="resp-note">Loading the terms…</p>}
         {tabs.commitment.data ? <CommitmentTab view={view} tabs={tabs} onFacility={onFacility} /> : null}
       </div>
+      <div className="acct-position-tab" hidden={tab !== 'schedule'}>{published.schedule.data ? <ScheduleTab data={published.schedule.data} tried={tried} onTry={onTry} /> : <p className="resp-note">Loading the schedule…</p>}</div>
       <div className="acct-position-tab" hidden={tab !== 'balances'}>{tabs.build.data ? <BuildTab view={view} tabs={tabs} /> : <p className="resp-note">The roll-forward is not available yet. Run the books.</p>}</div>
       <div className="acct-position-tab" hidden={tab !== 'activity'}><ActivityTab view={view} tabs={tabs} /></div>
       <div className="acct-position-tab" hidden={tab !== 'pnl'}><PnlTab tabs={tabs} /></div>

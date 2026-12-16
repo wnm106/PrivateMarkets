@@ -13,7 +13,7 @@ import { daysBetween, FREQUENCY_MONTHS, monthStartsBetween, yearFraction, type P
 import { adjustmentCuts, adjustmentsOn } from './adjustments';
 import { interestPeriods, principalDates } from './periods';
 import { buildRate, type RateBuild } from './rates';
-import type { InstrumentTerms, MarketData, RateTerm } from './types';
+import type { InstrumentTerms, MarketData, PrepaymentApplication, RateTerm } from './types';
 
 export type FlowType =
   | 'FUNDING' | 'DRAW' | 'INTEREST_CASH' | 'COMMITMENT_FEE' | 'INTEREST_PIK'
@@ -108,10 +108,15 @@ function hash(value: unknown): string {
 
 const EPSILON = 0.005;
 
-export function projectInstrument(terms: InstrumentTerms, market: MarketData): Projection {
+/**
+ * `calendarEnds` lays the periods and principal dates on calendar period ends, as the books do for a loan
+ * held from a day of its own (a roll day on file still wins); without it they run from the start date.
+ */
+export function projectInstrument(terms: InstrumentTerms, market: MarketData, options: { calendarEnds?: boolean } = {}): Projection {
   const assumptions = [...terms.assumptions];
+  const calendarEnds = Boolean(options.calendarEnds);
   // The same periods the ledger books on: each contract a period of its own, at its own frequency.
-  const { periods } = interestPeriods(terms, { calendarEnds: false });
+  const { periods } = interestPeriods(terms, { calendarEnds });
   const flows: FlowLine[] = [];
   const slices: AccrualSlice[] = [];
   const out: ProjectedPeriod[] = [];
@@ -131,7 +136,7 @@ export function projectInstrument(terms: InstrumentTerms, market: MarketData): P
 
   const method = terms.amortization.method;
   // Where a prepayment goes against the installments to come.
-  const application = terms.amortization.prepayment || 'INVERSE_ORDER';
+  const facilityApplication = terms.amortization.prepayment || 'INVERSE_ORDER';
   /** What prepayments have taken off the next installments due (direct order). */
   let credit = 0;
   /** The share of each installment to come left after prepayments applied pro rata. */
@@ -139,8 +144,10 @@ export function projectInstrument(terms: InstrumentTerms, market: MarketData): P
   let scheduleSkipped = false;
   /** The level payment of interest and principal, re-solved when the rate changes or a prepayment is applied pro rata. */
   let level: { payment: number; rate: number } | null = null;
-  const prepaid = (amount: number, before: number, date: string) => {
+  const prepaid = (amount: number, before: number, date: string, own?: PrepaymentApplication) => {
     if (method === 'BULLET' || method === 'PCT_OUTSTANDING') return;
+    // A prepayment's own application (one applied under an earlier term) outranks the facility's.
+    const application = own || facilityApplication;
     if (application === 'DIRECT_ORDER') {
       credit += amount;
       assumptions.push(`Prepayments are applied in direct order: the ${amount.toFixed(2)} on ${date} comes off the next installments due.`);
@@ -179,7 +186,7 @@ export function projectInstrument(terms: InstrumentTerms, market: MarketData): P
         const before = balance;
         balance -= amount;
         repaid += amount;
-        prepaid(amount, before, event.date);
+        prepaid(amount, before, event.date, event.application);
         flows.push({
           date: event.date, type: 'PRINCIPAL_PREPAY',
           amount, cash: true, periodIndex, accrualStart: null, accrualEnd: null, balance, rate: null, yearFraction: null, eventId: event.id, label: event.label,
@@ -187,7 +194,7 @@ export function projectInstrument(terms: InstrumentTerms, market: MarketData): P
       } else if (method === 'SCHEDULE') {
         // An installment on the schedule, less what a prepayment took off it.
         let amount = event.amount * scale;
-        if (application === 'DIRECT_ORDER' && credit > 0) {
+        if (credit > 0) {
           const used = Math.min(credit, amount);
           credit -= used;
           amount -= used;
@@ -210,7 +217,7 @@ export function projectInstrument(terms: InstrumentTerms, market: MarketData): P
 
   // A share of what was drawn, due on the principal dates: the principal frequency and payment day when
   // the contract sets them, else each period end at the payment frequency. The balance falls on the due day.
-  const dues = method === 'PERCENT' || method === 'PCT_OUTSTANDING' || method === 'LEVEL_PAYMENT' ? principalDates(terms, { calendarEnds: false }) : [];
+  const dues = method === 'PERCENT' || method === 'PCT_OUTSTANDING' || method === 'LEVEL_PAYMENT' ? principalDates(terms, { calendarEnds }) : [];
   const dueMonths = FREQUENCY_MONTHS[terms.principalFrequency || terms.frequency] ?? 3;
   let nextDue = 0;
   /** Principal due on one due date under the method, before a direct-order credit. */
@@ -233,7 +240,7 @@ export function projectInstrument(terms: InstrumentTerms, market: MarketData): P
       const item = dues[nextDue];
       nextDue += 1;
       let due = installment(cashRate);
-      if (application === 'DIRECT_ORDER' && credit > 0 && method !== 'PCT_OUTSTANDING') {
+      if (credit > 0 && method !== 'PCT_OUTSTANDING') {
         const used = Math.min(credit, due);
         credit -= used;
         due -= used;

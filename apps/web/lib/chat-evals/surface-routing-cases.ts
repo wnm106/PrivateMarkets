@@ -394,6 +394,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting: facility',
   },
   {
+    // The Schedule tab: the principal to come, the kind of schedule and what a prepayment changed.
+    name: 'accounting facility schedule',
+    question: 'In Accounting, what principal is still scheduled to come on the Bluewater Marine loan facility, is it a bullet or amortizing, and has any prepayment changed the schedule?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
     // The Global tab: the whole facility for every lender, our share of it and the share held outside the platform.
     name: 'accounting facility global',
     question: 'In Accounting, how big is the whole Bluewater Marine loan facility across every lender, what share do our funds hold, and how much is held outside by other lenders?',

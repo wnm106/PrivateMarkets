@@ -427,7 +427,12 @@ export async function loadAccountingPosition(
   const rollforward = roll.data as RollforwardData;
   const securityId = security.get(input.positionId) || null;
   const securityRow = securityId ? (await loadEntityStates(supabase, [securityId]))[0] : null;
-  const securityTerms = securityId ? (await heldTerms(supabase, [securityId], input.to, knowledge)).get(securityId) : undefined;
+  const [held, principal] = await Promise.all([
+    securityId ? heldTerms(supabase, [securityId], input.to, knowledge) : null,
+    // The loan's terms and dated principal rows, for the forward principal schedule (no curves: it holds the index where it is).
+    securityId ? loadSecurityTermRecords(supabase, { securityIds: [securityId], asOf: input.to, knowledge: input.knowledge || null, schedule: true, curves: false }) : null,
+  ]);
+  const securityTerms = securityId ? held?.get(securityId) : undefined;
   const position = states.find((row) => row.id === input.positionId);
   const book = rollforward.books.find((row) => row.bookId === input.bookId);
   return {
@@ -448,6 +453,7 @@ export async function loadAccountingPosition(
     rollforward,
     activity: activity.data as ActivityData,
     onFile: onFile[input.positionId] || {},
+    principalTerms: securityId && principal ? { security: principal.securities.get(securityId) || null, contracts: principal.contracts.get(securityId) || [], schedule: principal.schedules.get(securityId) || [] } : null,
   };
 }
 
@@ -530,7 +536,7 @@ export async function loadAccountingFacility(
     Promise.all(ledgerReads('accounting_activity')),
     loadEntityStates(supabase, [...positionIds, ...bookIds]),
     onFileFor(supabase, positionIds, input.to, knowledge),
-    loadSecurityTermRecords(supabase, { securityIds: [input.securityId], asOf: input.to, knowledge: input.knowledge || null }),
+    loadSecurityTermRecords(supabase, { securityIds: [input.securityId], asOf: input.to, knowledge: input.knowledge || null, schedule: true }),
     supabase.rpc('accounting_setup', { p_client_id: null }),
     // Each holder's book's transaction listing, kept to the holders' positions below.
     Promise.all(bookIds.map((bookId) => supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: input.from, p_to: input.to, ...(runs ? { p_run_id: runs[bookId].runId } : {}) }))),
@@ -568,6 +574,8 @@ export async function loadAccountingFacility(
     segments: held.segments,
     split: aalRulesOf(terms.securities.get(input.securityId)),
     securityTerms: securityTermsOf(terms.securities.get(input.securityId)?.attributes),
+    // What the forward principal schedule is run from: the security's terms and its dated principal rows.
+    principalTerms: { security: terms.securities.get(input.securityId) || null, contracts: terms.contracts.get(input.securityId) || [], schedule: terms.schedules.get(input.securityId) || [] },
     coupons: bondCouponsOf(terms.securities.get(input.securityId), input.to),
     // The policies in force, so the facility's own discount amortization choice can be shown and set.
     policies,
