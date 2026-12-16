@@ -47,6 +47,7 @@ Sample records for a bond, an equity and two fund interests: `supabase/seed/secu
 
 ## Left out or changed
 
+- Valuation, expected life: a loan is taken as repaid at par 3.5 years after the As Of date (`LOAN_EXPECTED_LIFE_YEARS`), capped at maturity, and the calibration counts the same life from the trade date; a bond runs to maturity. Bill's choice Dec 15 (from the As Of date, not the purchase date). No call premium or prepayment fee is added at the assumed repayment.
 - Valuation: a DCF projects per 100 of par from the As Of date with the security's contracts; the security's AMORTIZATION schedule rows are facility amounts and are left out (contract amortization methods are kept). Unfunded commitments are not valued. Calibration uses today's base rates at the trade date (historic curves are not loaded). Save as mark has no approval step and no withdraw: a later save replaces it from its date, and a pin or the source sequence takes it out of the mark. It writes no PRICE_DATE, and nothing on the security for a fund interest (no unit price).
 - Tab labels carry no counts: the flag count beside each tab name was removed (the flags stay on each tab).
 

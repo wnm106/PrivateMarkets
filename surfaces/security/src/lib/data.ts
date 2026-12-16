@@ -362,6 +362,8 @@ export interface DebtAssumptions {
   defaultRatePct: number;
   recoveryPct: number;
   exitDate: string | null;
+  /** Years from the valuation date after which the loan is taken as repaid at par; null or 0 runs to maturity. */
+  expectedLifeYears: number | null;
 }
 
 export interface DcfRow {
@@ -394,6 +396,7 @@ export interface DebtValuation {
   maturity: string | null;
   couponLabel: string;
   calibration: { tradeDate: string | null; purchasePrice: number | null; note: string | null };
+  repayment: { date: string | null; from: 'ENTERED' | 'EXPECTED_LIFE' | 'MATURITY'; lifeYears: number | null; maturity: string | null };
   price: number | null;
   accrued: number;
   projectedFrom: string | null;

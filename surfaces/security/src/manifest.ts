@@ -21,7 +21,7 @@ export const loanManifest: SurfaceManifest = {
   title: 'Loan',
   description: 'One loan: terms, every fund\'s position, yield, spread and rate sensitivity, the credit picture, a DCF valuation, returns and cash flows.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '1.2.0',
+  version: '1.3.0',
   listed: false,
   domains: DOMAINS,
   guide: {
@@ -29,7 +29,7 @@ export const loanManifest: SurfaceManifest = {
     tasks: [
       ...SHARED_TASKS,
       { title: 'Check the loan\'s credit', steps: ['Open Risk.', 'Read Credit: lien, ratings, PIK, covenant-lite, defaulted or deferring, non-accrual positions and issuer leverage.', 'Issuer exposure lists everything else the funds hold of the same borrower.'] },
-      { title: 'Value the loan on a DCF', steps: ['Open Valuation.', 'Pick Discount spread from: Calibrated to purchase (the default: the spread that prices it at what the funds paid on the trade date), Loan\'s own spread, Implied by the mark, or Entered.', 'Change Market move, Base rate, Default rate a year, Recovery or Repaid early on if you want, then Run valuation (or press Enter). Reset inputs goes back to the defaults.', 'Read DCF value against Mark and Holdings at DCF against fair value; Value as the spread moves shows the value 50 and 100 bp either side.', 'To keep the run as a mark, press Save as mark, read what it will write, then Confirm save. It writes the DCF value as the Valuation Model source on the security (Price) and on each fund\'s position (price and fair value), dated As Of. No other source\'s value is changed, and the source preference decides which shows as the mark: right-click Mark, open Data Source Sequence and pin Valuation Model to have it win on that record.', 'The inputs stay in the page address, so a link opens the same run.'] },
+      { title: 'Value the loan on a DCF', steps: ['Open Valuation.', 'Pick Discount spread from: Calibrated to purchase (the default: the spread that prices it at what the funds paid on the trade date), Loan\'s own spread, Implied by the mark, or Entered.', 'A loan is taken as repaid at par after Expected life (yrs), 3.5 years from the As Of date by default, or at maturity if that comes first: loans are refinanced well before maturity. Enter 0 to run to maturity, another number of years, or a date in Repaid early on, which wins. Taken as repaid shows the date used.', 'Change Market move, Base rate, Default rate a year or Recovery if you want, then Run valuation (or press Enter). Reset inputs goes back to the defaults.', 'Read DCF value against Mark and Holdings at DCF against fair value; Value as the spread moves shows the value 50 and 100 bp either side.', 'To keep the run as a mark, press Save as mark, read what it will write, then Confirm save. It writes the DCF value as the Valuation Model source on the security (Price) and on each fund\'s position (price and fair value), dated As Of. No other source\'s value is changed, and the source preference decides which shows as the mark: right-click Mark, open Data Source Sequence and pin Valuation Model to have it win on that record.', 'The inputs stay in the page address, so a link opens the same run.'] },
       { title: 'See what the loan has returned', steps: ['Open Performance.', 'Read IRR and MOIC across every fund, then each fund\'s, then the cash flows by quarter.'] },
     ],
     terms: [
@@ -48,7 +48,7 @@ export const bondManifest: SurfaceManifest = {
   title: 'Bond',
   description: 'One bond: terms, every fund\'s position, yield to maturity, duration, convexity and DV01, ratings, a DCF valuation, returns and cash flows.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '1.2.0',
+  version: '1.3.0',
   listed: false,
   domains: DOMAINS,
   guide: {
@@ -56,7 +56,7 @@ export const bondManifest: SurfaceManifest = {
     tasks: [
       ...SHARED_TASKS,
       { title: 'See how the bond moves with rates', steps: ['Open Risk.', 'Read Yield and Rate sensitivity: yield to maturity, modified duration, convexity and DV01, and the DV01 of every fund\'s holding.'] },
-      { title: 'Value the bond on a DCF', steps: ['Open Valuation.', 'Pick Discount spread from: Calibrated to purchase (the default: the spread that prices it at what the funds paid on the trade date), Loan\'s own spread (the coupon less the base, for a fixed bond), Implied by the mark, or Entered.', 'Change Market move, Base rate, Default rate a year, Recovery or Repaid early on if you want, then Run valuation (or press Enter). Reset inputs goes back to the defaults.', 'Read DCF value against Mark and Holdings at DCF against fair value; Value as the spread moves shows the value 50 and 100 bp either side.', 'To keep the run as a mark, press Save as mark, read what it will write, then Confirm save. It writes the DCF value as the Valuation Model source on the security (Price) and on each fund\'s position (price and fair value), dated As Of. No other source\'s value is changed, and the source preference decides which shows as the mark: right-click Mark, open Data Source Sequence and pin Valuation Model to have it win on that record.', 'The inputs stay in the page address, so a link opens the same run.'] },
+      { title: 'Value the bond on a DCF', steps: ['Open Valuation.', 'Pick Discount spread from: Calibrated to purchase (the default: the spread that prices it at what the funds paid on the trade date), Loan\'s own spread (the coupon less the base, for a fixed bond), Implied by the mark, or Entered.', 'A bond runs to maturity. To value it to an earlier date, enter Expected life (yrs) from the As Of date, or a date in Repaid early on, which wins. Taken as repaid shows the date used.', 'Change Market move, Base rate, Default rate a year or Recovery if you want, then Run valuation (or press Enter). Reset inputs goes back to the defaults.', 'Read DCF value against Mark and Holdings at DCF against fair value; Value as the spread moves shows the value 50 and 100 bp either side.', 'To keep the run as a mark, press Save as mark, read what it will write, then Confirm save. It writes the DCF value as the Valuation Model source on the security (Price) and on each fund\'s position (price and fair value), dated As Of. No other source\'s value is changed, and the source preference decides which shows as the mark: right-click Mark, open Data Source Sequence and pin Valuation Model to have it win on that record.', 'The inputs stay in the page address, so a link opens the same run.'] },
       { title: 'See what the bond has returned', steps: ['Open Performance.', 'Read IRR and MOIC across every fund, then each fund\'s, then the coupons and principal by quarter.'] },
     ],
     terms: [
@@ -75,7 +75,7 @@ export const equityManifest: SurfaceManifest = {
   title: 'Equity',
   description: 'One equity holding: terms, every fund\'s shares, price history, volatility and drawdown, ownership of the company, returns and dividends.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '1.2.0',
+  version: '1.3.0',
   listed: false,
   domains: DOMAINS,
   guide: {
@@ -97,7 +97,7 @@ export const fundManifest: SurfaceManifest = {
   title: 'Fund interest',
   description: 'One interest in another fund (fund of funds): NAV statements and their roll-forward, look-through to the underlying holdings, commitment, calls and distributions, a Takahashi-Alexander valuation, returns and terms.',
   sdkVersion: SURFACE_SDK_VERSION,
-  version: '1.2.0',
+  version: '1.3.0',
   listed: false,
   domains: [...DOMAINS, 'FUND_INTEREST_STATEMENT', 'LOOK_THROUGH_HOLDING'],
   guide: {

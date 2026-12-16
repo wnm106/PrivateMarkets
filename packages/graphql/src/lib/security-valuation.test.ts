@@ -84,6 +84,38 @@ describe('loan DCF', () => {
     expect(v.rows[v.rows.length - 1].date).toBe('2027-12-31');
     expect(v.weightedLife!).toBeLessThan(2);
   });
+  describe('expected life', () => {
+    it('a loan is taken as repaid 3.5 years after As Of by default; anything else runs to maturity', () => {
+      const loan = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: { spreadFrom: 'CONTRACTUAL' } });
+      expect(loan.inputs.expectedLifeYears).toBe(3.5);
+      expect(loan.repayment).toEqual({ date: '2029-12-30', from: 'EXPECTED_LIFE', lifeYears: 3.5, maturity: '2030-06-28' });
+      expect(loan.rows[loan.rows.length - 1].date).toBe('2029-12-30');
+      expect(loan.rows[loan.rows.length - 1].principal).toBeCloseTo(100, 4);
+      const bond = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'BOND', assumptions: { spreadFrom: 'CONTRACTUAL' } });
+      expect(bond.inputs.expectedLifeYears).toBeNull();
+      expect(bond.repayment.from).toBe('MATURITY');
+      expect(bond.rows[bond.rows.length - 1].date).toBe('2030-06-28');
+    });
+    it('a life of zero runs to maturity, a life past maturity is capped at it, and a date entered wins', () => {
+      const zero = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: { expectedLifeYears: 0 } });
+      expect(zero.repayment.from).toBe('MATURITY');
+      const long = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: { expectedLifeYears: 7 } });
+      expect(long.repayment).toMatchObject({ date: '2030-06-28', from: 'MATURITY' });
+      const dated = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: { exitDate: '2027-12-31' } });
+      expect(dated.repayment).toMatchObject({ date: '2027-12-31', from: 'ENTERED' });
+    });
+    it('the calibration counts the same life from the trade date: a discount earned over a shorter life is a wider spread', () => {
+      const short = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: {} });
+      const full = debtValuation({ book, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: { expectedLifeYears: 0 } });
+      // Bought at 98 with five years to maturity: over 3.5 years the two points are earned faster.
+      expect(short.spreads.calibrated!).toBeGreaterThan(full.spreads.calibrated!);
+      // Priced on the day it was bought, at the calibrated spread, it is worth what was paid.
+      const atTrade = { ...book, asOfDate: '2025-07-01' } as typeof book;
+      const v = debtValuation({ book: atTrade, security, contracts: [], curves: [], assetClass: 'LOAN', assumptions: { expectedLifeYears: 3.5 } });
+      expect(v.spreads.calibrated).toBeCloseTo(short.spreads.calibrated!, 0);
+      expect(v.price!).toBeCloseTo(98, 0);
+    });
+  });
 });
 
 describe('Takahashi-Alexander', () => {

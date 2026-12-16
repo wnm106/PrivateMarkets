@@ -178,6 +178,24 @@ export function lifeHow(v: DebtValuation): Derivation {
   };
 }
 
+/** When the valuation takes the principal as repaid: a date entered, the expected life from the As Of date, or maturity. */
+export function repaymentHow(v: DebtValuation): Derivation {
+  const r = v.repayment;
+  const life = r.lifeYears;
+  return {
+    title: 'Taken as repaid', value: fmtDay(r.date),
+    formula: 'A date entered in Repaid early on, else the As Of date plus Expected life, else maturity; never after maturity. The balance then owed is repaid at par with interest to that day. A loan starts at an expected life of 3.5 years, as loans are refinanced well before maturity; a bond runs to maturity. Enter 0 to run to maturity.',
+    rows: [
+      { label: 'As Of date', value: fmtDay(v.asOfDate) },
+      { label: 'Expected life', value: life ? `${fmtNum(life, 2)} yrs` : 'none: runs to maturity' },
+      { label: 'Repaid early on', value: v.inputs.exitDate ? fmtDay(v.inputs.exitDate) : 'not entered' },
+      { label: 'Last contractual payment', value: fmtDay(r.maturity) },
+      { label: 'Used', value: r.from === 'ENTERED' ? 'The date entered' : r.from === 'EXPECTED_LIFE' ? 'As Of date plus expected life' : life ? 'Maturity, which comes first' : 'Maturity' },
+      ...(life && v.calibration.tradeDate ? [{ label: 'In the calibrated spread', value: `the same ${fmtNum(life, 2)} yrs, counted from the trade date ${fmtDay(v.calibration.tradeDate)}` }] : []),
+    ],
+  };
+}
+
 export function lossHow(v: DebtValuation): Derivation {
   return {
     title: 'Expected loss', value: `${pts(v.expectedLossPts == null ? null : -v.expectedLossPts)} pts`,

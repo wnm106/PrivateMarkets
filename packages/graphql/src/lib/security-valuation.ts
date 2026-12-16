@@ -50,11 +50,25 @@ export interface DebtAssumptions {
   recoveryPct: number;
   /** Repaid in full on this date (an expected refinancing), instead of on the terms. Null keeps the terms. */
   exitDate: string | null;
+  /**
+   * Years from the valuation date after which the loan is taken as repaid at par (refinanced), capped at its maturity.
+   * Null or zero runs to maturity. A loan starts at LOAN_EXPECTED_LIFE_YEARS; a bond at maturity. `exitDate` wins over it.
+   * The calibration counts the same life from the trade date, so the spread and the valuation rest on one assumption.
+   */
+  expectedLifeYears: number | null;
 }
 
+/** A loan is refinanced well before maturity: the life the loan market quotes yield and discount margin to. */
+export const LOAN_EXPECTED_LIFE_YEARS = 3.5;
+
 export const DEFAULT_DEBT_ASSUMPTIONS: DebtAssumptions = {
-  spreadFrom: 'CALIBRATED', spreadBps: null, moveBps: 0, baseRatePct: null, defaultRatePct: 0, recoveryPct: 70, exitDate: null,
+  spreadFrom: 'CALIBRATED', spreadBps: null, moveBps: 0, baseRatePct: null, defaultRatePct: 0, recoveryPct: 70, exitDate: null, expectedLifeYears: null,
 };
+
+/** The date a life of `years` from `from` ends, or null for no life. */
+export function lifeEndDate(from: string, years: number | null | undefined): string | null {
+  return years != null && Number.isFinite(years) && years > 0 ? addMonths(from, Math.round(years * 12)) : null;
+}
 
 /** One projected cash flow date, per 100 of par outstanding at the start. */
 export interface DebtFlow {
@@ -206,6 +220,8 @@ export interface DebtValuation {
   maturity: string | null;
   couponLabel: string;
   calibration: { tradeDate: string | null; purchasePrice: number | null; note: string | null };
+  /** When the valuation takes the principal as repaid, and why: a date entered, the expected life, or the terms. */
+  repayment: { date: string | null; from: 'ENTERED' | 'EXPECTED_LIFE' | 'MATURITY'; lifeYears: number | null; maturity: string | null };
   /** Value per 100 of par, before accrued interest: the present value of the flows less accrued. */
   price: number | null;
   /** Interest earned from the current period's start to the As Of date, per 100: in the next flow, taken off the price. */
@@ -240,6 +256,8 @@ export interface DebtValuationInput {
   contracts: TermRecord[];
   curves: Curve[];
   assumptions?: Partial<DebtAssumptions> | null;
+  /** LOAN starts from the expected life; anything else runs to maturity unless a life is entered. */
+  assetClass?: string | null;
 }
 
 /** Project per 100 of par from a start date with the cashflow engine. */
@@ -265,6 +283,7 @@ export function debtValuation(input: DebtValuationInput): DebtValuation {
   const recoveryOnFile = d?.recoveryPct != null ? (d.recoveryPct > 1 ? d.recoveryPct : d.recoveryPct * 100) : null;
   const inputs: DebtAssumptions = {
     ...DEFAULT_DEBT_ASSUMPTIONS,
+    expectedLifeYears: String(input.assetClass || '').toUpperCase() === 'LOAN' ? LOAN_EXPECTED_LIFE_YEARS : null,
     recoveryPct: recoveryOnFile ?? (book.debt && /BOND|NOTE/i.test(book.attributes.find((a) => a.code === 'INSTRUMENT_TYPE')?.value ?? '') ? 40 : DEFAULT_DEBT_ASSUMPTIONS.recoveryPct),
     ...Object.fromEntries(Object.entries(input.assumptions ?? {}).filter(([, v]) => v !== undefined)),
   } as DebtAssumptions;
@@ -275,7 +294,7 @@ export function debtValuation(input: DebtValuationInput): DebtValuation {
   const empty: DebtValuation = {
     model: 'DCF', ok: false, reason: null, asOfDate: asOf, inputs, spreads: { contractual: null, calibrated: null, mark: null, entered: inputs.spreadBps },
     spreadBps: null, base: { from: 'NONE', label: '', curveId: null, nowPct: null }, maturity: d?.maturity ?? null, couponLabel: '',
-    calibration: { tradeDate: null, purchasePrice: null, note: null }, price: null, accrued: 0, projectedFrom: null, markPrice: d?.price ?? null, differencePts: null, discountYieldPct: null,
+    calibration: { tradeDate: null, purchasePrice: null, note: null }, repayment: { date: null, from: 'MATURITY', lifeYears: null, maturity: d?.maturity ?? null }, price: null, accrued: 0, projectedFrom: null, markPrice: d?.price ?? null, differencePts: null, discountYieldPct: null,
     spreadDuration: null, weightedLife: null, expectedLossPts: null, heldPar, heldValue: null, heldFairValue, positions: [], sensitivity: [], rows: [],
     totals: { contractual: 0, expected: 0, presentValue: 0 }, terms: [], assumptions: [],
   };
@@ -300,7 +319,19 @@ export function debtValuation(input: DebtValuationInput): DebtValuation {
   const leg = terms.rateTerms.find((t) => t.from <= asOf && asOf < t.to)?.leg ?? terms.rateTerms[0]?.leg;
   const curve = discountCurve({ curves: input.curves, index: leg?.index ?? null, currency: terms.currency, flat: null, enteredPct: inputs.baseRatePct, impliedPct });
   const outstanding = debtFlows(today.projection, asOf);
-  const flows = exitAt(outstanding.flows, asOf, inputs.exitDate);
+  // When it is repaid: a date entered, else the expected life from the As Of date, else its terms. Never after maturity.
+  const lastContractual = outstanding.flows.length ? outstanding.flows[outstanding.flows.length - 1].date : null;
+  const entered = inputs.exitDate && inputs.exitDate > asOf ? inputs.exitDate : null;
+  const byLife = entered ? null : lifeEndDate(asOf, inputs.expectedLifeYears);
+  const exit = entered ?? byLife;
+  const flows = exitAt(outstanding.flows, asOf, exit);
+  const repaidOn = flows.length ? flows[flows.length - 1].date : null;
+  const repayment: DebtValuation['repayment'] = {
+    date: repaidOn,
+    from: repaidOn && lastContractual && repaidOn < lastContractual ? (entered ? 'ENTERED' : 'EXPECTED_LIFE') : 'MATURITY',
+    lifeYears: inputs.expectedLifeYears && inputs.expectedLifeYears > 0 ? inputs.expectedLifeYears : null,
+    maturity: lastContractual,
+  };
   // Interest earned from the period's start to the As Of date is in the next flow; it is taken off to give a clean price.
   const current = today.projection.periods.find((p) => p.start <= asOf && asOf < p.end);
   const accrued = current && outstanding.balance > 0
@@ -322,7 +353,8 @@ export function debtValuation(input: DebtValuationInput): DebtValuation {
   let calibrationNote: string | null = null;
   if (tradeDate && purchasePrice != null && purchasePrice > 20 && purchasePrice < 150) {
     const then = projectFrom(tradeDate, { security: input.security, contracts: input.contracts, curves: inputs.baseRatePct != null ? [] : input.curves, flat, maturity: d.maturity });
-    const thenFlows = then.projection ? debtFlows(then.projection, tradeDate).flows : [];
+    // The buyer priced it on the same expected life, counted from the trade date.
+    const thenFlows = then.projection ? exitAt(debtFlows(then.projection, tradeDate).flows, tradeDate, lifeEndDate(tradeDate, inputs.expectedLifeYears)) : [];
     calibrated = solveSpread(thenFlows, tradeDate, curve, purchasePrice, inputs.defaultRatePct, inputs.recoveryPct);
     calibrationNote = `Cost over par across ${traded.length === 1 ? 'the position' : `${traded.length} positions`}, solved on the earliest trade date with today's base rates.`;
     if (calibrated == null) calibrationNote = 'No spread prices the loan at its cost on the trade date.';
@@ -340,7 +372,9 @@ export function debtValuation(input: DebtValuationInput): DebtValuation {
   if (chosen == null) return { ...empty, spreads, reason: 'No spread to discount at: none on file, none could be solved and none was entered.', assumptions };
   const spreadBps = round(chosen + (inputs.moveBps || 0), 1);
   if (curve.from === 'NONE') assumptions.push('No forward curve, flat index or implied index: the discount rate is the spread alone. Enter a base rate to add one.');
-  if (inputs.exitDate && inputs.exitDate > asOf) assumptions.push(`Repaid in full on ${inputs.exitDate} at par, instead of on its terms.`);
+  if (repayment.from === 'ENTERED') assumptions.push(`Repaid in full on ${repayment.date} at par, instead of on its terms.`);
+  if (repayment.from === 'EXPECTED_LIFE') assumptions.push(`Taken as repaid at par on ${repayment.date}, an expected life of ${repayment.lifeYears} years from the As Of date, ahead of its maturity on ${repayment.maturity}. The calibrated spread counts the same life from the trade date. Set Expected life to 0 to run to maturity.`);
+  if (repayment.from === 'MATURITY' && !entered && repayment.lifeYears) assumptions.push(`Maturity is within the expected life of ${repayment.lifeYears} years, so the loan runs to maturity.`);
 
   const run = discount(flows, asOf, curve, spreadBps, inputs.defaultRatePct, inputs.recoveryPct);
   const noLoss = inputs.defaultRatePct > 0 ? discount(flows, asOf, curve, spreadBps, 0, inputs.recoveryPct).value : run.value;
@@ -365,6 +399,7 @@ export function debtValuation(input: DebtValuationInput): DebtValuation {
     maturity: terms.maturityDate,
     couponLabel: leg ? leg.kind === 'FLOATING' ? `${leg.index ?? 'Index'} + ${round((leg.spread + leg.adjustment) * 10000, 1)} bp` : `${round((leg.fixedRate ?? 0) * 100, 4)}% fixed` : '',
     calibration: { tradeDate, purchasePrice, note: calibrationNote },
+    repayment,
     price,
     differencePts: d.price != null ? round(price - d.price, 4) : null,
     discountYieldPct: yieldOf,

@@ -31,6 +31,7 @@ export async function loadSecurityValuationWithBook(
     contracts: records.contracts.get(book.security.id) ?? [],
     curves: records.curves,
     assumptions: (args.assumptions ?? null) as Partial<DebtAssumptions> | null,
+    assetClass,
   });
   return { valuation, book };
 }

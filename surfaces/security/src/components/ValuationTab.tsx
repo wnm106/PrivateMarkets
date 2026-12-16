@@ -8,7 +8,7 @@ import { recordPath, type Derivation } from '../lib/binds';
 import { priceHow } from '../lib/how';
 import {
   baseHow, dcfPriceHow, dcfRowHow, differenceHow, durationHow, endIrrHow, endMultipleHow, fundDifferenceHow, heldValueHow, lapsedHow, lifeHow, lossHow,
-  navStartHow, premiumHow, projectedHow, sensitivityHow, spreadHow, SPREAD_LABEL, taSensitivityHow, taTotalHow, taValueHow, taYearHow, totalHow, usedSpreadHow, vintageHow, yieldHow,
+  navStartHow, premiumHow, projectedHow, repaymentHow, sensitivityHow, spreadHow, SPREAD_LABEL, taSensitivityHow, taTotalHow, taValueHow, taYearHow, totalHow, usedSpreadHow, vintageHow, yieldHow,
 } from '../lib/valuation-how';
 import { fmtDay, fmtMoney, fmtNum, fmtPct, fmtPrice, fmtRate, fmtUsd, fmtX } from '../lib/format';
 import { Derived, DerivedOr, ErrorPanel, Loading, RecordLink, toPanel } from './common';
@@ -129,12 +129,12 @@ function DebtValuationView({ book, v, loading, onRun, save }: { book: SecurityBo
   const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState(() => ({
     spreadFrom: v.inputs.spreadFrom, spreadBps: text(v.inputs.spreadBps), moveBps: text(v.inputs.moveBps), baseRatePct: text(v.inputs.baseRatePct),
-    defaultRatePct: text(v.inputs.defaultRatePct), recoveryPct: text(v.inputs.recoveryPct), exitDate: v.inputs.exitDate ?? '',
+    defaultRatePct: text(v.inputs.defaultRatePct), recoveryPct: text(v.inputs.recoveryPct), exitDate: v.inputs.exitDate ?? '', lifeYears: text(v.inputs.expectedLifeYears),
   }));
   useEffect(() => {
     setDraft({
       spreadFrom: v.inputs.spreadFrom, spreadBps: text(v.inputs.spreadBps), moveBps: text(v.inputs.moveBps), baseRatePct: text(v.inputs.baseRatePct),
-      defaultRatePct: text(v.inputs.defaultRatePct), recoveryPct: text(v.inputs.recoveryPct), exitDate: v.inputs.exitDate ?? '',
+      defaultRatePct: text(v.inputs.defaultRatePct), recoveryPct: text(v.inputs.recoveryPct), exitDate: v.inputs.exitDate ?? '', lifeYears: text(v.inputs.expectedLifeYears),
     });
   }, [v]);
   const run = () => {
@@ -145,6 +145,7 @@ function DebtValuationView({ book, v, loading, onRun, save }: { book: SecurityBo
     set('baseRatePct', num(draft.baseRatePct));
     set('defaultRatePct', num(draft.defaultRatePct));
     set('recoveryPct', num(draft.recoveryPct));
+    set('expectedLifeYears', num(draft.lifeYears));
     if (/^\d{4}-\d{2}-\d{2}$/.test(draft.exitDate)) out.exitDate = draft.exitDate;
     onRun(out);
   };
@@ -212,11 +213,14 @@ function DebtValuationView({ book, v, loading, onRun, save }: { book: SecurityBo
           <Field label="Recovery (%)" width={64} how={() => recoveryOnFile && book.security ? { title: 'Recovery', value: `${draft.recoveryPct}%`, formula: 'Defaults to the recovery rate on the security record.', rows: [{ label: 'Recovery rate on file', value: fmtPct(book.debt?.recoveryPct, 1), bind: { entityId: book.security.id, domainCode: 'SECURITY', code: 'CLO_MOODYS_RECOVERY_RATE', name: 'Recovery rate' } }] } : inputHow('Recovery', `${draft.recoveryPct}%`, 'No recovery rate on the record: 70% for a loan, 40% for a bond or note, unless typed here.')}>
             <input inputMode="decimal" value={draft.recoveryPct} onChange={(e) => setDraft({ ...draft, recoveryPct: e.target.value })} onKeyDown={onKey} />
           </Field>
-          <Field label="Repaid early on" width={140} how={() => inputHow('Repaid early on', draft.exitDate || 'on its terms', 'Blank repays on the terms. A date repays the balance then, at par, as a refinancing would.')}>
+          <Field label="Expected life (yrs)" width={64} how={() => repaymentHow(v)}>
+            <input inputMode="decimal" value={draft.lifeYears} placeholder="maturity" onChange={(e) => setDraft({ ...draft, lifeYears: e.target.value })} onKeyDown={onKey} />
+          </Field>
+          <Field label="Repaid early on" width={140} how={() => inputHow('Repaid early on', draft.exitDate || 'on its terms', 'Blank leaves it to Expected life. A date repays the balance then, at par, as a refinancing would, and wins over Expected life.')}>
             <input type="date" value={draft.exitDate} min={v.asOfDate} max={v.maturity ?? undefined} onChange={(e) => setDraft({ ...draft, exitDate: e.target.value })} onKeyDown={onKey} />
           </Field>
         </div>
-        <RunBar loading={loading} onRun={run} onReset={() => onRun(null)} note={`Cash flows from the terms on file: ${v.couponLabel || 'no coupon'}, maturing ${fmtDay(v.maturity)}, projected from ${fmtDay(v.projectedFrom)}.`} canSave={v.ok && v.price != null} save={save} onAskSave={() => setAsking(true)} />
+        <RunBar loading={loading} onRun={run} onReset={() => onRun(null)} note={`Cash flows from the terms on file: ${v.couponLabel || 'no coupon'}, maturing ${fmtDay(v.maturity)}, taken as repaid ${fmtDay(v.repayment.date)}, projected from ${fmtDay(v.projectedFrom)}.`} canSave={v.ok && v.price != null} save={save} onAskSave={() => setAsking(true)} />
         <SaveMark asking={asking} onCancel={() => setAsking(false)} save={save} what="the DCF value of" asOf={v.asOfDate} onSecurity positions={v.positions.length}
           figure={<DerivedOr name="DCF value" value={v.price} shown={fmtPrice(v.price)} how={() => dcfPriceHow(v)} />} />
       </Section>
@@ -232,6 +236,7 @@ function DebtValuationView({ book, v, loading, onRun, save }: { book: SecurityBo
               <Tile label="Base rate now" sub={v.base.from === 'CURVE' ? 'forward curve' : v.base.from === 'NONE' ? 'none on file' : 'flat'}><DerivedOr name="Base rate" value={v.base.nowPct} shown={fmtPct(v.base.nowPct, 2)} how={() => baseHow(v)} /></Tile>
               <Tile label="Discount yield"><DerivedOr name="Discount yield" value={v.discountYieldPct} shown={fmtPct(v.discountYieldPct, 2)} how={() => yieldHow(v)} /></Tile>
               <Tile label="Spread duration"><DerivedOr name="Spread duration" value={v.spreadDuration} shown={`${fmtNum(v.spreadDuration, 2)} yrs`} how={() => durationHow(v)} /></Tile>
+              <Tile label="Taken as repaid" sub={v.repayment.from === 'EXPECTED_LIFE' ? `expected life ${v.repayment.lifeYears} yrs` : v.repayment.from === 'ENTERED' ? 'date entered' : 'at maturity'}><DerivedOr name="Taken as repaid" value={v.repayment.date ? 1 : null} shown={fmtDay(v.repayment.date)} how={() => repaymentHow(v)} /></Tile>
               <Tile label="Average life"><DerivedOr name="Weighted average life" value={v.weightedLife} shown={`${fmtNum(v.weightedLife, 2)} yrs`} how={() => lifeHow(v)} /></Tile>
               <Tile label="Expected loss" sub="points"><DerivedOr name="Expected loss" value={v.expectedLossPts} shown={pts(v.expectedLossPts == null ? null : -v.expectedLossPts)} how={() => lossHow(v)} /></Tile>
             </Tiles>
