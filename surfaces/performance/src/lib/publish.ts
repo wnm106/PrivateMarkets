@@ -95,19 +95,28 @@ function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
   };
 }
 
-function portfolioData(ctx: Ctx, dealId: string | null) {
+function portfolioData(ctx: Ctx, where: OverviewScope, dealId: string | null) {
   const s = portfolioStory(ctx);
   const list = cap(s.deals, 40);
   const deal = dealId ? dealStory(ctx, dealId) : null;
+  const unmeasured = cap(s.notMeasured, 40);
   return {
     period: period(ctx),
-    firmTotal: g(s.total),
+    scope: where.level === 'firm' ? { level: 'firm', name: 'All funds' } : { level: where.level, name: where.name },
+    total: g(s.total),
+    positionsMeasured: s.total.gross?.legs ?? 0,
     positionsOnNoDeal: s.noDeal,
+    measuredPositionsWithNoIndustry: s.unmapped,
+    notMeasured: {
+      note: 'Deals with positions in these funds that had no money put in during the period. They are in no figure on this tab.',
+      deals: unmeasured.shown.map((d) => ({ deal: d.name, positionsWithValueButNothingPutIn: d.valueOnly, positionsWithNoCashFlowOrValue: d.empty })),
+      more: unmeasured.more,
+    },
     deals: list.shown.map((d) => ({
       deal: d.deal.label,
       sector: d.sector,
       vehicles: d.vehicles.length,
-      shareOfFirmValue: r4(s.valueTotal ? (d.deal.gross?.closing ?? 0) / s.valueTotal : null),
+      shareOfTotalValue: r4(s.valueTotal ? (d.deal.gross?.closing ?? 0) / s.valueTotal : null),
       gross: g(d.deal),
       securities: dealSecurities(ctx, d).map((x) => ({ security: x.name, gross: g(x.group) })),
     })),
@@ -139,7 +148,7 @@ function portfolioData(ctx: Ctx, dealId: string | null) {
       sector: deal.node.sector,
       vehicles: deal.node.vehicles.length,
       families: deal.node.families,
-      shareOfFirmValue: r4(deal.valueShare),
+      shareOfTotalValue: r4(deal.valueShare),
       gross: g(deal.node.deal),
       tranches: deal.node.tranches.map((t) => ({
         tranche: t.name,
@@ -331,8 +340,8 @@ export function buildTabs(input: BuildInput): Record<TabKey, SurfaceTabPayload> 
     },
     portfolio: {
       ...TAB_INFO.portfolio,
-      howToRead: `${TERMS} A deal pools every measured position on its tranches, in every vehicle. A vehicle row pools that vehicle's positions in the deal; an instrument is one tranche in that vehicle. A tranche pools every vehicle that holds it, so its IRR is one number for the instrument; a vehicle's share of a tranche matches it when its IRR is within 5bps, and a mismatch means it bought in later or at a different price. Share of firm is the deal's value over the firm's value. Deals are gross only: capital accounts are held by fund.`,
-      data: ctx ? { ...scoped, ...portfolioData(ctx, input.dealId ?? null) } : null,
+      howToRead: `${TERMS} scope is what the tab is measured over, the same pick as Overview (All funds, one fund family or one fund), so total ties to Overview's figures for that pick. Only deals, vehicles, sectors and securities with a measured position are listed; notMeasured lists deals on file in those funds whose positions had no money put in during the period, which are in no figure. A deal pools every measured position on its tranches, in every vehicle of the pick. A vehicle row pools that vehicle's positions in the deal; an instrument is one tranche in that vehicle. A tranche pools every vehicle that holds it, so its IRR is one number for the instrument; a vehicle's share of a tranche matches it when its IRR is within 5bps, and a mismatch means it bought in later or at a different price. shareOfTotalValue is the deal's value over the total's value. Deals are gross only: capital accounts are held by fund.`,
+      data: overviewCtx && where ? { ...scoped, ...portfolioData(overviewCtx, where, input.dealId ?? null) } : null,
     },
     funds: {
       ...TAB_INFO.funds,
