@@ -53,6 +53,7 @@ import { cleanViewScopePick, readCallerViewScope } from '@tapestrai/graphql/src/
 import { setViewScopePickFor } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { toolStepLabel, type ChatProgressEvent } from '@/lib/chat-progress';
 import { streamGemini } from '@/lib/gemini-stream';
+import { KnownLinks, unlinkUnread } from '@/lib/chat-links';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -582,6 +583,13 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       systemInstruction += `\n\n${NARRATIVE_COMPOSE_GUIDE}\nIn this chat you have a limited number of tool steps. For a full multi-section report, prefer a saved narrative: tell the user it can be generated from the record's page (Dashboards & Narratives), and answer the parts you can with the tools.`;
     }
     const executedCalls: Array<{ name: string; args: any }> = [];
+    /**
+     * Web addresses this turn has read: the conversation so far, and each tool result as it
+     * arrives. Only the addresses are kept, never the results. An answer may link to these only.
+     */
+    const knownLinks = new KnownLinks();
+    for (const message of history.length ? history : incoming) knownLinks.add((message as any)?.content ?? (message as any)?.text);
+    knownLinks.add(rawUserText);
     const successfulTools = new Set<string>();
     /**
      * Calls already made this turn, so an identical repeat is not re-run. Only whether each
@@ -613,7 +621,12 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       return conversation.id;
     };
 
-    const finish = (text: string) => {
+    const finish = (raw: string) => {
+      // A web link to a page no tool returned is removed; its text stays.
+      knownLinks.add(systemInstruction);
+      const checked = unlinkUnread(raw, knownLinks);
+      if (checked.removed.length) console.warn('[Chat API] Removed web links the turn never read:', checked.removed.length);
+      const text = checked.text;
       if (!skill || !skillState) return { text, skill: null as SkillView | null };
       const done = completeAssistantTurn(
         skill,
@@ -660,6 +673,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
         const clamped = clampResult(asStruct(outcome.value));
         resultChars = clamped.chars;
         sent = { ok: true, value: clamped.value };
+        knownLinks.add(clamped.value);
       }
       await steps.end(id, name, state, outcome.ok ? null : outcome.error ?? null, resultChars);
       emit?.({ type: 'tool', id, label, state });
