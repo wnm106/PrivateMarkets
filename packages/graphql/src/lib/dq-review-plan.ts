@@ -89,6 +89,14 @@ export interface PlanFilter {
   entityIds?: string[] | null;
   /** Only these rules. */
   ruleCodes?: string[] | null;
+  /**
+   * Missing required values under an entityIds filter. 'as-read' when the
+   * dashboard was read for those records already (one record's page), or how
+   * many of the records miss each attribute, by MISSING group key. Without it a
+   * filter by record has no missing-value groups, since the availability rows
+   * count the whole type.
+   */
+  missingWithin?: 'as-read' | ReadonlyMap<string, number> | null;
 }
 
 /**
@@ -125,13 +133,15 @@ export function planGroups(dashboard: Row | null | undefined, usageRows: Row[] |
     }
   }
 
-  // A filter by record or rule is about rule failures; missing values are grouped only for a type or the whole book.
-  if (!only && !rules) {
+  // A filter by rule is about rule failures. A filter by record keeps the missing values those records have, when the caller says how many.
+  const within = only ? filter.missingWithin ?? null : 'as-read';
+  if (!rules && within) {
     for (const row of (Array.isArray(dashboard?.availability) ? dashboard!.availability : []) as Row[]) {
       const code = text(row.attributeCode);
-      const missing = Number(row.missingCount) || 0;
-      if (!code || missing === 0) continue;
       const domainCode = text(row.domainCode);
+      const counted = within === 'as-read' ? Number(row.missingCount) || 0 : within.get(groupKey('MISSING', code || '', domainCode)) ?? 0;
+      const missing = Math.min(counted, Number(row.missingCount) || 0);
+      if (!code || missing === 0) continue;
       const used = usage.get(code.toUpperCase());
       const name = text(row.attributeName) || code;
       groups.set(groupKey('MISSING', code, domainCode), {
@@ -173,4 +183,89 @@ export const MAX_GROUPS = 12;
  */
 export function roughCost(groups: number): number {
   return groups <= 0 ? 0 : Math.round((0.15 + 0.1 * groups) * 100) / 100;
+}
+
+/**
+ * A full pass: every group in scope, most valuable first, split into runs of
+ * at most MAX_GROUPS so each run's agent can decide its groups in one session.
+ */
+export function passBatches(keys: readonly string[], size = MAX_GROUPS): string[][] {
+  const batches: string[][] = [];
+  for (let start = 0; start < keys.length; start += size) batches.push(keys.slice(start, start + size));
+  return batches;
+}
+
+/** What a full pass over this many groups takes: runs, and a rough cost summed run by run. */
+export function passCost(groups: number): { runs: number; cost: number } {
+  const batches = passBatches(Array.from({ length: Math.max(0, groups) }, (_, index) => String(index)));
+  return { runs: batches.length, cost: Math.round(batches.reduce((sum, batch) => sum + roughCost(batch.length), 0) * 100) / 100 };
+}
+
+/** The MISSING groups an availability read has, with the attribute and type each counts, for counting them within chosen records. */
+export function missingGroupsOf(dashboard: Row | null | undefined): Array<{ key: string; attributeCode: string; domainCode: string | null }> {
+  const out: Array<{ key: string; attributeCode: string; domainCode: string | null }> = [];
+  for (const row of (Array.isArray(dashboard?.availability) ? dashboard!.availability : []) as Row[]) {
+    const code = text(row.attributeCode);
+    if (!code || !(Number(row.missingCount) > 0)) continue;
+    out.push({ key: groupKey('MISSING', code, text(row.domainCode)), attributeCode: code, domainCode: text(row.domainCode) });
+  }
+  return out;
+}
+
+/** One record in a group, with what the reviewer would see failing. */
+export interface GroupMember {
+  id: string;
+  /** The failing value, or null for a missing one. */
+  value: string | null;
+}
+
+/**
+ * A short fingerprint of a failing value, so the reviewer's memory can tell a
+ * changed value from the one it saw without keeping the value itself.
+ */
+export function valueHash(value: string | null | undefined): string {
+  const text = value === null || value === undefined ? '' : String(value);
+  if (text === '') return 'BLANK';
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${hash.toString(16).padStart(8, '0')}:${text.length}`;
+}
+
+/** What the reviewer has seen, by group key and record: dq_reviewer_seen's list. */
+export function seenIndex(rows: Array<{ groupKey?: unknown; entityId?: unknown; valueHash?: unknown }> | null | undefined): Map<string, Map<string, string>> {
+  const out = new Map<string, Map<string, string>>();
+  for (const row of rows || []) {
+    const key = String(row.groupKey || '').toUpperCase();
+    const id = String(row.entityId || '');
+    if (!key || !id) continue;
+    if (!out.has(key)) out.set(key, new Map());
+    out.get(key)!.set(id, String(row.valueHash || ''));
+  }
+  return out;
+}
+
+export interface GroupDelta {
+  key: string;
+  /** Records new to the group, or whose value changed, since the reviewer last saw them. */
+  records: GroupMember[];
+  /** Records in the group now. */
+  members: number;
+}
+
+/**
+ * The delta of a full pass: per group, the records the reviewer has not seen
+ * with their current value. A group whose records it has all seen as they are
+ * is left out. With fresh, every record counts as new.
+ */
+export function passDelta(groups: Array<{ key: string; members: GroupMember[] }>, seen: Map<string, Map<string, string>>, fresh = false): GroupDelta[] {
+  const out: GroupDelta[] = [];
+  for (const group of groups) {
+    const had = fresh ? undefined : seen.get(group.key.toUpperCase());
+    const records = had ? group.members.filter((member) => had.get(member.id) !== valueHash(member.value)) : group.members;
+    if (records.length > 0) out.push({ key: group.key, records, members: group.members.length });
+  }
+  return out;
 }

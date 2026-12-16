@@ -1077,7 +1077,7 @@ export const DQ_REVIEWER_AGENT = {
 
 const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the groups this run covers, in context, and propose what would improve it.
 
-The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them.
+The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them. A run of a full pass (input.pass) covers, in each group, only the records new to the reviewer or whose value changed since it last saw them: the pack says so in onlyNewOrChanged, and propose_group_change covers only those.
 
 The run may say what the person asked you to look at in {{input.focus}}. Start there, and still report anything serious you find on the way.
 
@@ -1130,6 +1130,8 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
             entityIds: '{{steps.select.entityIds}}',
             ruleCodes: '{{input.ruleCodes}}',
             groups: '{{input.groups}}',
+            passId: '{{input.pass.id}}',
+            passRun: '{{input.pass.run}}',
           },
           allowWrite: false,
         },

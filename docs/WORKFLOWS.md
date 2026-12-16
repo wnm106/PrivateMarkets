@@ -381,9 +381,24 @@ The reviewer opens from **Reviewer** in the page header, beside **Rules**, which
   - with nothing failing, the first 25 records of the type in scope.
 
   An optional question becomes the run's focus. When an open review (queued, running or waiting for a person) already covers the same records, nothing starts: the card says so and links to it, with **Ask again anyway**.
-- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, started as the person who ticked it.
-- **Recent reviews** lists the last six runs: where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
+- **Review everything** starts a full pass (`startDqFullReview`). It first works out what the pass would send and roughly what it costs (`dqFullReviewPreview`), and nothing starts until the person chooses **Start**. See [The full pass](#the-full-pass).
+- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, with the required values those records miss, started as the person who ticked it.
+- **Recent reviews** lists the last six runs, and any older run still waiting for a person (a full pass's): where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
 - **Suggestions for shared rules** lists the open suggestions, with the decisions for a tenant admin, and the decided ones on request.
+
+### The full pass
+
+One run takes at most 12 groups, so that its agent can decide them in one session. A full pass covers every group in scope: it splits them, most valuable first, into runs of 12 and starts them all. The job worker does them in the background, and each run ends in a review of its own, which the card lists under Recent reviews and the screen marks beside the records. The card's Full pass line says how many groups the finished runs covered (`fullPassOf` in `packages/graphql/src/lib/dq-reviewer.ts`, from each run's `input.pass`).
+
+The reviewer remembers what it was given (`data_quality.reviewer_seen`, migration `20270460100000_dq_reviewer_seen.sql`): one row per group and record, with a fingerprint of the failing value and the run it went to. A pass sends only the delta (`passDelta` in `packages/graphql/src/lib/dq-review-plan.ts`):
+
+- A record the reviewer has seen with its current value is left out, whatever came of the review: a proposal still open, no proposal, or one a person rejected. An approved fix changes the value, so the record leaves the group by itself.
+- A record new to a group, or whose failing value changed, is sent. Its run's plan step narrows the group to those records (`passId` and `passRun` on `get_dq_review_plan` and `get_dq_group_members`), and `propose_group_change` covers only them.
+- A group with nothing new is not sent, and a group an open run already holds is left to that run.
+- Rows of a run that failed or was cancelled do not count, so its records go again.
+- **Look again at everything** sends every record whatever was seen.
+
+The cost shown before Start is for what would be sent: about 15 cents a run and 10 cents a group. Narrowing needs the reviewer's latest workflow; when the published one is older and a group is only partly new, Start asks for **Update the reviewer** first. Until the migration is applied the pass still runs, with every record counted as new. A run started with **Ask the reviewer** is not remembered: it covers the groups ticked, whole.
 
 Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
 

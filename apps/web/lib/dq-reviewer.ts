@@ -110,12 +110,41 @@ function unique(ids: string[]): string[] {
 const RUN_FIELDS = 'id status createdAt finishedAt focus recordCount summary remediations ruleSuggestions confident waitingForReview approvedByGrant errorMessage entityIds items { summary tool kind confidence needsReview target entityId attributeCode value }';
 const SUGGESTION_FIELDS =
   'id clientName kind ruleCode ruleName domainCode attributeCode ruleType severity ruleExpression ruleDescription rationale evidence sampled wouldFail status sourceRunId decidedByName decidedAt decisionNote updatedAt canDecide current { ruleName severity ruleExpression active }';
-const REVIEWER_FIELDS = `clientId ready workflowId publishedVersion canManage hasAgent autoReview { id isActive createdByName lastFiredAt busy } runs { ${RUN_FIELDS} } suggestions { ${SUGGESTION_FIELDS} } ${OPEN_REVIEW_FIELDS} ${OPEN_ITEM_FIELDS}`;
+const PASS_FIELDS = 'id startedAt plannedRuns groups queued running waiting done stopped groupsReviewed finished runs { id run groups state }';
+const REVIEWER_FIELDS = `clientId ready workflowId publishedVersion canManage hasAgent autoReview { id isActive createdByName lastFiredAt busy } runs { ${RUN_FIELDS} } fullPass { ${PASS_FIELDS} } suggestions { ${SUGGESTION_FIELDS} } ${OPEN_REVIEW_FIELDS} ${OPEN_ITEM_FIELDS}`;
 
 export const DQ_REVIEWER_QUERY = `query DqReviewer { dqReviewer { ${REVIEWER_FIELDS} } }`;
 export const SET_UP_DQ_REVIEWER = `mutation SetUpDqReviewer { setUpDqReviewer { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
 export const SET_DQ_AUTO_REVIEW = `mutation SetDqAutoReview($on: Boolean!) { setDqAutoReview(on: $on) { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
 export const DECIDE_DQ_RULE_SUGGESTION = `mutation DecideDqRuleSuggestion($id: ID!, $outcome: String!, $note: String, $scope: String) { decideDqRuleSuggestion(id: $id, outcome: $outcome, note: $note, scope: $scope) { suggestion { ${SUGGESTION_FIELDS} } errors { field message code } } }`;
+export const START_DQ_FULL_REVIEW = `mutation StartDqFullReview($domainCode: String, $entityId: ID, $focus: String, $fresh: Boolean) { startDqFullReview(domainCode: $domainCode, entityId: $entityId, focus: $focus, fresh: $fresh) { pass { id runs plannedRuns groups records cost } errors { field message code } } }`;
+export const DQ_FULL_REVIEW_PREVIEW_QUERY = `query DqFullReviewPreview($domainCode: String, $entityId: ID, $fresh: Boolean) { dqFullReviewPreview(domainCode: $domainCode, entityId: $entityId, fresh: $fresh) { groups records runs cost inScopeGroups inScopeRecords heldGroups seenGroups seenRecords remembers fresh top { key label domainCode records inGroup } } }`;
+
+/** What a full pass would send now, and roughly what it costs. */
+export interface PassPreview {
+  groups: number;
+  records: number;
+  runs: number;
+  cost: number;
+  inScopeGroups: number;
+  inScopeRecords: number;
+  heldGroups: number;
+  seenGroups: number;
+  seenRecords: number;
+  remembers: boolean;
+  fresh: boolean;
+  top: Array<{ key: string; label: string; domainCode: string | null; records: number; inGroup: number }>;
+}
+
+/** What a full pass leaves out, in words, or null when it leaves nothing out. */
+export function passLeftOut(preview: PassPreview): string | null {
+  const parts: string[] = [];
+  if (preview.seenGroups > 0 || preview.seenRecords > 0) {
+    parts.push(`${preview.seenRecords.toLocaleString()} record${preview.seenRecords === 1 ? '' : 's'} the reviewer has already seen as they are${preview.seenGroups > 0 ? ` (${preview.seenGroups} whole group${preview.seenGroups === 1 ? '' : 's'})` : ''}`);
+  }
+  if (preview.heldGroups > 0) parts.push(`${preview.heldGroups} group${preview.heldGroups === 1 ? '' : 's'} in reviews already under way or waiting for you`);
+  return parts.length > 0 ? `Left out: ${parts.join('; ')}.` : null;
+}
 export const ASK_DQ_REVIEWER = `mutation AskDqReviewer($filters: JSON!, $groups: [String!], $focus: String, $force: Boolean) { askDqReviewer(filters: $filters, groups: $groups, focus: $focus, force: $force) { run { id } existing { ${RUN_FIELDS} } errors { field message code } } }`;
 
 export interface ReviewerItem {
@@ -174,6 +203,43 @@ export interface RuleSuggestion {
   current: { ruleName: string | null; severity: string | null; ruleExpression: string | null; active: boolean } | null;
 }
 
+export interface FullPass {
+  id: string;
+  startedAt: string;
+  plannedRuns: number;
+  runs: Array<{ id: string; run: number; groups: number; state: 'QUEUED' | 'RUNNING' | 'WAITING' | 'DONE' | 'STOPPED' }>;
+  groups: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  stopped: number;
+  groupsReviewed: number;
+  finished: boolean;
+}
+
+const PASS_STATE: Record<FullPass['runs'][number]['state'], string> = {
+  QUEUED: 'Waiting to start',
+  RUNNING: 'Reviewing now',
+  WAITING: 'Waiting for your review',
+  DONE: 'Done',
+  STOPPED: 'Stopped',
+};
+
+export function passStateLine(state: FullPass['runs'][number]['state']): string {
+  return PASS_STATE[state] ?? state;
+}
+
+/** How far a full pass has got, in one line. */
+export function passLine(pass: FullPass): string {
+  const parts = [`${pass.groupsReviewed} of ${pass.groups} groups reviewed`];
+  if (pass.running + pass.queued > 0) parts.push(`${pass.running + pass.queued} of ${pass.runs.length} run${pass.runs.length === 1 ? '' : 's'} still going`);
+  if (pass.waiting > 0) parts.push(`${pass.waiting} waiting for your review`);
+  if (pass.stopped > 0) parts.push(`${pass.stopped} stopped`);
+  if (pass.runs.length < pass.plannedRuns) parts.push(`${pass.plannedRuns - pass.runs.length} did not start`);
+  return parts.join(', ');
+}
+
 export interface Reviewer {
   clientId: string | null;
   ready: boolean;
@@ -183,6 +249,8 @@ export interface Reviewer {
   hasAgent: boolean;
   autoReview: { id: string; isActive: boolean; createdByName: string | null; lastFiredAt: string | null; busy: boolean } | null;
   runs: ReviewerRun[];
+  /** The latest full pass, and how far its runs have got. */
+  fullPass: FullPass | null;
   suggestions: RuleSuggestion[];
   /** Reviews of the latest runs still waiting for a person. */
   openReviews: OpenReview[];
@@ -226,7 +294,7 @@ export const REVIEWER_TAB_INFO = {
   label: 'Data quality: Reviewer',
   purpose: 'What the data quality reviewer agent has looked at, the fixes and rule suggestions it proposed, and the rule suggestions waiting for a tenant admin.',
   howToRead:
-    'A run reviews up to 25 records in context (history, sources, related and comparable records, and where each value is used) and proposes fixes and rule suggestions. Nothing is applied until a person approves it in the run’s review, unless the reviewer holds an autonomy grant for that kind of change. A person approves or rejects each change beside its record on this screen or on the run page; the choices are kept on the review, and Finish review decides it once every change has one. openReviews counts those choices. An approved rule suggestion is filed, not applied: data quality rules are shared by every client, so a tenant admin accepts or declines it. confident counts fixes the reviewer rated HIGH and did not flag. A rule is named by its display name, as the rule list shows it.',
+    `A run reviews the failure groups ticked in the review plan (one group per rule failing on a type, one per required attribute missing on a type; 5 by default, at most 12), reading the records in context (history, sources, related and comparable records, and where each value is used), and proposes fixes and rule suggestions. A full pass (Review everything) splits every group in scope into runs of at most 12 and starts them all; the job worker does them in the background, and fullPass.progress says how many groups its finished runs covered. Each run's proposals wait in a review of their own. Nothing is applied until a person approves it in the run’s review, unless the reviewer holds an autonomy grant for that kind of change. A person approves or rejects each change beside its record on this screen or on the run page; the choices are kept on the review, and Finish review decides it once every change has one. openReviews counts those choices. An approved rule suggestion is filed, not applied: data quality rules are shared by every client, so a tenant admin accepts or declines it. confident counts fixes the reviewer rated HIGH and did not flag. A rule is named by its display name, as the rule list shows it.`,
 } as const;
 
 /** The reviewer tab for the assistant, built from the same values the card draws. Null data until it has loaded. */
@@ -240,6 +308,14 @@ export function reviewerTab(reviewer: Reviewer | null, scope: ReviewScope | null
       reviewsNewFailuresAutomatically: reviewer.autoReview?.isActive === true,
       nextRunWouldCover: scope ? scope.label : null,
       nextRunGroups: scope?.groups ?? null,
+      fullPass: reviewer.fullPass
+        ? {
+            startedAt: reviewer.fullPass.startedAt,
+            progress: passLine(reviewer.fullPass),
+            finished: reviewer.fullPass.finished,
+            runs: reviewer.fullPass.runs.map((run) => ({ run: run.run, groups: run.groups, status: passStateLine(run.state) })),
+          }
+        : null,
       recentRuns: reviewer.runs.slice(0, 6).map((run) => ({
         startedAt: run.createdAt,
         status: runStatusLine(run),
@@ -296,9 +372,11 @@ export interface ReviewPlan {
   defaultGroups: number;
   maxGroups: number;
   costPerRun: number[];
+  /** What a full pass over every group in scope takes. */
+  fullPass: { groups: number; records: number; runs: number; cost: number };
 }
 
-export const DQ_REVIEW_PLAN_QUERY = `query DqReviewPlan($domainCode: String, $entityId: ID) { dqReviewPlan(domainCode: $domainCode, entityId: $entityId) { totalGroups totalRecords defaultGroups maxGroups costPerRun groups { key kind domainCode label ruleCode ruleName severity attributeCode attributeName records checked values { value count } usedBy readBy impact why } } }`;
+export const DQ_REVIEW_PLAN_QUERY = `query DqReviewPlan($domainCode: String, $entityId: ID) { dqReviewPlan(domainCode: $domainCode, entityId: $entityId) { totalGroups totalRecords defaultGroups maxGroups costPerRun fullPass { groups records runs cost } groups { key kind domainCode label ruleCode ruleName severity attributeCode attributeName records checked values { value count } usedBy readBy impact why } } }`;
 
 /** The groups a run takes unless the person changes them: the open rule's, else the ones worth most. */
 export function defaultPick(plan: ReviewPlan | null, openRuleCode?: string | null): string[] {
