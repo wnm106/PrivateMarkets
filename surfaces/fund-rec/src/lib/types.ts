@@ -388,9 +388,23 @@ export interface RecReview {
   sources: RecSources;
 }
 
+/** One figure a roll-forward column is worked out from, as recorded, with the transactions behind a flow. */
+export interface RecRollPart {
+  label: string;
+  value: number | null;
+  sources: RecBind[];
+  items?: Array<{ label: string; date: string; value: number; sources: RecBind[] }>;
+}
+
+export type RecRollPartKey =
+  | 'begin' | 'beginAccrued' | 'beginUnrealized' | 'purchases' | 'repayments' | 'sales' | 'realized' | 'interest' | 'fees'
+  | 'pik' | 'amort' | 'unrealizedChg' | 'endAccrued' | 'endFv' | 'ourAccrued' | 'unrealizedNow' | 'unrealizedPrior';
+
+export type RecRollParts = Partial<Record<RecRollPartKey, RecRollPart>>;
+
 export interface RecRollResult {
   columns: Array<{ key: string; label: string; group: string }>;
-  rows: Array<{ id: string; name: string; group: string; values: number[]; header: boolean; sources: RecBind[][] }>;
+  rows: Array<{ id: string; name: string; group: string; values: number[]; header: boolean; sources: RecBind[][]; parts?: RecRollParts }>;
   total: number[];
   totalSources: RecBind[][];
   statement: Array<number | null>;
@@ -400,7 +414,7 @@ export interface RecRollResult {
   present: boolean;
 }
 
-export type RollCompareState = 'Ties' | 'Differs' | 'No transactions' | 'No administrator roll-forward';
+export type RollCompareState = 'Ties' | 'Differs' | 'Ending not built' | 'No transactions' | 'No administrator roll-forward';
 
 /** A transaction on a position: a loaded record, dated in the period, whichever ledger supplied it. */
 export interface RecTxn {
@@ -425,6 +439,10 @@ export interface RecRollCompareRow {
   diff: Array<number | null>;
   oursSources: RecBind[][];
   adminSources: RecBind[][];
+  /** Older closes saved before parts were kept have none. */
+  oursParts?: RecRollParts;
+  adminParts?: RecRollParts;
+  missing?: string | null;
   worst: { key: string; label: string; ours: number; admin: number; difference: number } | null;
   bookEnding: number | null;
   bookEndingSources: RecBind[];
@@ -439,7 +457,7 @@ export interface RecRollCompare {
   columns: Array<{ key: string; label: string; group: string }>;
   rows: RecRollCompareRow[];
   total: { ours: Array<number | null>; admin: Array<number | null>; diff: Array<number | null> };
-  counts: { positions: number; ties: number; differs: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
+  counts: { positions: number; ties: number; differs: number; notBuilt?: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
   tolerance: number;
   note: string;
 }
