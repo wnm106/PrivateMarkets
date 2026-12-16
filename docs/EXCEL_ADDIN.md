@@ -316,7 +316,7 @@ The names are not FIELD, ROWS and COUNT: a custom function may not share a name 
 
 **When a function's arguments change** (functions.json), Excel keeps using the copy it cached and answers `#VALUE!` to a call with the new arguments. The manifest's functions URL carries the build id and its `<Version>` comes from `apps/excel-addin/package.json` (bump it when functions.json changes), so an installation that reads the manifest from its URL picks the new copy up when Office next reads it. A person who uploaded the manifest, or who needs it now, clears the cache: File, Options, Trust Center, Trust Center Settings, Trusted Add-in Catalogs, tick *Next time Office starts, clear all previously-started web add-ins cache*, then close every Excel window and open Excel again.
 
-**When the namespace or the ribbon labels change** (the manifest), Excel must read the manifest again. Bump the version in `apps/excel-addin/package.json` (1.2.0 for the TAPESTRY to TAPESTRAI rename). An organization install from the manifest URL updates when Office next checks it, which can take up to a day; clearing the cache as above, or removing and adding the add-in, makes it immediate.
+**When the namespace or the ribbon labels change** (the manifest), Excel must read the manifest again. Bump the version in `apps/excel-addin/package.json` (1.2.0 and later carry the TAPESTRY to TAPESTRAI rename). An organization install from the manifest URL updates when Office next checks it, which can take up to a day; clearing the cache as above, or removing and adding the add-in, makes it immediate.
 
 The add-in shows on the Home tab as **Tapestrai** (the pane) and **Refresh TAP** (recalculates every formula).
 
