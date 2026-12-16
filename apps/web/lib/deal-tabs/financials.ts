@@ -159,6 +159,16 @@ export function formatAmount(attr: StatementAttribute, value: number | null): st
   return money(signed, attr.blankZero);
 }
 
+/** A figure in full, as a worked-out panel lists it so its parts tie: dollars and cents, a margin to two places. */
+export function formatExact(attr: StatementAttribute, value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—';
+  const signed = value * attr.sign;
+  if (attr.displayFormat === 'multiple') return `${signed.toFixed(2)}x`;
+  if (attr.displayFormat === 'ratio' || attr.dataType === 'PERCENTAGE') return `${(signed * 100).toFixed(2)}%`;
+  const body = Math.abs(signed).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return signed < 0 ? `($${body})` : `$${body}`;
+}
+
 export function formatHeadline(attr: StatementAttribute, value: number | null): string {
   if (value == null || !Number.isFinite(value)) return '—';
   if (attr.displayFormat === 'multiple') return `${(value * attr.sign).toFixed(1)}x`;
@@ -305,6 +315,8 @@ export interface FinancialsColumn extends StatementColumn {
   /** The underwritten statement behind the column, for its sources. */
   caseEntityId?: string;
   caseEntityName?: string;
+  /** Against underwriting: the underwritten column, for how its figures are worked out. */
+  caseColumn?: StatementColumn;
 }
 
 /** Actual less underwritten for one line, or null when either is missing. */
@@ -396,13 +408,14 @@ export function financialsView(input: {
         caseValues: other.values,
         caseEntityId: other.entityId,
         caseEntityName: other.entityName,
+        caseColumn: other,
       };
     });
   const ltm = compared.find((column) => column.pinned) || null;
   const againstColumns: FinancialsColumn[] = grain === 'statement'
     ? (ltm ? [
       { ...ltm, key: 'ltm-actual', label: 'Actual', sublabel: 'LTM', kind: 'actual', values: ltm.actualValues || {} },
-      { ...ltm, key: 'ltm-case', label: 'Underwritten', sublabel: 'LTM', kind: 'case', values: ltm.caseValues || {}, entityId: ltm.caseEntityId, entityName: ltm.caseEntityName },
+      { ...ltm, ...(ltm.caseColumn || {}), key: 'ltm-case', label: 'Underwritten', sublabel: 'LTM', kind: 'case', values: ltm.caseValues || {}, entityId: ltm.caseEntityId, entityName: ltm.caseEntityName },
       { ...ltm, key: 'ltm-variance', label: 'Variance', sublabel: 'LTM', kind: 'variance' },
       { ...ltm, key: 'ltm-percent', label: 'Variance %', sublabel: 'LTM', kind: 'percent' },
     ] : [])

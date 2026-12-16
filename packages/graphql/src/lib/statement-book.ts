@@ -90,6 +90,14 @@ export interface StatementColumn {
   values: Record<string, number | null>;
   entityId?: string;
   entityName?: string;
+  /** Twelve months: the actual quarters added up, last one last. */
+  window?: StatementColumn[];
+  /** Twelve months: the quarter before the window, for a formula that reads the prior period. */
+  before?: StatementColumn | null;
+  /** A quarter: the quarters before it, oldest first. Twelve months: every quarter through the last one in the window. */
+  history?: StatementColumn[];
+  /** A month: the quarter it is a third of. */
+  quarter?: StatementColumn;
 }
 
 export interface StatementProjection {
@@ -475,6 +483,7 @@ function buildQuarters(
   const byCode = new Map(attributes.map((attr) => [attr.code, attr]));
   const sorted = [...periods].filter((period) => period.end).sort((a, b) => a.end.localeCompare(b.end));
   const history: Array<Record<string, number | null>> = [];
+  const built: StatementColumn[] = [];
   return sorted.map((period, index) => {
     const current: Record<string, number | null> = { ...period.values };
     const scope = quarterScope(index, history, current);
@@ -484,7 +493,7 @@ function buildQuarters(
     }
     history.push(current);
     const end = day(period.end);
-    return {
+    const column: StatementColumn = {
       key: end,
       label: quarterLabel(end),
       sublabel: end <= asOf ? 'Actual' : 'Forecast',
@@ -495,7 +504,10 @@ function buildQuarters(
       values: current,
       entityId: period.entityId,
       entityName: period.entityName,
+      history: built.slice(),
     };
+    built.push(column);
+    return column;
   });
 }
 
@@ -509,16 +521,40 @@ function markForecast(columns: StatementColumn[]): void {
   }
 }
 
-function windowValues(
-  quarters: StatementColumn[],
-  attributes: StatementAttribute[],
-  order: string[],
-): Record<string, number | null> | null {
+interface TwelveMonths {
+  window: StatementColumn[];
+  before: StatementColumn | null;
+  through: StatementColumn[];
+  last: StatementColumn;
+}
+
+/** The actual quarters the twelve months add up, the quarter before them, and every quarter through the last. */
+function twelveMonths(quarters: StatementColumn[]): TwelveMonths | null {
   const actuals = quarters.filter((column) => column.actual);
   const last = actuals[actuals.length - 1];
   if (!last) return null;
   const window = actuals.slice(-4);
   const before = [...quarters].reverse().find((column) => column.end < window[0].end) || null;
+  return { window, before, through: quarters.filter((column) => column.end <= last.end), last };
+}
+
+function twelveMonthScope(months: TwelveMonths, values: Record<string, number | null>): Scope {
+  const { window, before, through } = months;
+  return {
+    ref: (code) => values[code] ?? null,
+    prior: (code) => before?.values[code] ?? null,
+    cumsum: (code) => sumOf(through.map((column) => column.values[code] ?? null)),
+    trail: (code, periods) => (window.length < periods ? null : sumOf(window.slice(-periods).map((column) => column.values[code] ?? null))),
+    hasPrior: Boolean(before),
+  };
+}
+
+function windowValues(
+  months: TwelveMonths,
+  attributes: StatementAttribute[],
+  order: string[],
+): Record<string, number | null> {
+  const { window, last } = months;
   const values: Record<string, number | null> = {};
   for (const attr of attributes) {
     if (attr.formula && attr.rollup === 'NONE') continue;
@@ -526,13 +562,7 @@ function windowValues(
       ? sumOf(window.map((column) => column.values[attr.code] ?? null))
       : last.values[attr.code] ?? null;
   }
-  const scope: Scope = {
-    ref: (code) => values[code] ?? null,
-    prior: (code) => before?.values[code] ?? null,
-    cumsum: (code) => sumOf(quarters.filter((column) => column.end <= last.end).map((column) => column.values[code] ?? null)),
-    trail: (code, periods) => (window.length < periods ? null : sumOf(window.slice(-periods).map((column) => column.values[code] ?? null))),
-    hasPrior: Boolean(before),
-  };
+  const scope = twelveMonthScope(months, values);
   const byCode = new Map(attributes.map((attr) => [attr.code, attr]));
   for (const code of order) {
     const attr = byCode.get(code);
@@ -543,10 +573,9 @@ function windowValues(
 }
 
 function pinnedColumn(quarters: StatementColumn[], attributes: StatementAttribute[], order: string[]): StatementColumn | null {
-  const values = windowValues(quarters, attributes, order);
-  const actuals = quarters.filter((column) => column.actual);
-  const last = actuals[actuals.length - 1];
-  if (!values || !last) return null;
+  const months = twelveMonths(quarters);
+  if (!months) return null;
+  const { last } = months;
   return {
     key: 'ltm',
     label: 'LTM',
@@ -555,9 +584,12 @@ function pinnedColumn(quarters: StatementColumn[], attributes: StatementAttribut
     actual: true,
     forecastStart: false,
     pinned: true,
-    values,
+    values: windowValues(months, attributes, order),
     entityId: last.entityId,
     entityName: last.entityName,
+    window: months.window,
+    before: months.before,
+    history: months.through,
   };
 }
 
@@ -580,6 +612,7 @@ function monthlyColumns(quarters: StatementColumn[], attributes: StatementAttrib
       values,
       entityId: column.entityId,
       entityName: column.entityName,
+      quarter: column,
     };
   }));
 }
@@ -609,4 +642,141 @@ export function projectStatementBook(
   } catch (error) {
     return { ...empty, error: error instanceof Error ? error.message : 'Could not project statements' };
   }
+}
+
+/** One value a statement figure is worked out from. */
+export interface StatementWorkingPart {
+  label: string;
+  sub?: string;
+  /** The line the value is on. */
+  code: string;
+  value: number | null;
+  /** The column the value sits in, when it is a figure of the statement book that can be opened in turn. */
+  column?: StatementColumn;
+}
+
+/** How a statement figure is worked out: in words, and the values it comes from. */
+export interface StatementWorking {
+  formula: string;
+  parts: StatementWorkingPart[];
+  /** The parts add up to the figure. */
+  sums: boolean;
+}
+
+function exprText(expr: StatementExpr, nameOf: (code: string) => string, nested = false): string {
+  if ('const' in expr) return String(expr.const);
+  if ('ref' in expr) return nameOf(expr.ref);
+  if (expr.op === 'neg') return `minus ${exprText(expr.args[0], nameOf, true)}`;
+  if (expr.op === 'prior') return `${exprText(expr.args[0], nameOf, true)}, prior period`;
+  if (expr.op === 'cumsum') return `${exprText(expr.args[0], nameOf, true)}, to date`;
+  if (expr.op === 'trail') return `${exprText(expr.args[0], nameOf, true)}, last ${expr.periods} quarters`;
+  if (expr.op === 'when_prior') return exprText(expr.args[0], nameOf, nested);
+  const [left, right] = expr.args as [StatementExpr, StatementExpr];
+  const sign = expr.op === 'add' ? '+' : expr.op === 'sub' ? '−' : expr.op === 'mul' ? '×' : '÷';
+  const text = `${exprText(left, nameOf, true)} ${sign} ${exprText(right, nameOf, true)}`;
+  return nested ? `(${text})` : text;
+}
+
+/** The leaves of a formula, each once: a line, a line's prior period, its total to date, or its trailing total. */
+function exprLeaves(expr: StatementExpr): StatementExpr[] {
+  if ('const' in expr) return [];
+  if ('ref' in expr) return [expr];
+  if (expr.op === 'prior' || expr.op === 'cumsum' || expr.op === 'trail') return [expr];
+  return expr.args.flatMap(exprLeaves);
+}
+
+function scopeOf(column: StatementColumn): Scope | null {
+  if (column.pinned) {
+    const window = column.window || [];
+    const last = window[window.length - 1];
+    if (!last) return null;
+    return twelveMonthScope({ window, before: column.before || null, through: column.history || window, last }, column.values);
+  }
+  const history = column.history || [];
+  return quarterScope(history.length, history.map((quarter) => quarter.values), column.values);
+}
+
+/**
+ * How one figure of the statement book is worked out, the way the book works it out. Null when the
+ * figure is a reported value as it stands: its sources are the period record's own.
+ * - Twelve months: a flow line is the four actual quarters added up; a balance is the latest quarter's;
+ *   a margin or ratio is its formula over the twelve-month figures.
+ * - A month: a flow line is a third of its quarter.
+ * - A calculated line: its formula over the same period's lines.
+ */
+export function statementWorking(
+  attr: StatementAttribute,
+  column: StatementColumn,
+  attributes: StatementAttribute[],
+): StatementWorking | null {
+  const nameOf = (code: string) => attributes.find((item) => item.code === code)?.name || code;
+  if (column.quarter) {
+    if (attr.rollup === 'SUM') {
+      const quarter = column.quarter;
+      return {
+        formula: `A month is shown as a third of its quarter: ${quarter.label} divided by 3.`,
+        parts: [{ label: quarter.label, sub: quarter.actual ? 'Quarter, actual' : 'Quarter, forecast', code: attr.code, value: quarter.values[attr.code] ?? null, column: quarter }],
+        sums: false,
+      };
+    }
+    return statementWorking(attr, column.quarter, attributes);
+  }
+  if (column.pinned && column.window && !(attr.formula && attr.rollup === 'NONE')) {
+    const window = column.window;
+    const last = window[window.length - 1];
+    if (!last) return null;
+    if (attr.rollup === 'SUM') {
+      const count = window.length;
+      return {
+        formula: count === 4
+          ? `The twelve months to ${last.label}: the four actual quarters added up.`
+          : `The ${count} actual quarter${count === 1 ? '' : 's'} on file to ${last.label}, added up. Fewer than four quarters are reported.`,
+        parts: window.map((quarter) => ({ label: quarter.label, sub: 'Actual', code: attr.code, value: quarter.values[attr.code] ?? null, column: quarter })),
+        sums: true,
+      };
+    }
+    return {
+      formula: `A balance, not a flow: the figure at the end of the latest actual quarter, ${last.label}.`,
+      parts: [{ label: last.label, sub: 'Actual, end of quarter', code: attr.code, value: last.values[attr.code] ?? null, column: last }],
+      sums: false,
+    };
+  }
+  if (!attr.formula) return null;
+  const formula = attr.formula;
+  if ('op' in formula && formula.op === 'trail' && 'ref' in formula.args[0]) {
+    // A trailing total: the quarters it adds up, each opening in turn.
+    const code = formula.args[0].ref;
+    const series = column.pinned ? column.window || [] : [...(column.history || []), column];
+    const quarters = series.slice(-formula.periods);
+    if (quarters.length < formula.periods) {
+      return { formula: `${attr.name} = ${exprText(formula, nameOf)}. Fewer than ${formula.periods} quarters are on file, so there is no figure.`, parts: [], sums: false };
+    }
+    const last = quarters[quarters.length - 1];
+    return {
+      formula: `${attr.name} = ${nameOf(code)} for the ${formula.periods} quarters to ${last.label}, added up.`,
+      parts: quarters.map((quarter) => ({ label: quarter.label, sub: `${nameOf(code)}, ${quarter.actual ? 'actual' : 'forecast'}`, code, value: quarter.values[code] ?? null, column: quarter })),
+      sums: true,
+    };
+  }
+  const scope = scopeOf(column);
+  if (!scope) return null;
+  const previous = column.pinned ? column.before || null : (column.history || [])[(column.history || []).length - 1] || null;
+  const seen = new Set<string>();
+  const parts: StatementWorkingPart[] = [];
+  for (const leaf of exprLeaves(formula)) {
+    const key = JSON.stringify(leaf);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const code = 'ref' in leaf ? leaf.ref : 'args' in leaf && 'ref' in leaf.args[0] ? leaf.args[0].ref : null;
+    if (!code) continue;
+    const value = evaluate(leaf, scope);
+    if ('ref' in leaf) {
+      parts.push({ label: nameOf(code), sub: column.pinned ? 'Twelve months' : column.label, code, value, column });
+    } else if ('op' in leaf && leaf.op === 'prior') {
+      parts.push({ label: nameOf(code), sub: previous ? `Prior period, ${previous.label}` : 'Prior period', code, value, column: previous || undefined });
+    } else {
+      parts.push({ label: exprText(leaf, nameOf), code, value });
+    }
+  }
+  return { formula: `${attr.name} = ${exprText(formula, nameOf)}.`, parts, sums: false };
 }

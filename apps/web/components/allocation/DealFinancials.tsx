@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { pageRun } from '@/lib/deal-tabs/page-run';
 import { useSurfaceDates } from '@/components/certification/CertificationScope';
-import { useAttributeInspect } from '@/components/detail/AttributeInspect';
+import { useAttributeInspect, type AttributeInspectTarget, type DerivedInspectTarget } from '@/components/detail/AttributeInspect';
 import { usePublishTab } from '@/lib/view-context';
 import {
   linesForSection,
+  statementWorking,
   type RegisterSection,
   type StatementAttribute,
   type StatementColumn,
@@ -15,7 +16,7 @@ import {
 import { useLatestRequest } from '@/lib/use-latest-request';
 import {
   financialsTab, financialsView, loadFinancials, FINANCIALS_TAB, GRAIN_NOTE, SHOW_LABELS, SHOW_NOTE,
-  formatAmount, formatCaption, formatHeadline, formatVariance, formatVariancePercent, longDay, rowClass, shortDay, variancePercentOf,
+  formatAmount, formatCaption, formatExact, formatHeadline, formatVariance, formatVariancePercent, longDay, rowClass, shortDay, variancePercentOf,
   type FinancialsColumn, type FinancialsShow,
 } from '@/lib/deal-tabs/financials';
 
@@ -77,20 +78,59 @@ export function DealFinancials({
     [view, loading, borrowerName, grain, layoutName],
   ));
 
+  // The period record's own value for a line: right-click opens its sources.
+  const sourceOf = (attr: StatementAttribute, column: StatementColumn): AttributeInspectTarget | undefined => (column.entityId ? {
+    entityId: column.entityId,
+    entityName: column.entityName || borrowerName || shortDay(column.end),
+    attributeCode: attr.code,
+    attributeName: attr.name,
+    dataType: attr.dataType,
+    domainCode: 'STATEMENT_PERIOD',
+    onChanged: () => { void load(); },
+  } : undefined);
+
+  const periodName = (column: StatementColumn) => (column.pinned ? `twelve months to ${shortDay(column.end)}` : column.label);
+
+  // A figure the book works out (twelve months, a month, a calculated line) opens how it is worked out,
+  // each part opening its own sources or working in turn; a reported figure opens its sources.
+  const cellTarget = (attr: StatementAttribute, column: StatementColumn): { source?: AttributeInspectTarget; how?: () => DerivedInspectTarget } => {
+    const working = statementWorking(attr, column, attributes);
+    if (!working) return { source: sourceOf(attr, column) };
+    return {
+      how: () => {
+        const rows = working.parts.map((part) => {
+          const line = byCode.get(part.code) || attr;
+          const drill = part.column ? cellTarget(line, part.column) : {};
+          return { label: part.label, sub: part.sub, value: formatExact(line, part.value), ...drill };
+        });
+        if (working.sums) rows.push({ label: 'Total', sub: column.pinned ? 'Twelve months' : column.label, value: formatExact(attr, column.values[attr.code] ?? null) });
+        return {
+          title: `${attr.name}, ${periodName(column)}`,
+          value: formatExact(attr, column.values[attr.code] ?? null),
+          formula: working.formula,
+          rows,
+          row: { key: `financials:${attr.code}:${column.key}`, label: `${attr.name} ${periodName(column)}` },
+        };
+      },
+    };
+  };
+
   const openAttribute = (event: MouseEvent, attr: StatementAttribute, column: StatementColumn | null, display: string) => {
     event.preventDefault();
     event.stopPropagation();
-    if (!column?.entityId) return;
-    inspect.open({
-      entityId: column.entityId,
-      entityName: column.entityName || borrowerName || shortDay(column.end),
-      attributeCode: attr.code,
-      attributeName: attr.name,
-      dataType: attr.dataType,
-      value: display,
-      domainCode: 'STATEMENT_PERIOD',
-      onChanged: () => { void load(); },
-    });
+    if (!column) return;
+    const target = cellTarget(attr, column);
+    if (target.how) inspect.openDerived(target.how());
+    else if (target.source) inspect.open({ ...target.source, value: display });
+  };
+
+  // The row label stands for the line: it opens the latest period record's sources for it.
+  const openLine = (event: MouseEvent, attr: StatementAttribute, column: StatementColumn | null, display: string) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const record = column?.pinned ? column.window?.[column.window.length - 1] || column : column;
+    const source = record ? sourceOf(attr, record) : undefined;
+    if (source) inspect.open({ ...source, value: display });
   };
 
   // A variance is worked out from the actual and the underwritten figure: right-click shows both, each opening its sources.
@@ -110,11 +150,11 @@ export function DealFinancials({
       rows: [
         {
           label: 'Actual', sub: column.pinned ? 'Reported, last twelve months' : 'Reported', value: formatAmount(attr, actual),
-          source: column.entityId ? { entityId: column.entityId, entityName: column.entityName || borrowerName || shortDay(column.end), attributeCode: attr.code, attributeName: attr.name, dataType: attr.dataType, domainCode: 'STATEMENT_PERIOD' } : undefined,
+          ...cellTarget(attr, { ...column, values: column.actualValues || {} }),
         },
         {
           label: 'Underwritten', sub: caseDate ? `Case of ${longDay(caseDate)}` : 'Our underwritten case', value: formatAmount(attr, underwrittenValue),
-          source: column.caseEntityId ? { entityId: column.caseEntityId, entityName: column.caseEntityName || shortDay(column.end), attributeCode: attr.code, attributeName: attr.name, dataType: attr.dataType, domainCode: 'STATEMENT_PERIOD' } : undefined,
+          ...(column.caseColumn ? cellTarget(attr, column.caseColumn) : {}),
         },
       ],
       row: { key: `financials:${attr.code}:${column.key}`, label: `${attr.name} ${period}` },
@@ -214,6 +254,7 @@ export function DealFinancials({
               columns={columns}
               labelColumn={labelColumn}
               onOpen={openAttribute}
+              onOpenLine={openLine}
               onOpenVariance={openVariance}
             />
           ))}
@@ -230,6 +271,7 @@ function StatementTable({
   columns,
   labelColumn,
   onOpen,
+  onOpenLine,
   onOpenVariance,
 }: {
   title: string;
@@ -238,6 +280,7 @@ function StatementTable({
   columns: FinancialsColumn[];
   labelColumn: StatementColumn | null;
   onOpen: (event: MouseEvent, attr: StatementAttribute, column: StatementColumn | null, display: string) => void;
+  onOpenLine: (event: MouseEvent, attr: StatementAttribute, column: StatementColumn | null, display: string) => void;
   onOpenVariance: (event: MouseEvent, attr: StatementAttribute, column: FinancialsColumn, display: string) => void;
 }) {
   const wrap = useRef<HTMLDivElement>(null);
@@ -291,7 +334,7 @@ function StatementTable({
                   className="attr-inspectable"
                   data-attr={row.code}
                   title="Right-click to view sources"
-                  onContextMenu={(event) => onOpen(event, row, labelColumn, row.name)}
+                  onContextMenu={(event) => onOpenLine(event, row, labelColumn, row.name)}
                 >
                   {row.name}
                 </td>
