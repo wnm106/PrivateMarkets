@@ -8,7 +8,7 @@ import { FIRM_SCOPE, type OverviewScope } from './scope';
 import { STANDARD_PERIODS } from './adhoc';
 import { fmtRate, fmtX } from './format';
 import { attention, confidenceIssues, coverage, familyViews, FLAG_ORDER, netBasis, type FamilyView, type FlagKey, type Issue } from './signals';
-import { byValue, ctxFor, dealTree, fundLabel, fundOfShare, investorRows, ownerOfShare, latestStatement, latestStatementDate, spread, vehicleDeals, type Ctx, type DealNode } from './view';
+import { byValue, ctxFor, dealTree, measured, fundLabel, fundOfShare, investorRows, ownerOfShare, latestStatement, latestStatementDate, spread, vehicleDeals, type Ctx, type DealNode } from './view';
 
 const has = (m: Group['gross']) => Boolean(m && m.legs);
 const share = (part: number | null | undefined, whole: number | null | undefined) => (part != null && whole ? part / whole : null);
@@ -99,7 +99,8 @@ export function overviewStory(ctx: Ctx, scope: NetScope, where: OverviewScope = 
   const firm = where.level === 'firm';
   const rows = scopeRows(ctx, where);
   const total = ctx.window.total;
-  const tree = dealTree(ctx);
+  // Only deals with something measured: the same deals Portfolio lists, so "other deals" counts tie to it.
+  const tree = dealTree(ctx).filter((d) => measured(d.deal));
   const gainTotal = total.gross?.gain ?? 0;
   const valueTotal = total.gross?.closing ?? 0;
 
@@ -227,18 +228,48 @@ export function marksDown(ctx: Ctx): OverviewStory['marksDown'] {
 // ---------- Portfolio ----------
 
 export type PortfolioGroupBy = 'deal' | 'fund' | 'sector';
-export interface PortfolioStory { deals: DealNode[]; total: Group; valueTotal: number; sectors: Group[]; noDeal: { count: number; value: number } }
+/** A deal on file in the funds measured whose positions had no money put in during the period, so it has no figures. */
+export interface UnmeasuredDeal {
+  dealId: string;
+  name: string;
+  /** Positions with a value but nothing put in during the period (left out of returns). */
+  valueOnly: number;
+  /** Positions with no cash flow and no value in the period. */
+  empty: number;
+}
+export interface PortfolioStory {
+  /** Deals with at least one measured position, largest value first. */
+  deals: DealNode[];
+  total: Group;
+  valueTotal: number;
+  /** Sectors with at least one measured position. */
+  sectors: Group[];
+  noDeal: { count: number; value: number };
+  /** Deals on file in these funds with nothing measured in the period: listed apart, never among the figures. */
+  notMeasured: UnmeasuredDeal[];
+  /** Measured positions whose issuer has no industry. */
+  unmapped: number;
+}
 
 export function portfolioStory(ctx: Ctx): PortfolioStory {
-  const deals = dealTree(ctx);
+  const all = dealTree(ctx);
+  const deals = all.filter((d) => measured(d.deal));
+  const positions = ctx.window.groups.filter((g) => g.dimension === 'POSITION' && measured(g));
   const onDeals = new Set(deals.flatMap((d) => d.deal.positionIds));
-  const loose = ctx.window.groups.filter((g) => g.dimension === 'POSITION' && !onDeals.has(g.key));
+  const loose = positions.filter((g) => !onDeals.has(g.key));
+  const notMeasured = all.filter((d) => !measured(d.deal)).map((d) => {
+    const groups = d.deal.positionIds.map((id) => ctx.group('POSITION', id));
+    const valueOnly = groups.filter((g) => (g?.gross?.excluded ?? 0) > 0).length;
+    return { dealId: d.deal.key, name: ctx.deal.get(d.deal.key)?.name || d.deal.label, valueOnly, empty: groups.length - valueOnly };
+  }).sort((a, b) => a.name.localeCompare(b.name));
   return {
     deals,
     total: ctx.window.total,
     valueTotal: ctx.window.total.gross?.closing ?? 0,
-    sectors: ctx.window.groups.filter((g) => g.dimension === 'SECTOR').sort(byValue),
+    sectors: ctx.window.groups.filter((g) => g.dimension === 'SECTOR' && measured(g)).sort(byValue),
     noDeal: { count: loose.length, value: loose.reduce((s, g) => s + (g.gross?.closing ?? 0), 0) },
+    notMeasured,
+    unmapped: positions.filter((g) => !ctx.position.get(g.key)?.sector).length,
   };
 }
 
@@ -255,7 +286,7 @@ export interface DealStory {
 
 export function dealStory(ctx: Ctx, dealId: string): DealStory | null {
   const node = dealTree(ctx).find((d) => d.deal.key === dealId);
-  if (!node) return null;
+  if (!node || !measured(node.deal)) return null;
   const checks = new Map<string, { matches: boolean; gap: number | null }>();
   for (const t of node.tranches) {
     for (const f of t.funds) {

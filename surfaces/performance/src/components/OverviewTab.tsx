@@ -58,7 +58,7 @@ function ScopePanel({ ctx, netCtx, story, onTab, onDeal, onScope }: { ctx: Ctx; 
       <Derived name="Positions measured" how={() => countHow('Positions measured', `Positions with a cash flow or a deal tranche that had money put in during the period, of every position of ${firm ? 'these funds' : `this ${noun}`}.`, `${cov.measured} of ${cov.total}`, [
         { label: 'Pooled', value: String(cov.measured) },
         { label: 'Left out: value but nothing put in', value: String(cov.excluded) },
-        { label: 'No cash flow or deal tranche', value: String(cov.unmeasured) },
+        { label: 'No cash flow or value in the period', value: String(cov.unmeasured) },
       ])}>{cov.measured.toLocaleString('en-US')}</Derived> <small className="x-tile-small">of {cov.total.toLocaleString('en-US')}</small>
       <ShareBar share={cov.total ? cov.measured / cov.total : null} />
     </Tile>

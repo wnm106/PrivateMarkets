@@ -63,6 +63,8 @@ export const PERF_CSS = `
 .performance .x-table td:first-child { min-width: 220px; }
 .performance .x-table tr.x-parent td { font-weight: 500; }
 .performance .x-table tr.x-child td { color: var(--ink-2); }
+.performance .x-table tr.x-unmeasured.x-parent td { border-top: 2px solid var(--line, #cbd5e1); color: var(--ink-3, #64748b); font-weight: 600; }
+.performance .x-table tr.x-unmeasured td.acct-muted { font-size: 12px; }
 .performance .x-table tr.x-flagged td, .performance .acct-tablewrap .x-table tr.x-flagged td:first-child { background: #fff8e6; }
 .performance .x-table tr.x-total-row td, .performance .acct-tablewrap .x-table tr.x-total-row td:first-child { background: var(--bg-alt); font-weight: 600; }
 .performance .x-table tr.x-sub th { top: 41px; }
