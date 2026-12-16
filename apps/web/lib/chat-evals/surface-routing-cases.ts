@@ -160,7 +160,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
-    // The Financials tab: reported quarters, then the borrower's forecast plans after the last one reported.
+    // The Financials tab: LTM, then reported quarters from the latest back; the borrower's forecast after the last one reported is published even while the grid hides it (Forecast off).
     name: 'deal financials',
     question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
     recordName: 'Project Cormorant',

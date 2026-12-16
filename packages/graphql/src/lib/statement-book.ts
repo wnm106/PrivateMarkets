@@ -721,12 +721,14 @@ function monthlyColumns(quarters: StatementColumn[], attributes: StatementAttrib
       const value = column.values[attr.code] ?? null;
       values[attr.code] = value == null || attr.rollup !== 'SUM' ? value : value / 3;
     }
+    // A month of a forecast quarter is forecast, even once it has ended: it is a third of the forecast.
+    const actual = column.actual && end <= asOf;
     return {
       key: end,
       label: monthLabel(end),
-      sublabel: end <= asOf ? 'Actual' : 'Forecast',
+      sublabel: actual ? 'Actual' : 'Forecast',
       end,
-      actual: end <= asOf,
+      actual,
       forecastStart: false,
       pinned: false,
       values,
