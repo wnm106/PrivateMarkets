@@ -174,6 +174,8 @@ export interface SurfaceDerivationTable {
     sub?: string;
     /** 0 is a group (a deal), 1 a member under it (a security). */
     level?: 0 | 1;
+    /** A line of a running sum, such as a roll-forward's movements: shown plain, neither a group nor a member. */
+    plain?: boolean;
     /** The total row the figure ties to. */
     total?: boolean;
     /** The record the row is, when it has a page. */
