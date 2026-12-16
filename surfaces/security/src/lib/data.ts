@@ -348,3 +348,139 @@ export async function loadSecurity(
   if (r.error) return { book: null, error: r.error.message };
   return r.data?.securityBook ? { book: r.data.securityBook, error: null } : { book: null, error: 'Nothing came back.' };
 }
+
+// ---------- valuation: a DCF for a loan or bond, Takahashi-Alexander for a fund interest ----------
+// The types mirror packages/graphql/src/lib/security-valuation.ts, where every figure is worked out.
+
+export type SpreadFrom = 'CALIBRATED' | 'CONTRACTUAL' | 'MARK' | 'ENTERED';
+
+export interface DebtAssumptions {
+  spreadFrom: SpreadFrom;
+  spreadBps: number | null;
+  moveBps: number;
+  baseRatePct: number | null;
+  defaultRatePct: number;
+  recoveryPct: number;
+  exitDate: string | null;
+}
+
+export interface DcfRow {
+  date: string;
+  interest: number;
+  fee: number;
+  principal: number;
+  balance: number;
+  contractual: number;
+  survival: number;
+  recovery: number;
+  expected: number;
+  basePct: number;
+  ratePct: number;
+  discountFactor: number;
+  presentValue: number;
+}
+
+export interface TermRead { term: string; label: string; level: string; entityId: string | null; domainCode: string | null; attributeCode: string | null; raw: string | null }
+
+export interface DebtValuation {
+  model: 'DCF';
+  ok: boolean;
+  reason: string | null;
+  asOfDate: string;
+  inputs: DebtAssumptions;
+  spreads: { contractual: number | null; calibrated: number | null; mark: number | null; entered: number | null };
+  spreadBps: number | null;
+  base: { from: 'CURVE' | 'FLAT' | 'ENTERED' | 'IMPLIED' | 'NONE'; label: string; curveId: string | null; nowPct: number | null };
+  maturity: string | null;
+  couponLabel: string;
+  calibration: { tradeDate: string | null; purchasePrice: number | null; note: string | null };
+  price: number | null;
+  accrued: number;
+  projectedFrom: string | null;
+  markPrice: number | null;
+  differencePts: number | null;
+  discountYieldPct: number | null;
+  spreadDuration: number | null;
+  weightedLife: number | null;
+  expectedLossPts: number | null;
+  heldPar: number;
+  heldValue: number | null;
+  heldFairValue: number | null;
+  positions: Array<{ positionId: string; positionName: string; fundName: string; par: number | null; value: number | null; fairValue: number | null; difference: number | null; markPrice: number | null }>;
+  sensitivity: Array<{ moveBps: number; price: number | null; heldValue: number | null }>;
+  rows: DcfRow[];
+  totals: { contractual: number; expected: number; presentValue: number };
+  terms: TermRead[];
+  assumptions: string[];
+}
+
+export interface FundAssumptions {
+  lifeYears: number;
+  bow: number;
+  growthPct: number;
+  yieldPct: number;
+  contributionPcts: number[];
+  discountPct: number;
+  vintageYear: number | null;
+}
+
+export interface TaYear {
+  year: number;
+  date: string;
+  age: number;
+  contributionRatePct: number;
+  distributionRatePct: number;
+  unfundedStart: number;
+  call: number;
+  growth: number;
+  distribution: number;
+  nav: number;
+  net: number;
+  discountFactor: number;
+  presentValue: number;
+}
+
+export interface FundValuation {
+  model: 'TAKAHASHI_ALEXANDER';
+  ok: boolean;
+  reason: string | null;
+  asOfDate: string;
+  inputs: FundAssumptions;
+  vintage: { year: number | null; from: 'ENTERED' | 'RECORD' | 'FIRST_CALL' | 'FIRST_STATEMENT' | 'TRADE_DATE' | 'NONE'; code: string | null; date: string | null };
+  age: number | null;
+  start: { nav: number | null; navDate: string | null; commitment: number | null; called: number; distributed: number; unfunded: number | null };
+  value: number | null;
+  difference: number | null;
+  premiumPct: number | null;
+  projected: { calls: number; distributions: number; lapsed: number; endDate: string | null };
+  tvpiAtEnd: number | null;
+  dpiAtEnd: number | null;
+  irrAtEnd: number | null;
+  years: TaYear[];
+  sensitivity: Array<{ discountPct: number; growthPct: number; value: number | null }>;
+  assumptions: string[];
+}
+
+export type Valuation = DebtValuation | FundValuation | { model: 'NONE'; ok: false; reason: string };
+
+/** The inputs a person changed on the tab; the rest take the model's defaults. */
+export type ValuationInputs = Partial<DebtAssumptions> | Partial<FundAssumptions>;
+
+const VALUATION = `query SecurityValuation($securityId: ID!, $assetClass: String, $asOfDate: Date, $knowledgeDate: DateTime, $assumptions: JSON) {
+  securityValuation(securityId: $securityId, assetClass: $assetClass, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, assumptions: $assumptions)
+}`;
+
+/** Run the security's valuation model at the user's dates with the inputs given. Nothing is saved. */
+export async function loadValuation(
+  host: Pick<SurfaceHost, 'query' | 'asOfDate' | 'knowledgeDate'>,
+  securityId: string,
+  assetClass: AssetClass,
+  inputs: ValuationInputs | null,
+): Promise<{ valuation: Valuation | null; error: string | null }> {
+  const r = await host.query<{ securityValuation: Valuation }>(VALUATION, { securityId, assetClass, asOfDate: host.asOfDate || null, knowledgeDate: knowledgeArg(host.knowledgeDate), assumptions: inputs && Object.keys(inputs).length ? inputs : null }, 'network-only');
+  if (r.error) return { valuation: null, error: r.error.message };
+  return r.data?.securityValuation ? { valuation: r.data.securityValuation, error: null } : { valuation: null, error: 'Nothing came back.' };
+}
+
+/** Whether a surface for this asset class has a Valuation tab. */
+export const VALUES = (assetClass: AssetClass) => assetClass === 'LOAN' || assetClass === 'BOND' || assetClass === 'FUND';

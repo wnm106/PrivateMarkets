@@ -833,6 +833,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund interest',
   },
   {
+    // The bond surface's Valuation tab: a DCF of the projected coupons and principal against the mark.
+    name: 'security bond valuation',
+    question: 'On a DCF, what is the Northbridge Energy 8.125% Notes 2029 worth per 100 against its mark, and what spread is it discounted at?',
+    recordName: 'Northbridge Energy 8.125% Notes 2029',
+    expectSurface: true,
+    surfaceName: 'Bond',
+  },
+  {
+    // The fund interest surface's Valuation tab: Takahashi-Alexander calls, distributions and value against NAV.
+    name: 'security fund interest valuation',
+    question: 'Using the Takahashi-Alexander model, what is our Granite Peak Partners Fund VII interest worth against its NAV, and how much is still to be called?',
+    recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
+    expectSurface: true,
+    surfaceName: 'Fund interest',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

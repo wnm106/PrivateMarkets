@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { SECURITY_CSS } from './styles';
-import { loadSecurity, type AssetClass, type SecurityBook } from './lib/data';
+import { loadSecurity, loadValuation, VALUES, type AssetClass, type SecurityBook, type Valuation, type ValuationInputs } from './lib/data';
 import { buildTabs, flagTab, TAB_INFO_BY_CLASS, TABS_BY_CLASS, type TabKey } from './lib/publish';
 import { recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
@@ -16,6 +16,7 @@ import { PositionsTab } from './components/PositionsTab';
 import { RiskTab } from './components/RiskTab';
 import { PerformanceTab } from './components/PerformanceTab';
 import { CapitalTab, LookThroughTab, StatementsTab } from './components/FundTabs';
+import { ValuationTab } from './components/ValuationTab';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -60,6 +61,31 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
   }, [host, securityId, assetClass]);
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate, securityId]);
 
+  // The valuation runs once the book is in, and again when the inputs change. Inputs live in the URL.
+  const [valParam, setValParam] = useUrlState('val');
+  const valInputs = useMemo<ValuationInputs | null>(() => { try { return valParam ? JSON.parse(valParam) as ValuationInputs : null; } catch { return null; } }, [valParam]);
+  const [valuation, setValuation] = useState<Valuation | null>(null);
+  const [valLoading, setValLoading] = useState(false);
+  const [valError, setValError] = useState<string | null>(null);
+  const valRun = useRef(0);
+  const runValuation = useCallback(async (inputs: ValuationInputs | null) => {
+    if (!securityId || !VALUES(assetClass)) return;
+    const ticket = ++valRun.current;
+    setValLoading(true);
+    setValError(null);
+    const r = await loadValuation(host, securityId, assetClass, inputs);
+    if (ticket !== valRun.current) return;
+    setValLoading(false);
+    if (r.error || !r.valuation) { setValError(r.error || 'Nothing came back.'); return; }
+    setValuation(r.valuation);
+  }, [host, securityId, assetClass]);
+  useEffect(() => { if (book?.security) void runValuation(valInputs); }, [book, valInputs]);
+  const onRunValuation = (inputs: ValuationInputs | null) => {
+    const next = inputs && Object.keys(inputs).length ? JSON.stringify(inputs) : null;
+    if (next === valParam) void runValuation(inputs);
+    else setValParam(next);
+  };
+
   const sec = book?.security ?? null;
   host.useCrumbs([
     { label: 'Securities', href: host.href('/securities') },
@@ -75,12 +101,10 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
       ...(book.fund ? { adjustedNav: book.fund.adjustedNav, unfunded: book.fund.unfunded, tvpi: book.fund.tvpi } : {}),
     },
   } : null);
-  const published = useMemo(() => buildTabs(assetClass, book), [assetClass, book]);
+  const published = useMemo(() => buildTabs(assetClass, book, valuation), [assetClass, book, valuation]);
   host.usePublishTabs(published);
 
   const flagsOn = (key: TabKey) => (book?.flags ?? []).filter((f) => flagTab(assetClass, f.area) === key);
-  const counts: Partial<Record<TabKey, number>> = {};
-  for (const f of book?.flags ?? []) if (f.severity !== 'INFO') { const k = flagTab(assetClass, f.area); counts[k] = (counts[k] ?? 0) + 1; }
 
   let body;
   if (!securityId) {
@@ -97,7 +121,6 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
           {tabs.map((t) => (
             <button key={t} className={tab === t ? 'on' : ''} role="tab" aria-selected={tab === t} title={info[t].purpose} onClick={() => goTab(t)}>
               {info[t].label}
-              {counts[t] ? <span className="x-count" title="Flags to watch on this tab">{counts[t]}</span> : null}
             </button>
           ))}
         </div>
@@ -111,6 +134,7 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
         {fund && tab === 'statements' && <StatementsTab book={book} f={fund} flags={flagsOn('statements')} />}
         {fund && tab === 'lookthrough' && <LookThroughTab f={fund} flags={flagsOn('lookthrough')} by={by} onBy={setBy} />}
         {fund && tab === 'capital' && <CapitalTab book={book} f={fund} flags={flagsOn('capital')} />}
+        {tab === 'valuation' && <ValuationTab book={book} assetClass={assetClass} valuation={valuation} inputs={valInputs} loading={valLoading} error={valError} onRun={onRunValuation} />}
       </>
     );
   }

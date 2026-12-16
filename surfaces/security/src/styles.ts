@@ -26,7 +26,6 @@ export const SECURITY_CSS = `
 .security .x-ribbon .da-fact strong { font-size: 17px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .security .da-tabs.x-tabs { margin: 12px 0 0; }
 .security .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
-.security .x-count { font-size: 12px; color: #8a5a00; font-weight: 700; }
 .security .x-panel { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
 .security .x-note { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.45; }
 
@@ -87,6 +86,17 @@ export const SECURITY_CSS = `
 .security .x-attrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0 24px; }
 .security .x-attrs .acct-line-value { max-width: 60%; }
 @media (max-width: 1100px) { .security .x-terms { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Valuation: the model's inputs, the run bar and what the run assumed ---- */
+.security .x-fields { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-end; }
+.security .x-field { display: inline-flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); border-bottom: 0; }
+.security .x-field-wide { flex: 1 1 100%; }
+.security .x-field-wide .acct-presets { align-self: flex-start; }
+.security .x-field input { width: calc(var(--x-w, 64px) + 18px); font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink-1, inherit); font-variant-numeric: tabular-nums; }
+.security .x-field input:disabled { background: var(--bg-alt); color: var(--ink-3); }
+.security .x-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.security .x-assume { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+.security .x-strong { font-weight: 700; }
 
 /* ---- charts ---- */
 .security .x-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
