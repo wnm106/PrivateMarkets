@@ -482,5 +482,34 @@ export async function loadValuation(
   return r.data?.securityValuation ? { valuation: r.data.securityValuation, error: null } : { valuation: null, error: 'Nothing came back.' };
 }
 
+export interface SavedMark {
+  ok: boolean;
+  reason: string | null;
+  /** The source the values were written as. */
+  source: string;
+  asOfDate: string | null;
+  writes: Array<{ entityId: string; entityName: string; domain: 'SECURITY' | 'POSITION'; attributeCode: string; label: string; value: number }>;
+}
+
+const SAVE_MARK = `mutation SaveSecurityValuationMark($securityId: ID!, $assetClass: String, $asOfDate: Date, $knowledgeDate: DateTime, $assumptions: JSON) {
+  saveSecurityValuationMark(securityId: $securityId, assetClass: $assetClass, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, assumptions: $assumptions)
+}`;
+
+/**
+ * Save the valuation as Valuation Model values on the security and its positions, dated As Of. The server runs the
+ * model again from the inputs and writes its own figure; which source's value is the mark stays with the source preference.
+ */
+export async function saveValuationMark(
+  host: Pick<SurfaceHost, 'mutate' | 'asOfDate' | 'knowledgeDate'>,
+  securityId: string,
+  assetClass: AssetClass,
+  inputs: ValuationInputs | null,
+): Promise<SavedMark> {
+  const refused = (reason: string): SavedMark => ({ ok: false, reason, source: 'Valuation Model', asOfDate: null, writes: [] });
+  const r = await host.mutate<{ saveSecurityValuationMark: SavedMark }>(SAVE_MARK, { securityId, assetClass, asOfDate: host.asOfDate || null, knowledgeDate: knowledgeArg(host.knowledgeDate), assumptions: inputs && Object.keys(inputs).length ? inputs : null });
+  if (r.error) return refused(r.error.message);
+  return r.data?.saveSecurityValuationMark ?? refused('Nothing came back.');
+}
+
 /** Whether a surface for this asset class has a Valuation tab. */
 export const VALUES = (assetClass: AssetClass) => assetClass === 'LOAN' || assetClass === 'BOND' || assetClass === 'FUND';

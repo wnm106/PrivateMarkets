@@ -1,6 +1,8 @@
 import type { Context } from '../context';
 import { loadSecurityBook } from '../lib/security-book-store';
+import { VALUATION_SOURCE_NAME, saveSecurityValuationMark } from '../lib/security-valuation-save';
 import { loadSecurityValuation } from '../lib/security-valuation-store';
+import { ManualOverrideError } from '../lib/source-write';
 
 type Dates = { asOfDate?: string | null; knowledgeDate?: string | null };
 
@@ -10,5 +12,16 @@ export const securityBookResolvers = {
       loadSecurityBook(context.supabase, args),
     securityValuation: async (_: unknown, args: { securityId: string; assetClass?: string | null; assumptions?: Record<string, unknown> | null } & Dates, context: Context) =>
       loadSecurityValuation(context.supabase, args),
+  },
+  Mutation: {
+    // The model's figure written as Valuation Model values on the security and its positions; the source preference decides the mark.
+    saveSecurityValuationMark: async (_: unknown, args: { securityId: string; assetClass?: string | null; assumptions?: Record<string, unknown> | null } & Dates, context: Context) => {
+      try {
+        return await saveSecurityValuationMark(context.supabase, args);
+      } catch (error) {
+        if (error instanceof ManualOverrideError) return { ok: false, reason: error.message, source: VALUATION_SOURCE_NAME, asOfDate: null, writes: [] };
+        throw error;
+      }
+    },
   },
 };

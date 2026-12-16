@@ -95,6 +95,11 @@ export const SECURITY_CSS = `
 .security .x-field input { width: calc(var(--x-w, 64px) + 18px); font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink-1, inherit); font-variant-numeric: tabular-nums; }
 .security .x-field input:disabled { background: var(--bg-alt); color: var(--ink-3); }
 .security .x-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.security .x-save { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.security .x-save p { margin: 0; max-width: 110ch; }
+.security .x-save-actions { display: flex; gap: 8px; margin-top: 8px; }
+.security .x-save-ok { border-left-color: #15803d; }
+.security .x-save-bad { border-left-color: #b91c1c; color: #991b1b; }
 .security .x-assume { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); line-height: 1.5; }
 .security .x-strong { font-weight: 700; }
 

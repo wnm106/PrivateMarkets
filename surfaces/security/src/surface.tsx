@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { SECURITY_CSS } from './styles';
-import { loadSecurity, loadValuation, VALUES, type AssetClass, type SecurityBook, type Valuation, type ValuationInputs } from './lib/data';
+import { loadSecurity, loadValuation, saveValuationMark, VALUES, type AssetClass, type SavedMark, type SecurityBook, type Valuation, type ValuationInputs } from './lib/data';
 import { buildTabs, flagTab, TAB_INFO_BY_CLASS, TABS_BY_CLASS, type TabKey } from './lib/publish';
 import { recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
@@ -86,6 +86,22 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
     else setValParam(next);
   };
 
+  // Saving the valuation shown as a mark. The server runs it again from the inputs in the URL, so what is saved is
+  // what is on the screen; the book is then read again, so the mark and fair value show what the preference picked.
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<SavedMark | null>(null);
+  const onSaveMark = useCallback(async () => {
+    if (!securityId) return;
+    setSaving(true);
+    setSaved(null);
+    const r = await saveValuationMark(host, securityId, assetClass, valInputs);
+    setSaving(false);
+    setSaved(r);
+    if (r.ok) void load();
+  }, [host, securityId, assetClass, valInputs, load]);
+  // A result belongs to the run it saved: new dates or inputs clear it.
+  useEffect(() => { setSaved(null); }, [host.asOfDate, host.knowledgeDate, valParam, securityId]);
+
   const sec = book?.security ?? null;
   host.useCrumbs([
     { label: 'Securities', href: host.href('/securities') },
@@ -134,7 +150,7 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
         {fund && tab === 'statements' && <StatementsTab book={book} f={fund} flags={flagsOn('statements')} />}
         {fund && tab === 'lookthrough' && <LookThroughTab f={fund} flags={flagsOn('lookthrough')} by={by} onBy={setBy} />}
         {fund && tab === 'capital' && <CapitalTab book={book} f={fund} flags={flagsOn('capital')} />}
-        {tab === 'valuation' && <ValuationTab book={book} assetClass={assetClass} valuation={valuation} inputs={valInputs} loading={valLoading} error={valError} onRun={onRunValuation} />}
+        {tab === 'valuation' && <ValuationTab book={book} assetClass={assetClass} valuation={valuation} inputs={valInputs} loading={valLoading} error={valError} onRun={onRunValuation} save={{ saving, result: saved, onSave: () => void onSaveMark() }} />}
       </>
     );
   }

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { SurfaceGridColumn } from '@tapestrai/surface-sdk';
-import type { AssetClass, DcfRow, DebtAssumptions, DebtValuation, FundAssumptions, FundValuation, SecurityBook, SpreadFrom, TaYear, Valuation, ValuationInputs } from '../lib/data';
+import type { AssetClass, DcfRow, DebtAssumptions, DebtValuation, FundAssumptions, FundValuation, SavedMark, SecurityBook, SpreadFrom, TaYear, Valuation, ValuationInputs } from '../lib/data';
 import { recordPath, type Derivation } from '../lib/binds';
 import { priceHow } from '../lib/how';
 import {
@@ -42,7 +42,7 @@ function Field({ label, how, width, children }: { label: string; how: () => Deri
 
 const inputHow = (name: string, shown: string, from: string): Derivation => ({ title: name, value: shown, formula: from, rows: [] });
 
-export function ValuationTab({ book, assetClass, valuation, inputs, loading, error, onRun }: {
+export function ValuationTab({ book, assetClass, valuation, inputs, loading, error, onRun, save }: {
   book: SecurityBook;
   assetClass: AssetClass;
   valuation: Valuation | null;
@@ -50,25 +50,65 @@ export function ValuationTab({ book, assetClass, valuation, inputs, loading, err
   loading: boolean;
   error: string | null;
   onRun: (inputs: ValuationInputs | null) => void;
+  save: SaveProps;
 }) {
   const busy = loading && !valuation;
   return (
     <div className="x-panel">
       {error && <ErrorPanel message={`Could not run the valuation: ${error}`} onRetry={() => onRun(inputs)} />}
       {busy ? <Loading text={assetClass === 'FUND' ? 'Projecting calls, distributions and NAV…' : 'Projecting the cash flows and discounting them…'} /> : null}
-      {valuation && valuation.model === 'DCF' && <DebtValuationView book={book} v={valuation as DebtValuation} loading={loading} onRun={onRun} />}
-      {valuation && valuation.model === 'TAKAHASHI_ALEXANDER' && <FundValuationView book={book} f={valuation as FundValuation} loading={loading} onRun={onRun} />}
+      {valuation && valuation.model === 'DCF' && <DebtValuationView book={book} v={valuation as DebtValuation} loading={loading} onRun={onRun} save={save} />}
+      {valuation && valuation.model === 'TAKAHASHI_ALEXANDER' && <FundValuationView book={book} f={valuation as FundValuation} loading={loading} onRun={onRun} save={save} />}
       {valuation && valuation.model === 'NONE' && <p className="x-note">{valuation.reason}</p>}
     </div>
   );
 }
 
-function RunBar({ loading, onRun, onReset, note }: { loading: boolean; onRun: () => void; onReset: () => void; note: string }) {
+/** Saving the valuation shown as a mark: the state the surface keeps, and the call. */
+export interface SaveProps { saving: boolean; result: SavedMark | null; onSave: () => void }
+
+function RunBar({ loading, onRun, onReset, note, canSave, save, onAskSave }: { loading: boolean; onRun: () => void; onReset: () => void; note: string; canSave: boolean; save: SaveProps; onAskSave: () => void }) {
   return (
     <div className="x-runbar">
       <button type="button" className="btn btn-sm btn-primary" onClick={onRun} disabled={loading}>{loading ? 'Running…' : 'Run valuation'}</button>
       <button type="button" className="btn btn-sm" onClick={onReset} disabled={loading}>Reset inputs</button>
+      <button type="button" className="btn btn-sm" onClick={onAskSave} disabled={loading || save.saving || !canSave} title="Write this valuation on the security and its positions as the Valuation Model source">Save as mark</button>
       <span className="x-note">{note}</span>
+    </div>
+  );
+}
+
+/**
+ * The step between Save as mark and the write: what will be written and where, then what was. In the
+ * panel, under the run bar; never a popup. `figure` is the model's value, bound to how it is worked out.
+ */
+function SaveMark({ asking, onCancel, save, what, figure, positions, asOf, onSecurity }: {
+  asking: boolean; onCancel: () => void; save: SaveProps; what: string; figure: ReactNode; positions: number; asOf: string; onSecurity: boolean;
+}) {
+  const where = `${onSecurity ? 'the security and ' : ''}${positions} ${positions === 1 ? 'position' : 'positions'}`;
+  const r = save.result;
+  if (asking) return (
+    <div className="x-save" role="group" aria-label="Save as mark">
+      <p>
+        Saves {what} {figure} on {where} as the <b>Valuation Model</b> source, dated {fmtDay(asOf)}.
+        {' '}Nothing another source sent is changed. The source preference decides which source's value shows as the mark; pin Valuation Model on a record to have it win there.
+      </p>
+      <div className="x-save-actions">
+        <button type="button" className="btn btn-sm btn-primary" onClick={() => { onCancel(); save.onSave(); }} disabled={save.saving}>Confirm save</button>
+        <button type="button" className="btn btn-sm" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+  if (save.saving) return <div className="x-save"><p>Saving…</p></div>;
+  if (!r) return null;
+  if (!r.ok) return <div className="x-save x-save-bad" role="alert"><p>Not saved: {r.reason}</p></div>;
+  const onPositions = new Set(r.writes.filter((w) => w.domain === 'POSITION').map((w) => w.entityId)).size;
+  return (
+    <div className="x-save x-save-ok" role="status">
+      <p>
+        Saved as {r.source}, dated {fmtDay(r.asOfDate)}: {r.writes.length} {r.writes.length === 1 ? 'value' : 'values'} on {r.writes.some((w) => w.domain === 'SECURITY') ? 'the security and ' : ''}{onPositions} {onPositions === 1 ? 'position' : 'positions'}.
+        {' '}Mark and fair value on this page show whichever source the preference picks; right-click either to see the sources.
+      </p>
     </div>
   );
 }
@@ -84,8 +124,9 @@ function Notes({ list }: { list: string[] }) {
 
 // ======================================================================== loans and bonds
 
-function DebtValuationView({ book, v, loading, onRun }: { book: SecurityBook; v: DebtValuation; loading: boolean; onRun: (inputs: ValuationInputs | null) => void }) {
+function DebtValuationView({ book, v, loading, onRun, save }: { book: SecurityBook; v: DebtValuation; loading: boolean; onRun: (inputs: ValuationInputs | null) => void; save: SaveProps }) {
   const host = useSurfaceHost();
+  const [asking, setAsking] = useState(false);
   const [draft, setDraft] = useState(() => ({
     spreadFrom: v.inputs.spreadFrom, spreadBps: text(v.inputs.spreadBps), moveBps: text(v.inputs.moveBps), baseRatePct: text(v.inputs.baseRatePct),
     defaultRatePct: text(v.inputs.defaultRatePct), recoveryPct: text(v.inputs.recoveryPct), exitDate: v.inputs.exitDate ?? '',
@@ -150,7 +191,7 @@ function DebtValuationView({ book, v, loading, onRun }: { book: SecurityBook; v:
 
   return (
     <>
-      <Section title="Inputs" aside="a run is an estimate and is not saved">
+      <Section title="Inputs" aside="a run is an estimate until it is saved as a mark">
         <div className="x-fields">
           <div className="x-field x-field-wide">
             <span>Discount spread from</span>
@@ -175,7 +216,9 @@ function DebtValuationView({ book, v, loading, onRun }: { book: SecurityBook; v:
             <input type="date" value={draft.exitDate} min={v.asOfDate} max={v.maturity ?? undefined} onChange={(e) => setDraft({ ...draft, exitDate: e.target.value })} onKeyDown={onKey} />
           </Field>
         </div>
-        <RunBar loading={loading} onRun={run} onReset={() => onRun(null)} note={`Cash flows from the terms on file: ${v.couponLabel || 'no coupon'}, maturing ${fmtDay(v.maturity)}, projected from ${fmtDay(v.projectedFrom)}.`} />
+        <RunBar loading={loading} onRun={run} onReset={() => onRun(null)} note={`Cash flows from the terms on file: ${v.couponLabel || 'no coupon'}, maturing ${fmtDay(v.maturity)}, projected from ${fmtDay(v.projectedFrom)}.`} canSave={v.ok && v.price != null} save={save} onAskSave={() => setAsking(true)} />
+        <SaveMark asking={asking} onCancel={() => setAsking(false)} save={save} what="the DCF value of" asOf={v.asOfDate} onSecurity positions={v.positions.length}
+          figure={<DerivedOr name="DCF value" value={v.price} shown={fmtPrice(v.price)} how={() => dcfPriceHow(v)} />} />
       </Section>
       {!v.ok ? <p className="x-note">{v.reason}</p> : (
         <>
@@ -220,8 +263,10 @@ function DebtValuationView({ book, v, loading, onRun }: { book: SecurityBook; v:
 
 // ======================================================================== fund interests
 
-function FundValuationView({ book, f, loading, onRun }: { book: SecurityBook; f: FundValuation; loading: boolean; onRun: (inputs: ValuationInputs | null) => void }) {
+function FundValuationView({ book, f, loading, onRun, save }: { book: SecurityBook; f: FundValuation; loading: boolean; onRun: (inputs: ValuationInputs | null) => void; save: SaveProps }) {
   const host = useSurfaceHost();
+  const [asking, setAsking] = useState(false);
+  const livePositions = book.positions.filter((p) => !p.hypothetical).length;
   const fromInputs = (a: FundAssumptions) => ({
     lifeYears: text(a.lifeYears), bow: text(a.bow), growthPct: text(a.growthPct), yieldPct: text(a.yieldPct), contributionPcts: a.contributionPcts.join(', '),
     discountPct: text(a.discountPct), vintageYear: text(a.vintageYear),
@@ -267,7 +312,7 @@ function FundValuationView({ book, f, loading, onRun }: { book: SecurityBook; f:
 
   return (
     <>
-      <Section title="Inputs" aside="Takahashi-Alexander; a run is an estimate and is not saved">
+      <Section title="Inputs" aside="Takahashi-Alexander; a run is an estimate until it is saved as a mark">
         <div className="x-fields">
           <Field label="Fund life (years)" width={56} how={() => inputHow('Fund life', `${draft.lifeYears} years`, `Years from the vintage to the last distribution. ${paper}`)}>
             <input inputMode="decimal" value={draft.lifeYears} onChange={(e) => setDraft({ ...draft, lifeYears: e.target.value })} onKeyDown={onKey} />
@@ -291,7 +336,9 @@ function FundValuationView({ book, f, loading, onRun }: { book: SecurityBook; f:
             <input inputMode="decimal" value={draft.discountPct} onChange={(e) => setDraft({ ...draft, discountPct: e.target.value })} onKeyDown={onKey} />
           </Field>
         </div>
-        <RunBar loading={loading} onRun={run} onReset={() => onRun(null)} note={`Starts from NAV carried to ${fmtDay(f.asOfDate)} and the commitment still to call.`} />
+        <RunBar loading={loading} onRun={run} onReset={() => onRun(null)} note={`Starts from NAV carried to ${fmtDay(f.asOfDate)} and the commitment still to call.`} canSave={f.ok && f.value != null && livePositions > 0} save={save} onAskSave={() => setAsking(true)} />
+        <SaveMark asking={asking} onCancel={() => setAsking(false)} save={save} what="the model value of" asOf={f.asOfDate} onSecurity={false} positions={livePositions}
+          figure={<DerivedOr name="Value of our interest" value={f.value} shown={fmtUsd(f.value)} how={() => taValueHow(f)} />} />
       </Section>
       {!f.ok ? <p className="x-note">{f.reason}</p> : (
         <>
