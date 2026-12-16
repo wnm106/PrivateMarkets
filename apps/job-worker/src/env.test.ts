@@ -20,3 +20,14 @@ describe('missingSettings', () => {
     expect(missingSettings({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'k' })).toEqual([]);
   });
 });
+
+describe('settingsFingerprint', () => {
+  it('changes when a setting is added or changed, not with their order, and shows no value', async () => {
+    const { settingsFingerprint } = await import('./env');
+    const a = await settingsFingerprint({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'secret' });
+    expect(await settingsFingerprint({ SUPABASE_SERVICE_ROLE_KEY: 'secret', SUPABASE_URL: 'u' })).toBe(a);
+    expect(await settingsFingerprint({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'secret', SUPABASE_ANON_KEY: 'k' })).not.toBe(a);
+    expect(await settingsFingerprint({ SUPABASE_URL: 'u', SUPABASE_SERVICE_ROLE_KEY: 'other' })).not.toBe(a);
+    expect(a).toMatch(/^[0-9a-f]{24}$/);
+  });
+});
