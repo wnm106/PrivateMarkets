@@ -522,7 +522,6 @@ export default function DynamicEntityDetailPage() {
             status={entity.isActive ? 'Active' : 'Inactive'}
             lastReviewed={lastReviewedText}
             conflicts={conflicts.length}
-            entityPath={`/${domain}/${id}`}
             listPath={`/${domain}`}
             listLabel={domainConfig.name}
             accentColor={domainConfig.color}

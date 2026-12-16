@@ -261,7 +261,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       },
       {
         title: 'See what changed',
-        steps: ['Open the Activity tab for every change to the record, newest first, with who or what made it.', 'View Lineage shows the full history of every value.', 'Change As Of or Known at the top to see the record as it was.'],
+        steps: ['Open the Activity tab for every change to the record, newest first, with who or what made it.', 'Right-click any value to see the sources behind it.', 'Change As Of or Known at the top to see the record as it was.'],
       },
     ],
     terms: [
