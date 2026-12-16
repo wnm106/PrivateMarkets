@@ -144,12 +144,14 @@ export const PERF_CSS = `
 .performance .x-tp-acts { display: flex; align-items: baseline; gap: 14px; font-size: 13px; }
 .performance .x-tp-acts .acct-muted { margin-left: auto; font-size: 12px; }
 .performance .x-tree { list-style: none; margin: 0; padding: 6px 0 0; max-height: 360px; overflow: auto; border-top: 1px solid var(--line); }
-.performance .x-tree ul { list-style: none; margin: 0; padding: 0 0 0 20px; }
-.performance .x-tree-row { display: flex; align-items: flex-start; gap: 2px; padding: 2px 0; }
+.performance .x-tree ul { list-style: none; margin: 0 0 0 10px; padding: 0 0 0 14px; border-left: 1px solid var(--line); }
+.performance .x-tree-row { display: flex; align-items: flex-start; gap: 2px; padding: 2px 0; line-height: 20px; }
 .performance .x-tree-row label { display: flex; flex: 1; align-items: flex-start; gap: 6px; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
 .performance .x-tree-row.is-head label { font-weight: 600; }
-.performance .x-tree-caret { flex: 0 0 18px; width: 18px; padding: 0; border: 0; background: none; font: inherit; font-size: 12px; color: var(--ink-2); cursor: pointer; }
-.performance .x-tree-count { margin-left: auto; padding-left: 8px; font-size: 12px; font-weight: 400; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.performance .x-tree-caret { flex: 0 0 20px; display: inline-flex; align-items: center; justify-content: center; width: 20px; height: var(--x-caret-h, 20px); padding: 0; border: 0; border-radius: 4px; background: none; color: var(--ink-2); cursor: pointer; }
+.performance .x-tree-caret:hover:not(:disabled):not(span) { background: var(--bg-alt); color: inherit; }
+.performance .x-caret-icon { transition: transform .12s ease; }
+.performance .x-caret-icon.is-open { transform: rotate(90deg); }
 .performance .x-checks { display: flex; flex-direction: column; gap: 4px; }
 .performance .x-checks-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
 .performance .x-custom { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -159,11 +161,11 @@ export const PERF_CSS = `
 .performance .x-scope { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); max-height: calc(100vh - var(--da-stick-h, 0px) - 24px); overflow: auto; display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); font-size: 13px; }
 .performance .x-scope-title { font-size: 12px; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: .04em; }
 .performance .x-scope-find { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: inherit; }
-.performance .x-scope-tree { list-style: none; margin: 0; padding: 0; }
-.performance .x-scope-tree ul { list-style: none; margin: 0; padding: 0 0 0 22px; }
+.performance .x-scope-tree { --x-caret-h: 28px; list-style: none; margin: 0; padding: 0; }
+.performance .x-scope-tree ul { list-style: none; margin: 0 0 2px 10px; padding: 0 0 0 29px; border-left: 1px solid var(--line); }
 .performance .x-scope-line { display: flex; align-items: flex-start; }
-.performance .x-scope-pad { flex: 0 0 18px; }
-.performance .x-scope-row { display: flex; flex: 1; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.performance .x-scope-pad { flex: 0 0 20px; }
+.performance .x-scope-row { display: flex; flex: 1; align-items: flex-start; gap: 6px; width: 100%; min-width: 0; padding: 4px 6px; border: 0; border-radius: 6px; background: none; font: inherit; line-height: 20px; color: inherit; text-align: left; cursor: pointer; }
 .performance .x-scope-row:hover { background: var(--bg-alt); }
 .performance .x-scope-row.is-on { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--accent); font-weight: 700; box-shadow: inset 3px 0 0 var(--accent); }
 .performance .x-scope-row.is-firm { margin-bottom: 4px; flex-wrap: wrap; }
