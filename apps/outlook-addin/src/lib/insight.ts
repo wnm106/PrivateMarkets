@@ -40,8 +40,8 @@ export interface EmailContext {
 
 export interface Fact { label: string; value: string }
 
-export const STALE_LABEL: Record<string, string> = { CURRENT: 'Current', DUE: 'Due soon', STALE: 'Stale', NEVER: 'Never contacted' };
-export const STALE_TONE: Record<string, string> = { CURRENT: 'known', DUE: 'new', STALE: 'bad', NEVER: 'plain' };
+export const STALE_LABEL: Record<string, string> = { CURRENT: 'Current', DUE: 'Due soon', STALE: 'Stale', NEVER: 'Never contacted', UNSCORED: 'Not scored' };
+export const STALE_TONE: Record<string, string> = { CURRENT: 'known', DUE: 'new', STALE: 'bad', NEVER: 'plain', UNSCORED: 'plain' };
 
 const str = (value: unknown) => (value == null || value === '' ? null : String(value));
 

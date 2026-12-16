@@ -5,7 +5,7 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 
-export interface CrmListValue { code: string; label: string; order: number; metadata: Record<string, unknown> }
+export interface CrmListValue { code: string; label: string; order: number; metadata: Record<string, unknown>; synonyms?: string[] }
 export interface CrmRecord { id: string; code: string; name: string; values: Record<string, string> }
 export interface CrmRoleLink { roleCode: string; linkCode: string; recordId: string; recordCode: string; recordName: string; recordDomain: string; companyId: string }
 export interface CrmAffiliation extends CrmRecord { contactId: string | null; companyId: string | null }
@@ -14,12 +14,18 @@ export interface CrmInteraction {
   id: string; kind: string; subject: string; occurredAt: string; endsAt: string | null; direction: string | null; source: string;
   location: string | null; private: boolean; dueOn: string | null; doneAt: string | null; createdBy: string | null; createdAt: string;
   hasBody: boolean; snippet: string; attachments: number; documentId: string | null; parties: CrmParty[];
+  conversationId?: string | null; teamMember?: string | null;
 }
 export interface CrmStaged {
   id: string; address: string; name: string | null; firstName: string | null; lastName: string | null; domain: string | null;
   companyId: string | null; companyName: string | null; status: string; contactId: string | null; seen: number;
   firstSeenAt: string; lastSeenAt: string; lastInteractionId: string | null; lastSubject: string | null; decidedAt: string | null; note: string | null;
 }
+export interface CrmTeamMember { userId: string | null; name: string; email: string | null; initials: string; active: boolean }
+export interface CrmDeal { id: string; code: string; name: string; values: Record<string, string>; companyIds: string[] }
+export interface CrmRaise { id: string; code: string; name: string; values: Record<string, string>; fundId: string | null; fundName: string | null }
+export interface CrmRaiseInvestor { id: string; code: string; name: string; values: Record<string, string>; raiseId: string | null; companyId: string | null }
+export interface CrmSignalDecision { interactionId: string; signalType: string; status: string; taskId: string | null; decidedAt: string }
 export interface CrmBook {
   asOf: string;
   knowledge: string;
@@ -36,6 +42,12 @@ export interface CrmBook {
   lastTouches: Array<{ entityId: string; at: string; kind: string; interactionId: string }>;
   staged: CrmStaged[];
   internalDomains: string[];
+  team?: CrmTeamMember[];
+  deals?: CrmDeal[];
+  raises?: CrmRaise[];
+  raiseInvestors?: CrmRaiseInvestor[];
+  signalDecisions?: CrmSignalDecision[];
+  excluded?: Array<{ id: string; code: string; name: string; domain: string; reason: string | null }>;
   canWrite: boolean;
   userId: string | null;
 }
@@ -92,6 +104,7 @@ export interface PartyInput { entityId?: string | null; address?: string | null;
 export interface InteractionInput {
   id?: string | null; kind: string; subject: string; occurredAt: string; endsAt?: string | null; direction?: string | null;
   bodyText?: string | null; location?: string | null; private?: boolean; dueOn?: string | null; done?: boolean; parties?: PartyInput[];
+  teamMember?: string | null;
 }
 
 export const saveInteraction = (host: SurfaceHost, input: InteractionInput) =>
@@ -124,3 +137,26 @@ export const decideStaged = (host: SurfaceHost, input: { id: string; action: str
 
 export const saveInternalDomains = (host: SurfaceHost, domains: string[]) =>
   run<string[]>(host, `mutation CrmDomains($domains: [String!]!) { crmSaveInternalDomains(domains: $domains) }`, { domains }, 'crmSaveInternalDomains');
+
+export const tagInteraction = (host: SurfaceHost, id: string, add: string[], remove: string[]) =>
+  run<unknown>(host, `mutation CrmTag($id: ID!, $add: [ID!], $remove: [ID!]) { crmTagInteraction(id: $id, add: $add, remove: $remove) }`, { id, add, remove }, 'crmTagInteraction');
+
+export const setCompany = (host: SurfaceHost, companyId: string, values: Record<string, string>, reason?: string) =>
+  run<{ written: string[] }>(host, `mutation CrmSetCompany($companyId: ID!, $values: JSON!, $reason: String) { crmSetCompany(companyId: $companyId, values: $values, reason: $reason) }`, { companyId, values, reason: reason ?? null }, 'crmSetCompany');
+
+export const decideSignal = (host: SurfaceHost, input: { interactionId: string; signalType: string; action: 'TASK' | 'DISMISS' | 'CLEAR'; task?: { subject: string; dueOn?: string | null; companyId?: string | null; teamMember?: string | null } | null }) =>
+  run<{ status: string; taskId: string | null }>(host,
+    `mutation CrmSignal($interactionId: ID!, $signalType: String!, $action: String!, $task: JSON) { crmDecideSignal(interactionId: $interactionId, signalType: $signalType, action: $action, task: $task) }`,
+    input, 'crmDecideSignal');
+
+export const excludeRecords = (host: SurfaceHost, recordIds: string[], exclude: boolean, reason?: string) =>
+  run<number>(host, `mutation CrmExclude($recordIds: [ID!]!, $exclude: Boolean!, $reason: String) { crmExcludeRecords(recordIds: $recordIds, exclude: $exclude, reason: $reason) }`, { recordIds, exclude, reason: reason ?? null }, 'crmExcludeRecords');
+
+export const createRaise = (host: SurfaceHost, input: { name: string; target?: number | null; hardCap?: number | null; firstClose?: string | null; owner?: string | null }) =>
+  run<string>(host, `mutation CrmRaise($input: JSON!) { crmCreateRaise(input: $input) }`, { input }, 'crmCreateRaise');
+
+export const addRaiseInvestor = (host: SurfaceHost, input: { raiseId: string; companyId: string; stage?: string | null; ask?: number | null; note?: string | null }) =>
+  run<string>(host, `mutation CrmRaiseInvestor($input: JSON!) { crmAddRaiseInvestor(input: $input) }`, { input }, 'crmAddRaiseInvestor');
+
+export const setRaiseInvestor = (host: SurfaceHost, input: { id: string; stage?: string | null; ask?: number | null; amount?: number | null; note?: string | null; reason?: string | null }) =>
+  run<{ after: { stage: string | null; ask: number; amount: number } }>(host, `mutation CrmSetRaiseInvestor($input: JSON!) { crmSetRaiseInvestor(input: $input) }`, { input }, 'crmSetRaiseInvestor');

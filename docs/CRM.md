@@ -69,16 +69,71 @@ against the 90 days before, emails in and out, meetings, people touched against
 people there (coverage), our people engaged, and open tasks. Every figure on the
 surface opens how it is worked out on right-click.
 
+## Coverage model
+
+The CRM answers one question first: which relationships need us this week, and who
+does what about it. The pure rules are in `surfaces/crm/src/lib/metrics.ts`, under
+unit tests in `apps/web/lib/crm-metrics.test.ts`.
+
+- **Lenses.** Each value of `CRM_COMPANY_ROLE` carries a `lens` key in its metadata
+  (`CRM_LENS`: Sponsors, Deal sources, Investors, Lenders and capital markets). A
+  company's lenses are its roles' lenses plus any set by hand on `COMPANY_LENSES`. A
+  company with no lens is reference data (borrowers, advisers, law firms) and is not
+  scored. `DEAL_SOURCE` (bank or adviser who brings deals) and `CAPITAL_MARKETS` are
+  roles for this.
+- **Cadence.** As above: Contact Every, else the tier's `cadence_days`, else 180 days.
+  Do-not-contact and archived companies (`CRM_COMPANY_STATUS` values with `unscored: true`) are
+  never scored, suggested or listed as prospects.
+- **Attention.** Companies past cadence, ranked by tier, then how far past, then
+  `COMPANY_EXPOSURE` (what we hold with them), then name. Never touched, no owner and
+  no tier are their own queues.
+- **Key seats.** `CRM_KEY_SEAT` lists the seats a company should have someone in (CEO,
+  CFO or finance, deal lead, investor relations), matched from affiliation roles.
+- **Signals.** Rule-based phrases on recent activity (a refinancing, a new fund, a
+  departure). Add task or Dismiss is kept in `crm.signal_decisions`, so a signal is
+  answered once.
+- **Team.** `crm_team` lists our people (owners and anyone who saved activity), with
+  initials. Each interaction keeps `team_member`, so Who covers whom and Team load
+  count the person who did the touching, not who saved it.
+
+## Deals and fundraising
+
+Deals are the platform's `DEAL` records. The CRM shows them by stage with their
+owner (`DEAL_TEAM`), size, next step (`DEAL_NEXT_STEP`, `DEAL_NEXT_STEP_DUE`) and the
+activity tagged to them. Stage is changed on the deal page, because a stage change
+writes book allocations; the CRM only reads it.
+
+A fundraise is a `FUNDRAISE` record (target, hard cap, first and final close, an
+optional `FUNDRAISE_FUND` link). Each investor in it is a `RAISE_INVESTOR` record
+linked to the raise and the investor's company, with a stage from `CRM_RAISE_STAGE`
+(prospect, contacted, meeting, DDQ, soft circle, committed, closed), a soft
+amount and a committed amount. The stage list's metadata says which stages hold an
+amount and their probability; `packages/graphql/src/lib/crm-raise.ts` checks writes.
+Every amount is read as of the As Of and Known dates.
+
+Tagging activity to a deal or a raise adds a `TAGGED` party. Untagged activity with a
+deal company is listed so it can be tagged.
+
+## Inbox and setup
+
+Staged addresses wait in Inbox with a suggested action: add as a contact at the
+company their domain matches, merge into a person with the same name, mark as one of
+ours (adds the domain to `crm.internal_domains` and marks every open address on it
+`INTERNAL`), or dismiss. Every decision can be undone (`REOPEN`). Setup groups
+unmapped role records into suggested companies by name; Make 1 company creates one,
+Exclude all keeps them out of the list (`crm.excluded_records`).
+
 ## The surface
 
-A tree of companies by role (a company with two roles shows under each), each
-opening to its people, plus people with no company. Tabs by what is chosen:
+A tree on the left: All relationships, then each lens with its companies, Reference
+data, Internal coverage (our people, and No owner), Deals and Fundraising. Choosing a lens or an owner filters the firm's tabs; the
+Showing bar says what is applied. `/` opens search across companies, people, deals,
+raises and activity. Tab labels are names only. Tabs by what is chosen:
 
-- All companies: Coverage (every company, worst first), Contacts, Activity,
-  Staged contacts, Setup (role records with no company, our email domains, add a
-  company).
-- A company: Overview (staleness, profile, KPIs, role records), People, Activity.
+- All relationships: Coverage, Team, Contacts, Activity, Deals, Fundraising, Inbox, Setup.
+- A company: Overview, Coverage, Contacts, Deals, Inbox, Activity.
 - A person: Profile, Activity.
+- A deal: Deal, Communications. A raise: Raise, Investors, Communications.
 
 Every tab is published to the assistant by `surfaces/crm/src/lib/publish.ts`, which
 the assistant's `read_surface` also uses when the page is not open (registered in
