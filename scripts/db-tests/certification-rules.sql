@@ -2,7 +2,7 @@
 -- step after needs a certification; who changed what is certified last; only compliance.manage sets
 -- the rule; rows are kept as written. Run by scripts/db-tests/certification-rules.ts, which puts the
 -- migration in first when the database does not have it yet. Everything is rolled back; any failed
--- check raises. See supabase/migrations/20270460100000_certification_rules.sql and docs/CERTIFICATION.md.
+-- check raises. See supabase/migrations/20270510100000_certification_rules.sql and docs/CERTIFICATION.md.
 BEGIN;
 -- @setup
 CREATE OR REPLACE FUNCTION pg_temp.act_as(p_user UUID) RETURNS VOID LANGUAGE plpgsql AS $f$

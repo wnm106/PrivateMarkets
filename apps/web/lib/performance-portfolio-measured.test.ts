@@ -69,7 +69,7 @@ describe('Portfolio lists only what is measured', () => {
     assert.deepEqual(data.deals.map((d) => d.deal), ['Project Linden']);
     assert.deepEqual(data.notMeasured.deals.map((d) => d.deal), ['Cordova Foods']);
     const sctx = contextFor(scoped, scoped.windows[0]);
-    assert.equal(data.total.value, overviewStory(sctx, { ctx: null, heldOut: [] }, where).total.gross!.closing);
+    assert.equal(data.total.value, overviewStory(sctx, where).total.gross!.closing);
     assert.equal(data.total.value, 60);
   });
 });

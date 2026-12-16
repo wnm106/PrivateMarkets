@@ -1,5 +1,5 @@
 -- Accounting: owner kinds and sell-down plans for the cap table. Run by scripts/db-tests/accounting-cap-table.ts.
--- Everything is rolled back; any failed check raises. See supabase/migrations/20270470100000_accounting_cap_table.sql.
+-- Everything is rolled back; any failed check raises. See supabase/migrations/20270510110000_accounting_cap_table.sql.
 BEGIN;
 -- @setup
 CREATE OR REPLACE FUNCTION pg_temp.act_as(p_user UUID) RETURNS VOID LANGUAGE plpgsql AS $f$

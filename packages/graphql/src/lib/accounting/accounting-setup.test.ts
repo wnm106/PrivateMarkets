@@ -16,11 +16,11 @@ const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accou
 const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
 // The newest migration that sets the policy setter.
 // The policy setter as it stands now.
-const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270490100000_accounting_valuation_policy.sql'), 'utf8');
+const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270510130000_accounting_valuation_policy.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
-const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270480100000_accounting_equity_actions.sql'), 'utf8');
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270510120000_accounting_equity_actions.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
-const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270480100000_accounting_equity_actions.sql'), 'utf8');
+const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270510120000_accounting_equity_actions.sql'), 'utf8');
 
 /** The value tuples of one INSERT INTO <table> in the seed, as lists of SQL literals. */
 function rows(table: string): string[][] {

@@ -82,7 +82,7 @@ BEGIN
     IF NOT v_failed THEN RAISE EXCEPTION 'a choice that is not one was written'; END IF;
 
     -- IFRS and the Luxembourg tax ledger are bases of their own, on a copy of GAAP's shared rules
-    -- (20270490100000 and the seed), and the tax ledger starts at lower of cost and value.
+    -- (20270510130000 and the seed), and the tax ledger starts at lower of cost and value.
     IF (SELECT count(*) FROM accounting.bases WHERE client_id IS NULL AND code IN ('IFRS', 'LUX_TAX') AND engine_ready) <> 2 THEN
         RAISE EXCEPTION 'the IFRS and Luxembourg tax bases are not both seeded';
     END IF;

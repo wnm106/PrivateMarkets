@@ -1,7 +1,7 @@
 -- What the data quality reviewer has been given, so a full pass sends only what is new.
 -- Run by scripts/db-tests/dq-reviewer-seen.ts against a database built from
 -- supabase/migrations and the seed. Everything is rolled back; any failed check raises.
--- See supabase/migrations/20270460100000_dq_reviewer_seen.sql.
+-- See supabase/migrations/20270520100000_dq_reviewer_seen.sql.
 BEGIN;
 DO $$
 DECLARE

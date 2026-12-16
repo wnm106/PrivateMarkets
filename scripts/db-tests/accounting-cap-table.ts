@@ -1,6 +1,6 @@
 /**
  * Database test for the cap table's owner kinds and sell-down plans (docs/FUND_ACCOUNTING.md, section 3).
- * See supabase/migrations/20270470100000_accounting_cap_table.sql.
+ * See supabase/migrations/20270510110000_accounting_cap_table.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/accounting-cap-table.ts
  *
@@ -25,7 +25,7 @@ async function main() {
     const { rows } = await client.query(`SELECT to_regclass('accounting.sell_down_plans') IS NOT NULL AS applied`);
     const applied = Boolean(rows[0]?.applied);
     const setup = [
-      applied ? '' : readFileSync(join(root, 'supabase/migrations/20270470100000_accounting_cap_table.sql'), 'utf8'),
+      applied ? '' : readFileSync(join(root, 'supabase/migrations/20270510110000_accounting_cap_table.sql'), 'utf8'),
       (await accountingSeed(client)).sql,
     ].join('\n');
     const checks = readFileSync(join(__dirname, 'accounting-cap-table.sql'), 'utf8').replace('-- @setup', () => setup);

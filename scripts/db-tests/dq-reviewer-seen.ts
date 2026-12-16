@@ -1,6 +1,6 @@
 /**
  * Database test for the data quality reviewer's memory of what a full pass sent. See
- * supabase/migrations/20270460100000_dq_reviewer_seen.sql.
+ * supabase/migrations/20270520100000_dq_reviewer_seen.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/dq-reviewer-seen.ts
  *

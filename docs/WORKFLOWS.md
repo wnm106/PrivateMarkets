@@ -390,7 +390,7 @@ The reviewer opens from **Reviewer** in the page header, beside **Rules**, which
 
 One run takes at most 12 groups, so that its agent can decide them in one session. A full pass covers every group in scope: it splits them, most valuable first, into runs of 12 and starts them all. The job worker does them in the background, and each run ends in a review of its own, which the card lists under Recent reviews and the screen marks beside the records. The card's Full pass line says how many groups the finished runs covered (`fullPassOf` in `packages/graphql/src/lib/dq-reviewer.ts`, from each run's `input.pass`).
 
-The reviewer remembers what it was given (`data_quality.reviewer_seen`, migration `20270460100000_dq_reviewer_seen.sql`): one row per group and record, with a fingerprint of the failing value and the run it went to. A pass sends only the delta (`passDelta` in `packages/graphql/src/lib/dq-review-plan.ts`):
+The reviewer remembers what it was given (`data_quality.reviewer_seen`, migration `20270520100000_dq_reviewer_seen.sql`): one row per group and record, with a fingerprint of the failing value and the run it went to. A pass sends only the delta (`passDelta` in `packages/graphql/src/lib/dq-review-plan.ts`):
 
 - A record the reviewer has seen with its current value is left out, whatever came of the review: a proposal still open, no proposal, or one a person rejected. An approved fix changes the value, so the record leaves the group by itself.
 - A record new to a group, or whose failing value changed, is sent. Its run's plan step narrows the group to those records (`passId` and `passRun` on `get_dq_review_plan` and `get_dq_group_members`), and `propose_group_change` covers only them.

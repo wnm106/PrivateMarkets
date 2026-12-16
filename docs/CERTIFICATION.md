@@ -47,7 +47,7 @@ Two controls sit around a certification. Both are a client's choice for each pro
 | A second person must certify | The person who saved the last change to what is being certified cannot certify it. The database refuses it (a trigger on `golden_master.certifications`), so no page or tool can get round it. |
 | Certify before the next step | The step that follows needs a certification in force. The process's own code asks (`proceedRefusal` in `certification-store.ts`). For a deal's allocation the step is Confirm allocation, and any move of the deal to a stage that books it. |
 
-Migration: `supabase/migrations/20270460100000_certification_rules.sql`. Test: `scripts/db-tests/certification-rules.ts`.
+Migration: `supabase/migrations/20270510100000_certification_rules.sql`. Test: `scripts/db-tests/certification-rules.ts`.
 
 - `golden_master.certification_rules` holds the choice per client and process. It is append-only and the latest row stands. `golden_master.set_certification_rule(process, subject, second_person, required_to_proceed)` sets it for the subject record's client and needs `compliance.manage`. `golden_master.certification_rule(process, subject)` reads it, with who last changed the subject and whether the caller may set the rule.
 - `golden_master.certification_changes` holds each saved change to what a process certifies: who, when, and the key figures as saved, in the same shape as a certification's figures. It is append-only. A process records one with `golden_master.note_certified_change(process, subject, figures)` each time its subject is saved. `commitAllocation` does, with `allocationFigures` (`packages/graphql/src/lib/allocation-figures.ts`), the builder the certification itself uses.

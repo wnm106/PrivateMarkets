@@ -1,6 +1,6 @@
 /**
  * Database test for certification rules (docs/CERTIFICATION.md, "Rules and saved versions").
- * See supabase/migrations/20270460100000_certification_rules.sql.
+ * See supabase/migrations/20270510100000_certification_rules.sql.
  *
  *   DATABASE_URL=postgres://... npx tsx scripts/db-tests/certification-rules.ts
  *
@@ -23,7 +23,7 @@ async function main() {
   try {
     const { rows } = await client.query(`SELECT to_regclass('golden_master.certification_rules') IS NOT NULL AS applied`);
     const applied = Boolean(rows[0]?.applied);
-    const setup = applied ? '' : readFileSync(join(root, 'supabase/migrations/20270460100000_certification_rules.sql'), 'utf8');
+    const setup = applied ? '' : readFileSync(join(root, 'supabase/migrations/20270510100000_certification_rules.sql'), 'utf8');
     const checks = readFileSync(join(__dirname, 'certification-rules.sql'), 'utf8').replace('-- @setup', () => setup);
     try {
       await client.query(checks);
