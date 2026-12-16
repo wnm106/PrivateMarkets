@@ -2,17 +2,25 @@
  * Writing and reading =TAP formulas.
  *
  * Excel custom functions always carry a namespace, so the function itself is
- * TAPESTRY.TAP. The add-in also defines a workbook name TAP, a LAMBDA that calls it,
+ * TAPESTRAI.TAP. The add-in also defines a workbook name TAP, a LAMBDA that calls it,
  * so a person can write =TAP("NAV", "FUND-1"). The builder writes =TAP when that
- * name is in the workbook and =TAPESTRY.TAP when it is not.
+ * name is in the workbook and =TAPESTRAI.TAP when it is not.
+ *
+ * Until December 2026 the namespace was TAPESTRY. An add-in has one namespace, so
+ * TAPESTRY.* calls in older workbooks are rewritten to TAPESTRAI.* when the pane opens
+ * (withCurrentNamespace), and every reader here accepts both.
  */
 
-export const FUNCTION_NAMESPACE = 'TAPESTRY';
+export const FUNCTION_NAMESPACE = 'TAPESTRAI';
+/** The namespace before the rename. Excel no longer knows it; the add-in rewrites it. */
+export const LEGACY_FUNCTION_NAMESPACE = 'TAPESTRY';
+/** The add-in's functions, as named in functions.json. */
+export const FUNCTION_NAMES = ['TAP', 'ALLROWS', 'ROWFIELD', 'ROWCOUNT'] as const;
 export const FUNCTION_ID = 'TAP';
 export const QUALIFIED_FUNCTION = `${FUNCTION_NAMESPACE}.${FUNCTION_ID}`;
 export const SHORT_NAME = 'TAP';
 /**
- * How Excel keeps TAPESTRY.TAP inside the .xlsx file. A file written outside Excel
+ * How Excel keeps TAPESTRAI.TAP inside the .xlsx file. A file written outside Excel
  * (the report builder's workbooks) stores the call under this name, as Excel does,
  * so Excel can tie it to the add-in's function when the file opens.
  */
@@ -21,7 +29,7 @@ export const STORED_FUNCTION = `_xldudf_${FUNCTION_NAMESPACE}_${FUNCTION_ID}`;
 /** The workbook name that makes =TAP(...) work. ISOMITTED keeps the as-of optional. */
 export const SHORT_NAME_FORMULA =
   `=LAMBDA(attribute, entity, [as_of], ${QUALIFIED_FUNCTION}(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))`;
-export const SHORT_NAME_COMMENT = 'Tapestry: =TAP(attribute, record, [as_of]). Added by the Tapestry add-in.';
+export const SHORT_NAME_COMMENT = 'Tapestrai: =TAP(attribute, record, [as_of]). Added by the Tapestrai add-in.';
 
 /** An argument is either a literal the builder quotes, or a cell reference or expression kept as written. */
 export type FormulaArgument = { kind: 'text'; value: string } | { kind: 'expression'; value: string };
@@ -30,7 +38,7 @@ export interface TapFormula {
   attribute: FormulaArgument;
   entity: FormulaArgument;
   asOf: FormulaArgument | null;
-  /** The Known date (a report's Known cell). Blank or absent reads what Tapestry knows now. */
+  /** The Known date (a report's Known cell). Blank or absent reads what Tapestrai knows now. */
   known?: FormulaArgument | null;
 }
 
@@ -66,7 +74,7 @@ export function buildTapFormula(formula: TapFormula, useShortName: boolean): str
 }
 
 /**
- * The =TAP formula for one value shown in Tapestry.
+ * The =TAP formula for one value shown in Tapestrai.
  *
  * The record is named by its code and the attribute by its code: names can
  * repeat or be renamed, which would make the cell #N/A. The as-of is written
@@ -137,8 +145,9 @@ function parseArgument(text: string): FormulaArgument | null {
 export function parseTapFormula(formula: unknown): TapFormula | null {
   if (typeof formula !== 'string') return null;
   // Also the forms Excel shows when it read the call before the add-in loaded:
-  // =@TAPESTRY.TAP(...), =_xldudf_TAPESTRY_TAP(...), ='FUNCRES.XLAM'!_xldudf_TAPESTRY_TAP(...).
-  const match = formula.trim().match(/^=\s*@?\s*(?:(?:'[^']*'|[\w.]+)!)?(?:TAPESTRY\.TAP|_xldudf_TAPESTRY_TAP|TAP)\s*\(([\s\S]*)\)\s*$/i);
+  // =@TAPESTRAI.TAP(...), =_xldudf_TAPESTRAI_TAP(...), ='FUNCRES.XLAM'!_xldudf_TAPESTRAI_TAP(...),
+  // and the same under the old TAPESTRY namespace.
+  const match = formula.trim().match(/^=\s*@?\s*(?:(?:'[^']*'|[\w.]+)!)?(?:TAPESTR(?:AI|Y)\.TAP|_xldudf_TAPESTR(?:AI|Y)_TAP|TAP)\s*\(([\s\S]*)\)\s*$/i);
   if (!match) return null;
   const args = splitArguments(match[1]);
   if (!args || args.length < 2 || args.length > 4) return null;
@@ -152,10 +161,32 @@ export function parseTapFormula(formula: unknown): TapFormula | null {
 
 /**
  * The formula to write back into a TAP cell so Excel reads it afresh: the same
- * arguments, as =TAP(...) when the workbook has the TAP name, else =TAPESTRY.TAP(...).
+ * arguments, as =TAP(...) when the workbook has the TAP name, else =TAPESTRAI.TAP(...).
  * Null when the cell is not one TAP call.
  */
 export function reenteredTapFormula(formula: unknown, useShortName: boolean): string | null {
   const parsed = parseTapFormula(formula);
   return parsed ? buildTapFormula(parsed, useShortName) : null;
+}
+
+/** A call under the old namespace (no lookbehind: older Mac Excel web views lack it), as typed (TAPESTRY.ROWFIELD) or as Excel stores it (_xldudf_TAPESTRY_ROWFIELD). */
+const LEGACY_CALL = new RegExp(
+  `(^|[^\\w.])(?:${LEGACY_FUNCTION_NAMESPACE}\\.|_xldudf_${LEGACY_FUNCTION_NAMESPACE}_)(${FUNCTION_NAMES.join('|')})(?=\\s*\\()`,
+  'gi',
+);
+
+/**
+ * The formula with every call under the old TAPESTRY namespace renamed to TAPESTRAI,
+ * keeping the form it was in (TAPESTRY.TAP to TAPESTRAI.TAP, _xldudf_TAPESTRY_TAP to
+ * _xldudf_TAPESTRAI_TAP). Text inside quotes is left as it is. The same string when
+ * there is nothing to rename.
+ */
+export function withCurrentNamespace(formula: string): string {
+  if (!/TAPESTRY/i.test(formula)) return formula;
+  // Split on string literals ("..." with "" inside) so only the formula's own words change.
+  return formula.split(/("(?:[^"]|"")*")/).map((part, index) => (index % 2 === 1 ? part : part.replace(
+    LEGACY_CALL,
+    (whole: string, before: string, name: string) =>
+      before + (whole.slice(before.length).startsWith('_') ? `_xldudf_${FUNCTION_NAMESPACE}_` : `${FUNCTION_NAMESPACE}.`) + name.toUpperCase(),
+  ))).join('');
 }

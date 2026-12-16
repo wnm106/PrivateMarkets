@@ -2,7 +2,7 @@
  * Keeping a workbook live after it is sent. Once every sheet is built, a figure the
  * report worked out (a card, a statement line, a table cell, a chart's series) is
  * written as an Excel formula over the cells that hold its inputs, wherever in the
- * workbook those cells are. With =TAP on, those cells read Tapestry through the add-in,
+ * workbook those cells are. With =TAP on, those cells read Tapestrai through the add-in,
  * so refreshing them, or changing the As Of cell they all read, carries through every
  * figure worked out from them.
  *

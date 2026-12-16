@@ -139,7 +139,7 @@ export class ReportsClient {
     private readonly fetchImpl: Fetch = (input, init) => fetch(input, init),
   ) {}
 
-  /** Known is YYYY-MM-DD, or null for what Tapestry knows now. */
+  /** Known is YYYY-MM-DD, or null for what Tapestrai knows now. */
   async buildWorkbook(input: { templateId: string; entityId: string; asOfDate: string; knowledgeDate?: string | null }): Promise<WorkbookFile> {
     let token = await this.auth.getAccessToken();
     if (!token) throw new SignedOutError();
@@ -153,7 +153,7 @@ export class ReportsClient {
           body: JSON.stringify({ action: 'workbook', ...input }),
         });
       } catch {
-        throw new Error('Tapestry could not be reached.');
+        throw new Error('Tapestrai could not be reached.');
       }
       if (response.status === 401 && attempt === 0) {
         token = await this.auth.getAccessToken(true);
@@ -161,9 +161,9 @@ export class ReportsClient {
         continue;
       }
       const body = await response.json().catch(() => null) as (WorkbookFile & { error?: string }) | null;
-      if (!response.ok || !body?.xlsx) throw new Error(body?.error || `Tapestry returned ${response.status}.`);
+      if (!response.ok || !body?.xlsx) throw new Error(body?.error || `Tapestrai returned ${response.status}.`);
       return body;
     }
-    throw new SignedOutError('Your Tapestry sign-in has ended. Open the Tapestry pane and sign in again.');
+    throw new SignedOutError('Your Tapestrai sign-in has ended. Open the Tapestrai pane and sign in again.');
   }
 }

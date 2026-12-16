@@ -23,7 +23,7 @@ import type { TableSync } from '../office/table-sync';
 import { activeCellFormula, ensureShortName, hasShortName, insertFormula, onSelectionChanged, recalculateAll } from '../office/workbook';
 
 /**
- * The Tapestry pane: who is signed in, and a formula builder that searches
+ * The Tapestrai pane: who is signed in, and a formula builder that searches
  * attributes first, then records, then takes an optional as-of date.
  * Every string from the server is set as text, never as HTML.
  */
@@ -113,7 +113,7 @@ export function mountPane(root: HTMLElement, services: Services): void {
       }
     } else {
       account.append(
-        h('p', { className: 'who' }, ['Sign in with your Tapestry account. Formulas show only what your account can see.']),
+        h('p', { className: 'who' }, ['Sign in with your Tapestrai account. Formulas show only what your account can see.']),
         h('button', { type: 'button', className: 'primary', onClick: () => { void signIn(); } }, ['Sign in']),
       );
     }
@@ -417,7 +417,7 @@ export function mountPane(root: HTMLElement, services: Services): void {
   if (services.tables) mountTables(tablesSection, { auth, graphql, sync: services.tables, setStatus });
 
   root.replaceChildren(
-    h('header', {}, [h('h1', {}, ['Tapestry']), account]),
+    h('header', {}, [h('h1', {}, ['Tapestrai']), account]),
     status,
     ...(services.reports ? [reportSection] : []),
     h('section', { className: 'builder' }, [

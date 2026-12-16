@@ -19,7 +19,7 @@ export async function readStamp(): Promise<ReportStamp | null> {
   }
 }
 
-/** Excel 2016 and later can open a file from Tapestry as a new workbook. */
+/** Excel 2016 and later can open a file from Tapestrai as a new workbook. */
 export function canCreateWorkbook(): boolean {
   try {
     return Office.context.requirements.isSetSupported('ExcelApi', '1.8');
@@ -37,7 +37,7 @@ export function canInsertSheets(): boolean {
   }
 }
 
-const PLACEHOLDER = 'Tapestry (rebuilding)';
+const PLACEHOLDER = 'Tapestrai (rebuilding)';
 
 /**
  * Delete the report's sheets and insert the new report's in their place. The person's

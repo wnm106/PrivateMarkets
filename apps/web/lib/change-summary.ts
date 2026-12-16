@@ -52,7 +52,7 @@ export function changeSummary(held: { tool: string; serverName: string; args: Re
   if (held.summary) return held.summary;
   const facts: Array<{ label: string; value: string }> = [];
   factsOf(held.args || {}, '', facts);
-  const where = held.kind === 'internal' || held.serverName === 'Tapestry' ? '' : ` in ${held.serverName}`;
+  const where = held.kind === 'internal' || held.serverName === 'Tapestrai' ? '' : ` in ${held.serverName}`;
   return {
     title: `${plainLabel(held.tool)}${where}`,
     items: facts.length ? [{ heading: '', facts: facts.slice(0, MAX_FACTS) }] : [],

@@ -1,11 +1,15 @@
-import { SHORT_NAME, SHORT_NAME_COMMENT, SHORT_NAME_FORMULA, QUALIFIED_FUNCTION, parseTapFormula, tapCellsToReenter } from '../lib/formula';
+import { SHORT_NAME, SHORT_NAME_COMMENT, SHORT_NAME_FORMULA, QUALIFIED_FUNCTION, LEGACY_FUNCTION_NAMESPACE, FUNCTION_ID, parseTapFormula, tapCellsToReenter } from '../lib/formula';
+
+/** The TAP name as the add-in wrote it before the namespace became TAPESTRAI. */
+const LEGACY_QUALIFIED_FUNCTION = `${LEGACY_FUNCTION_NAMESPACE}.${FUNCTION_ID}`;
 import { cellAddressAt, referenceKey, referencesIn, type SelectedCell } from '../lib/overrides';
 
 /** Workbook actions the pane takes. Each is one Excel.run. */
 
 /**
  * Make =TAP(...) work in this workbook by adding the TAP name (a LAMBDA over
- * TAPESTRY.TAP). A TAP name the workbook already has for something else is left alone.
+ * TAPESTRAI.TAP). A TAP name the add-in wrote over the old TAPESTRAI.TAP is pointed at
+ * TAPESTRAI.TAP. A TAP name the workbook already has for something else is left alone.
  * True when =TAP can be used.
  */
 export async function ensureShortName(): Promise<boolean> {
@@ -15,14 +19,19 @@ export async function ensureShortName(): Promise<boolean> {
       existing.load('formula');
       await context.sync();
       if (!existing.isNullObject) {
-        return String(existing.formula || '').toUpperCase().includes(QUALIFIED_FUNCTION);
+        const formula = String(existing.formula || '').toUpperCase();
+        if (formula.includes(QUALIFIED_FUNCTION)) return true;
+        if (!formula.includes(LEGACY_QUALIFIED_FUNCTION)) return false;
+        existing.formula = SHORT_NAME_FORMULA;
+        await context.sync();
+        return true;
       }
       context.workbook.names.add(SHORT_NAME, SHORT_NAME_FORMULA, SHORT_NAME_COMMENT);
       await context.sync();
       return true;
     });
   } catch {
-    // LAMBDA names need a recent Excel. =TAPESTRY.TAP works everywhere the add-in does.
+    // LAMBDA names need a recent Excel. =TAPESTRAI.TAP works everywhere the add-in does.
     return false;
   }
 }
@@ -69,8 +78,9 @@ const MAX_SCAN = 200_000;
 
 /**
  * Write again every TAP cell Excel read before the add-in loaded (it shows #NAME?,
- * or =@TAPESTRY.TAP / _xldudf_ in the formula bar), as =TAP(...) when the workbook
- * has the TAP name. That is what typing into each cell did by hand. Returns how many.
+ * or =@TAPESTRAI.TAP / _xldudf_ in the formula bar), as =TAP(...) when the workbook
+ * has the TAP name, and every cell still calling the old TAPESTRY namespace under
+ * TAPESTRAI. That is what typing into each cell did by hand. Returns how many.
  */
 export async function reenterTapCells(): Promise<number> {
   const useShortName = await hasShortName();

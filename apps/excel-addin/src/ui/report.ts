@@ -21,7 +21,7 @@ import { h } from './dom';
  * Report: run any Excel-designed report (a workbook template) for a record.
  *   1. Pick the report. The list is grouped by the entity type each report is for.
  *   2. Pick the record, searched within that entity type.
- *   3. The As of and Known dates: today and what Tapestry knows now, as the app starts,
+ *   3. The As of and Known dates: today and what Tapestrai knows now, as the app starts,
  *      or the ones on this workbook's Live settings when it already holds a report.
  * Run builds the published template for the record on the server, as the signed-in person,
  * and puts its sheets in Excel: added to this workbook when it holds no report, swapped for
@@ -113,8 +113,8 @@ export function mountReport(container: HTMLElement, deps: Deps): { reload: () =>
     input.placeholder = report ? `Search ${type.toLowerCase()} by name or code` : 'Pick a report first';
     pickedLine.textContent = picked ? `${picked.entityName} · ${picked.entityCode}` : '';
     datesNote.textContent = knownToSend()
-      ? `Figures are read as of ${asOfInput.value || '…'}, as Tapestry knew them at the end of ${knownInput.value}.`
-      : `Figures are read as of ${asOfInput.value || '…'}, as Tapestry knows them now.`;
+      ? `Figures are read as of ${asOfInput.value || '…'}, as Tapestrai knew them at the end of ${knownInput.value}.`
+      : `Figures are read as of ${asOfInput.value || '…'}, as Tapestrai knows them now.`;
     const where = target();
     const runnable = Boolean(report && picked && DATE.test(asOfInput.value) && where && where !== 'none');
     runButton.disabled = busy || !runnable;
@@ -128,8 +128,8 @@ export function mountReport(container: HTMLElement, deps: Deps): { reload: () =>
         : where === 'replace'
           ? `This workbook already holds ${stamp?.reportName || 'this report'}: its sheets (${stamp?.sheets.join(', ')}) are built again and replace the ones here. Your own sheets stay, but a formula of yours that points into a report sheet will show #REF!. Excel cannot undo this.`
           : where === 'new'
-            ? `The report opens as a new workbook${stamp ? `, because this one already holds ${stamp.reportName || 'another report'}` : ''}. Open the Tapestry pane there once so its figures stay live.`
-            : 'This version of Excel cannot open a report from Tapestry. Run it from Reports in Tapestry instead.';
+            ? `The report opens as a new workbook${stamp ? `, because this one already holds ${stamp.reportName || 'another report'}` : ''}. Open the Tapestrai pane there once so its figures stay live.`
+            : 'This version of Excel cannot open a report from Tapestrai. Run it from Reports in Tapestrai instead.';
   };
 
   const loadReports = async () => {
@@ -214,7 +214,7 @@ export function mountReport(container: HTMLElement, deps: Deps): { reload: () =>
       if (where === 'new') {
         setStatus('Opening the report as a new workbook…');
         await openReportWorkbook(file);
-        setStatus(`${chosen.name} for ${file.subject.name} opened as a new workbook. Open the Tapestry pane there once so its figures stay live.`);
+        setStatus(`${chosen.name} for ${file.subject.name} opened as a new workbook. Open the Tapestrai pane there once so its figures stay live.`);
       } else {
         setStatus(where === 'replace' ? 'Replacing the report sheets…' : 'Adding the report sheets…');
         if (where === 'replace' && stamp) await swapReportSheets(stamp, file);

@@ -126,7 +126,7 @@ async function planWithMatches(supabase: OverrideClient, requests: readonly TapO
       return;
     }
     if (!result.attributeId) {
-      refuse(plan, 'NOT_EDITABLE', 'A record’s code and name are changed in Tapestry, not with a manual entry.');
+      refuse(plan, 'NOT_EDITABLE', 'A record’s code and name are changed in Tapestrai, not with a manual entry.');
     }
   });
 
@@ -221,7 +221,7 @@ export async function assertSignInAllowsWrites(supabase: OverrideClient): Promis
   const decision = (data && typeof data === 'object' ? data : {}) as { allowed?: boolean; reason?: string | null; mfa_required?: boolean; mfa_satisfied?: boolean };
   if (decision.allowed === false) throw new Error(decision.reason || 'This sign-in method is not allowed for this organization.');
   if (decision.mfa_required && decision.mfa_satisfied === false) {
-    throw new Error('Your organization requires an authenticator. Sign in to Tapestry again from the pane.');
+    throw new Error('Your organization requires an authenticator. Sign in to Tapestrai again from the pane.');
   }
 }
 

@@ -191,7 +191,7 @@ async function loadAttachments(
 const PROPOSING_CHANGES = `\n\n## Proposing changes\n- Propose everything the request needs in this one reply. Call every change before you answer; each is held and shown together. Never propose the first and wait for it to be confirmed before proposing the rest.\n- Write for a business user. Use names, not record codes, attribute codes, tool names, ids or JSON.\n- Say what will be set up, how any figure will be calculated, where each term came from, and anything you assumed or could not set up.\n- Set a thing up whole: if it is tested or calculated, its calculation is part of the same request.`;
 
 function heldNote(serverName: string): string {
-  return `Not run. The user is shown this change${serverName === 'Tapestry' ? '' : ` in ${serverName}`} with a Confirm button below your reply, and it runs only if they press it. If the request needs any other change, call it now, before you reply; do not wait for this one to be confirmed, and do not repeat this one. Then, in plain business words with no codes or tool names, say what will change and anything to check, and ask them to confirm below. Do not say it is done.`;
+  return `Not run. The user is shown this change${serverName === 'Tapestrai' ? '' : ` in ${serverName}`} with a Confirm button below your reply, and it runs only if they press it. If the request needs any other change, call it now, before you reply; do not wait for this one to be confirmed, and do not repeat this one. Then, in plain business words with no codes or tool names, say what will change and anything to check, and ask them to confirm below. Do not say it is done.`;
 }
 
 /** House vocabulary. It applies on every page, with or without the screen data. */
@@ -204,7 +204,7 @@ const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. 
  * Where an answer about one record comes from. A record's surface is the story the app
  * tells about it, so the assistant reads that before it rebuilds one from attributes.
  */
-const FROM_THE_WEB = `\n\n## From the web\nFor public facts Tapestry does not hold (news, a public company or sponsor, market rates, a regulation), call web_search. Say which parts of an answer come from the web, link each source you use, and give its date. Never send the client's own figures or people's personal details in a search unless the user asked for exactly that search. Tapestry's records win over the web for anything Tapestry holds; when the two disagree, show both.`;
+const FROM_THE_WEB = `\n\n## From the web\nFor public facts Tapestrai does not hold (news, a public company or sponsor, market rates, a regulation), call web_search. Say which parts of an answer come from the web, link each source you use, and give its date. Never send the client's own figures or people's personal details in a search unless the user asked for exactly that search. Tapestrai's records win over the web for anything Tapestrai holds; when the two disagree, show both.`;
 
 const WHERE_ANSWERS_COME_FROM =`\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
 
@@ -549,7 +549,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     // Outside systems the client has connected. Offered only to a signed-in
     // caller, in a context that allows them, and not while a guided skill runs.
     // The client id comes from the caller's own session. A server that cannot
-    // be loaded leaves the assistant with Tapestry's own tools.
+    // be loaded leaves the assistant with Tapestrai's own tools.
     if (auth && clientId && !skill && isCategoryAllowed('external', toolContext)) {
       try {
         // Only the connection loader holds the service role, for this one read: the
@@ -685,7 +685,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     const runToolCall = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
       const args = withGlobalDates(name, rawArgs, context);
       executedCalls.push({ name, args: args || {} });
-      /** A Tapestry change in the person's words, for its confirmation card. */
+      /** A Tapestrai change in the person's words, for its confirmation card. */
       let summary: ChangeSummary | undefined;
 
       // A model that re-requests an identical call gains nothing, so serve the
@@ -714,7 +714,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
         if (!externalToolset?.has(name) && toolRegistry.effectOf(name) === 'write') {
           // Checked and worded before it is held: a call that cannot be made is not offered.
           summary = (await toolRegistry.reviewChange(name, args || {}, toolSupabase)) ?? undefined;
-          throw new ConfirmationRequired(name, 'Tapestry', 'internal');
+          throw new ConfirmationRequired(name, 'Tapestrai', 'internal');
         }
         const value = externalToolset?.has(name)
           ? await externalToolset.execute(name, args || {})

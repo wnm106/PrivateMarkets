@@ -1,6 +1,6 @@
 # Excel add-in: `=TAP`
 
-`=TAP(attribute, record, [as_of])` puts one attribute of one Tapestry record into a cell, as of a date. Each person signs in with their own Tapestry account, and a formula shows only what that account can see. A person who belongs to more than one client picks one when they sign in, and Excel works in that client only ([One client per sign-in](#one-client-per-sign-in)).
+`=TAP(attribute, record, [as_of])` puts one attribute of one Tapestrai record into a cell, as of a date. Each person signs in with their own Tapestrai account, and a formula shows only what that account can see. A person who belongs to more than one client picks one when they sign in, and Excel works in that client only ([One client per sign-in](#one-client-per-sign-in)).
 
 ```
 =TAP("NAV", "FUND-1")
@@ -8,7 +8,7 @@
 =TAP("MATURITY_DATE", B4, $B$1)
 ```
 
-The Tapestry pane has a formula builder. It searches attributes first, then records, then takes an optional as-of date, previews the value, and inserts the formula into the selected cell.
+The Tapestrai pane has a formula builder. It searches attributes first, then records, then takes an optional as-of date, previews the value, and inserts the formula into the selected cell.
 
 The pane can also save new values as manual entries, the same as a manual override on the record screen. Formulas only read; writing is always an action someone takes in the pane.
 
@@ -47,15 +47,19 @@ The pane also brings whole tables into the workbook: the records of one entity t
 
 ## The function
 
-Excel custom functions always carry a namespace, so the function is `TAPESTRY.TAP`. The add-in adds a workbook name `TAP`, a `LAMBDA` that calls it, so people can write `=TAP(...)`:
+Excel custom functions always carry a namespace, so the function is `TAPESTRAI.TAP`. The add-in adds a workbook name `TAP`, a `LAMBDA` that calls it, so people can write `=TAP(...)`:
 
 ```
-=LAMBDA(attribute, entity, [as_of], TAPESTRY.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))
+=LAMBDA(attribute, entity, [as_of], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))
 ```
 
-The name is added when the person signs in, opens the pane while signed in, or inserts a formula. It is never added silently on open, so opening a workbook does not mark it changed. A `TAP` name the workbook already uses for something else is left alone, and the builder then writes `=TAPESTRY.TAP(...)`. `LAMBDA` names need Excel for Microsoft 365. Both forms work wherever the add-in is installed. A workbook opened without the add-in shows `#NAME?`.
+The name is added when the person signs in, opens the pane while signed in, or inserts a formula. It is never added silently on open, so opening a workbook does not mark it changed. A `TAP` name the workbook already uses for something else is left alone, and the builder then writes `=TAPESTRAI.TAP(...)`. `LAMBDA` names need Excel for Microsoft 365. Both forms work wherever the add-in is installed. A workbook opened without the add-in shows `#NAME?`.
 
-Excel can read a TAP cell before the add-in has loaded: a file written outside Excel (the report builder's workbooks), or one opened before the add-in started. Such a cell shows `#NAME?`, or `=@TAPESTRY.TAP(...)` or `_xldudf_TAPESTRY_TAP` in the formula bar, and recalculating does not fix it; typing into it again does. So opening the pane while signed in, and **Refresh TAP formulas**, write each such cell again with the same arguments, as `=TAP(...)` when the workbook has the name (`reenterTapCells` in `office/workbook.ts`). Cells that already work are left alone. Files the report builder writes store the call as `_xldudf_TAPESTRY_TAP(...)`, the name Excel itself saves an add-in function under.
+Excel can read a TAP cell before the add-in has loaded: a file written outside Excel (the report builder's workbooks), or one opened before the add-in started. Such a cell shows `#NAME?`, or `=@TAPESTRAI.TAP(...)` or `_xldudf_TAPESTRAI_TAP` in the formula bar, and recalculating does not fix it; typing into it again does. So opening the pane while signed in, and **Refresh TAP formulas**, write each such cell again with the same arguments, as `=TAP(...)` when the workbook has the name (`reenterTapCells` in `office/workbook.ts`). Cells that already work are left alone. Files the report builder writes store the call as `_xldudf_TAPESTRAI_TAP(...)`, the name Excel itself saves an add-in function under.
+
+### The old TAPESTRY namespace
+
+Until December 2026 the namespace was `TAPESTRY`, so older workbooks call `=TAPESTRY.TAP(...)`, `=TAPESTRY.ROWFIELD(...)` and so on, and their `TAP` name points at `TAPESTRY.TAP`. An Office add-in has exactly one namespace and no aliases, so Excel no longer knows those calls and shows `#NAME?`. Opening the Tapestrai pane while signed in fixes such a workbook: the `TAP` name is pointed at `TAPESTRAI.TAP`, and every cell that calls `TAPESTRY.*` (typed, `@`, or stored as `_xldudf_TAPESTRY_*`, alone or inside a larger formula) is written again under `TAPESTRAI.*` (`withCurrentNamespace` in `packages/graphql/src/lib/tap-formula.ts`). Text inside quotes is left as it is. Save the workbook afterwards to keep the new names. Everything that reads a TAP formula (the pane's Edit and Override, the server) accepts both namespaces.
 
 ### Arguments
 
@@ -89,7 +93,7 @@ The value is the winning value the record screen shows: `golden_master.winning_a
 
 | Cell | Means |
 | --- | --- |
-| `#N/A` "Sign in to Tapestry…" | No session in this Excel. Open the pane and sign in. |
+| `#N/A` "Sign in to Tapestrai…" | No session in this Excel. Open the pane and sign in. |
 | `#N/A` | No attribute or record matched, more than one matched, or the record has no value on that date. The tooltip says which. |
 | `#VALUE!` | A missing attribute or record, or an as-of that is not a date. |
 
@@ -140,7 +144,7 @@ Supabase rotates refresh tokens. When two places hold the same session, the firs
 
 ## Manual entries from Excel
 
-Saving a value from Excel is the same as a manual override on the record screen. The value is stored under the Manual Entry source with a reason and the person who saved it. From its date it wins over every other source until it is cleared in Tapestry, or until a later manual entry replaces it.
+Saving a value from Excel is the same as a manual override on the record screen. The value is stored under the Manual Entry source with a reason and the person who saved it. From its date it wins over every other source until it is cleared in Tapestrai, or until a later manual entry replaces it.
 
 ### Why a formula never writes
 
@@ -184,7 +188,7 @@ Because the record screen, chat and workflows share the writer, they changed too
 
 ## Synced tables
 
-A synced table is an ordinary Excel table that Tapestry fills: the records of one entity type, one row each, with the columns you choose. Filters are applied by Tapestry before anything is sent, so a table holds only the records you asked for, not the whole database.
+A synced table is an ordinary Excel table that Tapestrai fills: the records of one entity type, one row each, with the columns you choose. Filters are applied by Tapestrai before anything is sent, so a table holds only the records you asked for, not the whole database.
 
 ### Making one
 
@@ -204,15 +208,15 @@ A synced table is an ordinary Excel table that Tapestry fills: the records of on
    Only text that starts with `=` is a reference, so a code such as `AB12` is still a code. A filter can name a field that is not one of the columns.
 5. **As of**: blank for today, a date, or a cell such as `=B1`.
 6. **Sort**, and **Refresh when a filter cell changes** (on unless you turn it off).
-7. **Insert at selected cell**. The table is named `Tapestry_<TYPE>_<n>`, so formulas can use it: `=SUM(Tapestry_FUND_1[Net asset value])`.
+7. **Insert at selected cell**. The table is named `Tapestrai_<TYPE>_<n>`, so formulas can use it: `=SUM(Tapestrai_FUND_1[Net asset value])`.
 
 ### What a refresh writes
 
 - **Values with their types.** Numbers as numbers, dates as Excel dates, text as text. A new table formats text columns as text, so `00123` keeps its zeros, and dates as `yyyy-mm-dd`.
 - **Your formats stay.** A refresh writes values only. Rows it adds take the format of the table's first row, column by column, so a date format you chose holds.
-- **Never a formula.** Text from Tapestry that starts with `=`, `+` or `@` is written with a leading apostrophe, so a record named `=HYPERLINK(...)` shows as that text and never runs.
+- **Never a formula.** Text from Tapestrai that starts with `=`, `+` or `@` is written with a leading apostrophe, so a record named `=HYPERLINK(...)` shows as that text and never runs.
 - **In place.** The rows the table has are overwritten, extra rows are deleted and missing rows are added. Cells below the table move up or down with it, as with any Excel table; cells beside it stay.
-- **Tapestry's columns only.** Put your own columns and formulas beside the table, not inside it. If the table gains or loses a column in Excel, a refresh stops and says so rather than writing into it.
+- **Tapestrai's columns only.** Put your own columns and formulas beside the table, not inside it. If the table gains or loses a column in Excel, a refresh stops and says so rather than writing into it.
 - **At most 50,000 rows.** Rows are read 2,000 at a time and written 1,000 at a time. When more records match, the first page says so, nothing more is read, the table is left as it is, and it says to narrow the filters. A new table checks for room once the first page says how many rows match.
 - **Each person's own records.** Rows are read by `gridQuery` under the signed-in person's token, so row security applies exactly as in the app. A workbook passed to someone else refreshes to what that person can see, in the client they signed in to.
 
@@ -235,7 +239,7 @@ While any table in a workbook has auto-refresh on, the add-in asks Excel to star
 
 ### Where a table's definition is kept
 
-In the workbook, as an add-in setting (`tapestry.tables` in `Office.context.document.settings`): the entity type, columns, filters and their references, as-of, sort, auto-refresh, where the table is, and a signature of the filter values at the last refresh. It travels with the file. No data from Tapestry is kept there; the values in the table are ordinary cells.
+In the workbook, as an add-in setting (`tapestry.tables` in `Office.context.document.settings`): the entity type, columns, filters and their references, as-of, sort, auto-refresh, where the table is, and a signature of the filter values at the last refresh. It travels with the file. No data from Tapestrai is kept there; the values in the table are ordinary cells.
 
 ## Report
 
@@ -250,16 +254,16 @@ Where the sheets go (`runTarget` in `lib/report-run.ts`):
 
 - **This workbook holds no report**: the report's sheets are added after the person's own (`insertWorksheetsFromBase64`). A workbook that is one empty sheet (File > New) loses that sheet, so the report is the whole workbook.
 - **This workbook holds the same report**: its sheets are deleted and the new ones inserted where they were. Click Run twice to confirm; Excel cannot undo it.
-- **This workbook holds another report**: the run opens as a new workbook (`Excel.createWorkbook`), because a workbook keeps one Live settings sheet. The pane says to open the Tapestry pane there once, so its =TAP cells are written again and stay live.
-- Adding or swapping sheets needs ExcelApi 1.13 (Excel 2021, Microsoft 365, Excel on the web); older Excel opens every run as a new workbook (ExcelApi 1.8), and Excel without that says to run it from Reports in Tapestry.
+- **This workbook holds another report**: the run opens as a new workbook (`Excel.createWorkbook`), because a workbook keeps one Live settings sheet. The pane says to open the Tapestrai pane there once, so its =TAP cells are written again and stay live.
+- Adding or swapping sheets needs ExcelApi 1.13 (Excel 2021, Microsoft 365, Excel on the web); older Excel opens every run as a new workbook (ExcelApi 1.8), and Excel without that says to run it from Reports in Tapestrai.
 
 A live report workbook records on its **Live settings** sheet which template and record it was built from: the rows under *Run for another record* (Template id, Record id, Record type, Report sheets), and the record's name beside **Record**. The pane finds them by their labels in column A.
 
 ### As of and Known in a live report
 
-Live settings holds **As of** (B4) and **Known** (B6). Every =TAP and table function the report writes takes both: `TAPESTRY.TAP(attribute, record, 'Live settings'!$B$4, 'Live settings'!$B$6)`. Known is the date Tapestry's knowledge is read as at, the end of that day in UTC; blank reads what Tapestry knows when the workbook refreshes. A run at today's Known writes Known blank, so the workbook keeps reading the latest; a run at an earlier Known writes that date, so refreshing it later still shows what was known then. The add-in sends each distinct Known in its own `tapValues` or `tapRows` call (`sendByKnown` in `lib/batcher.ts`), since the server takes one Known per call.
+Live settings holds **As of** (B4) and **Known** (B6). Every =TAP and table function the report writes takes both: `TAPESTRAI.TAP(attribute, record, 'Live settings'!$B$4, 'Live settings'!$B$6)`. Known is the date Tapestrai's knowledge is read as at, the end of that day in UTC; blank reads what Tapestrai knows when the workbook refreshes. A run at today's Known writes Known blank, so the workbook keeps reading the latest; a run at an earlier Known writes that date, so refreshing it later still shows what was known then. The add-in sends each distinct Known in its own `tapValues` or `tapRows` call (`sendByKnown` in `lib/batcher.ts`), since the server takes one Known per call.
 
-Because =TAP's short workbook name takes three arguments, a cell with a Known is written with `TAPESTRY.TAP`. A workbook written before Known existed has no B6 and its formulas have no fourth argument; it reads what Tapestry knows now until it is run again.
+Because =TAP's short workbook name takes three arguments, a cell with a Known is written with `TAPESTRAI.TAP`. A workbook written before Known existed has no B6 and its formulas have no fourth argument; it reads what Tapestrai knows now until it is run again.
 
 What a run changes and leaves:
 
@@ -274,9 +278,9 @@ A report workbook whose template sets `followRecord` (the Company tear sheet doe
 Three functions do it. Each reads one query of the report template: the curated path the report itself reads (company to deals to facilities, company to reported quarters), named by its key.
 
 ```
-=TAPESTRY.ROWFIELD(query, field, n, record, as_of, template, [known])     the nth row's field; "" past the last row
-=TAPESTRY.ALLROWS(query, field, record, as_of, template, [across], [known])  every row's field, as an array: spills down, or across with TRUE
-=TAPESTRY.ROWCOUNT(query, record, as_of, template, [known])               how many rows the query matched
+=TAPESTRAI.ROWFIELD(query, field, n, record, as_of, template, [known])     the nth row's field; "" past the last row
+=TAPESTRAI.ALLROWS(query, field, record, as_of, template, [across], [known])  every row's field, as an array: spills down, or across with TRUE
+=TAPESTRAI.ROWCOUNT(query, record, as_of, template, [known])               how many rows the query matched
 ```
 
 The names are not FIELD, ROWS and COUNT: a custom function may not share a name with a built-in Excel function, and Excel refuses to register the add-in's functions when one does.
@@ -288,14 +292,14 @@ The names are not FIELD, ROWS and COUNT: a custom function may not share a name 
 | `record` | A record of the template's type, by code or name: `'Live settings'!$B$5` |
 | `as_of` | As for =TAP: `'Live settings'!$B$4` |
 | `template` | The template's id: `'Live settings'!$B$12` (`$B$11` in a workbook written before Known) |
-| `known` | Optional. The Known date: `'Live settings'!$B$6`; blank reads what Tapestry knows now |
+| `known` | Optional. The Known date: `'Live settings'!$B$6`; blank reads what Tapestrai knows now |
 
 - **Values.** Numbers as numbers and dates as Excel dates (unlike =TAP, which gives dates as text). A coded value the template prints as words, such as a strategy, comes as those words. Quarters are worked out in the cell: `"Q"&INT((MONTH(x)+2)/3)&" "&YEAR(x)`.
 - **One read per query.** Every cell that names the same query, record and dates shares one `tapRows` request, so a table of sixty cells is one read. The server returns at most 500 rows of a query.
 - **Tables keep room.** A plain table keeps `reserve` rows (the template's, else the query's `limit`, else 10). A record with fewer rows leaves the rest blank, and totals sit below the kept rows, so they never move. A record with more rows than that shows a note under the table: raise `reserve` in the template. In a table ordered oldest first (quarters), the latest row is at the bottom and the blanks are at the top, so "the last four quarters" stays the last four rows.
-- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPESTRY.ALLROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
+- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPESTRAI.ALLROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
 - **What does not follow.** A table with groups or subtotals, its own filter or limit, or an order other than its query's keeps the run's records as =TAP cells, with a note saying so. In the tear sheet that is the covenant tests and Our positions by security. Running the report again from Report rebuilds those too.
-- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRY_ROWFIELD(…)` and so on, as for =TAP, and the pane writes them again on open (`reenteredTableFormula`).
+- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRAI_ROWFIELD(…)` and so on, as for =TAP, and the pane writes them again on open (`reenteredTableFormula`).
 - **Each person's own access.** Reads run as the signed-in person, in the client they signed in to (`resolveTapRows` in `packages/graphql/src/lib/tap-rows.ts`).
 
 ## Deploying
@@ -304,13 +308,15 @@ The names are not FIELD, ROWS and COUNT: a custom function may not share a name 
 2. Deploy the web app as usual. `apps/web`'s `prebuild` builds the add-in into `public/excel/addin/`, so every deploy serves the matching add-in. The manifest's URLs come from:
    - `EXCEL_ADDIN_ORIGIN`, else `NEXT_PUBLIC_APP_URL`, else `https://localhost:3000`. It must be https.
    - `EXCEL_ADDIN_ID`, the add-in's GUID. Give staging its own so both can be installed. Production uses the default in `scripts/build.mjs`.
-   - `EXCEL_ADDIN_NAME`, the name shown in Excel (default "Tapestry").
+   - `EXCEL_ADDIN_NAME`, the name shown in Excel (default "Tapestrai").
 3. Validate the manifest once per change to it: `npx office-addin-manifest validate <origin>/excel/addin/manifest.xml`.
 4. Install it for an organization in the Microsoft 365 admin center (Settings, Integrated apps, Upload custom apps) with the manifest URL `<origin>/excel/addin/manifest.xml`. For one person, sideload it: in Excel, Home, Add-ins, More add-ins, My add-ins, Upload my add-in.
 
 **When a function's arguments change** (functions.json), Excel keeps using the copy it cached and answers `#VALUE!` to a call with the new arguments. The manifest's functions URL carries the build id and its `<Version>` comes from `apps/excel-addin/package.json` (bump it when functions.json changes), so an installation that reads the manifest from its URL picks the new copy up when Office next reads it. A person who uploaded the manifest, or who needs it now, clears the cache: File, Options, Trust Center, Trust Center Settings, Trusted Add-in Catalogs, tick *Next time Office starts, clear all previously-started web add-ins cache*, then close every Excel window and open Excel again.
 
-The add-in shows on the Home tab as **Tapestry** (the pane) and **Refresh TAP** (recalculates every formula).
+**When the namespace or the ribbon labels change** (the manifest), Excel must read the manifest again. Bump the version in `apps/excel-addin/package.json` (1.2.0 for the TAPESTRY to TAPESTRAI rename). An organization install from the manifest URL updates when Office next checks it, which can take up to a day; clearing the cache as above, or removing and adding the add-in, makes it immediate.
+
+The add-in shows on the Home tab as **Tapestrai** (the pane) and **Refresh TAP** (recalculates every formula).
 
 It needs Excel on Windows or Mac for Microsoft 365, or Excel on the web (shared runtime, requirement set `SharedRuntime 1.1`).
 
