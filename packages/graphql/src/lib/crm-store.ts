@@ -21,6 +21,7 @@ import type { Context } from '../context';
 import { asOfDate, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, read, text, valuesFor, type Def, type ValueRow } from './fund-surface';
 import { defsFor } from './performance-store';
 import { entityResolvers } from '../resolvers/entity';
+import { applyRaiseChange, changedValues, stagesFromList } from './crm-raise';
 import { lineageResolvers } from '../resolvers/lineage';
 
 export const CRM_BUCKET = 'crm-mail';
@@ -31,15 +32,24 @@ const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const COMPANY_CODES = [
   'COMPANY_ROLES', 'COMPANY_STATUS', 'COMPANY_WEBSITE', 'COMPANY_EMAIL_DOMAINS', 'COMPANY_PHONE', 'COMPANY_ADDRESS',
   'COMPANY_CITY', 'COMPANY_COUNTRY', 'COMPANY_COVERAGE_TIER', 'COMPANY_CONTACT_CADENCE_DAYS', 'COMPANY_COVERAGE_OWNER',
+  'COMPANY_LENSES', 'COMPANY_EXPOSURE',
 ] as const;
 const CONTACT_CODES = [
   'CONTACT_FIRST_NAME', 'CONTACT_LAST_NAME', 'CONTACT_EMAIL', 'CONTACT_OTHER_EMAILS', 'CONTACT_PHONE_WORK', 'CONTACT_PHONE_MOBILE',
   'CONTACT_ADDRESS', 'CONTACT_CITY', 'CONTACT_COUNTRY', 'CONTACT_LINKEDIN', 'CONTACT_STATUS', 'CONTACT_COVERAGE_OWNER',
 ] as const;
-const AFFILIATION_CODES = ['CRM_AFF_ROLE', 'CRM_AFF_TITLE', 'CRM_AFF_IS_PRIMARY', 'CRM_AFF_START', 'CRM_AFF_END'] as const;
-const LISTS = ['CRM_COMPANY_ROLE', 'CRM_COMPANY_STATUS', 'CRM_COVERAGE_TIER', 'CRM_CONTACT_STATUS', 'CRM_CONTACT_ROLE'] as const;
+const AFFILIATION_CODES = ['CRM_AFF_ROLE', 'CRM_AFF_TITLE', 'CRM_AFF_IS_PRIMARY', 'CRM_AFF_START', 'CRM_AFF_END', 'CRM_AFF_PRIMARY_CONTACT'] as const;
+const DEAL_CODES = ['DEAL_STAGE', 'DEAL_FACILITY_SIZE', 'DEAL_TEAM', 'DEAL_NEXT_STEP', 'DEAL_NEXT_STEP_DUE', 'DEAL_TARGET_CLOSE_DATE', 'DEAL_STRATEGY'] as const;
+const RAISE_CODES = ['RAISE_TARGET', 'RAISE_HARD_CAP', 'RAISE_FIRST_CLOSE', 'RAISE_STATUS', 'RAISE_OWNER'] as const;
+const RAISE_INVESTOR_CODES = ['RAISE_INV_STAGE', 'RAISE_INV_ASK', 'RAISE_INV_AMOUNT', 'RAISE_INV_NOTE'] as const;
+const LISTS = [
+  'CRM_COMPANY_ROLE', 'CRM_COMPANY_STATUS', 'CRM_COVERAGE_TIER', 'CRM_CONTACT_STATUS', 'CRM_CONTACT_ROLE',
+  'CRM_LENS', 'CRM_KEY_SEAT', 'CRM_RAISE_STAGE', 'CRM_RAISE_STATUS', 'CRM_SIGNAL_TYPE', 'DEAL_STAGE',
+] as const;
+/** Company values the CRM changes in place (tier, owner, lenses, exposure, status). */
+export const COMPANY_EDITABLE = ['COMPANY_COVERAGE_TIER', 'COMPANY_COVERAGE_OWNER', 'COMPANY_LENSES', 'COMPANY_EXPOSURE', 'COMPANY_STATUS'] as const;
 
-export interface CrmListValue { code: string; label: string; order: number; metadata: Record<string, unknown> }
+export interface CrmListValue { code: string; label: string; order: number; metadata: Record<string, unknown>; synonyms?: string[] }
 export interface CrmRecord { id: string; code: string; name: string; values: Record<string, string> }
 export interface CrmRoleLink { roleCode: string; linkCode: string; recordId: string; recordCode: string; recordName: string; recordDomain: string; companyId: string }
 export interface CrmAffiliation extends CrmRecord { contactId: string | null; companyId: string | null }
@@ -54,6 +64,13 @@ export interface CrmStaged {
   companyId: string | null; companyName: string | null; status: string; contactId: string | null; seen: number;
   firstSeenAt: string; lastSeenAt: string; lastInteractionId: string | null; lastSubject: string | null; decidedAt: string | null; note: string | null;
 }
+/** One of our people: owners and touches name them by email (or name). */
+export interface CrmTeamMember { userId: string | null; name: string; email: string | null; initials: string; active: boolean }
+/** A deal (the platform's DEAL record) with the companies it is with, through its borrower and sponsor records. */
+export interface CrmDeal { id: string; code: string; name: string; values: Record<string, string>; companyIds: string[] }
+export interface CrmRaise { id: string; code: string; name: string; values: Record<string, string>; fundId: string | null; fundName: string | null }
+export interface CrmRaiseInvestor { id: string; code: string; name: string; values: Record<string, string>; raiseId: string | null; companyId: string | null }
+export interface CrmSignalDecision { interactionId: string; signalType: string; status: string; taskId: string | null; decidedAt: string }
 export interface CrmBook {
   asOf: string;
   knowledge: string;
@@ -70,6 +87,14 @@ export interface CrmBook {
   lastTouches: Array<{ entityId: string; at: string; kind: string; interactionId: string }>;
   staged: CrmStaged[];
   internalDomains: string[];
+  /** Our side: the client's people. */
+  team: CrmTeamMember[];
+  deals: CrmDeal[];
+  raises: CrmRaise[];
+  raiseInvestors: CrmRaiseInvestor[];
+  signalDecisions: CrmSignalDecision[];
+  /** Role records kept out of company mapping (placeholders), with their names. */
+  excluded: Array<{ id: string; code: string; name: string; domain: string; reason: string | null }>;
   /** Whether the caller may change CRM records and activity. */
   canWrite: boolean;
   userId: string | null;
@@ -87,14 +112,17 @@ async function loadLists(supabase: SupabaseClient): Promise<Record<string, CrmLi
   const out: Record<string, CrmListValue[]> = Object.fromEntries(LISTS.map((code) => [code, [] as CrmListValue[]]));
   if (!codeOf.size) return out;
   const values = await meta.from('reference_list_values')
-    .select('list_id, value_code, value_label, display_order, metadata, is_active')
+    .select('list_id, value_code, value_label, display_order, metadata, synonyms, is_active')
     .in('list_id', [...codeOf.keys()]).limit(1000);
   if (values.error) fail(values.error, 'The CRM list values could not be read.');
   for (const row of values.data || []) {
     if (row.is_active === false) continue;
     const code = codeOf.get(row.list_id as string);
     if (!code) continue;
-    out[code].push({ code: row.value_code, label: row.value_label, order: Number(row.display_order) || 0, metadata: (row.metadata || {}) as Record<string, unknown> });
+    out[code].push({
+      code: row.value_code, label: row.value_label, order: Number(row.display_order) || 0, metadata: (row.metadata || {}) as Record<string, unknown>,
+      synonyms: Array.isArray(row.synonyms) ? (row.synonyms as unknown[]).map(String) : [],
+    });
   }
   for (const code of LISTS) out[code].sort((a, b) => a.order - b.order);
   return out;
@@ -135,34 +163,48 @@ export async function loadCrmBook(
   from.setUTCDate(from.getUTCDate() - ACTIVITY_DAYS);
   const activityFrom = from.toISOString().slice(0, 10);
 
-  const [lists, companiesRaw, contactsRaw, affiliationsRaw, defs, activity, touches, staged, domains, canWrite] = await Promise.all([
+  const [lists, companiesRaw, contactsRaw, affiliationsRaw, dealsRaw, raisesRaw, raiseInvestorsRaw, defs, activity, touches, staged, domains, team, decisions, excludedRows, canWrite] = await Promise.all([
     loadLists(supabase),
     loadEntitiesOfDomain(supabase, 'COMPANY'),
     loadEntitiesOfDomain(supabase, 'CONTACT'),
     loadEntitiesOfDomain(supabase, 'CONTACT_AFFILIATION'),
-    defsFor(supabase, [...COMPANY_CODES, ...CONTACT_CODES, ...AFFILIATION_CODES]),
+    loadEntitiesOfDomain(supabase, 'DEAL'),
+    loadEntitiesOfDomain(supabase, 'FUNDRAISE'),
+    loadEntitiesOfDomain(supabase, 'RAISE_INVESTOR'),
+    defsFor(supabase, [...COMPANY_CODES, ...CONTACT_CODES, ...AFFILIATION_CODES, ...DEAL_CODES, ...RAISE_CODES, ...RAISE_INVESTOR_CODES]),
     supabase.rpc('crm_activity', { p_from: activityFrom, p_to: asOf, p_known: knowledge, p_entity_ids: null, p_limit: 5000 }),
     supabase.rpc('crm_last_touches', { p_to: asOf, p_known: knowledge }),
     supabase.rpc('crm_staged', { p_include_decided: true }),
     supabase.rpc('crm_internal_domains'),
+    supabase.rpc('crm_team'),
+    supabase.rpc('crm_signal_decisions'),
+    supabase.rpc('crm_excluded_records'),
     callerCanWrite(supabase),
   ]);
-  for (const [result, what] of [[activity, 'activity'], [touches, 'last touches'], [staged, 'staged contacts'], [domains, 'own domains']] as const) {
+  for (const [result, what] of [[activity, 'activity'], [touches, 'last touches'], [staged, 'staged contacts'], [domains, 'own domains'], [team, 'team'], [decisions, 'signal decisions'], [excludedRows, 'excluded records']] as const) {
     if (result.error) fail(result.error, `The CRM ${what} could not be read.`);
   }
 
   const companyIds = companiesRaw.map((row) => row.id);
   const contactIds = contactsRaw.map((row) => row.id);
   const affiliationIds = affiliationsRaw.map((row) => row.id);
+  const dealIds = dealsRaw.map((row) => row.id);
+  const raiseIds = raisesRaw.map((row) => row.id);
+  const raiseInvestorIds = raiseInvestorsRaw.map((row) => row.id);
   const pairs = roleLinkCodes(lists.CRM_COMPANY_ROLE);
   const linkCodes = [...new Set(pairs.map((pair) => pair.linkCode))];
 
-  const [values, affContact, affCompany, roleRows, domainOf] = await Promise.all([
-    valuesFor(supabase, [...companyIds, ...contactIds, ...affiliationIds], defs, asOf, knowledge, { concurrency: 4 }),
+  const [values, affContact, affCompany, roleRows, domainOf, dealIssuers, dealSponsors, raiseFunds, investorRaise, investorCompany] = await Promise.all([
+    valuesFor(supabase, [...companyIds, ...contactIds, ...affiliationIds, ...dealIds, ...raiseIds, ...raiseInvestorIds], defs, asOf, knowledge, { concurrency: 4 }),
     links(supabase, 'AFFILIATION_CONTACT', 'parent_entity_id', affiliationIds, asOf, knowledge),
     links(supabase, 'AFFILIATION_COMPANY', 'parent_entity_id', affiliationIds, asOf, knowledge),
     Promise.all(linkCodes.map(async (code) => ({ code, rows: await links(supabase, code, 'child_entity_id', companyIds, asOf, knowledge) }))),
     linkDomains(supabase, linkCodes),
+    links(supabase, 'DEAL_ISSUER', 'parent_entity_id', dealIds, asOf, knowledge),
+    links(supabase, 'DEAL_SPONSOR', 'parent_entity_id', dealIds, asOf, knowledge),
+    links(supabase, 'FUNDRAISE_FUND', 'parent_entity_id', raiseIds, asOf, knowledge),
+    links(supabase, 'RAISE_INVESTOR_RAISE', 'parent_entity_id', raiseInvestorIds, asOf, knowledge),
+    links(supabase, 'RAISE_INVESTOR_COMPANY', 'parent_entity_id', raiseInvestorIds, asOf, knowledge),
   ]);
 
   const roleRecordIds = [...new Set(roleRows.flatMap((group) => group.rows.map((row) => row.parent_entity_id)))];
@@ -181,8 +223,11 @@ export async function loadCrmBook(
     }
   }
 
-  // Role records with no company yet, for "Make companies". Every record of each role type the caller reads.
+  // Role records with no company yet, for "Make companies". Every record of each role type the caller reads,
+  // less those kept out of mapping (placeholders).
   const unlinked: CrmBook['unlinked'] = {};
+  const excludedReason = new Map(((excludedRows.data || []) as Array<{ entityId: string; reason: string | null }>).map((row) => [row.entityId, row.reason]));
+  const excluded: CrmBook['excluded'] = [];
   const linkedIds = new Set(roleLinks.map((link) => link.recordId));
   await Promise.all(pairs.map(async (pair) => {
     const domain = domainOf.get(pair.linkCode);
@@ -192,10 +237,25 @@ export async function loadCrmBook(
     // A link known now but not in force at the As Of date still means the record has its company.
     const anyLink = await links(supabase, pair.linkCode, 'parent_entity_id', ids, '9999-12-30', new Date().toISOString());
     const withCompany = new Set([...anyLink.map((row) => row.parent_entity_id), ...linkedIds]);
-    unlinked[pair.roleCode] = records.filter((row) => !withCompany.has(row.id))
+    const open = records.filter((row) => !withCompany.has(row.id));
+    for (const row of open) if (excludedReason.has(row.id)) excluded.push({ id: row.id, code: row.entity_code, name: row.entity_name, domain, reason: excludedReason.get(row.id) ?? null });
+    unlinked[pair.roleCode] = open.filter((row) => !excludedReason.has(row.id))
       .map((row) => ({ id: row.id, code: row.entity_code, name: row.entity_name, domain }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }));
+
+  // A deal is with the companies its borrower and sponsor records are roles of.
+  const companyOfRecord = new Map(roleLinks.map((link) => [link.recordId, link.companyId]));
+  const dealCompanies = new Map<string, Set<string>>();
+  for (const row of [...dealIssuers, ...dealSponsors]) {
+    const companyId = companyOfRecord.get(row.child_entity_id);
+    if (!companyId) continue;
+    dealCompanies.set(row.parent_entity_id, new Set([...(dealCompanies.get(row.parent_entity_id) || []), companyId]));
+  }
+  const fundOfRaise = new Map(raiseFunds.map((row) => [row.parent_entity_id, row.child_entity_id]));
+  const fundNames = new Map((await loadEntities(supabase, [...new Set(fundOfRaise.values())])).map((row) => [row.id, row.entity_name]));
+  const raiseOf = new Map(investorRaise.map((row) => [row.parent_entity_id, row.child_entity_id]));
+  const companyOfInvestor = new Map(investorCompany.map((row) => [row.parent_entity_id, row.child_entity_id]));
 
   const contactOf = new Map(affContact.map((row) => [row.parent_entity_id, row.child_entity_id]));
   const companyOf = new Map(affCompany.map((row) => [row.parent_entity_id, row.child_entity_id]));
@@ -222,6 +282,20 @@ export async function loadCrmBook(
     lastTouches: (touches.data || []) as CrmBook['lastTouches'],
     staged: (staged.data || []) as CrmStaged[],
     internalDomains: (domains.data || []) as string[],
+    team: (team.data || []) as CrmTeamMember[],
+    deals: dealsRaw.map((row) => ({
+      id: row.id, code: row.entity_code, name: row.entity_name, values: valuesOf(values, row.id, defs, DEAL_CODES), companyIds: [...(dealCompanies.get(row.id) || [])],
+    })).sort((a, b) => a.name.localeCompare(b.name)),
+    raises: raisesRaw.map((row) => ({
+      id: row.id, code: row.entity_code, name: row.entity_name, values: valuesOf(values, row.id, defs, RAISE_CODES),
+      fundId: fundOfRaise.get(row.id) || null, fundName: fundNames.get(fundOfRaise.get(row.id) || '') || null,
+    })).sort((a, b) => a.name.localeCompare(b.name)),
+    raiseInvestors: raiseInvestorsRaw.map((row) => ({
+      id: row.id, code: row.entity_code, name: row.entity_name, values: valuesOf(values, row.id, defs, RAISE_INVESTOR_CODES),
+      raiseId: raiseOf.get(row.id) || null, companyId: companyOfInvestor.get(row.id) || null,
+    })),
+    signalDecisions: (decisions.data || []) as CrmSignalDecision[],
+    excluded: excluded.sort((a, b) => a.name.localeCompare(b.name)),
     canWrite,
     userId,
   };
@@ -338,6 +412,8 @@ export interface InteractionInput {
   private?: boolean | null;
   dueOn?: string | null;
   done?: boolean | null;
+  /** Who on our side a touch is credited to, or a task is assigned to: one of our people's email (or name). */
+  teamMember?: string | null;
   parties?: PartyInput[] | null;
 }
 
@@ -537,13 +613,15 @@ async function fileDocument(context: Context, doc: {
 // Records: contacts, affiliations, companies
 // ---------------------------------------------------------------------------
 
+const CODE_PREFIX = { COMPANY: 'CO', CONTACT: 'CT', CONTACT_AFFILIATION: 'AF', FUNDRAISE: 'FR', RAISE_INVESTOR: 'RI' } as const;
+
 async function createRecord(context: Context, input: {
-  domainCode: 'COMPANY' | 'CONTACT' | 'CONTACT_AFFILIATION';
+  domainCode: keyof typeof CODE_PREFIX;
   name: string;
   attributes: Record<string, string>;
   childLinks?: Array<{ childEntityId: string; relationshipCode: string }>;
 }): Promise<string> {
-  const code = `${input.domainCode === 'CONTACT_AFFILIATION' ? 'AF' : input.domainCode === 'CONTACT' ? 'CT' : 'CO'}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const code = `${CODE_PREFIX[input.domainCode]}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const attributes = Object.fromEntries(Object.entries(input.attributes).filter(([, value]) => String(value ?? '').trim() !== ''));
   const result = await entityResolvers.Mutation.createEntity(null, {
     input: {
@@ -714,4 +792,155 @@ export async function decideStaged(context: Context, input: {
   });
   if (decideError) fail(decideError, 'The decision could not be saved.');
   return { ...(data as Record<string, unknown>), contactId };
+}
+
+// ---------------------------------------------------------------------------
+// Coverage: tier, owner, lenses, exposure; signals; Setup exclusions
+// ---------------------------------------------------------------------------
+
+/** Write one value as a manual entry with a reason, through the platform's one writer. */
+async function writeValue(context: Context, entityId: string, attributeCode: string, value: string, reason: string): Promise<void> {
+  const result = await lineageResolvers.Mutation.submitManualOverride(null, {
+    input: { entityId, attributeCode, value, overrideReason: reason },
+  }, context) as { errors?: Array<{ message: string }> } | null;
+  const problem = result?.errors?.[0]?.message;
+  if (problem) throw new Error(problem);
+}
+
+async function mustWrite(context: Context): Promise<void> {
+  if (!(await callerCanWrite(context.supabase))) throw new Error('You cannot change CRM records in this client.');
+}
+
+/**
+ * Change a company's coverage in place: its tier, owner, lenses, exposure or status. Each is a
+ * manual entry with the reason, so the value's sources show who changed it and when.
+ */
+export async function setCompanyValues(context: Context, input: { companyId: string; values: Record<string, string | null>; reason?: string | null }) {
+  await mustWrite(context);
+  const record = (await loadEntities(context.supabase, [input.companyId]))[0];
+  if (!record || record.domain_code !== 'COMPANY') throw new Error('No such company.');
+  const reason = String(input.reason || '').trim() || 'Changed in the CRM';
+  const written: string[] = [];
+  for (const [code, value] of Object.entries(input.values || {})) {
+    if (!(COMPANY_EDITABLE as readonly string[]).includes(code)) throw new Error(`${code} is not changed from the CRM.`);
+    if (value == null || String(value).trim() === '') throw new Error('Choose a value.');
+    await writeValue(context, input.companyId, code, String(value).trim(), reason);
+    written.push(code);
+  }
+  return { companyId: input.companyId, written };
+}
+
+/**
+ * Act on a signal found in an interaction. TASK makes a task from it (with the company on it,
+ * due when given, assigned to whoever is given) and records that; DISMISS hides it; CLEAR
+ * takes either back. A task is never made without this call.
+ */
+export async function decideSignal(context: Context, input: {
+  interactionId: string; signalType: string; action: string;
+  task?: { subject?: string | null; dueOn?: string | null; companyId?: string | null; teamMember?: string | null } | null;
+}) {
+  const action = String(input.action || '').toUpperCase();
+  let taskId: string | null = null;
+  if (action === 'TASK') {
+    const saved = await saveInteraction(context, {
+      kind: 'TASK',
+      subject: input.task?.subject || 'Follow up on a signal',
+      occurredAt: new Date().toISOString(),
+      dueOn: input.task?.dueOn || null,
+      teamMember: input.task?.teamMember || null,
+      parties: input.task?.companyId ? [{ entityId: input.task.companyId, role: 'TAGGED' }] : [],
+    }) as { id: string };
+    taskId = saved.id;
+  }
+  const status = action === 'TASK' ? 'TASK_CREATED' : action === 'DISMISS' ? 'DISMISSED' : action === 'CLEAR' ? 'CLEAR' : '';
+  if (!status) throw new Error(`Unknown signal action ${input.action}.`);
+  const { data, error } = await context.supabase.rpc('crm_decide_signal', {
+    p_interaction_id: input.interactionId, p_signal_type: input.signalType, p_status: status, p_task_id: taskId,
+  });
+  if (error) fail(error, 'The signal could not be saved.');
+  return { ...(data as Record<string, unknown>), taskId };
+}
+
+/** Keep role records out of company mapping (placeholders), or bring them back. */
+export async function excludeRecords(context: Context, input: { recordIds: string[]; exclude: boolean; reason?: string | null }): Promise<number> {
+  const { data, error } = await context.supabase.rpc('crm_exclude_records', {
+    p_ids: [...new Set(input.recordIds)].slice(0, 2000), p_exclude: input.exclude, p_reason: input.reason || null,
+  });
+  if (error) fail(error, 'The records could not be changed.');
+  return Number(data) || 0;
+}
+
+// ---------------------------------------------------------------------------
+// Fundraising: raises and the investors in them
+// ---------------------------------------------------------------------------
+
+export async function createRaise(context: Context, input: {
+  name: string; target?: number | null; hardCap?: number | null; firstClose?: string | null; owner?: string | null; fundId?: string | null;
+}): Promise<string> {
+  await mustWrite(context);
+  const name = String(input.name || '').trim();
+  if (!name) throw new Error('Give the raise a name.');
+  return createRecord(context, {
+    domainCode: 'FUNDRAISE',
+    name,
+    attributes: {
+      RAISE_TARGET: input.target ? String(input.target) : '', RAISE_HARD_CAP: input.hardCap ? String(input.hardCap) : '',
+      RAISE_FIRST_CLOSE: input.firstClose || '', RAISE_OWNER: input.owner || '', RAISE_STATUS: 'OPEN',
+    },
+    childLinks: input.fundId ? [{ childEntityId: input.fundId, relationshipCode: 'FUNDRAISE_FUND' }] : [],
+  });
+}
+
+/** Add an investor company to a raise, as a prospect unless a stage is given. One row per company per raise. */
+export async function addRaiseInvestor(context: Context, input: { raiseId: string; companyId: string; stage?: string | null; ask?: number | null; note?: string | null }): Promise<string> {
+  await mustWrite(context);
+  const book = await loadCrmBook(context.supabase, {}, context.user?.id ?? null);
+  const raise = book.raises.find((row) => row.id === input.raiseId);
+  const company = book.companies.find((row) => row.id === input.companyId);
+  if (!raise) throw new Error('No such raise.');
+  if (!company) throw new Error('No such company.');
+  if (['DO_NOT_CONTACT', 'ARCHIVED'].includes(company.values.COMPANY_STATUS || '')) throw new Error(`${company.name} is marked ${company.values.COMPANY_STATUS === 'ARCHIVED' ? 'archived' : 'do not contact'}.`);
+  const already = book.raiseInvestors.find((row) => row.raiseId === input.raiseId && row.companyId === input.companyId);
+  if (already) return already.id;
+  const stages = stagesFromList(book.lists.CRM_RAISE_STAGE || []);
+  const state = applyRaiseChange(stages, { stage: null, ask: 0, amount: 0 }, { stage: input.stage || stages[0]?.code || null, ask: input.ask ?? 0 });
+  return createRecord(context, {
+    domainCode: 'RAISE_INVESTOR',
+    name: `${company.name} in ${raise.name}`,
+    attributes: {
+      RAISE_INV_STAGE: state.stage || '', RAISE_INV_ASK: String(state.ask), RAISE_INV_AMOUNT: String(state.amount), RAISE_INV_NOTE: input.note || '',
+    },
+    childLinks: [
+      { childEntityId: input.raiseId, relationshipCode: 'RAISE_INVESTOR_RAISE' },
+      { childEntityId: input.companyId, relationshipCode: 'RAISE_INVESTOR_COMPANY' },
+    ],
+  });
+}
+
+/**
+ * Change an investor's stage, ask or amount in a raise, with the stage and amount rules applied
+ * (crm-raise.ts). Each value that changes is a manual entry with the reason, so the value's
+ * history is the investor's history in the raise.
+ */
+export async function setRaiseInvestor(context: Context, input: {
+  id: string; stage?: string | null; ask?: number | null; amount?: number | null; note?: string | null; reason?: string | null;
+}) {
+  await mustWrite(context);
+  const record = (await loadEntities(context.supabase, [input.id]))[0];
+  if (!record || record.domain_code !== 'RAISE_INVESTOR') throw new Error('No such investor in a raise.');
+  const [lists, defs] = await Promise.all([loadLists(context.supabase), defsFor(context.supabase, [...RAISE_INVESTOR_CODES])]);
+  const values = await valuesFor(context.supabase, [input.id], defs, asOfDate(null), knowledgeInstant(null));
+  const before = {
+    stage: text(read(values, input.id, defs.get('RAISE_INV_STAGE'))) || null,
+    ask: Number(text(read(values, input.id, defs.get('RAISE_INV_ASK')))) || 0,
+    amount: Number(text(read(values, input.id, defs.get('RAISE_INV_AMOUNT')))) || 0,
+  };
+  const after = applyRaiseChange(stagesFromList(lists.CRM_RAISE_STAGE || []), before, { stage: input.stage, ask: input.ask, amount: input.amount });
+  const reason = String(input.reason || '').trim() || 'Changed in the CRM';
+  const changes = changedValues(before, after);
+  for (const change of changes) await writeValue(context, input.id, change.code, change.value, reason);
+  if (input.note != null && input.note !== text(read(values, input.id, defs.get('RAISE_INV_NOTE')))) {
+    await writeValue(context, input.id, 'RAISE_INV_NOTE', input.note, reason);
+  }
+  return { id: input.id, before, after, written: changes.map((change) => change.code) };
 }

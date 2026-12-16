@@ -222,19 +222,19 @@ registerReadableSurface(performanceManifest.code, {
 
 /**
  * The CRM (/s/crm), read on the server for a company, a person, an affiliation or a role record
- * (an Issuer, a Sponsor...) linked to a company. No surface rule opens a record on it, so
+ * (an Issuer, a Sponsor...) linked to a company, a deal, a raise or an investor's place in a raise. No surface rule opens a record on it, so
  * read_surface lists it under alsoOn for those records and reads it when asked for by `surface`.
  * The book is the one the surface's crmBook query returns, and its tabs are built by the surface's
  * own builder with the company or person selected in its tree, as the page shows it: a role record
- * reads as its company, an affiliation as its person. The firm's tabs (Coverage, Contacts, Staged
- * contacts, Setup) cover every company whatever is chosen.
+ * reads as its company, an affiliation as its person, a raise investor as its raise. The firm's tabs
+ * (Coverage, Team, Contacts, Deals, Fundraising, Inbox, Setup) cover every company whatever is chosen.
  */
 registerReadableSurface(crmManifest.code, {
   name: crmManifest.title,
   tabs: CRM_TAB_INFO,
   covers: async (supabase, entityId) => {
     const domain = (await loadEntities(supabase, [entityId]))[0]?.domain_code ?? '';
-    if (crmManifest.domains?.includes(domain)) return true;
+    if (crmManifest.domains?.includes(domain) || domain === 'DEAL') return true;
     return Boolean(await companyOfRoleRecord(supabase, entityId));
   },
   read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
@@ -242,8 +242,12 @@ registerReadableSurface(crmManifest.code, {
     const record = (await loadEntities(supabase, [entityId]))[0];
     const companyOfRole = book.roleLinks.find((link) => link.recordId === entityId)?.companyId;
     const contactOfAffiliation = book.affiliations.find((a) => a.id === entityId)?.contactId;
+    const raiseOfInvestor = (book.raiseInvestors || []).find((i) => i.id === entityId)?.raiseId;
     const item = record?.domain_code === 'COMPANY' ? `company:${entityId}`
       : record?.domain_code === 'CONTACT' ? `contact:${entityId}`
+      : record?.domain_code === 'DEAL' ? `deal:${entityId}`
+      : record?.domain_code === 'FUNDRAISE' ? `raise:${entityId}`
+      : raiseOfInvestor ? `raise:${raiseOfInvestor}`
       : contactOfAffiliation ? `contact:${contactOfAffiliation}`
       : companyOfRole ? `company:${companyOfRole}` : null;
     return buildCrmTabs({ book, scope: parseCrmScope(book, item) });

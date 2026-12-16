@@ -224,9 +224,9 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Client Management',
   },
   {
-    // The CRM's company view: staleness against the company's cadence, its last touch and its interaction KPIs.
+    // The CRM's company view: past cadence against its tier, its last touch, people touched and key seats.
     name: 'crm company coverage',
-    question: 'In the CRM, when did we last speak with Ashgrove Partners, is the relationship going stale against its coverage tier, and who there have we not been in touch with in the last 90 days?',
+    question: 'In the CRM, when did we last speak with Ashgrove Partners, is it past cadence for its tier, who there have we not been in touch with in the last 90 days, and which key seats are missing?',
     recordName: 'Ashgrove Partners',
     expectSurface: true,
     surfaceName: 'CRM',

@@ -144,4 +144,35 @@ export function Table({ head, rows, empty, numeric = [] }: { head: string[]; row
   );
 }
 
+/** Days since a touch as a chip: green to 30 days, amber to 90, red past 90, grey never. */
+export function Since({ days, how }: { days: number | null; how: () => Derivation }) {
+  const tone = days == null ? 'never' : days > 90 ? 'bad' : days > 30 ? 'warn' : 'ok';
+  return <Derived name="Days since the last touch" how={how}><span className={`x-since ${tone}`}>{days == null ? 'never' : days === 0 ? 'today' : `${days.toLocaleString('en-US')}d`}</span></Derived>;
+}
+
+/** A thin bar for a share, 0 to 1. */
+export function Bar({ share, tone = 'ok' }: { share: number | null; tone?: 'ok' | 'warn' | 'bad' }) {
+  const w = share == null || !Number.isFinite(share) ? 0 : Math.max(0, Math.min(1, share));
+  return <span className="x-bar" aria-hidden="true"><span className={tone} style={{ width: `${Math.round(w * 100)}%` }} /></span>;
+}
+
+/** Figure tiles that answer the tab's question; a tile with onPick filters what is under it. */
+export function Tiles({ items }: { items: Array<{ key: string; label: string; value: ReactNode; note?: ReactNode; tone?: 'bad' | 'warn' | null; on?: boolean; onPick?: () => void }> }) {
+  return (
+    <div className="x-tiles">
+      {items.map((t) => (
+        <div key={t.key} className={`x-tile${t.tone ? ` ${t.tone}` : ''}${t.on ? ' on' : ''}`}>
+          <span className="x-tilelabel">{t.onPick ? <button type="button" className="x-linkbtn" aria-pressed={Boolean(t.on)} onClick={t.onPick}>{t.label}</button> : t.label}</span>
+          <strong>{t.value}</strong>
+          {t.note && <small>{t.note}</small>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** A height for a host grid that fits its rows, up to a cap. */
+/** Header and filter row (about 96px) plus the rows, up to max. */
+export const gridHeight = (rows: number, row = 40, max = 560) => `${Math.min(max, 100 + Math.max(rows, 1) * row)}px`;
+
 export function Spinner() { return <span className="x-spin" aria-hidden="true" />; }
