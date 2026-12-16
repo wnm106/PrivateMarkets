@@ -130,7 +130,7 @@ function Crm() {
             <header className="x-scopehead">
               <div className="x-scopetitle">
                 <span className="da-chip">{KIND_CHIP[scope.kind]}</span>
-                <h2>{scope.kind === 'firm' ? 'All relationships' : <a href={host.href(recordHref(domain, id))} title="Open the record to change its values">{ctx.scopeLabel(scope)}</a>}</h2>
+                <h2>{scope.kind === 'firm' ? (filterText || 'All relationships') : <a href={host.href(recordHref(domain, id))} title="Open the record to change its values">{ctx.scopeLabel(scope)}</a>}</h2>
                 {scope.kind === 'contact' && <p>{main ? `${main.values.CRM_AFF_TITLE || ctx.listLabel('CRM_CONTACT_ROLE', main.values.CRM_AFF_ROLE)} at ` : ''}{main?.companyId ? <button type="button" className="x-linkbtn" onClick={() => select(`company:${main.companyId}`)}>{ctx.nameOf(main.companyId)}</button> : 'No company'}</p>}
                 {scope.kind === 'deal' && <p>{ctx.dealRow(id).deal.companyIds.map((c) => ctx.nameOf(c)).join(', ') || 'No counterparty yet'}</p>}
                 {scope.kind === 'raise' && <p>{ctx.raise.get(id)?.fundName || 'No fund linked'}</p>}
@@ -138,7 +138,7 @@ function Crm() {
             </header>
             {scope.kind === 'company' && <CompanyHead ctx={ctx} companyId={id} editable={editable} onSaved={reload} onTab={openTab} />}
             {scope.kind === 'firm' && filterText && (
-              <div className="x-showing" role="status">Showing {filterText} <button type="button" className="x-linkbtn" onClick={() => { setLens(null); setOwner(null); }}>Clear filters</button></div>
+              <div className="x-showing" role="status"><button type="button" className="x-linkbtn" onClick={() => { setLens(null); setOwner(null); }}>Show all relationships</button></div>
             )}
             <div className="da-tabs x-tabs" role="tablist">
               {tabs.map((t) => (
