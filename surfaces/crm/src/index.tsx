@@ -86,14 +86,18 @@ function Crm() {
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
   /** Choose a tree row: an item opens it; a lens or one of our people filters the firm's tabs and returns to them. */
+  // One tree item is chosen at a time: a lens, an owner, or a record. Choosing one clears the others.
   const select = useCallback((key: string | null) => {
     const m = /^(lens|owner):(.+)$/.exec(key || '');
     if (m) {
-      if (m[1] === 'lens') setLens(lens === m[2] ? null : m[2]); else setOwner(owner === m[2] ? null : m[2]);
+      const again = (m[1] === 'lens' ? lens : owner) === m[2];
+      setLens(m[1] === 'lens' && !again ? m[2] : null);
+      setOwner(m[1] === 'owner' && !again ? m[2] : null);
       if (scope.kind !== 'firm') { setItem(null); setTabParam(null); }
       return;
     }
-    if (!key) { setItem(null); setLens(null); setOwner(null); setTabParam(null); return; }
+    setLens(null); setOwner(null);
+    if (!key) { setItem(null); setTabParam(null); return; }
     const kind = key.split(':')[0];
     if (kind !== scope.kind) setTabParam(null);
     setItem(key);
@@ -112,7 +116,7 @@ function Crm() {
     setTabParam(nextTab);
   }, [setItem, setTabParam]);
 
-  const selectedKeys = [scopeKey(scope), lens ? `lens:${lens}` : null, owner ? `owner:${owner}` : null].filter((k): k is string => Boolean(k));
+  const selectedKeys: string[] = scope.kind !== 'firm' ? [scopeKey(scope) ?? ''] : lens ? [`lens:${lens}`] : owner ? [`owner:${owner}`] : [];
 
   let body;
   if (loading && !book) body = <div className="x-empty" role="status"><Spinner /> Reading every company, person and interaction…</div>;
