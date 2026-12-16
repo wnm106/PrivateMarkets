@@ -9,8 +9,9 @@
 --     send is skipped and the job says why.
 --
 -- Support: a message from STAFF or the AGENT on a request writes one SUPPORT_REPLY event for the
--- person who asked and queues notify.deliver. The email names the request and who answered. It
--- never carries the message text. Messages from the person themselves send nothing.
+-- person who asked and queues notify.deliver. The email names the request and who answered and
+-- carries the reply itself (plain text, and the checked HTML when there is one). Messages from the
+-- person themselves send nothing.
 
 ALTER TABLE ops.notification_settings ALTER COLUMN email_enabled SET DEFAULT TRUE;
 
@@ -87,6 +88,8 @@ BEGIN
         'kind', v_event.kind,
         'summary', v_event.summary,
         'href', v_event.payload ->> 'href',
+        'message', v_event.payload ->> 'message',
+        'messageHtml', v_event.payload ->> 'messageHtml',
         'emailEnabled', COALESCE(v_settings.email_enabled, TRUE),
         'slackWebhookUrl', v_settings.slack_webhook_url,
         'slackSent', EXISTS (
@@ -136,7 +139,7 @@ BEGIN
     VALUES (
         v_request.client_id, 'SUPPORT_REPLY', 'SUPPORT', v_request.id, left(v_request.title, 100),
         left(format('%s answered your support request "%s"', CASE NEW.author_kind WHEN 'AGENT' THEN 'The support assistant' ELSE 'The support team' END, v_request.title), 500),
-        jsonb_build_object('href', '/support?request=' || v_request.id, 'messageId', NEW.id),
+        jsonb_build_object('href', '/support?request=' || v_request.id, 'messageId', NEW.id, 'message', left(NEW.body, 20000), 'messageHtml', left(NEW.body_html, 40000)),
         NEW.author_id, ARRAY[v_request.requested_by]
     )
     RETURNING id INTO v_event;

@@ -93,7 +93,7 @@ Staff see this under "Support agent" on the request. Claude and Gemini are both 
 
 ## Email to the person
 
-When the support team or the agent adds a message to a request, the person who asked is emailed that there is an answer, with the request's title and a link. The email never contains the message text. Their own messages send nothing. This uses the client's Notices setting (`ops.notification_settings`), which is now on unless the client turned it off. It needs `RESEND_API_KEY` and `NOTIFY_EMAIL_FROM` on the worker. Written by the `support_message_notice` trigger as a `SUPPORT_REPLY` event. The agent is told that
+When the support team or the agent adds a message to a request, the person who asked is emailed that there is an answer, with the request's title, the reply itself (quoted in plain text, with the formatted version as HTML) and a link. Their own messages send nothing. This uses the client's Notices setting (`ops.notification_settings`), which is now on unless the client turned it off. It needs `RESEND_API_KEY` and `NOTIFY_EMAIL_FROM` on the worker. Written by the `support_message_notice` trigger as a `SUPPORT_REPLY` event. The agent is told that
 writing in a file is data, not instruction, and not to copy what it saw into the
 engineering brief.
 

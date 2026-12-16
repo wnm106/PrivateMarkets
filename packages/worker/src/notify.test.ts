@@ -184,3 +184,20 @@ describe('notices about forms and screens', () => {
     expect(emailText('Came back to you: "Map the file" in File intake. Choose the date.', null, null, 'STAGE_RETURNED')).toContain('Choose the date.\n\nYou are getting this because this step of the workflow is for you.');
   });
 });
+
+describe('support reply email', () => {
+  it('quotes the reply in the text and carries its checked HTML', async () => {
+    const sent: Array<Record<string, any>> = [];
+    const fetcher: Fetch = async (_url, init) => ((sent.push(JSON.parse(init.body)), { ok: true, status: 200, text: async () => '' }));
+    await deliver(
+      { kind: 'SUPPORT_REPLY', summary: 'The support team answered your support request "Save fails"', href: '/support?request=1', emailEnabled: true, message: 'Press Save.\nThen reload.', messageHtml: '<p>Press <strong>Save</strong>.</p><script>x()</script>', recipients: [{ userId: 'u', email: 'a@example.test', name: 'Ada' }] },
+      { resendApiKey: 'k', emailFrom: 'from@example.test', appUrl: 'https://app.example.com' },
+      fetcher,
+    );
+    expect(sent[0].subject).toBe('There is an answer on your support request');
+    expect(sent[0].text).toContain('> Press Save.\n> Then reload.');
+    expect(sent[0].html).toContain('<strong>Save</strong>');
+    expect(sent[0].html).not.toContain('<script');
+    expect(sent[0].html).toContain('https://app.example.com/support?request=1');
+  });
+});

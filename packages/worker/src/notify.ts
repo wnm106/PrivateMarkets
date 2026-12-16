@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { sanitizeSupportHtml } from '@tapestrai/graphql/src/lib/support-html';
 import { JobError, type JobHandler } from './worker';
 
 /**
@@ -37,6 +38,9 @@ interface Collected {
   kind?: string;
   summary?: string;
   href?: string | null;
+  /** The reply itself, for a support notice: plain text, and its checked HTML when there is one. */
+  message?: string | null;
+  messageHtml?: string | null;
   emailEnabled?: boolean;
   slackWebhookUrl?: string | null;
   slackSent?: boolean;
@@ -87,11 +91,24 @@ function becauseLine(kind: string | undefined): string {
   return 'You are getting this because the review is assigned to you.';
 }
 
-export function emailText(summary: string, link: string | null, name: string | null, kind?: string): string {
+export function emailText(summary: string, link: string | null, name: string | null, kind?: string, message?: string | null): string {
   const hello = name ? `Hello ${name},` : 'Hello,';
   // A summary that already ends a sentence keeps its own stop.
   const body = /[.!?]$/.test(summary.trim()) ? summary.trim() : `${summary}.`;
-  return [hello, '', body, ...(link ? ['', `Open it: ${link}`] : []), '', becauseLine(kind)].join('\n');
+  return [hello, '', body, ...(message?.trim() ? ['', message.trim().split('\n').map((line) => `> ${line}`).join('\n')] : []), ...(link ? ['', `Open it: ${link}`] : []), '', becauseLine(kind)].join('\n');
+}
+
+/** The same email as HTML, with the reply as the checked HTML it was written in. */
+export function emailHtml(summary: string, link: string | null, name: string | null, kind: string | undefined, messageHtml: string): string {
+  const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const body = /[.!?]$/.test(summary.trim()) ? summary.trim() : `${summary}.`;
+  return [
+    `<p>${name ? `Hello ${escape(name)},` : 'Hello,'}</p>`,
+    `<p>${escape(body)}</p>`,
+    `<blockquote style="margin:0 0 12px;padding:0 12px;border-left:3px solid #ccc">${sanitizeSupportHtml(messageHtml)}</blockquote>`,
+    ...(link ? [`<p><a href="${escape(link)}">Open it</a></p>`] : []),
+    `<p style="color:#666;font-size:12px">${escape(becauseLine(kind))}</p>`,
+  ].join('\n');
 }
 
 export function slackText(summary: string, link: string | null): string {
@@ -141,7 +158,8 @@ export async function deliver(collected: Collected, env: NotifyEnv, fetcher: Fet
           from: env.emailFrom,
           to: [recipient.email],
           subject: emailSubject(collected.kind),
-          text: emailText(summary, link, recipient.name, collected.kind),
+          text: emailText(summary, link, recipient.name, collected.kind, collected.message),
+          ...(collected.messageHtml ? { html: emailHtml(summary, link, recipient.name, collected.kind, collected.messageHtml) } : {}),
         });
       }
     }
