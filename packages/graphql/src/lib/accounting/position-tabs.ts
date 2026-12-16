@@ -21,6 +21,7 @@ import type { CommitmentSegment, Lot, LotRelief, PolicyRow, SegmentAdjustment } 
 import { FACILITY_OVERVIEW_INFO, facilityOverviewData, POSITION_OVERVIEW_INFO, positionOverviewData } from './overview';
 import { facilityStories } from './facility-stories';
 import { facilityGlobal, parFromGlobalToHeld, type GlobalOnFile } from './facility-global';
+import { principalSchedule, type PrincipalTerms } from './principal-schedule';
 
 export interface SegmentRow {
   bookId: string;
@@ -139,6 +140,8 @@ export interface AccountingPositionView {
   rollforward: RollforwardData;
   activity: ActivityData;
   onFile: Record<string, OnFileValue>;
+  /** The loan's terms and dated principal rows the forward schedule is run from (none before they are read, or with no security). */
+  principalTerms?: PrincipalTerms | null;
 }
 
 export interface AccountingFacilityView {
@@ -171,6 +174,8 @@ export interface AccountingFacilityView {
   eventTypes?: Setup['eventTypes'];
   /** The security's own maturity, currency and payment frequency at the end day (none before they are read). */
   securityTerms?: { maturity: string | null; currency: string | null; frequency: string | null };
+  /** The loan's terms and dated principal rows the forward schedule is run from (none before they are read). */
+  principalTerms?: PrincipalTerms | null;
   /** The facility's global values on file (outstanding, commitment, our role) by day, as known on the Knowledge date; null when they could not be read. */
   global?: GlobalOnFile | null;
 }
@@ -230,9 +235,15 @@ export const POSITION_PART_INFO = {
 export type PositionPartKey = keyof typeof POSITION_PART_INFO;
 export const POSITION_PART_KEYS = Object.keys(POSITION_PART_INFO) as PositionPartKey[];
 
+/** The Schedule tab on a facility and on a position: the same story at each level. */
+const SCHEDULE_PURPOSE =
+  "The principal still to come on the loan and the kind of schedule it follows (bullet, amortizing by a percent a year, level payment, a fixed schedule of rows, or ad hoc), date by date from the end day to maturity on our par, with draws and PIK to come; and, when a prepayment has been made, is on the security's schedule or is tried here, what it does to the payments to come: before beside after, under the treatment the contract states and under the other two.";
+const SCHEDULE_HOW_TO_READ =
+  "Forward looking: only dates after the end day are listed, and par is ours on the end day, as on the other tabs. The schedule is the cashflow engine's, run for the whole facility from the terms on file as known on the Knowledge date and scaled to ours: every lender is repaid in proportion, so our share of an installment is our par over the schedule's balance on the end day. The type comes from the contract's Principal method, else the security's dated principal rows (equal amounts at an even spacing are a fixed schedule, anything else ad hoc), else a bullet. A paydown is booked as principal repaid whatever it pays, so a prepayment is found by comparing: the share of our par a booked paydown took off against the share the schedule had due within 15 days of it; what is over is a prepayment. Rows on the security typed Voluntary, Mandatory prepay or Excess cash flow count too. Where a prepayment goes is the contract's Prepayments term: Inverse order of maturity takes it off the final payment (the installments stay and the bullet shrinks), Direct order off the next installments due (they are skipped until it is used up), Pro rata off every installment to come (the schedule is re-amortized on the lower balance). When the contract states none, inverse order is used and flagged. Before is the schedule without the prepayment; for a prepayment already made, the other treatments show what the payments since would have been too, so their par on the end day can differ from ours. A prepayment tried here is in our par, changes nothing in the books, and is put against the schedule as it stands: only its own treatment varies across the columns, and prepayments already made stay as they were applied. Average life is the years from the end day to each repayment, weighted by amount. Interest is not on this tab (Accruals and Overview have it).";
+
 /**
- * A position's six tabs, on the same arc as a facility's (docs/INVESTMENT_ACCOUNTING.md, "A position's
- * six tabs"): Overview, Accruals, Balances, Activity, P&L and Ledger.
+ * A position's seven tabs, on the same arc as a facility's (docs/INVESTMENT_ACCOUNTING.md, "A position's
+ * seven tabs"): Overview, Accruals, Schedule, Balances, Activity, P&L and Ledger.
  */
 export const POSITION_TAB_INFO = {
   overview: {
@@ -244,6 +255,11 @@ export const POSITION_TAB_INFO = {
     label: 'Accruals',
     purpose: POSITION_PART_INFO.terms.purpose + ' Then the commitment: ' + POSITION_PART_INFO.commitment.purpose.replace(/^What the borrower/, 'what the borrower'),
     howToRead: POSITION_PART_INFO.terms.howToRead + ' ' + POSITION_PART_INFO.commitment.howToRead,
+  },
+  schedule: {
+    label: 'Schedule',
+    purpose: SCHEDULE_PURPOSE.replace('the loan', 'the position\'s loan'),
+    howToRead: SCHEDULE_HOW_TO_READ,
   },
   balances: {
     label: 'Balances',
@@ -295,6 +311,11 @@ export const FACILITY_TAB_INFO = {
     howToRead:
       "A contract runs from its effective date to its end date; one with no end date runs to the day before the next contract starts, which is flagged so its end can be set. A contract's name is only its label; when it states a rate (\"PIK pay 16%\") that is not one of its terms, it is flagged so it can be renamed. Known reads the terms as they were on record then: a rate changed later shows from that Known on. Rate applied is the rate of the accrual stretches the engine ran. The receivable rolls opening + interest accrued + PIK accrued - cash received - PIK capitalized +/- other = closing; Posted is the receivable in the ledger from posted lines only, so it lags until the days are locked. Implied days is the receivable over one day's accrual at today's rate: whole days when the last payment cleared the receivable. Daily rows come from the journal: each day's interest, PIK and accretion income for the holders, the stretch it fell in, the period to date and the receivable after it. " +
       'Terms: ' + "Each contract runs from its effective date to its end, or to the next contract's start. The PIK election splits the period's rate: Cash pays it all in cash; Full PIK pays the rate plus any PIK rate in kind; Partial pays the PIK rate in kind out of the rate and the rest in cash; Mandatory, or none, pays the PIK rate in kind on top. Frequency is how often interest is paid; Resets how often the rate is set. Principal method outranks the security's schedule: Fixed schedule, Percent of original, Percent of outstanding, Level payment or Bullet; Prepayments says where a prepayment goes against the installments to come. A saved change applies to every holder from its effective date at their next run. Discount and premium shows the amortization method in force for the facility on each basis and where it is set; a facility's own choice outranks a book's.",
+  },
+  schedule: {
+    label: 'Schedule',
+    purpose: SCHEDULE_PURPOSE,
+    howToRead: SCHEDULE_HOW_TO_READ + ' On a facility the figures are our holders\' par added up; each position has the same tab for its own.',
   },
   positions: {
     label: 'Positions',
@@ -499,13 +520,32 @@ function ledgerTabs(slice: LedgerSlice, account?: string | null) {
 export interface LedgerTabOptions {
   /** The account whose ledger the Trial balance tab shows. */
   account?: string | null;
+  /** A prepayment to try on the Schedule tab, in our par: nothing is booked. */
+  whatIf?: { date: string; amount: number } | null;
+}
+
+/** The index level the latest accrual stretch ran at, as a decimal. */
+function latestIndexRate(segments: readonly SegmentRow[], to: string): number | null {
+  const latest = segments.filter((segment) => segment.startsOn <= to && segment.indexRate != null).sort((a, b) => b.startsOn.localeCompare(a.startsOn))[0];
+  return latest && Number.isFinite(Number(latest.indexRate)) ? Number(latest.indexRate) : null;
 }
 
 export function positionTabs(view: AccountingPositionView | null, options: LedgerTabOptions = {}) {
   if (!view) {
     return Object.fromEntries(POSITION_TAB_KEYS.map((key) => [key, { ...POSITION_TAB_INFO[key], data: null }])) as unknown as PositionTabs;
   }
-  return positionTabsOf(positionPartsOf(view, options));
+  const rolls = positionRolls(view.rollforward, view.setup.accounts, view.setup.accountMap).filter((roll) => roll.positionId === view.position.id);
+  const moves = (view.activity.faceMoves || []).filter((move) => move.positionId === view.position.id);
+  const schedule = principalSchedule({
+    name: view.position.name, asOf: view.to, terms: view.principalTerms ?? null,
+    par: rolls.length ? closing(totalRoll(rolls), 'par') : 0,
+    moves: moves.map((move) => ({ date: move.date, face: Number(move.face), cause: move.cause })),
+    firstHeld: moves.map((move) => String(move.date).slice(0, 10)).sort()[0] || null,
+    unfunded: num(view.onFile.UNFUNDED_COMMITMENT_AMOUNT),
+    indexRate: latestIndexRate(view.activity.segments.filter((segment) => segment.positionId === view.position.id), view.to),
+    whatIf: options.whatIf ?? null,
+  });
+  return positionTabsOf(positionPartsOf(view, options), schedule);
 }
 
 /** Things to resolve on a position: ours against what is on file, accruing nothing, entries not posted. */
@@ -523,11 +563,12 @@ function positionIssues(parts: PositionPartsBuilt) {
 
 type PositionPartsBuilt = { overview: unknown; balances: { onFile: Array<{ balance: string; ours: number; onFile: number | null; attribute: string; difference: number | null }> }; terms: { current: unknown }; journal: { computed: number; posted: number } };
 
-function positionTabsOf(parts: ReturnType<typeof positionPartsOf>) {
+function positionTabsOf(parts: ReturnType<typeof positionPartsOf>, schedule: ReturnType<typeof principalSchedule>) {
   const issues = positionIssues({ overview: parts.overview, balances: parts.build, terms: parts.terms as unknown as { current: unknown }, journal: parts.journal });
   return {
     overview: { ...POSITION_TAB_INFO.overview, data: { ...parts.overview, issues } },
     accruals: { ...POSITION_TAB_INFO.accruals, data: { terms: parts.terms, commitment: parts.commitment } },
+    schedule: { ...POSITION_TAB_INFO.schedule, data: schedule },
     balances: { ...POSITION_TAB_INFO.balances, data: parts.build },
     activity: { ...POSITION_TAB_INFO.activity, data: parts.activity },
     pnl: { ...POSITION_TAB_INFO.pnl, data: parts.pnl },
@@ -1192,6 +1233,18 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
       closing: roll ? closing(roll, 'par') : 0,
     };
   }));
+  // Schedule: the principal to come on our holders' par, and what prepayments did to it.
+  const held = (item: { bookId: string; positionId: string }) => view.holders.some((holder) => holder.bookId === item.bookId && holder.positionId === item.positionId);
+  const ourMoves = (view.ledger?.faceMoves || []).filter(held);
+  const schedule = principalSchedule({
+    name: view.security.name, asOf: view.to, terms: view.principalTerms ?? null,
+    par: totalPar,
+    moves: ourMoves.map((move) => ({ date: move.date, face: Number(move.face), cause: move.cause })),
+    firstHeld: ourMoves.map((move) => String(move.date).slice(0, 10)).sort()[0] || null,
+    unfunded: view.holders.reduce((sum, holder) => sum + (num(view.onFile[holder.positionId]?.UNFUNDED_COMMITMENT_AMOUNT) || 0), 0),
+    indexRate: latestIndexRate(view.segments, view.to),
+    whatIf: options.whatIf ?? null,
+  });
   const allocation = {
     source: global.source,
     contract: global.contract?.name ?? null,
@@ -1223,6 +1276,7 @@ export function facilityTabs(view: AccountingFacilityView | null, options: Ledge
     },
     global: { ...FACILITY_TAB_INFO.global, data: global },
     accruals: { ...FACILITY_TAB_INFO.accruals, data: { ...stories.accruals, byContract: accruals.byContract, terms } },
+    schedule: { ...FACILITY_TAB_INFO.schedule, data: schedule },
     positions: { ...FACILITY_TAB_INFO.positions, data: { ...stories.positions, allocation, parRoll, holders: balances.holders, openItems: balances.openItems, totalUnfunded: balances.totalUnfunded, fairValueRoll: rollforward } },
     activity: { ...FACILITY_TAB_INFO.activity, data: transactions ? { ...stories.activity, reliefs: transactions.reliefs, transactionsLeftOut: transactions.transactionsLeftOut } : null },
     pnl: { ...FACILITY_TAB_INFO.pnl, data: ledger ? stories.pnl : null },

@@ -1689,22 +1689,25 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a position\'s story',
         steps: [
-          'Choose the fund in the tree, then the Positions tab, and choose the position; the tree stops at funds and does not list positions. It opens on Overview; Accruals, Balances, Activity, P&L and Ledger follow, as on a facility.',
+          'Choose the fund in the tree, then the Positions tab, and choose the position; the tree stops at funds and does not list positions. It opens on Overview; Accruals, Schedule, Balances, Activity, P&L and Ledger follow, as on a facility.',
           'Overview lists what changes the numbers (ours against what is on file, accruing nothing, entries not posted), then Value and P&L, Accruing at, and Key activity and trial balance. Each section links to the tab that shows it in full.',
           'Accruals shows the terms in force, every term over the period and the commitment with what is undrawn. Balances is the roll-forward of each balance with the P&L by cause and the check against what is on file.',
+          'Schedule shows the principal to come on the position\'s par, as on a facility\'s Schedule tab.',
           'Ledger has Trial balance, Journal and Tax lots, kept to the position\'s own lines. Choose a lot to open it.',
         ],
       },
       {
         title: 'Read a facility\'s story',
         steps: [
-          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Global, Accruals, Positions, Activity, P&L and Ledger follow.',
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Global, Accruals, Schedule, Positions, Activity, P&L and Ledger follow.',
           'The line under Things to resolve tells the whole facility against what we hold: the global outstanding and commitment, our par and share, what is held outside by other lenders, and our role. Holders and books adds a Held outside row so Share of global adds up to the whole.',
           'Global shows the facility for every lender: Global to held (the commitment, undrawn, funded outstanding, ours by book and the rest held outside), Who holds it with its checks, and Our share over time. Set Current Outstanding Amount, Global Commitment Amount and Facility Role on the facility record from the agent\'s register; each is dated, so the page reads them at the As Of day as known on the Knowledge date.',
           'Choose MTD, QTD, YTD or Since opening beside From to set the period; it ends at the top bar\'s As Of. Since opening starts on the first lot\'s trade date and works out the return since opening (IRR).',
           'Things to resolve, at the top of Overview, lists what keeps the facility\'s story from tying: entries not posted, par that differs from the par on file and its likely cause, a missing payment frequency or currency, an open-ended contract, a coupon on file that differs from the contract in force. Each links to the tab that shows it.',
           'Lifecycle draws the par we hold and every contract from the first lot to maturity, with today marked. Value and income takes cost to GAV step by step beside the income and cash. Returns, terms and what lies ahead, and Holders and key activity follow. Choose a holder to open its position.',
           'Accruals shows each contract on a timeline and as a card (choose one for its terms), what is accruing and the coupon worked out, the interest receivable roll-forward with the Next coupon, each holder, and every day\'s accrual.',
+          'Schedule shows the principal still to come on our par from the As Of day to maturity. Schedule type says what the loan follows (bullet, amortizing by a percent a year, level payment, a fixed schedule or ad hoc) and Prepayments go says where a prepayment is applied; set either on the contract from Accruals. Principal to come lists each installment, draw and the final payment.',
+          'Under Prepayments and what they change, a paydown booked ahead of the schedule is listed with the payments to come before and after it, under each treatment, with the one in force marked. To see what a prepayment would do before it is booked, enter Prepayment amount and Paid on, then choose Try a prepayment; nothing is booked. Choose Clear to take it off.',
           'Positions rolls par, amortized cost, unrealized, fair value, the receivables, GAV and P&L from opening to closing, ties each to what is on file, and shows how par got here.',
           'Activity lists every event in the period; choose a type (Cash, Accruals, PIK, Terms, Marks, Lots) to see only those. P&L shows the P&L by cause, each day and each month, and carry against the mark.',
           'Ledger has Journal, Trial balance, Tax lots and Policies. Entries are computed until their day is locked: choose Review and lock in a holder\'s book to open its Close tab and lock them. On Policies, choose Confirm for this facility to set each default policy for this facility explicitly; every holder\'s book is queued to run.',

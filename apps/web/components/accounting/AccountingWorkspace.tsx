@@ -60,6 +60,7 @@ import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, Transact
 import { Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
 import { Derived } from '@/components/detail/DerivedValue';
 import { FacilityPanel } from './FacilityViews';
+import type { TriedPrepayment } from './ScheduleViews';
 import { FACILITY_LEDGER_PART_KEYS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
 import { EngineOffBanner, SetupPanel } from './SetupViews';
 import { BookPanel, CoverageForm } from './BookViews';
@@ -169,6 +170,8 @@ export function AccountingWorkspace() {
   const askedPart = searchParams.get('part') || (askedTab && askedTab in LEDGER_PART_MOVED ? LEDGER_PART_MOVED[askedTab] : null) || (searchParams.get('account') ? 'trialBalance' : null);
   const [ledgerPart, setLedgerPartState] = useState<FacilityLedgerPart>(askedPart && (FACILITY_LEDGER_PART_KEYS as string[]).includes(askedPart) ? (askedPart as FacilityLedgerPart) : 'journal');
   const [facilities, setFacilities] = useState<AccountingFacilitySummary[] | null>(null);
+  // A prepayment tried on the Schedule tab of a facility or position: "amount@date" in the URL, never booked.
+  const [tried, setTriedState] = useState<TriedPrepayment | null>(() => triedFrom(searchParams.get('prepay')));
   const [positionView, setPositionView] = useState<{ view: AccountingPositionView; tabs: PositionTabs } | null>(null);
   const [facilityView, setFacilityView] = useState<{ view: AccountingFacilityView; tabs: FacilityTabs } | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -487,6 +490,7 @@ export function AccountingWorkspace() {
     setFacilityId(null);
     setSetupOpen(false);
     setPositionId(id);
+    setTriedState(null);
     setLotId(null);
     setAccount(null);
     setWorkflow(null);
@@ -500,7 +504,8 @@ export function AccountingWorkspace() {
     setSetupOpen(false);
     setAccount(null);
     setWorkflow(null);
-    writeUrl({ workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
+    setTriedState(null);
+    writeUrl({ prepay: null, workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
   };
   const chooseNotices = (item: NoticeDeskItem, id: string | null = null) => {
     setWorkflowState(null);
@@ -649,6 +654,10 @@ export function AccountingWorkspace() {
     setPartState(next);
     writeUrl({ part: next });
   };
+  const setTried = (next: TriedPrepayment | null) => {
+    setTriedState(next);
+    writeUrl({ prepay: next ? `${next.amount}@${next.date}` : null });
+  };
   const setFacilityTab = (next: FacilityTabKey) => {
     setFacilityTabState(next);
     writeUrl({ tab: next === 'overview' ? null : next, part: next === 'ledger' && ledgerPart !== 'journal' ? ledgerPart : null });
@@ -702,7 +711,7 @@ export function AccountingWorkspace() {
   // So is the book with its NAV statement once that is read: the same builder read_surface uses.
   const bookView = useMemo(() => (view && navStatement ? { ...view, navStatement } : view), [view, navStatement]);
   const bookTabs = useMemo(() => (bookView && (account || navStatement) ? accountingTabs(bookView, account ? { account } : {}) : tabs), [bookView, tabs, account, navStatement]);
-  const positionShown = useMemo(() => (positionView && account ? positionTabs(positionView.view, { account }) : positionView?.tabs || null), [positionView, account]);
+  const positionShown = useMemo(() => (positionView && (account || tried) ? positionTabs(positionView.view, { account, whatIf: tried }) : positionView?.tabs || null), [positionView, account, tried]);
   const facilityOverview = (facilityView?.tabs.overview.data || null) as NonNullable<FacilityTabs['overview']['data']> | null;
   // Opened on: the first lot's trade date, kept once read so Since opening stays chosen while the period loads.
   const [facilityOpenedOn, setFacilityOpenedOn] = useState<string | null>(null);
@@ -711,7 +720,7 @@ export function AccountingWorkspace() {
   const facilityHeader = facilityOverview
     ? [facilityOverview.books.join(', '), facilityOverview.lifecycle.openedOn ? `Opening lot ${facilityOverview.lifecycle.openedOn}` : null, facilityOverview.lifecycle.maturity ? `Matures ${facilityOverview.lifecycle.maturity}` : null, `Basis ${facilityOverview.basis}`].filter(Boolean).join(' · ')
     : null;
-  const facilityShown = useMemo(() => (facilityView && account ? facilityTabs(facilityView.view, { account }) : facilityView?.tabs || null), [facilityView, account]);
+  const facilityShown = useMemo(() => (facilityView && (account || tried) ? facilityTabs(facilityView.view, { account, whatIf: tried }) : facilityView?.tabs || null), [facilityView, account, tried]);
   const facilityBases = facilitySummary ? [...new Set(facilitySummary.holders.map((holder) => holder.basis))].sort() : [];
   usePublishViewContext({
     activity: 'viewing',
@@ -1093,7 +1102,7 @@ export function AccountingWorkspace() {
                 {facilityView.view.asKnown && (
                   <p className="resp-note acct-known" role="status">The facility as known at <Text name="Known at" value={new Date(facilityView.view.asKnown.knowledgeAt).toLocaleString()} formula="The Known date in the top bar: the contracts, values and each holder's books were read from what was on record then. A change made later, such as a new rate, is not in them." />. Set Known to now to change its terms.</p>
                 )}
-                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} onRoll={facilityMenu.length ? (contractId) => openPost('ROLL', contractId) : undefined} />
+                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} onRoll={facilityMenu.length ? (contractId) => openPost('ROLL', contractId) : undefined} tried={tried} onTry={setTried} />
                 </>
               )}
             </>
@@ -1128,7 +1137,7 @@ export function AccountingWorkspace() {
               ) : !positionView ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the position…'}</div>
               ) : (
-                <PositionPanel view={positionView.view} tabs={positionShown || positionView.tabs} tab={positionTab} onTab={setPositionTab} part={part} onPart={setPart} onFacility={chooseFacility} onLot={(lot) => chooseLot(summary.bookId, positionId, lot)} account={account} onAccount={chooseAccount} />
+                <PositionPanel view={positionView.view} tabs={positionShown || positionView.tabs} tab={positionTab} onTab={setPositionTab} part={part} onPart={setPart} onFacility={chooseFacility} onLot={(lot) => chooseLot(summary.bookId, positionId, lot)} account={account} onAccount={chooseAccount} tried={tried} onTry={setTried} />
               )}
             </>
           ) : !summary && !loading ? (
@@ -1200,6 +1209,12 @@ export function AccountingWorkspace() {
 }
 
 /** Where a link to a facility's earlier tabs goes now. */
+/** A tried prepayment from its URL text, "amount@date". */
+function triedFrom(text: string | null): TriedPrepayment | null {
+  const [amount, date] = String(text || '').split('@');
+  return Number(amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? { amount: Number(amount), date } : null;
+}
+
 const FACILITY_TAB_MOVED: Record<string, string> = { terms: 'accruals', balances: 'positions', rollforward: 'positions', transactions: 'activity', trialBalance: 'ledger', journal: 'ledger', lots: 'ledger' };
 const LEDGER_PART_MOVED: Record<string, string> = { trialBalance: 'trialBalance', journal: 'journal', lots: 'lots' };
 
