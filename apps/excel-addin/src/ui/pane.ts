@@ -36,7 +36,7 @@ interface Services {
   persistentSignIn?: boolean;
   /** The workbook's synced tables. */
   tables?: TableSync;
-  /** Building a report workbook again for another record. */
+  /** Running Excel-designed reports for a record (Report). */
   reports?: ReportsClient;
 }
 

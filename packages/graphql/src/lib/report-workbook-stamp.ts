@@ -12,6 +12,8 @@ export const SETTINGS_SHEET_NAME = 'Live settings';
 
 export const STAMP_LABELS = {
   record: 'Record',
+  /** The Known date the figures are read as at; blank is what Tapestry knows now. */
+  known: 'Known',
   templateId: 'Template id',
   recordId: 'Record id',
   recordType: 'Record type',
@@ -32,6 +34,8 @@ export interface ReportStamp {
   sheets: string[];
   /** The As of on the settings sheet, YYYY-MM-DD, when it reads as a date. */
   asOf: string | null;
+  /** The Known on the settings sheet, YYYY-MM-DD; null when blank (what Tapestry knows now) or not there. */
+  known: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -75,5 +79,6 @@ export function readReportStamp(values: unknown[][], asOfLabel = 'As of'): Repor
     recordType: text(STAMP_LABELS.recordType),
     sheets,
     asOf: asOfFrom(byLabel.get(asOfLabel)),
+    known: asOfFrom(byLabel.get(STAMP_LABELS.known)),
   };
 }

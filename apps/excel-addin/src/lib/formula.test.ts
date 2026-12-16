@@ -112,3 +112,13 @@ describe('table functions read from a file', () => {
     expect(found).toEqual([{ row: 0, column: 0, formula: '=TAPESTRY.ROWCOUNT("q",B5,B4,B11)' }]);
   });
 });
+
+describe('the Known argument', () => {
+  it('writes and reads a fourth argument, with the function itself since the TAP name takes three', () => {
+    const formula = { attribute: { kind: 'text' as const, value: 'NAV' }, entity: { kind: 'text' as const, value: 'FUND-1' }, asOf: { kind: 'expression' as const, value: "'Live settings'!$B$4" }, known: { kind: 'expression' as const, value: "'Live settings'!$B$6" } };
+    const text = buildTapFormula(formula, true);
+    expect(text).toBe(`=TAPESTRY.TAP("NAV", "FUND-1", 'Live settings'!$B$4, 'Live settings'!$B$6)`);
+    expect(parseTapFormula(text)).toEqual(formula);
+    expect(reenteredTapFormula(`=_xldudf_TAPESTRY_TAP("NAV","FUND-1",'Live settings'!$B$4,'Live settings'!$B$6)`, true)).toBe(text);
+  });
+});

@@ -59,3 +59,9 @@ export function parseAsOf(value: unknown): AsOfArgument {
   }
   return { ok: false, message: `As of "${text}" is not a date. Use a date cell, DATE(), or YYYY-MM-DD.` };
 }
+
+/** The Known argument: a date like As of, where blank reads what Tapestry knows now. */
+export function parseKnown(value: unknown): AsOfArgument {
+  const parsed = parseAsOf(value);
+  return parsed.ok ? parsed : { ok: false, message: parsed.message.replace(/^As of/, 'Known') };
+}

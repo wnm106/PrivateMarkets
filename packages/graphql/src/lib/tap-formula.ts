@@ -30,6 +30,8 @@ export interface TapFormula {
   attribute: FormulaArgument;
   entity: FormulaArgument;
   asOf: FormulaArgument | null;
+  /** The Known date (a report's Known cell). Blank or absent reads what Tapestry knows now. */
+  known?: FormulaArgument | null;
 }
 
 export function quoteExcelString(value: string): string {
@@ -55,9 +57,11 @@ export function asOfArgument(input: string): FormulaArgument | null {
 }
 
 export function buildTapFormula(formula: TapFormula, useShortName: boolean): string {
-  const name = useShortName ? SHORT_NAME : QUALIFIED_FUNCTION;
+  // The TAP name takes three arguments; a Known date needs the function itself.
+  const name = useShortName && !formula.known ? SHORT_NAME : QUALIFIED_FUNCTION;
   const args = [render(formula.attribute), render(formula.entity)];
-  if (formula.asOf) args.push(render(formula.asOf));
+  if (formula.asOf || formula.known) args.push(formula.asOf ? render(formula.asOf) : '""');
+  if (formula.known) args.push(render(formula.known));
   return `=${name}(${args.join(', ')})`;
 }
 
@@ -137,11 +141,13 @@ export function parseTapFormula(formula: unknown): TapFormula | null {
   const match = formula.trim().match(/^=\s*@?\s*(?:(?:'[^']*'|[\w.]+)!)?(?:TAPESTRY\.TAP|_xldudf_TAPESTRY_TAP|TAP)\s*\(([\s\S]*)\)\s*$/i);
   if (!match) return null;
   const args = splitArguments(match[1]);
-  if (!args || args.length < 2 || args.length > 3) return null;
+  if (!args || args.length < 2 || args.length > 4) return null;
   const attribute = parseArgument(args[0]);
   const entity = parseArgument(args[1]);
   if (!attribute || !entity) return null;
-  return { attribute, entity, asOf: args[2] ? parseArgument(args[2]) : null };
+  const parsed: TapFormula = { attribute, entity, asOf: args[2] ? parseArgument(args[2]) : null };
+  if (args[3]) parsed.known = parseArgument(args[3]);
+  return parsed;
 }
 
 /**

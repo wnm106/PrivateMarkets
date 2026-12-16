@@ -60,11 +60,11 @@ window.addEventListener('storage', (event) => {
 });
 
 /**
- * =TAPESTRY.TAP(attribute, entity, [as_of]), and =TAP(...) through the workbook name.
+ * =TAPESTRY.TAP(attribute, entity, [as_of], [known]), and =TAP(...) through the workbook name.
  * @customfunction TAP
  */
-async function tapFunction(attribute: unknown, entity: unknown, asOf?: unknown): Promise<number | string | boolean> {
-  const result = await tap.cell(attribute, entity, asOf);
+async function tapFunction(attribute: unknown, entity: unknown, asOf?: unknown, known?: unknown): Promise<number | string | boolean> {
+  const result = await tap.cell(attribute, entity, asOf, known);
   if (result.ok) return result.value;
   const code = result.error === 'value' ? CustomFunctions.ErrorCode.invalidValue : CustomFunctions.ErrorCode.notAvailable;
   throw new CustomFunctions.Error(code, result.message.slice(0, 250));
@@ -78,27 +78,27 @@ function answer<T>(result: Answer): T {
 }
 
 /**
- * =TAPESTRY.ALLROWS(query, field, record, as_of, template, [across]): every row's field, spilled.
+ * =TAPESTRY.ALLROWS(query, field, record, as_of, template, [across], [known]): every row's field, spilled.
  * @customfunction ALLROWS
  */
-async function rowsFunction(query: unknown, field: unknown, record: unknown, asOf: unknown, template: unknown, across?: unknown): Promise<Array<Array<number | string | boolean>>> {
-  return answer((await tapRows.rows(query, field, record, asOf, template, across)) as MatrixResult);
+async function rowsFunction(query: unknown, field: unknown, record: unknown, asOf: unknown, template: unknown, across?: unknown, known?: unknown): Promise<Array<Array<number | string | boolean>>> {
+  return answer((await tapRows.rows(query, field, record, asOf, template, across, known)) as MatrixResult);
 }
 
 /**
- * =TAPESTRY.ROWFIELD(query, field, n, record, as_of, template): the nth row's field.
+ * =TAPESTRY.ROWFIELD(query, field, n, record, as_of, template, [known]): the nth row's field.
  * @customfunction ROWFIELD
  */
-async function fieldFunction(query: unknown, field: unknown, n: unknown, record: unknown, asOf: unknown, template: unknown): Promise<number | string | boolean> {
-  return answer(await tapRows.field(query, field, n, record, asOf, template));
+async function fieldFunction(query: unknown, field: unknown, n: unknown, record: unknown, asOf: unknown, template: unknown, known?: unknown): Promise<number | string | boolean> {
+  return answer(await tapRows.field(query, field, n, record, asOf, template, known));
 }
 
 /**
- * =TAPESTRY.ROWCOUNT(query, record, as_of, template): how many rows.
+ * =TAPESTRY.ROWCOUNT(query, record, as_of, template, [known]): how many rows.
  * @customfunction ROWCOUNT
  */
-async function countFunction(query: unknown, record: unknown, asOf: unknown, template: unknown): Promise<number | string | boolean> {
-  return answer(await tapRows.count(query, record, asOf, template));
+async function countFunction(query: unknown, record: unknown, asOf: unknown, template: unknown, known?: unknown): Promise<number | string | boolean> {
+  return answer(await tapRows.count(query, record, asOf, template, known));
 }
 
 try {
