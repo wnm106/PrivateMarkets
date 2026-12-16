@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { ScopeNode } from '../lib/scope';
-import { Counted } from './cells';
+import { TreeCaret } from './TreeCaret';
 
 /**
  * What the Overview is measured over, picked from a tree beside it (docs/NAVIGATION.md): All funds
@@ -39,11 +39,10 @@ export function ScopeTree({ tree, selected, onSelect }: { tree: ScopeNode[]; sel
             <li key={f.key} role="treeitem" aria-selected={selected === f.key} aria-expanded={f.vehicles.length ? expanded : undefined} className="x-scope-item">
               <div className="x-scope-line">
                 {f.vehicles.length
-                  ? <button type="button" className="x-tree-caret" aria-label={`${expanded ? 'Hide' : 'Show'} vehicles of ${f.label}`} onClick={() => toggle(f.key)}>{expanded ? '▾' : '▸'}</button>
+                  ? <button type="button" className="x-tree-caret" aria-label={`${expanded ? 'Hide' : 'Show'} vehicles of ${f.label}`} onClick={() => toggle(f.key)}><TreeCaret open={expanded} /></button>
                   : <span className="x-scope-pad" aria-hidden="true" />}
                 <button type="button" className={`x-scope-row${selected === f.key ? ' is-on' : ''}`} onClick={() => onSelect(f.key)}>
                   <span className="x-scope-label">{f.label}</span>
-                  {f.vehicles.length > 0 && <span className="x-tree-count"><Counted name={`Vehicles of ${f.label}`} value={String(f.vehicles.length)} formula="The family's vehicles the book measures: its feeders, sleeves and SMAs, each pooled on its own and together as the family." rows={f.vehicles.map((v) => ({ label: v.label, value: 'Vehicle' }))} /></span>}
                 </button>
               </div>
               {f.vehicles.length > 0 && expanded && (
