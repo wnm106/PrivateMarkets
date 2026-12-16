@@ -6562,6 +6562,8 @@ type Mutation {
   addSupportMessage(requestId: ID!, body: String!): SupportWriteResult!
   """Changes a support request's status, priority or linked pull request. Staff change anything; the filer or a support manager may mark it resolved or reopen it."""
   updateSupportRequest(id: ID!, status: String, priority: String, prUrl: String): MutationResult!
+  """Platform staff take a request from the support agent (HUMAN) or hand it back (AUTO). Handing back means the agent reads only what the person adds from then on."""
+  setSupportAgentMode(id: ID!, mode: String!): MutationResult!
   """Records a file already uploaded to the support bucket under the request's folder."""
   addSupportAttachment(requestId: ID!, storagePath: String!, fileName: String!, contentType: String, sizeBytes: Float, messageId: ID): SupportWriteResult!
   """Marks a support request read by the caller."""
@@ -10203,8 +10205,29 @@ type SupportRequest {
   """True when the caller is platform staff for this request's client."""
   isStaff: Boolean!
   canReply: Boolean!
+  """AUTO: the support agent reads new activity. HUMAN: it handed the request to the support team and steps back."""
+  agentMode: String!
   messages: [SupportMessage!]!
   attachments: [SupportAttachment!]!
+  """What the support agent decided on each pass and why. Platform staff only; empty for everyone else."""
+  triage: [SupportTriage!]!
+}
+
+"""One pass of the support agent over a request, for platform staff."""
+type SupportTriage {
+  id: ID!
+  """REPLIED, ASKED, ESCALATED, BUG_LOGGED, ENHANCEMENT_LOGGED or SKIPPED. Null while it runs or when it failed."""
+  outcome: String
+  """RUNNING, DONE or FAILED."""
+  status: String!
+  """The agent's note to the team, or why the pass failed."""
+  summary: String
+  confidence: String
+  workItemRef: String
+  workItemKind: String
+  workItemStatus: String
+  issueUrl: String
+  startedAt: DateTime
 }
 
 type SupportMessage {
@@ -10214,6 +10237,8 @@ type SupportMessage {
   authorName: String
   mine: Boolean!
   body: String!
+  """The message as cleaned HTML, when it was written formatted (the support agent). body is the same as plain text."""
+  bodyHtml: String
   createdAt: DateTime
 }
 

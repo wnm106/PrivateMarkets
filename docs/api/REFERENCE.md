@@ -7,7 +7,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 | Kind | Operations | With a description |
 |---|---|---|
 | Queries | 275 | 131 |
-| Mutations | 360 | 158 |
+| Mutations | 361 | 159 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -855,6 +855,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Sets one property of one list value from validFrom on (omitted: for all time). An empty value ends it from that date. What was on file before is kept for Known reads. A reason is required. Calculations that read the property (rating factor, CCC flag) are queued again.
 - `setSellDownPlan(bookId: ID!, interestCode: String!, fraction: Float!, dueOn: Date, toName: String, bridge: Boolean, note: String): AccountingResult!`  
   Records or changes the plan to sell part of one owner's interest in a book on, for the cap table: fraction is the part of the interest still to sell (0 ends the plan), dueOn the day it is due, toName who it is meant for, and bridge marks an interest held only until it is sold. It books nothing; the sale is a TRANSFER capital event. Needs accounting.manage.
+- `setSupportAgentMode(id: ID!, mode: String!): MutationResult!`  
+  Platform staff take a request from the support agent (HUMAN) or hand it back (AUTO). Handing back means the agent reads only what the person adds from then on.
 - `setUpCashRuleFinder: JSON!`  
   Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client.
 - `setUpDqReviewer: DqReviewerResult!`  

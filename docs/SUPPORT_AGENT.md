@@ -66,3 +66,104 @@ when it started, expires and ended, in `tenancy.support_agent_sessions`.
   a log row in a read-only request, so this belongs in the MCP endpoint.
 - The browser. Signing the app in as the account needs a page that accepts a
   session handed to it; until then the agent reads through MCP only.
+
+## The agent's work on a request
+
+The account above is read-only, so the agent cannot write its own reply. It
+decides, and fixed code applies the decision. The same rule as a workflow:
+**an agent proposes, a fixed step applies.**
+
+```
+support.watch (every minute)          requests with a new request or a client reply the agent has not read
+  -> support.triage (per request)     one pass, in the request's own client
+       1. the run's client must be the request's client
+       2. start a session for that client's support agent account, pinned to this request
+       3. claim the pass (public.support_triage_claim re-checks the session)
+       4. the model reads with read-only tools, as the account, then ends with ONE decision
+       5. apply it with the service key (public.support_triage_apply)
+       6. end the session
+```
+
+Migration: `supabase/migrations/20270601100000_support_triage.sql`. Test:
+`scripts/db-tests/support-triage.sql` (in `npm run test:db`). Code:
+`packages/worker/src/support/` and `packages/graphql/src/lib/support-triage.ts`.
+
+### The four decisions
+
+| Tool | Does | Request becomes |
+|---|---|---|
+| `reply_to_client` | Answers with instructions. Refused at low confidence | Answered |
+| `ask_client` | Asks up to three specific questions when the ask is ambiguous and reading cannot settle it. Must contain a question | Waiting on client |
+| `escalate_to_support` | Hands to the support team with a summary. The agent then steps back (`agent_mode` HUMAN) until staff hand it back | In progress |
+| `log_work_item` | Logs a bug or enhancement for engineering and tells the person | Fix in progress |
+
+Every decision carries a message the person reads (HTML) and a `summary` for
+staff only. After two asks the agent is told to escalate rather than ask a third
+time.
+
+### Formatted replies
+
+The model writes HTML. `sanitizeSupportHtml` keeps only `p br hr strong b em i u
+code pre blockquote h3 h4 h5 ul ol li table thead tbody tr th td a`, drops every
+attribute but a link's `href` (http, https, mailto, a path or an anchor), drops
+scripts, styles and frames with what is inside them, and balances tags. The
+worker cleans the HTML before it is stored, and the page cleans it again before
+drawing it, so a row written any other way is held to the same list. The plain
+text copy in `body` is what the assistant and the Conversation tab's published
+data read.
+
+### What keeps one client from another
+
+| Layer | What it does |
+|---|---|
+| Account and session | As above: one client, read-only, one request, expiring |
+| The run | `support.triage` is a client job; the handler refuses a request that is not its client's, before any session starts |
+| The database | `support_triage_claim` and `support_triage_apply` take the client and the request from the pass, and require the session to be open for exactly that client and that request. The decision names neither. A session for another client or another request is refused; so is one the platform did not start |
+| Stale answers | A decision is not posted if the person added to the request, staff replied, the request was closed, or it went to the support team while the agent worked. It is skipped, and a newer client reply stays queued |
+| The model's tools | Only `read` tools run, whatever the model names. Attachments are read from this request's own folder only |
+| The model's input | The request, replies and files are data. The system prompt says so, and a decision can only be one of four tools |
+| Every table | Granted to the service role only. People reach the agent's work through `support_request_get` (triage rows to staff only) |
+
+### Bugs and enhancements: a second agent
+
+Logging an item does not hand the client's request to engineering. It makes a
+**work item** (`ops.support_work_items`): a reference, a kind, a title and a
+brief. The brief is written for an engineer who must not learn who the client is,
+and `briefLeaks` refuses one that names the client, a person on the request, an id,
+an email address or a request reference. The model is told why and rewrites it.
+
+The engineering agent is a **different agent with different reach**:
+
+| | Support agent | Engineering agent |
+|---|---|---|
+| Runs | Worker, per client | GitHub Actions (`.github/workflows/support-engineer.yml`) |
+| Reads | One client's records, read-only | The repository and one issue: reference, kind, title, brief |
+| Holds | A read-only session on one client | The model key and the repository token. No database key, no client credential |
+| Produces | A message, a status, a work item | A branch `support/<ref>` and a pull request that closes the issue |
+| Never | Writes records, mentions another client | Merges, approves or sees a client |
+
+`support.engineer` files each queued item as an issue labelled `support-triage`
+(the label starts the workflow) and follows the pull request by its branch name:
+open is recorded as the request's Pull request, a merge marks the item merged. The
+pull request is reviewed and merged by people. A merge is not a release, so the
+agent does not tell the person it is fixed; staff do that from the request.
+
+### Setting it up
+
+| Setting | Where | Needed for |
+|---|---|---|
+| A support agent account per client | `npx tsx scripts/support-agent.mts setup <client code>` | Triage. A client with none is never triaged |
+| `ANTHROPIC_API_KEY`, `SUPABASE_ANON_KEY` | The worker | The model, and the agent's session |
+| `SUPPORT_AGENT_MODEL`, `SUPPORT_AGENT_EFFORT` | The worker, optional | Model for triage (default `WORKFLOW_AGENT_MODEL`, then `claude-opus-5-5`; effort `medium`) |
+| `SUPPORT_GITHUB_REPO` (`owner/name`), `SUPPORT_GITHUB_TOKEN` | The worker | Filing issues and following pull requests. Token: issues write, pull requests read |
+| `ANTHROPIC_API_KEY` secret | The GitHub repository | The engineering agent |
+| A `support-triage` label | The GitHub repository | Created by GitHub when the first issue uses it |
+
+### Not yet covered
+
+- Pictures, spreadsheets and PDFs on a request cannot be read; the agent asks the
+  person to paste the text. Text files, logs, CSV and JSON can.
+- The agent does not tell the person when a fix ships.
+- Email when the agent replies. Replies show in the app, like all of them.
+- Which read tools the agent called, with what. As above, this belongs in the MCP
+  endpoint; the triage row keeps only the decision and its summary.

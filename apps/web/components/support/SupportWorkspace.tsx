@@ -15,6 +15,7 @@ import {
   loadSupportList,
   loadSupportRequest,
   markSupportRead,
+  setSupportAgentMode,
   supportFileLink,
   updateSupportRequest,
   uploadSupportFiles,
@@ -22,9 +23,11 @@ import {
   type SupportSummary,
 } from '@/lib/support';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
+import { sanitizeSupportHtml } from '@tapestrai/graphql/src/lib/support-html';
 import {
   AUTHOR_LABELS,
   statusLabel,
+  TRIAGE_OUTCOME_LABELS,
   supportTabs,
   SUPPORT_KIND_LABELS,
   SUPPORT_PRIORITY_LABELS,
@@ -398,7 +401,11 @@ function Conversation({ request, onChanged }: { request: SupportRequest; onChang
               <strong>{message.mine ? 'You' : message.authorName || 'Someone'}</strong>{' '}
               <span className="resp-scope">{AUTHOR_LABELS[message.authorKind] || message.authorKind} · {formatWhen(message.createdAt)}</span>
             </div>
-            <div className="sup-message-body">{message.body}</div>
+            {message.bodyHtml ? (
+              <div className="sup-message-body sup-message-html" dangerouslySetInnerHTML={{ __html: sanitizeSupportHtml(message.bodyHtml) }} />
+            ) : (
+              <div className="sup-message-body">{message.body}</div>
+            )}
             {filesFor(message.id).length > 0 && <ul className="sup-files">{filesFor(message.id).map((file) => <FileLink key={file.id} path={file.storagePath} name={file.fileName} size={file.sizeBytes} />)}</ul>}
           </li>
         ))}
@@ -451,6 +458,14 @@ function Details({ request, onChanged }: { request: SupportRequest; onChanged: (
     if (!problem) await onChanged();
   }
 
+  async function handOver(mode: 'AUTO' | 'HUMAN') {
+    setSaving(true);
+    const problem = await setSupportAgentMode(request.id, mode);
+    setSaving(false);
+    setMessage(problem || (mode === 'HUMAN' ? 'The support agent has stepped back.' : 'Handed back to the support agent.'));
+    if (!problem) await onChanged();
+  }
+
   const where = request.pagePath ? `${request.pagePath}${request.pageTab ? `?tab=${encodeURIComponent(request.pageTab)}` : ''}` : null;
   return (
     <div className="sup-details">
@@ -466,6 +481,43 @@ function Details({ request, onChanged }: { request: SupportRequest; onChanged: (
         <dt>Knowledge date</dt><dd>{request.knowledgeDate ? formatWhen(request.knowledgeDate) : 'Now'}</dd>
         <dt>Fix</dt><dd>{request.prUrl ? <a href={request.prUrl} target="_blank" rel="noreferrer">{request.prUrl}</a> : 'None linked'}</dd>
       </dl>
+      {request.isStaff && (
+        <div className="sup-staff">
+          <h4>Support agent</h4>
+          <p className="sup-note">
+            {request.agentMode === 'HUMAN'
+              ? 'The support team is handling this request. The support agent reads nothing more on it until you hand it back.'
+              : 'The support agent reads new requests and replies from the person, and answers, asks, logs a bug or enhancement, or hands the request to you.'}
+          </p>
+          {request.triage.length > 0 && (
+            <ul className="sup-agent-passes">
+              {request.triage.map((pass) => (
+                <li key={pass.id} className="sup-agent-pass">
+                  <div className="sup-agent-pass-head">
+                    <span>{pass.outcome ? TRIAGE_OUTCOME_LABELS[pass.outcome] || pass.outcome : pass.status === 'FAILED' ? 'Failed' : 'Running'}</span>
+                    {pass.confidence && <span className="resp-scope">{pass.confidence.toLowerCase()} confidence</span>}
+                    <span className="resp-scope">{formatWhen(pass.startedAt)}</span>
+                    {pass.workItemKind && (
+                      <span className="resp-scope">
+                        {pass.workItemKind === 'BUG' ? 'Bug' : 'Enhancement'}, {(pass.workItemStatus || '').toLowerCase().replace(/_/g, ' ')}
+                        {pass.issueUrl && <> · <a href={pass.issueUrl} target="_blank" rel="noreferrer">issue</a></>}
+                      </span>
+                    )}
+                  </div>
+                  {pass.summary && <p className="sup-agent-pass-note">{pass.summary}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="sup-actions">
+            {request.agentMode === 'HUMAN' ? (
+              <button type="button" className="btn" disabled={saving} onClick={() => void handOver('AUTO')}>Hand back to the agent</button>
+            ) : (
+              <button type="button" className="btn" disabled={saving} onClick={() => void handOver('HUMAN')}>Take over from the agent</button>
+            )}
+          </div>
+        </div>
+      )}
       {request.isStaff && (
         <form className="sup-staff" onSubmit={(event) => void save(event)}>
           <h4>Change as support</h4>

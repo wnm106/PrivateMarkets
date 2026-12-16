@@ -166,6 +166,31 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     payloadExample: {},
   },
   {
+    code: 'support.watch',
+    label: 'Support requests waiting for the agent',
+    description:
+      'Looks for support requests with a new request or a client reply the support agent has not read, and queues one support.triage run for each, in the request\'s own client. Requests handed to the support team, closed, or failing repeatedly are left out. Runs every minute for every client, from a platform schedule the migration creates. See docs/SUPPORT_AGENT.md.',
+    scope: 'PLATFORM',
+    payloadExample: {},
+  },
+  {
+    code: 'support.triage',
+    label: 'Triage a support request',
+    description:
+      'One pass of the support agent over one request: it reads as the client\'s read-only support agent account, then replies with instructions, asks the person a question, hands the request to the support team, or logs a bug or enhancement for engineering. Queued by the support watch. See docs/SUPPORT_AGENT.md.',
+    scope: 'CLIENT',
+    payloadExample: { requestId: '' },
+    schedulable: false,
+  },
+  {
+    code: 'support.engineer',
+    label: 'Support bugs and enhancements for engineering',
+    description:
+      'Files each bug or enhancement the support agent logged as a GitHub issue that starts the engineering agent, and follows the pull requests it opens. Needs SUPPORT_GITHUB_REPO and SUPPORT_GITHUB_TOKEN; without them it does nothing. Runs every five minutes from a platform schedule the migration creates. See docs/SUPPORT_AGENT.md.',
+    scope: 'PLATFORM',
+    payloadExample: {},
+  },
+  {
     code: 'workflow.triggers',
     label: 'Workflow triggers',
     description:

@@ -42,8 +42,15 @@ Resolved request. The client may mark it **Resolved** or reopen it. Staff set
 any status: In progress, Waiting on client, Fix in progress, Closed. A closed
 request takes no more client replies.
 
+## The support agent's work
+
+New requests and client replies are read by the support agent, which answers,
+asks, hands the request to the support team, or logs a bug or enhancement for
+engineering. Its replies are formatted HTML (`ops.support_messages.body_html`,
+cleaned by `packages/graphql/src/lib/support-html.ts`, with `body` holding the
+plain text). Staff see what it decided on each pass on the Details tab, and can
+take a request from it or hand it back. See [SUPPORT_AGENT.md](SUPPORT_AGENT.md).
+
 ## Not built yet
 
 - Email when a reply arrives. Replies show in the app only.
-- The support agent's own work on a request (triage, drafted replies, pull
-  requests). Its account can read requests now; it cannot write.

@@ -43,7 +43,22 @@ export interface SupportMessage {
   authorName: string | null;
   mine: boolean;
   body: string;
+  /** The message as cleaned HTML, when it was written formatted (the support agent). */
+  bodyHtml: string | null;
   createdAt: string | null;
+}
+
+export interface SupportTriage {
+  id: string;
+  outcome: string | null;
+  status: string;
+  summary: string | null;
+  confidence: string | null;
+  workItemRef: string | null;
+  workItemKind: string | null;
+  workItemStatus: string | null;
+  issueUrl: string | null;
+  startedAt: string | null;
 }
 
 export interface SupportRequest extends SupportSummary {
@@ -54,8 +69,10 @@ export interface SupportRequest extends SupportSummary {
   knowledgeDate: string | null;
   isStaff: boolean;
   canReply: boolean;
+  agentMode: 'AUTO' | 'HUMAN';
   messages: SupportMessage[];
   attachments: SupportAttachment[];
+  triage: SupportTriage[];
 }
 
 const SUMMARY_FIELDS = 'id ref clientId clientName title kind status priority requestedBy mine createdAt lastMessageAt messageCount unread prUrl';
@@ -64,9 +81,10 @@ export const SUPPORT_LIST_QUERY = `query SupportRequests($clientId: ID) { suppor
 
 export const SUPPORT_REQUEST_QUERY = `query SupportRequest($id: ID!) {
   supportRequest(id: $id) {
-    ${SUMMARY_FIELDS} body pagePath pageTab asOfDate knowledgeDate isStaff canReply
-    messages { id authorKind authorName mine body createdAt }
+    ${SUMMARY_FIELDS} body pagePath pageTab asOfDate knowledgeDate isStaff canReply agentMode
+    messages { id authorKind authorName mine body bodyHtml createdAt }
     attachments { id messageId storagePath fileName contentType sizeBytes uploadedBy createdAt }
+    triage { id outcome status summary confidence workItemRef workItemKind workItemStatus issueUrl startedAt }
   }
 }`;
 
@@ -80,6 +98,9 @@ const MESSAGE_MUTATION = `mutation AddSupportMessage($requestId: ID!, $body: Str
 }`;
 const UPDATE_MUTATION = `mutation UpdateSupportRequest($id: ID!, $status: String, $priority: String, $prUrl: String) {
   updateSupportRequest(id: $id, status: $status, priority: $priority, prUrl: $prUrl) { success errors { message } }
+}`;
+const AGENT_MODE_MUTATION = `mutation SetSupportAgentMode($id: ID!, $mode: String!) {
+  setSupportAgentMode(id: $id, mode: $mode) { success errors { message } }
 }`;
 const ATTACH_MUTATION = `mutation AddSupportAttachment($requestId: ID!, $storagePath: String!, $fileName: String!, $contentType: String, $sizeBytes: Float, $messageId: ID) {
   addSupportAttachment(requestId: $requestId, storagePath: $storagePath, fileName: $fileName, contentType: $contentType, sizeBytes: $sizeBytes, messageId: $messageId) { id errors { message } }
@@ -128,6 +149,12 @@ export async function addSupportMessage(requestId: string, body: string): Promis
 export async function updateSupportRequest(id: string, change: { status?: string; priority?: string; prUrl?: string }): Promise<string | null> {
   const result = await graphqlMutation<{ updateSupportRequest: { success: boolean; errors: Failure[] } }>(UPDATE_MUTATION, { id, ...change });
   return firstError(result.data?.updateSupportRequest?.errors, result.error?.message);
+}
+
+/** Platform staff take a request from the support agent (HUMAN) or hand it back (AUTO). */
+export async function setSupportAgentMode(id: string, mode: 'AUTO' | 'HUMAN'): Promise<string | null> {
+  const result = await graphqlMutation<{ setSupportAgentMode: { success: boolean; errors: Failure[] } }>(AGENT_MODE_MUTATION, { id, mode });
+  return firstError(result.data?.setSupportAgentMode?.errors, result.error?.message);
 }
 
 export async function markSupportRead(id: string): Promise<void> {

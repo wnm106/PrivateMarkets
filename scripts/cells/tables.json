@@ -136,6 +136,8 @@
     "ops.received_files": "client",
     "ops.responsibilities": "client",
     "ops.support_requests": "client",
+    "ops.support_triage": "client",
+    "ops.support_work_items": "client",
     "ops.workflow_forms": "client",
     "ops.workflow_form_files": "child:ops.workflow_forms.form_id",
     "ops.workflow_reviews": "client",

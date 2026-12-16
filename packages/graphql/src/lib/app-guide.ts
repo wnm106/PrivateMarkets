@@ -1545,6 +1545,14 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Understand a reply from the support agent',
+        steps: [
+          'New requests and your replies are read first by the support agent, usually within a few minutes. It answers with steps, asks you a question when your request is unclear, or tells you it has passed the request to the support team.',
+          'If it asks a question, answer it in Reply. The request shows Waiting on client until you do.',
+          'If it says it has logged a bug or a request for a change, the status becomes Fix in progress and later updates appear on the same request.',
+        ],
+      },
+      {
         title: 'Close a request, or reopen it',
         steps: [
           'Open the request and choose Mark resolved when you have what you need.',
@@ -1558,10 +1566,20 @@ export const PAGE_GUIDES: PageGuide[] = [
           'On the Details tab, under Change as support, set the Status and Priority, and paste the Pull request link when a fix is under way. Choose Save.',
         ],
       },
+      {
+        title: 'See what the support agent did, or take a request from it',
+        steps: [
+          'On the Details tab, the Support agent block lists each pass: what it decided, how sure it was, and its note to you. A bug or enhancement it logged shows its status and a link to the issue.',
+          'Choose Take over from the agent when you want to handle the request yourself. The agent reads nothing more on it.',
+          'Choose Hand back to the agent to let it read what the person adds from then on.',
+        ],
+      },
     ],
     terms: [
       { term: 'Answered', meaning: 'Support has replied. Reply if it did not help, and the request opens again.' },
       { term: 'Fix in progress', meaning: 'A change to the app is being made for this request. The Details tab links to it.' },
+      { term: 'Support agent', meaning: 'An automated agent that reads each new request and reply, with read-only access to the client it belongs to, and nothing else. It cannot change records. It hands a request to the support team when it is not sure.' },
+      { term: 'Waiting on client', meaning: 'The support agent or support asked you something. Reply to move it on.' },
       { term: 'Who sees a request', meaning: 'The person who asked, people in the client allowed to manage support, and platform support. Other people in the client do not.' },
     ],
   },

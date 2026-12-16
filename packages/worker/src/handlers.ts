@@ -11,6 +11,7 @@ import { connectionCheckHandler, feedCheckHandler, feedPollHandler } from './fee
 import { loadPromoteHandler, loadStageHandler } from './loads';
 import { narrativeRunHandler } from './narratives';
 import { JobError, type JobHandler, type JobRun } from './worker';
+import { supportHandlers } from './support/handlers';
 import { workflowTools } from './workflow/tools';
 import { briefWriterDeps, engineDeps, toolEnv, workflowAdvanceHandler, workflowStartHandler, workflowTriggersHandler } from './workflow/handlers';
 
@@ -394,6 +395,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'workflow.triggers': workflowTriggersHandler(supabase),
     'load.stage': loadStageHandler(supabase),
     'load.promote': loadPromoteHandler(supabase),
+    ...supportHandlers(supabase),
     'narrative.run': narrativeRunHandler({ supabase, clientFor: (clientId) => tools.clientFor(clientId) }),
   };
   return Object.fromEntries(Object.entries(handlers).map(([code, handler]) => [code, scoped(supabase, handler)]));

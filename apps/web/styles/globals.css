@@ -17161,6 +17161,21 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .sup-from-staff, .sup-from-agent { border-left: 3px solid var(--accent-2); background: var(--bg-alt); }
 .sup-message-head { font-size: 12px; margin-bottom: 4px; }
 .sup-message-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.45; }
+.sup-message-html { white-space: normal; }
+.sup-message-html > :first-child { margin-top: 0; }
+.sup-message-html > :last-child { margin-bottom: 0; }
+.sup-message-html p, .sup-message-html ul, .sup-message-html ol, .sup-message-html pre, .sup-message-html blockquote, .sup-message-html table { margin: 0 0 8px; }
+.sup-message-html ul, .sup-message-html ol { padding-left: 22px; }
+.sup-message-html li { margin: 2px 0; }
+.sup-message-html h3, .sup-message-html h4, .sup-message-html h5 { margin: 10px 0 4px; font-size: 13px; font-weight: 700; }
+.sup-message-html code { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; background: var(--bg-alt); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.sup-message-html pre { background: var(--bg-alt); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-x: auto; white-space: pre; }
+.sup-message-html pre code { border: 0; background: none; padding: 0; }
+.sup-message-html blockquote { border-left: 3px solid var(--line-strong); padding-left: 10px; color: var(--ink-2); }
+.sup-message-html table { border-collapse: collapse; font-size: 12px; }
+.sup-message-html th, .sup-message-html td { border: 1px solid var(--line-strong); padding: 3px 8px; text-align: left; vertical-align: top; }
+.sup-message-html th { background: var(--bg-alt); }
+.sup-message-html a { color: var(--entity-link); text-decoration: underline; }
 .sup-files { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
 .sup-file { border: 0; background: none; padding: 0; color: var(--entity-link); text-decoration: underline; cursor: pointer; font: inherit; }
 .sup-reply { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--line-strong); padding-top: 12px; }
@@ -17169,6 +17184,10 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .sup-facts dt { color: var(--ink-2); font-weight: 600; }
 .sup-facts dd { margin: 0; overflow-wrap: anywhere; }
 .sup-staff { display: flex; flex-direction: column; gap: 10px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 0 12px 12px; }
+.sup-agent-passes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.sup-agent-pass { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; background: var(--surface); }
+.sup-agent-pass-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-weight: 600; }
+.sup-agent-pass-note { margin: 4px 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .sup-staff > h4 { margin: 0 -12px; padding: 8px 12px 8px 9px; background: var(--bg-alt); border-bottom: 1px solid var(--line-strong); border-left: 3px solid var(--accent-2); border-radius: 8px 8px 0 0; font-size: 14px; font-weight: 700; }
 
 /* Accounting (/accounting): the investment ledger. See docs/INVESTMENT_ACCOUNTING.md. */

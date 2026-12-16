@@ -7,6 +7,6 @@ describe('assistant job types', () => {
     expect(jobScheduleProblem('assistant.sweep', 'client-a')).toBeNull();
     expect(jobScheduleProblem('assistant.brief', 'client-a')).toMatch(/not put on a schedule/);
     expect(jobScheduleProblem('assistant.watch', null)).toMatch(/needs a client/);
-    expect(JOB_TYPES.filter((type) => type.schedulable === false).map((type) => type.code)).toEqual(['accounting.as_known', 'assistant.brief', 'assistant.watch', 'notify.deliver', 'workflow.portal_code', 'email.screen', 'document.process', 'workflow.advance', 'load.stage', 'load.promote']);
+    expect(JOB_TYPES.filter((type) => type.schedulable === false).map((type) => type.code)).toEqual(['accounting.as_known', 'assistant.brief', 'assistant.watch', 'support.triage', 'notify.deliver', 'workflow.portal_code', 'email.screen', 'document.process', 'workflow.advance', 'load.stage', 'load.promote']);
   });
 });

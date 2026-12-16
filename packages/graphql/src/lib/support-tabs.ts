@@ -37,8 +37,23 @@ export interface SupportRequestView {
   prUrl?: string | null;
   createdAt?: string | null;
   lastMessageAt?: string | null;
+  agentMode?: string | null;
   messages: SupportMessageView[];
   attachments: SupportAttachmentView[];
+  /** What the support agent decided on each pass. Present for platform staff only. */
+  triage?: SupportTriageView[];
+}
+
+export interface SupportTriageView {
+  outcome?: string | null;
+  status: string;
+  summary?: string | null;
+  confidence?: string | null;
+  workItemRef?: string | null;
+  workItemKind?: string | null;
+  workItemStatus?: string | null;
+  issueUrl?: string | null;
+  startedAt?: string | null;
 }
 
 export const SUPPORT_TAB_INFO = {
@@ -52,7 +67,7 @@ export const SUPPORT_TAB_INFO = {
     label: 'Details',
     purpose: 'Where this support request stands and where the person was when they asked: status, priority, the page, tab and dates, and any fix in progress.',
     howToRead:
-      'The page, tab, As Of and Knowledge dates are what the person had open when they filed the request, so a figure they quote was read at those dates. A linked pull request is a code fix under way.',
+      'The page, tab, As Of and Knowledge dates are what the person had open when they filed the request, so a figure they quote was read at those dates. A linked pull request is a code fix under way. For platform staff, the agent block says whether the support agent or a person is handling the request, and what the agent decided on each pass and why.',
   },
 } as const;
 
@@ -78,6 +93,15 @@ export const SUPPORT_KIND_LABELS: Record<string, string> = {
 export const SUPPORT_PRIORITY_LABELS: Record<string, string> = { LOW: 'Low', NORMAL: 'Normal', HIGH: 'High', URGENT: 'Urgent' };
 
 export const AUTHOR_LABELS: Record<string, string> = { PERSON: 'Client', STAFF: 'Support', AGENT: 'Support agent' };
+
+export const TRIAGE_OUTCOME_LABELS: Record<string, string> = {
+  REPLIED: 'Replied with instructions',
+  ASKED: 'Asked the person a question',
+  ESCALATED: 'Handed to the support team',
+  BUG_LOGGED: 'Logged a bug for engineering',
+  ENHANCEMENT_LOGGED: 'Logged an enhancement for engineering',
+  SKIPPED: 'Skipped: the request changed while the agent worked',
+};
 
 export function statusLabel(status: string): string {
   return SUPPORT_STATUS_LABELS[status] || status;
@@ -120,6 +144,20 @@ export function supportTabs(request: SupportRequestView | null) {
         lastActivity: request.lastMessageAt || null,
         wasOn: { page: request.pagePath || null, tab: request.pageTab || null, asOfDate: request.asOfDate || null, knowledgeDate: request.knowledgeDate || null },
         fix: request.prUrl ? { pullRequest: request.prUrl } : null,
+        ...(request.triage && request.triage.length > 0
+          ? {
+              agent: {
+                handling: request.agentMode === 'HUMAN' ? 'The support team (the agent has stepped back)' : 'The support agent',
+                passes: request.triage.slice(0, 10).map((pass) => ({
+                  outcome: pass.outcome ? TRIAGE_OUTCOME_LABELS[pass.outcome] || pass.outcome : pass.status === 'FAILED' ? 'Failed' : 'Running',
+                  confidence: pass.confidence || null,
+                  note: pass.summary || null,
+                  engineering: pass.workItemKind ? { kind: pass.workItemKind, status: pass.workItemStatus || null, issue: pass.issueUrl || null } : null,
+                  on: pass.startedAt || null,
+                })),
+              },
+            }
+          : {}),
       };
   return {
     conversation: { ...SUPPORT_TAB_INFO.conversation, data: conversation },

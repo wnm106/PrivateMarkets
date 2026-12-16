@@ -49,12 +49,26 @@ export function mapSupportRequest(row: Row) {
     knowledgeDate: row.knowledgeDate || null,
     isStaff: row.isStaff === true,
     canReply: row.canReply === true,
+    agentMode: row.agentMode === 'HUMAN' ? 'HUMAN' : 'AUTO',
+    triage: list(row.triage).map((pass) => ({
+      id: String(pass.id),
+      outcome: pass.outcome || null,
+      status: String(pass.status || 'DONE'),
+      summary: pass.summary || null,
+      confidence: pass.confidence || null,
+      workItemRef: pass.workItemRef || null,
+      workItemKind: pass.workItemKind || null,
+      workItemStatus: pass.workItemStatus || null,
+      issueUrl: pass.issueUrl || null,
+      startedAt: pass.startedAt || null,
+    })),
     messages: list(row.messages).map((message) => ({
       id: String(message.id),
       authorKind: String(message.authorKind || 'PERSON'),
       authorName: message.authorName || null,
       mine: message.mine === true,
       body: String(message.body || ''),
+      bodyHtml: message.bodyHtml || null,
       createdAt: message.createdAt || null,
     })),
     attachments: list(row.attachments).map((file) => ({
@@ -128,6 +142,10 @@ export const supportResolvers = {
         p_priority: args.priority ?? null,
         p_pr_url: args.prUrl ?? null,
       });
+      return error ? { success: false, errors: [mutationError(error)] } : { success: true, errors: [] };
+    },
+    setSupportAgentMode: async (_: unknown, args: { id: string; mode: string }, context: Context) => {
+      const { error } = await context.supabase.rpc('support_request_agent_mode', { p_id: args.id, p_mode: args.mode });
       return error ? { success: false, errors: [mutationError(error)] } : { success: true, errors: [] };
     },
     addSupportAttachment: async (
