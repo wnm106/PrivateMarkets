@@ -17,7 +17,7 @@ import { FxRates, translateLedger } from './fx';
 import { addFace, daysHeld, relieve, reliefMethod, takeCost, type ReliefMethod } from './lots';
 import { allocate, cents, money } from './money';
 import { nextDay } from './days';
-import { POLICY_KEYS, policyValue } from './policies';
+import { POLICY_KEYS, policyValue, valuationChoice } from './policies';
 import { AccountResolver, postAmounts, postManual, rulesFor } from './posting';
 import type {
   Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, EventEffect, EventType, FaceMove, JournalEntry, JournalLine,
@@ -549,12 +549,18 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
       }
       case 'VALUE': {
         if (!accrues) break;
+        // The basis's valuation policy: at value, written down only, or at cost (a mark posts nothing).
+        const valuation = valuationChoice(policyValue(input.policies, basis.code, POLICY_KEYS.valuation, at, 'FAIR_VALUE'));
+        if (valuation === 'NONE') break;
         // Unrealized is fair value over amortized cost.
         const cost = money(lotsIn(event.positionId, currency).reduce((sum, lot) => sum + lot.cost + (lot.amortized || 0), 0));
         if (cents(event.amount) === 0 && cost > 0) {
           flags.push({ eventId: event.id, positionId: event.positionId, kind: 'MARKED_AT_ZERO', message: `${type.label} on ${date} is zero against cost of ${shown(cost)}; all of it is unrealized loss.` });
         }
-        const delta = money(event.amount - cost - (unrealized.get(event.positionId) || 0));
+        const over = money(event.amount - cost);
+        // Lower of cost and value keeps a write-down and never a gain over cost.
+        const carried = valuation === 'LOWER_OF_COST' ? Math.min(0, over) : over;
+        const delta = money(carried - (unrealized.get(event.positionId) || 0));
         unrealized.set(event.positionId, money((unrealized.get(event.positionId) || 0) + delta));
         noRules();
         const posted = postAmounts(event, { UNREALIZED: delta }, rules, resolver, basis.code);

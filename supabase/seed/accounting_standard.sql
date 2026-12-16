@@ -1,5 +1,5 @@
 -- The shared accounting setup every client starts from (docs/INVESTMENT_ACCOUNTING.md):
--- the Cash and GAAP bases, the event types, account roles, a starting chart, the
+-- the Cash, GAAP, IFRS and Luxembourg tax bases, the event types, account roles, a starting chart, the
 -- account map and the posting rules. client_id NULL is shared. A client's own rows
 -- replace these code for code, so this file never touches a client's rows.
 --
@@ -16,7 +16,9 @@
 
 INSERT INTO accounting.bases (client_id, code, label, kind, engine_ready) VALUES
     (NULL, 'CASH', 'Cash', 'CASH', TRUE),
-    (NULL, 'GAAP', 'GAAP', 'GAAP', TRUE)
+    (NULL, 'GAAP', 'GAAP', 'GAAP', TRUE),
+    (NULL, 'IFRS', 'IFRS', 'STAT', TRUE),
+    (NULL, 'LUX_TAX', 'Luxembourg tax', 'TAX', TRUE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, engine_ready = EXCLUDED.engine_ready;
 
@@ -323,6 +325,28 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'EXCHANGE_PURCHASE', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'PURCHASE'),
     (NULL, 'EXCHANGE_PURCHASE', NULL, 2, 'TRANSFER_CLEARING', 'CREDIT', 'COST', 'PURCHASE');
 
+-- IFRS and the Luxembourg tax ledger start from GAAP's rules, row for row (STANDARD_BASIS_COPIES in
+-- standard-setup.ts). Each is then a basis of its own: a client's rows for it replace these, and its
+-- policies (below) are set apart from GAAP's. Run again, a changed GAAP row is copied again.
+INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no, role_code, side, amount_key, cause)
+SELECT NULL, r.event_type, c.basis, r.line_no, r.role_code, r.side, r.amount_key, r.cause
+FROM accounting.posting_rules r
+JOIN (VALUES ('IFRS', 'GAAP'), ('LUX_TAX', 'GAAP')) AS c(basis, source) ON r.basis_code = c.source
+WHERE r.client_id IS NULL
+ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), event_type, (COALESCE(basis_code, '')), line_no)
+DO UPDATE SET role_code = EXCLUDED.role_code, side = EXCLUDED.side, amount_key = EXCLUDED.amount_key, cause = EXCLUDED.cause;
+
+-- Where a basis starts away from the engine's defaults (STANDARD_POLICIES): the Luxembourg tax ledger
+-- carries investments at cost less write-downs. Shared rows; a client's own policy replaces them.
+INSERT INTO accounting.policies (client_id, basis_code, policy_key, value, valid_from)
+SELECT NULL, s.basis, s.key, s.value, DATE '1900-01-01'
+FROM (VALUES ('LUX_TAX', 'VALUATION', 'LOWER_OF_COST')) AS s(basis, key, value)
+WHERE NOT EXISTS (
+    SELECT 1 FROM accounting.policies p
+    WHERE p.client_id IS NULL AND p.basis_code = s.basis AND p.policy_key = s.key
+      AND p.book_id IS NULL AND p.position_id IS NULL AND p.security_id IS NULL
+);
+
 -- The cash flow types the event types above take that the CASHFLOW_TYPE list did not have: a
 -- commitment fee received, interest paid by a draw (loan-funded interest), and a commitment raised or
 -- cut (memo, no cash), and the fees that adjust a loan's yield: one paid up front and one paid on
@@ -423,7 +447,8 @@ INSERT INTO accounting.policy_keys (code, label, description, display_order) VAL
     ('LOT_RELIEF', 'Lot Relief', 'Which lots a sale relieves first (FIFO, LIFO, highest cost and so on).', 2),
     ('PAYDOWN_RELIEF', 'Paydown Relief', 'Which lots a paydown relieves (pro rata, FIFO and so on).', 3),
     ('AMORTIZATION_METHOD', 'Amortization Method', 'How a discount or premium is amortized: effective interest, straight line, or not at all.', 4),
-    ('AMORTIZATION_RECAST', 'Amortization Recast', 'Whether a change to the cash flows recasts the yield from now on (prospective) or from the start (retrospective).', 5)
+    ('AMORTIZATION_RECAST', 'Amortization Recast', 'Whether a change to the cash flows recasts the yield from now on (prospective) or from the start (retrospective).', 5),
+    ('VALUATION', 'Valuation', 'Whether a mark carries the investment at its value, writes it down only when value is below cost, or posts nothing.', 6)
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description, display_order = EXCLUDED.display_order;
 
 SELECT accounting.register_basis_elections(code) FROM (SELECT DISTINCT code FROM accounting.bases) b;

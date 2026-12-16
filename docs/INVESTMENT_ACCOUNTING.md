@@ -1195,6 +1195,18 @@ An equity holding already booked buys and sales into lots, cash dividends as inc
 
 Not yet: a dividend receivable at the ex-date (a dividend is income on the day its cash is booked), cash in lieu of fractions, rights and warrants, a spin-off's split of cost between two securities, and a screen that books these (they arrive as loaded cash flows or by hand on the position).
 
+### IFRS and tax ledgers (built 2026-12-16)
+
+Two more bases are in the shared setup (`supabase/seed/accounting_standard.sql`, mirrored in `standard-setup.ts`): **IFRS** (kind STAT) and **Luxembourg tax** (code LUX_TAX, kind TAX). Both are kept by the engine, so a book can take either as a basis beside GAAP and Cash.
+
+- **Rules.** Each starts from GAAP's shared posting rules, copied row for row by the seed (`STANDARD_BASIS_COPIES`). After that the basis is its own: a client's rows for it replace the copy, and nothing set on it touches GAAP. This is the "derived basis" of section 1 done as data, without a derived-from column.
+- **Valuation policy.** What a mark does is now a policy, `VALUATION`, read through `policies.ts` like the others: `FAIR_VALUE` (the default: carry at value), `LOWER_OF_COST` (a mark below amortized cost writes the investment down, a later mark writes it back no further than cost, and a gain over cost waits until it is realized) and `NONE` (marks post nothing). It is set for the client, a book, a facility or one position (migration `20270490100000_accounting_valuation_policy.sql` lets the setter take it; the seed registers the election attribute for every basis).
+- **Starting policies.** Shared policy rows (no client) say where a basis starts away from the defaults (`STANDARD_POLICIES`): Luxembourg tax starts at `LOWER_OF_COST`, since the tax balance sheet follows accounts kept at cost less value adjustments. IFRS starts on the defaults, which for an investment entity (investments at fair value through profit or loss, interest by the effective interest method) is the same ledger as GAAP until a policy or a rule is changed. A client's own policy replaces a shared row.
+
+These are starting points to confirm with the auditor and the tax adviser, not advice. Tests: `basis-ledgers.test.ts`, `accounting-setup.test.ts`, `scripts/db-tests/accounting-elections.sql`.
+
+Not yet: expected credit loss and the other IFRS 9 classes (amortized cost and fair value through other comprehensive income), IFRS 9's catch-up at the original effective rate when estimates change (the retrospective choice here re-solves the yield, which is the US method), IFRS presentation (net assets attributable to holders as a liability), participation exemption, withholding tax, interest limitation and the tax return's own adjustments, other jurisdictions (each is another basis row, a rule copy and its policy rows), and screens that label the carrying value on these ledgers "Fair value".
+
 ### Later: fund accounting
 
 Built on these books once they are in place: fund-level expense accruals, management fees and carry (moving the calculation in `nav-pack.ts` to one shared module), investor allocation and capital accounts, capital calls and distributions, and the fund's trial balance against its administrator's in the NAV pack.

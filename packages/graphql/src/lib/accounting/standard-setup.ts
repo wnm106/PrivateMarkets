@@ -6,11 +6,30 @@
  * checks the migration carries the same codes.
  */
 
-import type { Account, AccountMapRow, Basis, EventType, PostingRule } from './types';
+import type { Account, AccountMapRow, Basis, EventType, PolicyRow, PostingRule } from './types';
 
 export const STANDARD_BASES: Array<Basis & { engineReady: boolean }> = [
   { code: 'CASH', label: 'Cash', kind: 'CASH', engineReady: true },
   { code: 'GAAP', label: 'GAAP', kind: 'GAAP', engineReady: true },
+  // IFRS and the Luxembourg tax ledger start from GAAP's posting rules (STANDARD_BASIS_COPIES) and differ by
+  // their policies (STANDARD_POLICIES), so each is a ledger of its own that a client can change on its own.
+  { code: 'IFRS', label: 'IFRS', kind: 'STAT', engineReady: true },
+  { code: 'LUX_TAX', label: 'Luxembourg tax', kind: 'TAX', engineReady: true },
+];
+
+/** A basis whose shared posting rules are a copy of another's: the seed copies them row for row. */
+export const STANDARD_BASIS_COPIES: ReadonlyArray<{ basis: string; from: string }> = [
+  { basis: 'IFRS', from: 'GAAP' },
+  { basis: 'LUX_TAX', from: 'GAAP' },
+];
+
+/**
+ * The shared policy rows (no client): where a basis starts away from the engine's defaults. The
+ * Luxembourg tax ledger carries investments at cost less write-downs, so a gain is booked only when
+ * realized. IFRS starts on the defaults. A client's own row replaces either.
+ */
+export const STANDARD_POLICIES: PolicyRow[] = [
+  { basis: 'LUX_TAX', key: 'VALUATION', value: 'LOWER_OF_COST', bookId: null, positionId: null, validFrom: '1900-01-01' },
 ];
 
 export const OPENING_EVENT_TYPE = 'OPENING';
@@ -219,7 +238,8 @@ export const STANDARD_ACCOUNT_MAP: AccountMapRow[] = [
 const rule = (eventType: string, lineNo: number, side: 'DEBIT' | 'CREDIT', role: string, amountKey: string, cause: string, basis: string | null = null): PostingRule =>
   ({ eventType, basis, lineNo, role, side, amountKey, cause });
 
-export const STANDARD_POSTING_RULES: PostingRule[] = [
+/** The rules the seed writes out row by row. */
+export const STANDARD_WRITTEN_RULES: PostingRule[] = [
   rule('OPENING', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'OPENING'),
   rule('OPENING', 2, 'CREDIT', 'OPENING_BALANCE', 'COST', 'OPENING'),
   rule('BUY', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'PURCHASE'),
@@ -378,6 +398,12 @@ export const STANDARD_POSTING_RULES: PostingRule[] = [
   rule('EXCHANGE_SALE', 6, 'CREDIT', 'INVESTMENT_AMORTIZATION', 'AMORTIZATION_RELIEVED', 'SALE', 'GAAP'),
   rule('EXCHANGE_PURCHASE', 1, 'DEBIT', 'INVESTMENT_COST', 'COST', 'PURCHASE'),
   rule('EXCHANGE_PURCHASE', 2, 'CREDIT', 'TRANSFER_CLEARING', 'COST', 'PURCHASE'),
+];
+
+/** Every shared rule a new client starts with: the written rows, and each copied basis's copy of its source's. */
+export const STANDARD_POSTING_RULES: PostingRule[] = [
+  ...STANDARD_WRITTEN_RULES,
+  ...STANDARD_BASIS_COPIES.flatMap((copy) => STANDARD_WRITTEN_RULES.filter((row) => row.basis === copy.from).map((row) => ({ ...row, basis: copy.basis }))),
 ];
 
 /** The cash flow types the standard OID event type takes: a discount to the price, into cost on every basis. */

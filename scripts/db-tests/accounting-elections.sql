@@ -41,7 +41,7 @@ BEGIN
     INSERT INTO accounting.coverage (client_id, book_id, basis_code, mode, starts_on, set_by)
     VALUES (v_a, v_book, 'GAAP', 'SHADOW', DATE '2026-01-01', v_admin);
 
-    IF (SELECT COUNT(*) FROM metadata_register.attribute_register WHERE metadata ->> 'basis' = 'GAAP' AND metadata ? 'accounting_policy') <> 5 THEN
+    IF (SELECT COUNT(*) FROM metadata_register.attribute_register WHERE metadata ->> 'basis' = 'GAAP' AND metadata ? 'accounting_policy') <> 6 THEN
         RAISE EXCEPTION 'GAAP elections not registered';
     END IF;
     IF (SELECT COUNT(DISTINCT t.domain_code) FROM metadata_register.template_attribute_assignments ta
@@ -80,6 +80,45 @@ BEGIN
     EXCEPTION WHEN SQLSTATE '22023' THEN v_failed := TRUE;
     END;
     IF NOT v_failed THEN RAISE EXCEPTION 'a choice that is not one was written'; END IF;
+
+    -- IFRS and the Luxembourg tax ledger are bases of their own, on a copy of GAAP's shared rules
+    -- (20270490100000 and the seed), and the tax ledger starts at lower of cost and value.
+    IF (SELECT count(*) FROM accounting.bases WHERE client_id IS NULL AND code IN ('IFRS', 'LUX_TAX') AND engine_ready) <> 2 THEN
+        RAISE EXCEPTION 'the IFRS and Luxembourg tax bases are not both seeded';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM (VALUES ('IFRS'), ('LUX_TAX')) AS b(code)
+        WHERE (SELECT count(*) FROM accounting.posting_rules WHERE client_id IS NULL AND basis_code = b.code)
+              IS DISTINCT FROM (SELECT count(*) FROM accounting.posting_rules WHERE client_id IS NULL AND basis_code = 'GAAP')
+           OR EXISTS (
+                SELECT event_type, line_no, role_code, side, amount_key, cause FROM accounting.posting_rules WHERE client_id IS NULL AND basis_code = 'GAAP'
+                EXCEPT
+                SELECT event_type, line_no, role_code, side, amount_key, cause FROM accounting.posting_rules WHERE client_id IS NULL AND basis_code = b.code)
+    ) THEN
+        RAISE EXCEPTION 'a copied basis does not carry GAAP''s shared rules';
+    END IF;
+    IF (SELECT count(*) FROM accounting.policies WHERE client_id IS NULL AND basis_code = 'LUX_TAX' AND policy_key = 'VALUATION' AND value = 'LOWER_OF_COST') <> 1 THEN
+        RAISE EXCEPTION 'the tax ledger''s starting valuation policy is not seeded once';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM metadata_register.attribute_register WHERE attribute_code = 'ACCT_LUX_TAX_VALUATION')
+       OR NOT EXISTS (SELECT 1 FROM metadata_register.attribute_register WHERE attribute_code = 'ACCT_IFRS_VALUATION') THEN
+        RAISE EXCEPTION 'the valuation election is not registered for the new bases';
+    END IF;
+    -- A book's own valuation election, and the client's own policy beside the shared row.
+    PERFORM public.accounting_set_policy('LUX_TAX', 'VALUATION', 'NONE', v_book, NULL, DATE '2026-03-01', NULL, NULL);
+    IF pg_temp.election(v_book, 'ACCT_LUX_TAX_VALUATION') IS DISTINCT FROM '2026-03-01..9999-12-31=NONE' THEN
+        RAISE EXCEPTION 'valuation election: %', pg_temp.election(v_book, 'ACCT_LUX_TAX_VALUATION');
+    END IF;
+    PERFORM public.accounting_set_policy('IFRS', 'VALUATION', 'fair_value', NULL, NULL, NULL, v_a, NULL);
+    IF NOT EXISTS (SELECT 1 FROM accounting.policies WHERE client_id = v_a AND basis_code = 'IFRS' AND policy_key = 'VALUATION' AND value = 'FAIR_VALUE') THEN
+        RAISE EXCEPTION 'client valuation policy not kept';
+    END IF;
+    v_failed := FALSE;
+    BEGIN
+        PERFORM public.accounting_set_policy('LUX_TAX', 'VALUATION', 'MARKET', NULL, NULL, NULL, v_a, NULL);
+    EXCEPTION WHEN SQLSTATE '22023' THEN v_failed := TRUE;
+    END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'a valuation choice that is not one was written'; END IF;
 
     RAISE NOTICE 'accounting elections: all checks passed';
 END $$;

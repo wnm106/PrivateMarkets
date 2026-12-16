@@ -6,7 +6,7 @@
 
 import { AMORTIZATION_METHOD_INFO, AMORTIZATION_METHODS, AMORTIZATION_RECAST_INFO, AMORTIZATION_RECASTS } from './amortization';
 import { RELIEF_METHOD_INFO, RELIEF_METHODS } from './lots';
-import { POLICY_KEYS, policyRow } from './policies';
+import { POLICY_KEYS, VALUATION_CHOICES, policyRow } from './policies';
 import type { Basis, PolicyRow } from './types';
 
 type Choice = { label: string; description: string };
@@ -26,6 +26,12 @@ export interface PolicyInfo {
 const TRADE_RECOGNITION_INFO: Record<string, Choice> = {
   TRADE_DATE: { label: 'Trade date', description: 'A purchase or sale is booked on the day it is traded.' },
   SETTLE_DATE: { label: 'Settle date', description: 'A purchase or sale is booked on the day it settles.' },
+};
+
+const VALUATION_INFO: Record<string, Choice> = {
+  FAIR_VALUE: { label: 'At value', description: 'A mark moves the investment to its value: the gain or loss over amortized cost is unrealized until it is sold.' },
+  LOWER_OF_COST: { label: 'Lower of cost and value', description: 'A mark below amortized cost writes the investment down to its value, and a later mark writes it back up no further than cost. A gain over cost is not booked until it is realized.' },
+  NONE: { label: 'At cost', description: 'Marks post nothing: the investment stays at amortized cost and a gain or loss is booked only when it is realized.' },
 };
 
 /** In the order the Policies tab lists them. */
@@ -49,6 +55,10 @@ export const POLICY_INFO: readonly PolicyInfo[] = [
   {
     key: POLICY_KEYS.tradeRecognition, label: 'Trade recognition', default: 'TRADE_DATE', choices: ['TRADE_DATE', 'SETTLE_DATE'], info: TRADE_RECOGNITION_INFO,
     description: 'The day purchases and sales are booked. A cash basis always books on the cash day.', appliesTo: (basis) => basis.kind !== 'CASH',
+  },
+  {
+    key: POLICY_KEYS.valuation, label: 'Carrying investments at value', default: 'FAIR_VALUE', choices: VALUATION_CHOICES, info: VALUATION_INFO,
+    description: 'What a mark does to the books: carry the investment at its value, write it down when value is below cost, or leave it at cost. A cash basis never books marks.', appliesTo: (basis) => basis.kind !== 'CASH',
   },
 ];
 

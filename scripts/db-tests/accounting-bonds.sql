@@ -58,7 +58,7 @@ BEGIN
     IF (SELECT array_agg(code ORDER BY code) FROM accounting.event_types WHERE client_id IS NULL AND accrued_interest) <> ARRAY['BUY', 'SELL'] THEN
         RAISE EXCEPTION 'accrued interest is carried by %, not Purchase and Sale', (SELECT array_agg(code ORDER BY code) FROM accounting.event_types WHERE client_id IS NULL AND accrued_interest);
     END IF;
-    IF (SELECT COUNT(*) FROM accounting.posting_rules WHERE client_id IS NULL AND event_type IN ('INTEREST_BOUGHT', 'INTEREST_SOLD')) <> 8 THEN
+    IF (SELECT COUNT(*) FROM accounting.posting_rules WHERE client_id IS NULL AND event_type IN ('INTEREST_BOUGHT', 'INTEREST_SOLD') AND COALESCE(basis_code, 'GAAP') = 'GAAP') <> 8 THEN
         RAISE EXCEPTION 'the accrued interest posting rules are not all seeded';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM accounting.posting_rules WHERE client_id IS NULL AND event_type = 'INTEREST_BOUGHT' AND basis_code = 'GAAP' AND role_code = 'INTEREST_RECEIVABLE' AND side = 'DEBIT' AND amount_key = 'AMOUNT' AND cause = 'INTEREST_PURCHASED') THEN

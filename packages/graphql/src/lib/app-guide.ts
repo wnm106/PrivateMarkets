@@ -1584,7 +1584,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Open the Fund tab (or choose + New fund on Funds). Give the Name and fields marked *. Parent fund is optional.',
           'Under Credit facilities choose Add a credit facility for each borrowing line: its lender and commitment.',
           'Under Commitments choose Add a commitment, give the amount and date, and pick the Investor On file or set up a New one.',
-          'Under Books choose Add a basis for each basis the accounting engine should keep (GAAP, Cash), its coverage and the day the books start.',
+          'Under Books choose Add a basis for each basis the accounting engine should keep (GAAP, Cash, IFRS, Luxembourg tax), its coverage and the day the books start.',
           'Choose Check, then Create fund.',
         ],
       },
@@ -2118,7 +2118,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Open the record of the position. The Accounting section lists, for each basis, the cost, amortized cost, unamortized discount, accrued interest, realized and unrealized gain, funded par and mode, from source Accounting engine.',
           'Each figure is kept for every day it held and is rewritten from the day a booking moves it, so As Of and Known read it as the books stood. A paydown or draw reaches the figures within a minute or two of being recorded.',
-          'An election for one fund, position or security (lot relief, paydown relief, amortization, amortization recast or trade recognition) is a dated attribute in the same section. Set it on Setup, Policies, with Applies to one book, or on the facility.',
+          'An election for one fund, position or security (lot relief, paydown relief, amortization, amortization recast, trade recognition or valuation) is a dated attribute in the same section. Set it on Setup, Policies, with Applies to one book, or on the facility.',
         ],
       },
       {
@@ -2134,8 +2134,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose Setup in the tree.',
           'Chart of accounts lists each account under its heading with its type, the statement it reports on, its Statement line (the NAV chart line it adds into on the Statements tab) and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
-          'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change or Trade recognition), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
+          'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change, Trade recognition or Carrying investments at value), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
           'Run the books for the change to restate open days. Methods describes every choice.',
+        ],
+      },
+      {
+        title: 'Keep an IFRS or a Luxembourg tax ledger for a fund',
+        steps: [
+          'Open the book and choose the Close tab. Under the coverage table choose Change coverage, choose IFRS or Luxembourg tax as the Basis, the Coverage and the day Accounting starts, and choose Save coverage. Each basis is a ledger of its own from the same events, beside GAAP and Cash.',
+          'Choose the basis above the tabs to read that ledger. IFRS starts on the same posting rules and policies as GAAP. Luxembourg tax starts with Carrying investments at value set to Lower of cost and value: a mark below cost writes the investment down, a later mark writes it back no further than cost, and a gain is booked only when it is realized.',
+          'To change what either does, choose Setup, then Policies, and set a policy with that Basis; Posting rules shows its rules. The starting choices are a starting point to confirm with your auditor or tax adviser, not advice.',
+          'On these ledgers the Fair value column is what the books carry (amortized cost plus what marks have posted), so on the tax ledger it can differ from the value on file.',
         ],
       },
       {
