@@ -135,6 +135,7 @@
     "ops.notification_settings": "client",
     "ops.received_files": "client",
     "ops.responsibilities": "client",
+    "ops.support_agent_settings": "client",
     "ops.support_requests": "client",
     "ops.support_triage": "client",
     "ops.support_work_items": "client",

@@ -5,6 +5,7 @@
  *   npx tsx scripts/support-agent.mts setup <client code>
  *   npx tsx scripts/support-agent.mts start <client code> --request <ref> [--minutes 60] [--by <who started it>]
  *   npx tsx scripts/support-agent.mts end <session id>
+ *   npx tsx scripts/support-agent.mts reader <client code> on|off
  *
  * Reads SUPABASE_URL, SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY and
  * NEXT_PUBLIC_APP_URL from the environment, or from .env at the repo root.
@@ -134,6 +135,18 @@ async function start(code: string): Promise<void> {
   );
 }
 
+/**
+ * Whether a Word file on this client's requests may be sent to an outside reader (LlamaParse).
+ * Off unless turned on. Pictures, PDFs and workbooks are never sent there either way.
+ */
+async function reader(code: string): Promise<void> {
+  const mode = process.argv[4];
+  if (mode !== 'on' && mode !== 'off') throw new Error('Usage: support-agent.mts reader <client code> on|off');
+  const client = await clientByCode(code);
+  await rpc(service, 'support_agent_setting_set', { p_client_id: client.id, p_outside_reader: mode === 'on' });
+  console.log(JSON.stringify({ clientCode: client.code, outsideReader: mode === 'on' }));
+}
+
 async function end(sessionId: string): Promise<void> {
   await rpc(service, 'support_agent_session_end', { p_session_id: sessionId });
   console.log(JSON.stringify({ sessionId, ended: true }));
@@ -141,11 +154,12 @@ async function end(sessionId: string): Promise<void> {
 
 async function main(): Promise<void> {
   const [command, target] = process.argv.slice(2);
-  if (!target) throw new Error('Usage: support-agent.mts setup <client code> | start <client code> --request <ref> | end <session id>');
+  if (!target) throw new Error('Usage: support-agent.mts setup <client code> | start <client code> --request <ref> | end <session id> | reader <client code> on|off');
   if (command === 'setup') return setup(target);
   if (command === 'start') return start(target);
   if (command === 'end') return end(target);
-  throw new Error(`Unknown command ${command}. Use setup, start or end.`);
+  if (command === 'reader') return reader(target);
+  throw new Error(`Unknown command ${command}. Use setup, start, end or reader.`);
 }
 
 main().catch((error) => {

@@ -53,6 +53,7 @@ export interface SupportTriageView {
   workItemKind?: string | null;
   workItemStatus?: string | null;
   issueUrl?: string | null;
+  filesRead?: Array<{ fileName: string; how: string; note?: string | null }>;
   startedAt?: string | null;
 }
 
@@ -101,6 +102,17 @@ export const TRIAGE_OUTCOME_LABELS: Record<string, string> = {
   BUG_LOGGED: 'Logged a bug for engineering',
   ENHANCEMENT_LOGGED: 'Logged an enhancement for engineering',
   SKIPPED: 'Skipped: the request changed while the agent worked',
+};
+
+/** How a file was read, in words for staff. */
+export const READ_HOW_LABELS: Record<string, string> = {
+  text: 'read as text',
+  image: 'shown as a picture',
+  'pdf-text': 'PDF read as text',
+  pdf: 'shown as a scanned PDF',
+  sheet: 'read as tables',
+  word: 'read by the outside reader',
+  refused: 'not read',
 };
 
 export function statusLabel(status: string): string {
@@ -152,6 +164,7 @@ export function supportTabs(request: SupportRequestView | null) {
                   outcome: pass.outcome ? TRIAGE_OUTCOME_LABELS[pass.outcome] || pass.outcome : pass.status === 'FAILED' ? 'Failed' : 'Running',
                   confidence: pass.confidence || null,
                   note: pass.summary || null,
+                  filesRead: (pass.filesRead || []).map((file) => `${file.fileName}: ${READ_HOW_LABELS[file.how] || file.how}${file.how === 'refused' && file.note ? ` (${file.note})` : ''}`),
                   engineering: pass.workItemKind ? { kind: pass.workItemKind, status: pass.workItemStatus || null, issue: pass.issueUrl || null } : null,
                   on: pass.startedAt || null,
                 })),

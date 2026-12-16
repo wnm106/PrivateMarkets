@@ -10227,6 +10227,8 @@ type SupportTriage {
   workItemKind: String
   workItemStatus: String
   issueUrl: String
+  """The files the agent looked at on this pass and how: [{ fileName, how, bytes, note }]. how is text, image, pdf-text, pdf, sheet, word or refused."""
+  filesRead: JSON!
   startedAt: DateTime
 }
 

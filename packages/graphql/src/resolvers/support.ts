@@ -60,6 +60,7 @@ export function mapSupportRequest(row: Row) {
       workItemKind: pass.workItemKind || null,
       workItemStatus: pass.workItemStatus || null,
       issueUrl: pass.issueUrl || null,
+      filesRead: Array.isArray(pass.filesRead) ? pass.filesRead : [],
       startedAt: pass.startedAt || null,
     })),
     messages: list(row.messages).map((message) => ({

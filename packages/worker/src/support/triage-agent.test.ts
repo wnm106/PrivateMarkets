@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentModel, ModelToolCall, ModelTurn } from '../workflow/agent';
+import { ToolOutput } from './tool-output';
 import { DECISION_SPECS, NUDGE, runTriage, triageSystemPrompt, type TriageTools } from './triage-agent';
 
 const client = { code: 'ACME', name: 'Acme Capital Partners' };
@@ -50,6 +51,23 @@ describe('runTriage', () => {
     expect(result.ok && result.decision.outcome).toBe('REPLIED');
     // The model is always offered the four decision tools, and the read tools.
     expect(model.tools[0]).toEqual(['get_app_guide', ...DECISION_SPECS.map((spec) => spec.name)]);
+  });
+
+  it('passes files a tool opened on to the model with the result', async () => {
+    const model = scripted([
+      { calls: [call('1', 'read_attachment', { file_name: 'shot.png' })] },
+      { calls: [call('2', 'reply_to_client', { message_html: GOOD, summary: SUMMARY, confidence: 'HIGH' })] },
+    ]);
+    const attachments = [{ kind: 'image' as const, mediaType: 'image/png' as const, data: 'AAAA', name: 'shot.png' }];
+    await runTriage({
+      model,
+      system: 'x',
+      opening: 'go',
+      client,
+      tools: { specs: [{ name: 'read_attachment', description: '', inputSchema: {} }], run: async () => new ToolOutput({ fileName: 'shot.png' }, attachments) },
+    });
+    const results = (model.sent[1].at(-1) as { results: Array<{ attachments?: unknown }> }).results;
+    expect(results[0].attachments).toEqual(attachments);
   });
 
   it('tells the model what was wrong with a decision and lets it try again', async () => {

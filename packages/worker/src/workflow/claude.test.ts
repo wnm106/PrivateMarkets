@@ -1,6 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { claudeModel, explain } from './claude';
+import { claudeModel, explain, toolResultContent } from './claude';
 
 describe('explain', () => {
   it('says to set a key and retry when the worker has none', () => {
@@ -11,6 +11,38 @@ describe('explain', () => {
   it('passes any other error through as it is', () => {
     const error = new Error('Something else');
     expect(explain(error)).toBe(error);
+  });
+});
+
+describe('toolResultContent', () => {
+  const call = { id: 'c1', name: 'read_request_attachment', input: {} };
+
+  it('sends a result with no file as the plain text it always was', () => {
+    expect(toolResultContent({ call, content: 'hello', isError: false })).toBe('hello');
+    expect(toolResultContent({ call, content: 'hello', isError: false, attachments: [] })).toBe('hello');
+  });
+
+  it('puts a picture and a PDF in the tool result after the text', () => {
+    const content = toolResultContent({
+      call,
+      content: 'Two files.',
+      isError: false,
+      attachments: [
+        { kind: 'image', mediaType: 'image/png', data: 'AAAA' },
+        { kind: 'pdf', data: 'BBBB' },
+      ],
+    });
+    expect(content).toEqual([
+      { type: 'text', text: 'Two files.' },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } },
+      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BBBB' } },
+    ]);
+  });
+
+  it('reaches the message the model is sent', () => {
+    const model = claudeModel({} as Anthropic);
+    const message = model.resultMessage([{ call, content: 'x', isError: false, attachments: [{ kind: 'image', mediaType: 'image/jpeg', data: 'CC' }] }]) as { content: Array<{ content: unknown }> };
+    expect(Array.isArray(message.content[0].content)).toBe(true);
   });
 });
 

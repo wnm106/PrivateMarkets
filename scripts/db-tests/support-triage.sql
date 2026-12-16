@@ -79,8 +79,14 @@ BEGIN
 
     -- 3. A reply lands on the request the pass is for, written as the agent, formatted, with the status moved.
     v_decision := jsonb_build_object('outcome', 'REPLIED', 'messageText', 'Open Funds and press Save.', 'messageHtml', '<p>Open <strong>Funds</strong> and press Save.</p>',
-                                     'summary', 'Matched the Funds guide.', 'confidence', 'HIGH');
+                                     'summary', 'Matched the Funds guide.', 'confidence', 'HIGH',
+                                     'filesRead', jsonb_build_array(jsonb_build_object('fileName', 'shot.png', 'how', 'image', 'bytes', 1200)));
+    IF (v_claim ->> 'outsideReader')::BOOLEAN IS DISTINCT FROM FALSE THEN RAISE EXCEPTION 'the outside reader is on by default: %', v_claim; END IF;
     v_applied := public.support_triage_apply((v_claim ->> 'triageId')::UUID, v_decision, 'test-model');
+    IF (SELECT files_read -> 0 ->> 'fileName' FROM ops.support_triage WHERE id = (v_claim ->> 'triageId')::UUID) IS DISTINCT FROM 'shot.png' THEN
+        RAISE EXCEPTION 'the files the pass read were not recorded';
+    END IF;
+    RAISE NOTICE 'ok: a pass records the files it read, and the outside reader is off by default';
     SELECT * INTO v_msg FROM ops.support_messages WHERE id = (v_applied ->> 'messageId')::UUID;
     IF v_msg.request_id <> v_req_a.id OR v_msg.author_kind <> 'AGENT' OR v_msg.author_id <> v_agent_a OR v_msg.body_html IS NULL THEN
         RAISE EXCEPTION 'the reply is not the agent''s on request A: %', to_jsonb(v_msg);
@@ -205,6 +211,14 @@ BEGIN
     BEGIN PERFORM 1 FROM ops.support_triage;
     EXCEPTION WHEN insufficient_privilege THEN v_failed := TRUE; END;
     IF NOT v_failed THEN RAISE EXCEPTION 'a signed-in user can read triage rows directly'; END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM public.support_agent_setting_set(gen_random_uuid(), TRUE);
+    EXCEPTION WHEN insufficient_privilege THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'a signed-in user can turn the outside reader on'; END IF;
+    v_failed := FALSE;
+    BEGIN PERFORM 1 FROM ops.support_agent_settings;
+    EXCEPTION WHEN insufficient_privilege THEN v_failed := TRUE; END;
+    IF NOT v_failed THEN RAISE EXCEPTION 'a signed-in user can read the agent settings'; END IF;
     RESET ROLE;
     RAISE NOTICE 'ok: only the service role can run the agent''s work';
 END;

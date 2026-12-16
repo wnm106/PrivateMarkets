@@ -18,6 +18,7 @@
 --   support_triage_apply      writes the decision: the message, the status, the work item
 --   support_triage_fail       records a pass that failed, so it is tried again a few times and then left
 --   support_work_items_*      what the engineering agent is handed and what it reports back
+--   support_agent_settings    per client: may Word files be sent to an outside reader (off by default)
 --   job_run_support_watch     queues one support.triage run per pending request
 
 -- 1. Columns.
@@ -76,6 +77,8 @@ CREATE TABLE IF NOT EXISTS ops.support_triage (
     work_item_id UUID REFERENCES ops.support_work_items(id) ON DELETE SET NULL,
     model TEXT,
     error TEXT,
+    -- The files the agent looked at and how (text, picture, PDF, sheet, Word, refused), so staff can see what the model was given.
+    files_read JSONB NOT NULL DEFAULT '[]'::JSONB,
     started_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     finished_at TIMESTAMPTZ
 );
@@ -83,6 +86,20 @@ CREATE INDEX IF NOT EXISTS idx_support_triage_request ON ops.support_triage (req
 CREATE UNIQUE INDEX IF NOT EXISTS support_triage_one_running ON ops.support_triage (request_id) WHERE status = 'RUNNING';
 COMMENT ON TABLE ops.support_triage IS
     'Each pass of the support agent over a request: what it decided and why. For staff; the person sees only the message the agent wrote.';
+
+-- What the agent may do for one client. Absent means every setting is off.
+CREATE TABLE IF NOT EXISTS ops.support_agent_settings (
+    client_id UUID PRIMARY KEY REFERENCES tenancy.clients(id) ON DELETE CASCADE,
+    -- A Word file attached to a request is read by an outside service (LlamaParse). Nothing else is ever sent there:
+    -- pictures and PDFs go to the model provider, and workbooks are read inside the worker.
+    outside_reader BOOLEAN NOT NULL DEFAULT FALSE,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+COMMENT ON TABLE ops.support_agent_settings IS
+    'Per-client settings for the support agent. outside_reader: whether a Word file on a request may be sent to an outside reader. Off unless set.';
+ALTER TABLE ops.support_agent_settings ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON ops.support_agent_settings FROM PUBLIC, anon, authenticated;
+GRANT ALL ON ops.support_agent_settings TO service_role;
 
 ALTER TABLE ops.support_work_items ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ops.support_triage ENABLE ROW LEVEL SECURITY;
@@ -231,6 +248,7 @@ BEGIN
         'clientId', v_request.client_id,
         'clientCode', (SELECT client_code FROM tenancy.clients WHERE id = v_request.client_id),
         'clientName', (SELECT client_name FROM tenancy.clients WHERE id = v_request.client_id),
+        'outsideReader', COALESCE((SELECT s.outside_reader FROM ops.support_agent_settings s WHERE s.client_id = v_request.client_id), FALSE),
         'through', v_through
     );
 END;
@@ -256,7 +274,9 @@ DECLARE
     v_message UUID;
     v_status TEXT;
     v_skip TEXT;
+    v_files JSONB := CASE WHEN jsonb_typeof(p_decision -> 'filesRead') = 'array' THEN p_decision -> 'filesRead' ELSE '[]'::JSONB END;
 BEGIN
+    IF jsonb_array_length(v_files) > 50 THEN v_files := '[]'::JSONB; END IF;
     SELECT * INTO v_triage FROM ops.support_triage WHERE id = p_triage_id FOR UPDATE;
     IF NOT FOUND OR v_triage.status <> 'RUNNING' THEN
         RAISE EXCEPTION 'There is no running pass with that id.' USING ERRCODE = 'P0002';
@@ -286,7 +306,7 @@ BEGIN
     END IF;
     IF v_skip IS NOT NULL THEN
         UPDATE ops.support_triage
-        SET status = 'DONE', outcome = 'SKIPPED', summary = v_skip, model = p_model, finished_at = NOW()
+        SET status = 'DONE', outcome = 'SKIPPED', summary = v_skip, model = p_model, files_read = v_files, finished_at = NOW()
         WHERE id = v_triage.id;
         -- A reply that arrived mid-pass stays waiting (triaged_through is left behind it). The other reasons put the request in a person's hands.
         IF ops.support_latest_client_activity(v_request.id) <= v_triage.through THEN
@@ -330,7 +350,7 @@ BEGIN
 
     UPDATE ops.support_triage
     SET status = 'DONE', outcome = v_outcome, summary = v_summary, confidence = v_confidence,
-        message_id = v_message, work_item_id = v_item_id, model = p_model, finished_at = NOW()
+        message_id = v_message, work_item_id = v_item_id, model = p_model, files_read = v_files, finished_at = NOW()
     WHERE id = v_triage.id;
 
     RETURN jsonb_build_object('messageId', v_message, 'status', v_status, 'workItemRef', v_item_ref);
@@ -476,6 +496,7 @@ BEGIN
                 'workItemKind', w.kind,
                 'workItemStatus', w.status,
                 'issueUrl', w.issue_url,
+                'filesRead', t.files_read,
                 'startedAt', t.started_at
             ) ORDER BY t.started_at DESC)
             FROM ops.support_triage t LEFT JOIN ops.support_work_items w ON w.id = t.work_item_id
@@ -508,6 +529,22 @@ BEGIN
 END;
 $$;
 
+-- Turns the outside reader on or off for one client. For the people who run the platform (the service role),
+-- as support agent accounts are set up: scripts/support-agent.mts reader.
+CREATE OR REPLACE FUNCTION public.support_agent_setting_set(p_client_id UUID, p_outside_reader BOOLEAN)
+RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = ops, tenancy, pg_temp
+AS $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM tenancy.clients WHERE id = p_client_id) THEN
+        RAISE EXCEPTION 'There is no such client.' USING ERRCODE = 'P0002';
+    END IF;
+    INSERT INTO ops.support_agent_settings (client_id, outside_reader) VALUES (p_client_id, COALESCE(p_outside_reader, FALSE))
+    ON CONFLICT (client_id) DO UPDATE SET outside_reader = EXCLUDED.outside_reader, updated_at = NOW();
+END;
+$$;
+
 -- 7. Grants. The agent's work is done by the service role; staff and people reach only the two reads above.
 REVOKE ALL ON FUNCTION ops.support_latest_client_activity(UUID), ops.support_session_user(UUID, UUID, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.support_triage_pending(INTEGER) FROM PUBLIC, anon, authenticated;
@@ -516,6 +553,8 @@ REVOKE ALL ON FUNCTION public.support_triage_target(UUID) FROM PUBLIC, anon, aut
 REVOKE ALL ON FUNCTION public.support_triage_claim(UUID, UUID) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.support_triage_apply(UUID, JSONB, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.support_triage_fail(UUID, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.support_agent_setting_set(UUID, BOOLEAN) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.support_agent_setting_set(UUID, BOOLEAN) TO service_role;
 REVOKE ALL ON FUNCTION public.support_work_items_queued(INTEGER) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.support_work_items_open() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.support_work_item_set(UUID, TEXT, TEXT, INTEGER, TEXT, TEXT) FROM PUBLIC, anon, authenticated;

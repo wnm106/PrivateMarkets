@@ -31,10 +31,20 @@ export interface ModelToolCall {
   input: Record<string, unknown>;
 }
 
+/**
+ * A file a tool hands back for the model to look at, not read as text: a picture or a PDF.
+ * Base64, as the provider takes it. A provider that cannot show it says so in the result's text.
+ */
+export type ModelAttachment =
+  | { kind: 'image'; mediaType: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'; data: string; name?: string }
+  | { kind: 'pdf'; data: string; name?: string };
+
 export interface ModelToolResult {
   call: ModelToolCall;
   content: string;
   isError: boolean;
+  /** Pictures and PDFs the model looks at alongside the text. */
+  attachments?: ModelAttachment[];
 }
 
 export interface ModelTurn {

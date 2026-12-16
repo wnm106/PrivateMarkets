@@ -26,7 +26,7 @@ describe('supportTabs', () => {
       ...base,
       agentMode: 'HUMAN',
       triage: [
-        { status: 'DONE', outcome: 'BUG_LOGGED', confidence: 'HIGH', summary: 'Reproduced from the steps.', workItemKind: 'BUG', workItemStatus: 'ISSUE_OPEN', issueUrl: 'https://github.example/o/r/issues/1', startedAt: '2027-01-01' },
+        { status: 'DONE', outcome: 'BUG_LOGGED', confidence: 'HIGH', summary: 'Reproduced from the steps.', workItemKind: 'BUG', workItemStatus: 'ISSUE_OPEN', issueUrl: 'https://github.example/o/r/issues/1', startedAt: '2027-01-01', filesRead: [{ fileName: 'shot.png', how: 'image' }, { fileName: 'old.xls', how: 'refused', note: 'old format' }] },
         { status: 'FAILED', outcome: null, summary: 'model down' },
       ],
     });
@@ -34,6 +34,7 @@ describe('supportTabs', () => {
     expect(agent.handling).toMatch(/support team/);
     expect(agent.passes[0]).toMatchObject({ outcome: 'Logged a bug for engineering', engineering: { kind: 'BUG', status: 'ISSUE_OPEN' } });
     expect(agent.passes[1].outcome).toBe('Failed');
+    expect((agent.passes[0] as { filesRead?: string[] }).filesRead).toEqual(['shot.png: shown as a picture', 'old.xls: not read (old format)']);
   });
 
   it('leaves the agent block out when there is nothing to show, as for a person in the client', () => {

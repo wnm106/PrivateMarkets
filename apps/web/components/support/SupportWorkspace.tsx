@@ -27,6 +27,7 @@ import { sanitizeSupportHtml } from '@tapestrai/graphql/src/lib/support-html';
 import {
   AUTHOR_LABELS,
   statusLabel,
+  READ_HOW_LABELS,
   TRIAGE_OUTCOME_LABELS,
   supportTabs,
   SUPPORT_KIND_LABELS,
@@ -505,6 +506,11 @@ function Details({ request, onChanged }: { request: SupportRequest; onChanged: (
                     )}
                   </div>
                   {pass.summary && <p className="sup-agent-pass-note">{pass.summary}</p>}
+                  {pass.filesRead.length > 0 && (
+                    <p className="sup-agent-pass-note">
+                      Looked at: {pass.filesRead.map((file) => `${file.fileName} (${READ_HOW_LABELS[file.how] || file.how})`).join(', ')}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>

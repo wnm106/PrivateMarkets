@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { invokeAgent } from '@tapestrai/mcp-server/src/agent/harness';
 import { EFFORTS, refusalFallback, type Effort } from '@tapestrai/graphql/src/lib/workflow-models';
-import type { AgentModel, ModelToolCall, ModelTurn } from './agent';
+import type { AgentModel, ModelAttachment, ModelToolCall, ModelToolResult, ModelTurn } from './agent';
 
 /**
  * Claude as the model behind an agent step.
@@ -42,6 +42,19 @@ export function explain(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
+/** A picture or PDF as the API takes it inside a tool result. */
+export function attachmentBlock(attachment: ModelAttachment): Anthropic.Beta.BetaImageBlockParam | Anthropic.Beta.BetaRequestDocumentBlock {
+  return attachment.kind === 'image'
+    ? { type: 'image', source: { type: 'base64', media_type: attachment.mediaType, data: attachment.data } }
+    : { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: attachment.data } };
+}
+
+/** The text alone when the result carries no file, so a result without one is sent exactly as before. */
+export function toolResultContent(result: ModelToolResult): string | Array<Anthropic.Beta.BetaTextBlockParam | Anthropic.Beta.BetaImageBlockParam | Anthropic.Beta.BetaRequestDocumentBlock> {
+  if (!result.attachments || result.attachments.length === 0) return result.content;
+  return [{ type: 'text', text: result.content }, ...result.attachments.map(attachmentBlock)];
+}
+
 export function claudeModel(client: Anthropic = new Anthropic(), choice: ClaudeChoice = {}): AgentModel {
   const model = choice.model || process.env.WORKFLOW_AGENT_MODEL || 'claude-opus-5-5';
   const effort = choice.effort || defaultEffort();
@@ -59,7 +72,7 @@ export function claudeModel(client: Anthropic = new Anthropic(), choice: ClaudeC
         (result): Anthropic.Beta.BetaToolResultBlockParam => ({
           type: 'tool_result',
           tool_use_id: result.call.id,
-          content: result.content,
+          content: toolResultContent(result),
           ...(result.isError ? { is_error: true } : {}),
         }),
       ),

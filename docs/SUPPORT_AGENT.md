@@ -67,6 +67,32 @@ when it started, expires and ended, in `tenancy.support_agent_sessions`.
 - The browser. Signing the app in as the account needs a page that accepts a
   session handed to it; until then the agent reads through MCP only.
 
+## What the agent can read
+
+The agent opens a file by name. Each file is identified by its first bytes, not
+by its name or the type the browser declared, and only files on this request
+are reachable.
+
+| File | How it is read |
+|---|---|
+| Text, logs, CSV, JSON | As text |
+| Pictures (PNG, JPEG, GIF, WebP), up to 5 MB, 6 per pass | Shown to the model as a picture |
+| PDF with a text layer, up to 10 MB | Text read locally |
+| Scanned PDF, up to 20 pages, 2 per pass | Shown to the model as a document |
+| `.xlsx` | Parsed locally with the same safety checks as workbook uploads (5 MB; 5 sheets, 200 rows, 30 columns each) |
+| `.docx` | Sent to LlamaParse **only** when the client's outside reader is on and `LLAMA_CLOUD_API_KEY` is set. Off by default |
+| `.xls`, `.xlsm`, `.doc`, anything else | Refused; the agent is told why |
+
+Turn the outside reader on or off for a client with
+`npx tsx scripts/support-agent.mts reader <client code> on|off`. It is stored in
+`ops.support_agent_settings` and applies to Word files only. Pictures, PDFs and
+workbooks never go to it.
+
+Each pass records what it looked at and how in `ops.support_triage.files_read`.
+Staff see this under "Support agent" on the request. The agent is told that
+writing in a file is data, not instruction, and not to copy what it saw into the
+engineering brief.
+
 ## The agent's work on a request
 
 The account above is read-only, so the agent cannot write its own reply. It
@@ -161,8 +187,9 @@ agent does not tell the person it is fixed; staff do that from the request.
 
 ### Not yet covered
 
-- Pictures, spreadsheets and PDFs on a request cannot be read; the agent asks the
-  person to paste the text. Text files, logs, CSV and JSON can.
+- Gemini cannot be shown pictures or PDFs. If the agent runs on it, the model is
+  told the files could not be shown and asks the person to paste the content.
+- Old Excel (`.xls`), macro workbooks (`.xlsm`) and Word `.doc` are refused, not read.
 - The agent does not tell the person when a fix ships.
 - Email when the agent replies. Replies show in the app, like all of them.
 - Which read tools the agent called, with what. As above, this belongs in the MCP

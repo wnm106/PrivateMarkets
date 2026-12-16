@@ -58,6 +58,7 @@ export interface SupportTriage {
   workItemKind: string | null;
   workItemStatus: string | null;
   issueUrl: string | null;
+  filesRead: Array<{ fileName: string; how: string; bytes: number | null; note: string | null }>;
   startedAt: string | null;
 }
 
@@ -84,7 +85,7 @@ export const SUPPORT_REQUEST_QUERY = `query SupportRequest($id: ID!) {
     ${SUMMARY_FIELDS} body pagePath pageTab asOfDate knowledgeDate isStaff canReply agentMode
     messages { id authorKind authorName mine body bodyHtml createdAt }
     attachments { id messageId storagePath fileName contentType sizeBytes uploadedBy createdAt }
-    triage { id outcome status summary confidence workItemRef workItemKind workItemStatus issueUrl startedAt }
+    triage { id outcome status summary confidence workItemRef workItemKind workItemStatus issueUrl filesRead startedAt }
   }
 }`;
 

@@ -40,7 +40,12 @@ export function geminiModel(fetcher: typeof fetch = fetch, named?: string | null
     resultMessage: (results) => ({
       role: 'user',
       parts: results.map((result) => ({
-        functionResponse: { name: result.call.name, response: result.isError ? { error: result.content } : { result: result.content } },
+        functionResponse: {
+          name: result.call.name,
+          response: result.isError
+            ? { error: result.content }
+            : { result: result.attachments?.length ? `${result.content}\n[${result.attachments.length} attached file(s) could not be shown to this model.]` : result.content },
+        },
       })),
     }),
     async turn(system, tools, messages): Promise<ModelTurn> {
