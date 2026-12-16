@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, splitArguments, tapCellsToReenter, withCurrentNamespace } from './formula';
+import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, shortNameState, splitArguments, tapCellsToReenter, withCurrentNamespace } from './formula';
 
 describe('buildTapFormula', () => {
   it('writes =TAP when the workbook has the name, and the full name when it does not', () => {
@@ -65,8 +65,19 @@ describe('helpers', () => {
     for (const text of ['2026-09-30', 'NAV', 'B', '1']) expect(looksLikeReference(text)).toBe(false);
   });
 
-  it('keeps the as-of optional in the TAP name', () => {
-    expect(SHORT_NAME_FORMULA).toBe('=LAMBDA(attribute, entity, [as_of], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))');
+  it('keeps the as-of and the Known optional in the TAP name', () => {
+    expect(SHORT_NAME_FORMULA).toBe('=LAMBDA(attribute, entity, [as_of], [known], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of), IF(ISOMITTED(known), "", known)))');
+  });
+
+  it('tells the current TAP name from an older one and from a TAP name of the workbook\'s own', () => {
+    expect(shortNameState(SHORT_NAME_FORMULA)).toBe('current');
+    // As Excel may hand it back: no spaces, _xlfn./_xlpm. prefixes.
+    expect(shortNameState('=_xlfn.LAMBDA(_xlpm.attribute,_xlpm.entity,[_xlpm.as_of],[_xlpm.known],TAPESTRAI.TAP(_xlpm.attribute,_xlpm.entity,IF(_xlfn.ISOMITTED(_xlpm.as_of),"",_xlpm.as_of),IF(_xlfn.ISOMITTED(_xlpm.known),"",_xlpm.known)))')).toBe('current');
+    expect(shortNameState('=LAMBDA(attribute, entity, [as_of], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))')).toBe('older');
+    expect(shortNameState('=LAMBDA(attribute, entity, [as_of], TAPESTRY.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))')).toBe('older');
+    expect(shortNameState('=Sheet1!$A$1')).toBe('other');
+    expect(shortNameState('=LAMBDA(x, x*2)')).toBe('other');
+    expect(shortNameState(undefined)).toBe('other');
   });
 });
 
@@ -114,12 +125,17 @@ describe('table functions read from a file', () => {
 });
 
 describe('the Known argument', () => {
-  it('writes and reads a fourth argument, with the function itself since the TAP name takes three', () => {
+  it('writes and reads a fourth argument, as =TAP when the workbook has the TAP name', () => {
     const formula = { attribute: { kind: 'text' as const, value: 'NAV' }, entity: { kind: 'text' as const, value: 'FUND-1' }, asOf: { kind: 'expression' as const, value: "'Live settings'!$B$4" }, known: { kind: 'expression' as const, value: "'Live settings'!$B$6" } };
     const text = buildTapFormula(formula, true);
-    expect(text).toBe(`=TAPESTRAI.TAP("NAV", "FUND-1", 'Live settings'!$B$4, 'Live settings'!$B$6)`);
+    expect(text).toBe(`=TAP("NAV", "FUND-1", 'Live settings'!$B$4, 'Live settings'!$B$6)`);
     expect(parseTapFormula(text)).toEqual(formula);
+    // A report's cells arrive stored as the function; they are written again as =TAP.
     expect(reenteredTapFormula(`=_xldudf_TAPESTRAI_TAP("NAV","FUND-1",'Live settings'!$B$4,'Live settings'!$B$6)`, true)).toBe(text);
+    // Without the TAP name (another TAP name, or no LAMBDA), the function itself.
+    expect(buildTapFormula(formula, false)).toBe(`=TAPESTRAI.TAP("NAV", "FUND-1", 'Live settings'!$B$4, 'Live settings'!$B$6)`);
+    // A Known with no as-of keeps the as-of blank.
+    expect(buildTapFormula({ ...formula, asOf: null }, true)).toBe(`=TAP("NAV", "FUND-1", "", 'Live settings'!$B$6)`);
   });
 });
 

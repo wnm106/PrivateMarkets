@@ -1,6 +1,6 @@
 {
   "name": "@tapestrai/excel-addin",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "private": true,
   "description": "Excel add-in: the =TAP formula and its formula builder. Served by the web app at /excel/addin/.",
   "scripts": {
