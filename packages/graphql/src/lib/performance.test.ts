@@ -64,6 +64,27 @@ describe('accountLeg', () => {
   it('has nothing to measure when no statement falls inside the window', () => {
     expect(accountLeg(statements, { start: '2024-12-31', end: '2025-02-01' })).toEqual({ flows: [] });
   });
+  it('opens with the earliest statement\'s opening balance when the history before it is not on file', () => {
+    // One statement on file, mid-life: counting only its contributions as paid in would read the whole NAV as gain.
+    const only = [{ recordId: 's9', periodEnd: '2026-09-30', opening: 25.9, contributions: 2.5, distributions: 0.8, closing: 28.3, contributedItd: 30 }];
+    const leg = accountLeg(only, { start: null, end: '2026-12-15' });
+    expect(leg.open).toEqual({ date: '2026-06-30', value: 25.9, recordId: 's9' });
+    const m = pool([leg]);
+    expect(m.paidIn).toBeCloseTo(28.4, 10);
+    expect(m.moic).toBeCloseTo(29.1 / 28.4, 10);
+    expect(m.irr).not.toBeNull();
+    // A window that starts inside the statement's quarter opens on its own start.
+    expect(accountLeg(only, { start: '2026-07-31', end: '2026-12-15' }).open?.date).toBe('2026-07-31');
+  });
+  it('keeps the earliest statement\'s zero opening: the account starts there', () => {
+    const leg = accountLeg([{ periodEnd: '2024-06-30', opening: 0, contributions: 10, distributions: 0, closing: 10.2 }], { start: null, end: '2025-01-15' });
+    expect(leg.open).toBeNull();
+  });
+  it('uses the prior statement, not an opening balance, once an earlier statement is on file', () => {
+    const two = [{ periodEnd: '2026-06-30', opening: 20, contributions: 5, distributions: 0, closing: 25.9 }, { periodEnd: '2026-09-30', opening: 25.9, contributions: 2.5, distributions: 0, closing: 28.3 }];
+    expect(accountLeg(two, { start: '2026-06-30', end: '2026-12-15' }).open).toEqual({ date: '2026-06-30', value: 25.9 });
+    expect(accountLeg(two, { start: null, end: '2026-12-15' }).open).toEqual({ date: '2026-03-31', value: 20 });
+  });
 });
 
 describe('windows', () => {

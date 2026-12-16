@@ -857,6 +857,15 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Performance Investors: every fund is counted, none held out. Halyard Senior Credit Fund II has one LP statement on
+    // file, which opens with a balance: its net opens with that balance at the start of the quarter (first statement on file).
+    name: 'performance investors first statement',
+    question: 'On the Performance investors tab, what net TVPI and IRR do Halyard Senior Credit Fund II\'s investors show, and why does its net start at its first statement rather than inception?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
     name: 'security loan',
     question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',

@@ -56,10 +56,27 @@ function grossFormula(key: MetricKey, ctx: Ctx, legs: number): string {
   }
 }
 
-function netFormula(key: MetricKey, ctx: Ctx, legs: number): string {
+/**
+ * The statement an account opens on when its history before it is not on file: the earliest
+ * statement held carries an opening balance, and no statement sits on or before the window's start.
+ */
+export function openedOnFile(account: { statements: Statement[] } | undefined, w: Ctx['window']): Statement | null {
+  if (!account) return null;
+  const held = account.statements.filter((s) => s.periodEnd <= w.endDate).sort((a, b) => (a.periodEnd < b.periodEnd ? -1 : 1));
+  const first = held[0];
+  if (!first || !first.opening) return null;
+  return !w.startDate || first.periodEnd > w.startDate ? first : null;
+}
+
+function netFormula(key: MetricKey, ctx: Ctx, legs: number, group?: Group): string {
   const w = ctx.window;
   const open = w.startDate ? ` Each account opens with its closing balance on the last statement on or before ${fmtDay(w.startDate)}.` : '';
-  const base = `${legs} capital account${legs === 1 ? '' : 's'} pooled ${windowWords(ctx)}. Each quarterly statement's contributions and distributions are dated at its period end; the NAV is the closing balance on the last statement on or before ${fmtDay(w.endDate)}.${open}`;
+  const opened = (group?.accountIds ?? []).map((id) => openedOnFile(ctx.account.get(id), w)).filter((s): s is Statement => Boolean(s));
+  const firstDate = opened.length ? opened.map((s) => s.periodEnd).sort()[0] : null;
+  const history = opened.length
+    ? ` ${opened.length === legs ? (legs === 1 ? 'This account\'s' : 'These accounts\'') : `${opened.length} of these accounts'`} earliest statement on file (${fmtDay(firstDate)}) opens with a balance, and the statements before it are not on file. ${opened.length === 1 ? 'It opens' : 'Each opens'} with that opening balance at the start of the statement's quarter, counted as money put in that day, so ${opened.length === 1 ? 'its' : 'their'} figures run from the first statement on file, not from inception. Contributed to date on the statement is shown with it but not used: when the earlier contributions were made is not on file.`
+    : '';
+  const base = `${legs} capital account${legs === 1 ? '' : 's'} pooled ${windowWords(ctx)}. Each quarterly statement's contributions and distributions are dated at its period end; the NAV is the closing balance on the last statement on or before ${fmtDay(w.endDate)}.${open}${history}`;
   switch (key) {
     case 'irr': return `XIRR of the pooled contributions (money in), distributions and closing NAV (money back), by date. ${base}`;
     case 'moic': return `Total value to paid in: distributions plus NAV, over contributions. ${base}`;
@@ -257,6 +274,11 @@ function netRows(ctx: Ctx, group: Group, key: MetricKey): Pick<Derivation, 'rows
     if (!a) return {};
     const inside = a.statements.filter((s) => s.periodEnd <= w.endDate && (!w.startDate || s.periodEnd > w.startDate));
     const rows: NonNullable<Derivation['rows']> = [];
+    const first = key === 'closing' ? null : openedOnFile(a, w);
+    if (first) {
+      rows.push({ label: first.recordName, sub: 'Opening balance (earlier statements not on file)', value: fmtUsd(first.opening), bind: onStatement(first, ATTR.opening, 'Opening balance') });
+      if (first.contributedItd != null) rows.push({ label: first.recordName, sub: 'Contributed to date, for reference (not used)', value: fmtUsd(first.contributedItd), bind: onStatement(first, ATTR.contributedItd, 'Contributed to date') });
+    }
     for (const s of inside.slice(-LISTED_FLOWS)) {
       if (key === 'closing') continue;
       rows.push({ label: s.recordName, sub: 'Contributions', value: fmtUsd(s.contributions), bind: onStatement(s, ATTR.contributions, 'Contributions') });
@@ -335,7 +357,10 @@ async function irrFlows(host: SurfaceHost, ctx: Ctx, group: Group, basis: Basis)
     const statements = new Map((ctx.account.get(leg.id)?.statements ?? []).map((s) => [s.recordId, s]));
     return leg.flows.map((f) => {
       const s = f.recordId ? statements.get(f.recordId) : undefined;
-      const [label, code] = f.kind === 'OPENING' ? ['Opening NAV', ATTR.closing]
+      // An opening dated before its own statement is that statement's opening balance: the earlier history is not on file.
+      const own = f.kind === 'OPENING' && s && s.periodEnd > f.date;
+      const [label, code] = own ? ['Opening balance (earlier statements not on file)', ATTR.opening]
+        : f.kind === 'OPENING' ? ['Opening NAV', ATTR.closing]
         : f.kind === 'CLOSING' ? ['Closing NAV', ATTR.closing]
           : f.amount < 0 ? ['Contributions', ATTR.contributions] : ['Distributions', ATTR.distributions];
       const bind = s ? onStatement(s, code, label) : undefined;
@@ -351,7 +376,7 @@ export function metricHow(ctx: Ctx, group: Group, basis: Basis, key: MetricKey):
   return {
     title: `${group.label} · ${METRIC_NAME[basis][key]}`,
     value: fmtMetric(key, m),
-    formula: basis === 'gross' ? grossFormula(key, ctx, legs) : netFormula(key, ctx, legs),
+    formula: basis === 'gross' ? grossFormula(key, ctx, legs) : netFormula(key, ctx, legs, group),
     // A rate is shown with every cash flow it is solved from; the other figures with their records.
     ...(key === 'irr' ? { load: (host: SurfaceHost) => irrFlows(host, ctx, group, basis) } : partsOf(ctx, group, basis, key)),
   };

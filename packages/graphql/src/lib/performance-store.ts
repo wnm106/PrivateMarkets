@@ -49,6 +49,7 @@ export const ATTR = {
   contributions: 'CAPACCT_CONTRIBUTIONS',
   distributions: 'CAPACCT_DISTRIBUTIONS',
   closing: 'CAPACCT_CLOSING',
+  opening: 'CAPACCT_OPENING',
   commitment: 'CAPACCT_COMMITMENT',
   contributedItd: 'CAPACCT_CONTRIBUTED_ITD',
   distributedItd: 'CAPACCT_DISTRIBUTED_ITD',
@@ -268,7 +269,7 @@ export async function loadPerformanceBook(
     values(supabase, dealIds, pick(ATTR.dealSector), asOf, knowledge),
     values(supabase, [...relevantFunds], pick(ATTR.fundVintage, ATTR.fundStrategy, ATTR.fundNetIrr, ATTR.fundGrossIrr, ATTR.fundNav), asOf, knowledge),
     values(supabase, investorIds, pick(ATTR.investorType), asOf, knowledge),
-    values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
+    values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.opening, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
     industryLabels(supabase),
   ]);
   // Gross to net compares net with gross over the same dates. Where a fund's last statement in a
@@ -353,7 +354,7 @@ export async function loadPerformanceBook(
     const n = (code: string) => numeric(val(accountValues, record, code));
     account.statements.push({
       recordId: record, recordName: nameOf(record), periodEnd,
-      contributions: n(ATTR.contributions) ?? 0, distributions: n(ATTR.distributions) ?? 0, closing: n(ATTR.closing) ?? 0,
+      contributions: n(ATTR.contributions) ?? 0, distributions: n(ATTR.distributions) ?? 0, closing: n(ATTR.closing) ?? 0, opening: n(ATTR.opening),
       commitment: n(ATTR.commitment), contributedItd: n(ATTR.contributedItd), distributedItd: n(ATTR.distributedItd), unfunded: n(ATTR.unfunded),
     });
     series.set(key, account);

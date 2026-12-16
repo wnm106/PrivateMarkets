@@ -29,7 +29,7 @@ function csv(view: ReturnType<typeof adhocRows>, spec: AdhocSpec): string {
   return [head, ...lines].map((line) => line.map((x) => (/[",\n]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x)).join(',')).join('\n');
 }
 
-export function ExploreTab({ base, result, loading, error, spec, applied, heldOut, onChange, onReset, onExcludeHeldOut, onRetry }: {
+export function ExploreTab({ base, result, loading, error, spec, applied, onChange, onReset, onRetry }: {
   /** The firm-wide book, for the lists to choose from. */
   base: Book;
   /** What the applied spec measured. */
@@ -38,11 +38,8 @@ export function ExploreTab({ base, result, loading, error, spec, applied, heldOu
   error: string | null;
   spec: AdhocSpec;
   applied: AdhocSpec;
-  /** Families held out of pooled net, and their funds, to leave out of the total in one step. */
-  heldOut: { names: string[]; fundIds: string[] };
   onChange: (spec: AdhocSpec) => void;
   onReset: () => void;
-  onExcludeHeldOut: () => void;
   onRetry: () => void;
 }) {
   const [draft, setDraft] = useState<CustomPeriod>({ key: '', label: '', start: '', end: base.asOfDate });
@@ -60,7 +57,6 @@ export function ExploreTab({ base, result, loading, error, spec, applied, heldOu
   const netOk = Boolean(result && !result.windows[0]?.netExcluded && (spec.groupBy === 'FAMILY' || spec.groupBy === 'FUND'));
   const shown = MEASURES.filter((m) => spec.measures.includes(m.key) && (m.basis === 'gross' || netOk));
   const path = PATH[spec.groupBy];
-  const heldIn = heldOut.fundIds.length > 0 && !(spec.funds.mode === 'except' && heldOut.fundIds.every((id) => spec.funds.values.includes(id)));
   const download = () => {
     if (!view) return;
     const blob = new Blob([csv(view, spec)], { type: 'text/csv' });
@@ -114,11 +110,6 @@ export function ExploreTab({ base, result, loading, error, spec, applied, heldOu
           title={<>{GROUP_BY.find((g) => g.key === spec.groupBy)?.label ?? 'Rows'} across periods{loading && <span className="x-refreshing" role="status"><Spinner />Measuring…</span>}</>}
           aside={<span className="x-acts"><button type="button" className="btn btn-sm" disabled={!view} onClick={download}>Export</button><button type="button" className="btn btn-sm" disabled={loading || (isDefaultSpec(spec) && spec.groupBy === 'FAMILY')} onClick={onReset}>Reset</button></span>}
         >
-          {heldIn && (
-            <div className="acct-callout">
-              {heldOut.names.join(', ')} {heldOut.names.length === 1 ? 'is' : 'are'} held out of pooled net figures: NAV reads far above contributions. <button type="button" className="acct-linkbtn" onClick={onExcludeHeldOut}>Exclude from total</button>
-            </div>
-          )}
           {error && <ErrorPanel message={error} onRetry={onRetry} />}
           {emptied && <p className="acct-muted">Tick at least one of the {emptied}.</p>}
           {!spec.periods.length && !spec.custom.length && <p className="acct-muted">Pick at least one period.</p>}

@@ -3883,6 +3883,8 @@ type PerformanceStatement {
   contributions: Float!
   distributions: Float!
   closing: Float!
+  # The balance the statement opens with (CAPACCT_OPENING).
+  opening: Float
   commitment: Float
   contributedItd: Float
   distributedItd: Float
