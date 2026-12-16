@@ -133,3 +133,37 @@ export function recordWindow(links: readonly RecordSurfaceLink[], pathname: stri
   }
   return null;
 }
+
+export interface RecordLinks {
+  domainCode: string;
+  childRelationships?: ReadonlyArray<{ childEntityId: string; childDomainCode?: string | null; relationshipCode: string }> | null;
+  parentRelationships?: ReadonlyArray<{ parentEntityId: string; parentDomainCode?: string | null; relationshipCode: string }> | null;
+}
+
+/**
+ * Where a record that opens on another record's surface goes (/records/{id}/linked?link=CODE):
+ * the record at the other end of the named link, on that record's own surface when its type has
+ * one, else its page. A record with no such link stays on its record page. A capital stack
+ * tranche that is one of the deal's securities opens on that security's surface this way.
+ */
+export function linkedRecordHref(
+  id: string,
+  record: RecordLinks | null,
+  linkCode: string,
+  surfaces: readonly RecordSurfaceLink[],
+): string | null {
+  if (!record) return null;
+  const child = (record.childRelationships ?? []).find((link) => link.relationshipCode === linkCode && link.childDomainCode);
+  const parent = (record.parentRelationships ?? []).find((link) => link.relationshipCode === linkCode && link.parentDomainCode);
+  const target = child
+    ? { id: child.childEntityId, domainCode: child.childDomainCode as string }
+    : parent ? { id: parent.parentEntityId, domainCode: parent.parentDomainCode as string } : null;
+  if (!target || target.id === id) return recordViewHref(record.domainCode, encodeURIComponent(id));
+  const surface = surfaces.find((link) => link.domainCode === target.domainCode && !surfaceUrlProblem(link.surfaceUrl));
+  if (!surface) return `${domainHref(target.domainCode)}/${encodeURIComponent(target.id)}`;
+  // A target that itself opens on a linked record could lead back here; take its record page instead.
+  if (surface.surfaceUrl.startsWith(LINKED_PREFIX)) return recordViewHref(target.domainCode, encodeURIComponent(target.id));
+  return surfaceHref(surface.surfaceUrl, target.id);
+}
+
+const LINKED_PREFIX = '/records/';
