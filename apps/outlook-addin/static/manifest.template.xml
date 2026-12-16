@@ -93,5 +93,58 @@
         <bt:String id="Publish.Tip" DefaultValue="Publish this email to the Tapestry CRM, tagged to the people on it and their companies."/>
       </bt:LongStrings>
     </Resources>
+    <VersionOverrides xmlns="http://schemas.microsoft.com/office/mailappversionoverrides/1.1" xsi:type="VersionOverridesV1_1">
+      <Requirements>
+        <bt:Sets DefaultMinVersion="1.8">
+          <bt:Set Name="Mailbox"/>
+        </bt:Sets>
+      </Requirements>
+      <Hosts>
+        <Host xsi:type="MailHost">
+          <DesktopFormFactor>
+            <ExtensionPoint xsi:type="MessageReadCommandSurface">
+              <OfficeTab id="TabDefault">
+                <Group id="Tapestry.Group">
+                  <Label resid="Group.Label"/>
+                  <Control xsi:type="Button" id="Tapestry.Publish">
+                    <Label resid="Publish.Label"/>
+                    <Supertip>
+                      <Title resid="Publish.Label"/>
+                      <Description resid="Publish.Tip"/>
+                    </Supertip>
+                    <Icon>
+                      <bt:Image size="16" resid="Icon.16"/>
+                      <bt:Image size="32" resid="Icon.32"/>
+                      <bt:Image size="80" resid="Icon.80"/>
+                    </Icon>
+                    <Action xsi:type="ShowTaskpane">
+                      <SourceLocation resid="Taskpane.Url"/>
+                      <SupportsPinning>true</SupportsPinning>
+                    </Action>
+                  </Control>
+                </Group>
+              </OfficeTab>
+            </ExtensionPoint>
+          </DesktopFormFactor>
+        </Host>
+      </Hosts>
+      <Resources>
+        <bt:Images>
+          <bt:Image id="Icon.16" DefaultValue="__ORIGIN__/outlook/addin/assets/icon-16.png"/>
+          <bt:Image id="Icon.32" DefaultValue="__ORIGIN__/outlook/addin/assets/icon-32.png"/>
+          <bt:Image id="Icon.80" DefaultValue="__ORIGIN__/outlook/addin/assets/icon-80.png"/>
+        </bt:Images>
+        <bt:Urls>
+          <bt:Url id="Taskpane.Url" DefaultValue="__ORIGIN__/outlook/addin/taskpane.html?v=__BUILD__"/>
+        </bt:Urls>
+        <bt:ShortStrings>
+          <bt:String id="Group.Label" DefaultValue="Tapestry"/>
+          <bt:String id="Publish.Label" DefaultValue="Publish to CRM"/>
+        </bt:ShortStrings>
+        <bt:LongStrings>
+          <bt:String id="Publish.Tip" DefaultValue="Publish this email to the Tapestry CRM, tagged to the people on it and their companies."/>
+        </bt:LongStrings>
+      </Resources>
+    </VersionOverrides>
   </VersionOverrides>
 </OfficeApp>

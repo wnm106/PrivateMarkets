@@ -103,24 +103,31 @@ async function loadContext(): Promise<void> {
   });
 }
 
+let loadSeq = 0;
+
 async function load(): Promise<void> {
+  // Moving quickly between emails: only the latest one's answer is drawn.
+  const seq = ++loadSeq;
   state.item = currentMessage();
   Object.assign(state, { done: null, error: null, context: null, results: [], query: '', open: new Set() });
   if (!state.item) { state.message = null; render(); return; }
   state.busy = 'Reading the email…';
   render();
   try {
-    state.message = await readMessage(state.item);
+    const message = await readMessage(state.item);
+    if (seq !== loadSeq) return;
+    state.message = message;
     state.choices = { leftOff: new Set(), tags: [], private: false, attachments: defaultAttachments(state.message.attachments) };
     if (auth.session()) {
       state.busy = 'Looking it up in Tapestry…';
       render();
       await loadContext();
+      if (seq !== loadSeq) return;
     }
     state.busy = null;
     render();
   } catch (error) {
-    fail(error);
+    if (seq === loadSeq) fail(error);
   }
 }
 
