@@ -117,7 +117,8 @@
       </bt:Images>
       <bt:Urls>
         <bt:Url id="Functions.Script.Url" DefaultValue="__ORIGIN__/excel/addin/taskpane.js"/>
-        <bt:Url id="Functions.Metadata.Url" DefaultValue="__ORIGIN__/excel/addin/functions.json"/>
+        <!-- The build id makes Excel fetch the functions again when their arguments change; it keeps its own copy otherwise. -->
+        <bt:Url id="Functions.Metadata.Url" DefaultValue="__ORIGIN__/excel/addin/functions.json?v=__BUILD__"/>
         <bt:Url id="Taskpane.Url" DefaultValue="__ORIGIN__/excel/addin/taskpane.html"/>
         <bt:Url id="Help.Url" DefaultValue="__ORIGIN__/excel/addin/help.html"/>
       </bt:Urls>

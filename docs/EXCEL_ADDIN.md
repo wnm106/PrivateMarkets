@@ -308,6 +308,8 @@ The names are not FIELD, ROWS and COUNT: a custom function may not share a name 
 3. Validate the manifest once per change to it: `npx office-addin-manifest validate <origin>/excel/addin/manifest.xml`.
 4. Install it for an organization in the Microsoft 365 admin center (Settings, Integrated apps, Upload custom apps) with the manifest URL `<origin>/excel/addin/manifest.xml`. For one person, sideload it: in Excel, Home, Add-ins, More add-ins, My add-ins, Upload my add-in.
 
+**When a function's arguments change** (functions.json), Excel keeps using the copy it cached and answers `#VALUE!` to a call with the new arguments. The manifest's functions URL carries the build id and its `<Version>` comes from `apps/excel-addin/package.json` (bump it when functions.json changes), so an installation that reads the manifest from its URL picks the new copy up when Office next reads it. A person who uploaded the manifest, or who needs it now, clears the cache: File, Options, Trust Center, Trust Center Settings, Trusted Add-in Catalogs, tick *Next time Office starts, clear all previously-started web add-ins cache*, then close every Excel window and open Excel again.
+
 The add-in shows on the Home tab as **Tapestry** (the pane) and **Refresh TAP** (recalculates every formula).
 
 It needs Excel on Windows or Mac for Microsoft 365, or Excel on the web (shared runtime, requirement set `SharedRuntime 1.1`).
