@@ -17264,6 +17264,13 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-share-ours { fill: none; stroke: #3c8c62; stroke-width: 2.5; }
 .acct-share-dot { fill: #3c8c62; }
 .acct-scroll { max-height: 280px; }
+/* The Schedule tab: its notes, the prepayment to try, and the treatment in force among the compared ones. */
+.acct-sched-notes { margin: 8px 0 0; padding-left: 18px; }
+.acct-sched-try { margin-bottom: 10px; }
+.acct-sched-try .acct-muted { align-self: center; }
+.acct-sched-effect { margin: 10px 0; }
+.acct-sched-dates { margin-top: 10px; }
+.acct-table th.acct-sched-inforce, .acct-table td.acct-sched-inforce { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 .acct-calc { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg-alt); border-radius: 6px; font-size: 13px; }
 .acct-contracts { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .acct-contracts { grid-template-columns: minmax(0, 1fr); } }
