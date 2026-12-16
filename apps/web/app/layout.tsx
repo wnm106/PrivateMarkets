@@ -23,7 +23,7 @@ const ibmPlexMono = IBM_Plex_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'tapestr.ai - Master Data Management',
+  title: 'tapestr.ai',
   description: 'Bi-temporal financial Master Data Management platform for private markets investments',
 };
 

@@ -629,7 +629,6 @@ A review opened before this was added keeps the rules it was opened under: open 
 | **Tasks** in the top bar | How many tasks are yours, red when any is overdue. It opens the inbox |
 | The inbox | Your tasks, overdue first, then the soonest due, then the longest waiting. Each says what it is, which workflow, its place on the run's checklist ("Decision 2 of 3"), what it holds, and when it is due. A task new since you last opened the inbox is marked New. A review whose every change is ready can be approved there. Below, the decisions you can see that someone else has to make |
 | Workflows in the sidebar | The same count. When the tools are folded away, it shows on Tools |
-| The browser tab | The count in front of the page title, "(3) Home" |
 | A note in the corner | When a task arrives while you are in the app, unless you are already on its run. It closes itself after ten seconds |
 | Needs you on the home page | Reviews, and now forms and screens |
 
