@@ -1,8 +1,9 @@
 import type { Context } from '../context';
 import { tagInteraction } from '../lib/crm-email';
 import {
-  createAffiliation, createCompany, createContact, decideStaged, linkRoleRecords, loadCrmBook, makeCompaniesForRoleRecords,
-  matchAddresses, publishEmail, saveInteraction, type InteractionInput, type NewContactInput, type PublishEmailInput,
+  addRaiseInvestor, createAffiliation, createCompany, createContact, createRaise, decideSignal, decideStaged, excludeRecords,
+  linkRoleRecords, loadCrmBook, makeCompaniesForRoleRecords, matchAddresses, publishEmail, saveInteraction, setCompanyValues,
+  setRaiseInvestor, type InteractionInput, type NewContactInput, type PublishEmailInput,
 } from '../lib/crm-store';
 
 type Dates = { asOfDate?: string | null; knowledgeDate?: string | null };
@@ -90,6 +91,34 @@ export const crmResolvers = {
     crmSaveInternalDomains: async (_: unknown, args: { domains: string[] }, context: Context) => {
       signedIn(context);
       return rpc<string[]>(context, 'crm_save_internal_domains', { p_domains: args.domains }, 'The domains could not be saved.');
+    },
+    crmSetCompany: async (_: unknown, args: { companyId: string; values: Record<string, string | null>; reason?: string | null }, context: Context) => {
+      signedIn(context);
+      return setCompanyValues(context, args);
+    },
+    crmDecideSignal: async (
+      _: unknown,
+      args: { interactionId: string; signalType: string; action: string; task?: { subject?: string | null; dueOn?: string | null; companyId?: string | null; teamMember?: string | null } | null },
+      context: Context,
+    ) => {
+      signedIn(context);
+      return decideSignal(context, args);
+    },
+    crmExcludeRecords: async (_: unknown, args: { recordIds: string[]; exclude: boolean; reason?: string | null }, context: Context) => {
+      signedIn(context);
+      return excludeRecords(context, args);
+    },
+    crmCreateRaise: async (_: unknown, args: { input: Parameters<typeof createRaise>[1] }, context: Context) => {
+      signedIn(context);
+      return createRaise(context, args.input);
+    },
+    crmAddRaiseInvestor: async (_: unknown, args: { input: Parameters<typeof addRaiseInvestor>[1] }, context: Context) => {
+      signedIn(context);
+      return addRaiseInvestor(context, args.input);
+    },
+    crmSetRaiseInvestor: async (_: unknown, args: { input: Parameters<typeof setRaiseInvestor>[1] }, context: Context) => {
+      signedIn(context);
+      return setRaiseInvestor(context, args.input);
     },
   },
 };
