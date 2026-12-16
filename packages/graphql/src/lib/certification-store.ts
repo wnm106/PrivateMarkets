@@ -209,3 +209,109 @@ export async function revokeCertification(supabase: SupabaseClient, id: string, 
   if (!row?.id) throw new Error('The certification was not reopened.');
   return toCertification(row);
 }
+
+/** A client's certification rule for a process on a record, and who last changed what it certifies. */
+export interface CertificationRule {
+  processCode: string;
+  subjectEntityId: string;
+  /** The person who made the last change cannot certify it. */
+  secondPerson: boolean;
+  /** The step after (for a deal's allocation: confirming it) needs a certification in force. */
+  requiredToProceed: boolean;
+  setBy: string | null;
+  setAt: string | null;
+  canSet: boolean;
+  lastChangedBy: string | null;
+  lastChangedAt: string | null;
+  lastChangedByCaller: boolean;
+}
+
+/** One saved change to what a process certifies, with its key figures as saved. */
+export interface CertificationChange {
+  id: string;
+  figures: Record<string, unknown>;
+  changedBy: string | null;
+  changedAt: string;
+}
+
+const NO_RULE = (processCode: string, subjectEntityId: string): CertificationRule => ({
+  processCode, subjectEntityId, secondPerson: false, requiredToProceed: false, setBy: null, setAt: null,
+  canSet: false, lastChangedBy: null, lastChangedAt: null, lastChangedByCaller: false,
+});
+
+function toRule(processCode: string, subjectEntityId: string, data: unknown): CertificationRule {
+  const row = (Array.isArray(data) ? data[0] : data) as Partial<CertificationRule> | null | undefined;
+  if (!row || typeof row !== 'object') return NO_RULE(processCode, subjectEntityId);
+  const instant = (value: unknown) => (value ? new Date(String(value)).toISOString() : null);
+  return {
+    processCode,
+    subjectEntityId,
+    secondPerson: row.secondPerson === true,
+    requiredToProceed: row.requiredToProceed === true,
+    setBy: row.setBy || null,
+    setAt: instant(row.setAt),
+    canSet: row.canSet === true,
+    lastChangedBy: row.lastChangedBy || null,
+    lastChangedAt: instant(row.lastChangedAt),
+    lastChangedByCaller: row.lastChangedByCaller === true,
+  };
+}
+
+/** The rule in force (golden_master.certification_rule). Both parts are off when the client never set one. */
+export async function certificationRule(supabase: SupabaseClient, processCode: string, subjectEntityId: string): Promise<CertificationRule> {
+  const { data, error } = await supabase.schema('golden_master').rpc('certification_rule', { p_process: processCode, p_subject: subjectEntityId });
+  if (error) throw new Error(error.message);
+  return toRule(processCode, subjectEntityId, data);
+}
+
+export async function setCertificationRule(
+  supabase: SupabaseClient,
+  input: { processCode: string; subjectEntityId: string; secondPerson: boolean; requiredToProceed: boolean },
+): Promise<CertificationRule> {
+  const { data, error } = await supabase.schema('golden_master').rpc('set_certification_rule', {
+    p_process: input.processCode,
+    p_subject: input.subjectEntityId,
+    p_second_person: input.secondPerson === true,
+    p_required_to_proceed: input.requiredToProceed === true,
+  });
+  if (error) throw new Error(error.message);
+  return toRule(input.processCode, input.subjectEntityId, data);
+}
+
+/** Records that the caller changed what a process certifies, with the key figures as saved. */
+export async function noteCertifiedChange(supabase: SupabaseClient, processCode: string, subjectEntityId: string, figures: unknown): Promise<void> {
+  const { error } = await supabase.schema('golden_master').rpc('note_certified_change', {
+    p_process: processCode, p_subject: subjectEntityId, p_figures: cleanFigures(figures),
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** Every saved change to what a process certifies on a record, newest first. */
+export async function certificationChanges(supabase: SupabaseClient, processCode: string, subjectEntityId: string): Promise<CertificationChange[]> {
+  const { data, error } = await supabase
+    .schema('golden_master')
+    .from('certification_changes')
+    .select('id, figures, changed_by_name, changed_at')
+    .eq('process_code', processCode)
+    .eq('subject_entity_id', subjectEntityId)
+    .order('changed_at', { ascending: false })
+    .limit(100);
+  if (error) throw new Error(error.message);
+  return (data || []).map((row: { id: string; figures: unknown; changed_by_name: string | null; changed_at: string }) => ({
+    id: row.id,
+    figures: row.figures && typeof row.figures === 'object' && !Array.isArray(row.figures) ? row.figures as Record<string, unknown> : {},
+    changedBy: row.changed_by_name || null,
+    changedAt: new Date(row.changed_at).toISOString(),
+  }));
+}
+
+/**
+ * Why the step after a certification cannot go ahead, or null: the client asks for a certification
+ * in force first (required_to_proceed) and there is none.
+ */
+export async function proceedRefusal(supabase: SupabaseClient, processCode: string, subjectEntityId: string, what: string): Promise<string | null> {
+  const rule = await certificationRule(supabase, processCode, subjectEntityId);
+  if (!rule.requiredToProceed) return null;
+  if (await activeCertification(supabase, processCode, subjectEntityId)) return null;
+  return `${what} must be certified first.${rule.secondPerson ? ' A second person certifies it.' : ''}`;
+}

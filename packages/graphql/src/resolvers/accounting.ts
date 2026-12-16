@@ -326,6 +326,8 @@ export const accountingResolvers = {
       change(context, 'accounting_mark_gl_batch', { p_batch_id: args.batchId, p_status: args.status, p_note: args.note || null }),
     loadAdminEntries: (_: unknown, args: { bookId: string; file: unknown; entries: unknown; checkOnly?: boolean | null }, context: Context) =>
       change(context, 'accounting_load_admin_entries', { p_book_id: args.bookId, p_file: args.file, p_entries: args.entries, p_check_only: Boolean(args.checkOnly) }),
+    setSellDownPlan: (_: unknown, args: { bookId: string; interestCode: string; fraction: number; dueOn?: string | null; toName?: string | null; bridge?: boolean | null; note?: string | null }, context: Context) =>
+      change(context, 'accounting_set_sell_down', { p_book_id: args.bookId, p_interest_code: args.interestCode, p_fraction: args.fraction, p_due_on: args.dueOn || null, p_to_name: args.toName || null, p_bridge: Boolean(args.bridge), p_note: args.note || null }),
     setEntityHolding: (_: unknown, args: { bookId: string; investeeId: string; method: string; share: number; startsOn: string; note?: string | null }, context: Context) =>
       change(context, 'accounting_set_holding', { p_holder_book_id: args.bookId, p_investee_book_id: args.investeeId, p_method: args.method, p_share: args.share, p_starts_on: args.startsOn, p_note: args.note || null }),
     // The pickup is worked out here, from the investee's own figures, never taken from the page.

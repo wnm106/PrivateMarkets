@@ -28,6 +28,7 @@ import type { FeesCarryRead } from '../fund-accounting/fees';
 import type { OwnerAllocationsRead } from '../fund-accounting/capital-accounts';
 import type { CloseOrderRead } from '../fund-accounting/close-order';
 import type { ConsolidationRead } from '../fund-accounting/consolidation';
+import type { SellDownRead } from '../fund-accounting/cap-table';
 import type { BookHolding } from './book-tree';
 import type { GlFeedRead } from './gl-feed';
 import { navStatementFromReview, type NavStatementRead } from './nav-statement';
@@ -109,7 +110,7 @@ export async function loadAccountingBook(
 ): Promise<AccountingBookView> {
   // An as-known run's id reads that run's rows; none reads the live books.
   const run = runId ? { p_run_id: runId } : {};
-  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure, capital, feesCarry, ownerAllocations, closeOrder, glFeed, consolidation] = await Promise.all([
+  const [book, roll, transactions, borrowings, restated, periods, adjustments, manual, adminBook, structure, capital, feesCarry, ownerAllocations, closeOrder, glFeed, consolidation, sellDowns] = await Promise.all([
     supabase.rpc('accounting_book', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }),
     from && to ? supabase.rpc('accounting_rollforward', { p_basis_code: basis, p_from: from, p_to: to, p_book_id: bookId, ...run }) : Promise.resolve({ data: null, error: null }),
     from && to ? supabase.rpc('accounting_transactions', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
@@ -137,6 +138,8 @@ export async function loadAccountingBook(
     supabase.rpc('accounting_gl_feed', { p_book_id: bookId, p_basis_code: basis }),
     // The fund and every entity under it, each with its balances, for the consolidated view.
     from && to ? supabase.rpc('accounting_consolidation', { p_book_id: bookId, p_basis_code: basis, p_from: from, p_to: to, ...run }) : Promise.resolve({ data: null, error: null }),
+    // The plans to sell part of an owner's interest on, as they stand now, for the cap table.
+    supabase.rpc('accounting_sell_downs', { p_book_id: bookId }),
   ]);
   if (book.error) throw Object.assign(new Error(book.error.message), { code: book.error.code });
   // The roll-forward and transactions are read beside the book; a database without them yet leaves those tabs empty.
@@ -157,6 +160,7 @@ export async function loadAccountingBook(
     closeOrder: closeOrder.error ? null : ((closeOrder.data as CloseOrderRead | null) ?? null),
     glFeed: glFeed.error ? null : ((glFeed.data as GlFeedRead | null) ?? null),
     consolidation: consolidation.error ? null : ((consolidation.data as ConsolidationRead | null) ?? null),
+    sellDowns: sellDowns.error ? null : ((sellDowns.data as SellDownRead | null) ?? null),
   };
   const ids = new Set<string>();
   for (const line of view.lines || []) if (line.positionId) ids.add(line.positionId);

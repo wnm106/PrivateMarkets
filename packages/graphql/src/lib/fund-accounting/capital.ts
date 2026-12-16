@@ -21,7 +21,7 @@ export type CapitalEventKind = (typeof CAPITAL_EVENT_KINDS)[number];
 export const CAPITAL_EVENT_LABELS: Record<CapitalEventKind, string> = {
   COMMITMENT: 'Commitment', CALL: 'Capital call', RECEIPT: 'Call received', DISTRIBUTION: 'Distribution', PAYMENT: 'Distribution paid', TRANSFER: 'Transfer', EQUALISATION: 'Equalisation interest',
 };
-export const OWNER_KIND_LABELS: Record<string, string> = { INVESTOR: 'Investor', FEEDER: 'Feeder fund', GENERAL_PARTNER: 'General partner', AFFILIATE: 'Affiliate', OTHER: 'Other' };
+export const OWNER_KIND_LABELS: Record<string, string> = { INVESTOR: 'Investor', FEEDER: 'Feeder fund', GENERAL_PARTNER: 'General partner', AFFILIATE: 'Affiliate', CO_INVEST: 'Co-invest vehicle', EMPLOYEE: 'Employee co-invest', SPONSOR: 'Sponsor', MANAGEMENT: 'Management', OTHER: 'Other' };
 export const CARRY_LABELS: Record<string, string> = { PAYS: 'Pays carry', NONE: 'No carry', RECEIVES: 'Receives carry' };
 
 const round = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;

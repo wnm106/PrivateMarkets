@@ -136,6 +136,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Allocation tab's certification control: the client's rule, who saved last, and the saved versions.
+    name: 'deal allocation certification control',
+    question: 'On Project Halyard, does a second person have to certify the allocation before it can be confirmed, who saved it last, and what did the latest saved version change?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Funding tab: each fund's split, the steps counted back from the close and each fund's free cash around it.
     name: 'deal funding',
     question: 'On Project Halyard, how is each fund paying for its share, when must the capital call and line draw notices go out, and does the deal take any fund below its cash buffer?',
@@ -212,6 +220,13 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'operations cash ladder',
     question: 'In the operations hub, where does Halyard Senior Credit Fund II\'s free cash hit its lowest point over the next year, and which capital call or draw notices must go out in the next two weeks?',
     recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // Expected equity flows: entered dividends, distributions, exits and calls on positions with no schedule.
+    name: 'operations expected equity cash',
+    question: 'In the operations hub, what cash do we expect from equity and fund-interest positions over the next year, which of it was entered by hand, and which positions have nothing expected?',
     expectSurface: true,
     surfaceName: 'Operations',
   },
@@ -354,6 +369,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The Fund tab's Cap table: borrowings, equity by owner and planned sell-downs, read from Financing, Capital and Structure.
+    name: 'accounting cap table',
+    question: 'Who owns Halyard Senior Credit Fund II, what share of its equity does each owner hold, how much debt ranks ahead of them, and is any sell-down still planned?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position the engine keeps: its P&L build and accrual terms in the book that keeps it.
     name: 'accounting position',
     question: 'In Accounting, how was the P&L on the Bluewater Marine position built this month: what accrued, what was received, and what rate is it accruing at?',
@@ -468,6 +491,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // GL feed: what waits to go to the general ledger kept elsewhere, what is not mapped, and each batch's standing.
     name: 'accounting gl feed',
     question: 'In Accounting, which accounts of Halyard Senior Credit Fund II are not mapped to our general ledger yet, and has the last journal batch been acknowledged?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // Administrator pack: the period's files for a third-party administrator, whether it is final, rows and control totals.
+    name: 'accounting administrator pack',
+    question: 'In Accounting, is the administrator pack for Halyard Senior Credit Fund II final for this period, and how many transactions does it hold?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting',

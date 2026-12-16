@@ -700,7 +700,7 @@ function positionPartsOf(view: AccountingPositionView, options: LedgerTabOptions
 
   const basisRow = (view.setup.bases || []).find((basis) => basis.code === view.basis) || { code: view.basis, kind: (view.basis === 'CASH' ? 'CASH' : 'OTHER') as 'CASH' | 'OTHER' };
   const methods = policiesInForce(view.setup.policies || [], basisRow, { bookId: view.bookId, positionId: view.position.id, date: view.to })
-    .filter((item) => item.applies && item.key !== 'TRADE_RECOGNITION')
+    .filter((item) => item.applies && item.key !== 'TRADE_RECOGNITION' && item.key !== 'VALUATION')
     .map((item) => ({ policy: item.policy, choice: item.choice, description: item.description, setFor: item.scope, from: item.validFrom }));
   const ownLots = view.activity.lots.filter((lot) => lot.positionId === view.position.id);
   const ownAmortization = (view.activity.amortization || []).filter((row) => row.positionId === view.position.id);

@@ -61,14 +61,17 @@ export interface OpsFacilityRule { id: string; code: string; name: string; test:
 export type ProjectedKind =
   | 'INTEREST' | 'FEE_INCOME' | 'AMORTIZATION' | 'MATURITY' | 'PREPAYMENT'
   | 'FACILITY_INTEREST' | 'FACILITY_FEE' | 'FACILITY_MATURITY'
-  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES';
-export interface ProjectedFlow { fundId: string; sourceId: string; date: string; kind: ProjectedKind; amount: number; balance: number; rate: number | null; years: number | null }
+  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES'
+  | 'DIVIDEND' | 'EQUITY_DISTRIBUTION' | 'EQUITY_EXIT' | 'EQUITY_CALL' | 'EXPECTED_IN' | 'EXPECTED_OUT';
+export interface ProjectedFlow { fundId: string; sourceId: string; date: string; kind: ProjectedKind; amount: number; balance: number; rate: number | null; years: number | null; enteredId?: string }
 export interface OpsProjection {
   horizonEnd: string;
   flows: ProjectedFlow[];
   projectedFunds: string[];
   feeFunds: string[];
   positions: { projected: number; projectedPar: number; skipped: Array<{ id: string; fundId: string; par: number; reason: string }> };
+  /** Positions with no schedule: expected flows entered, dividends filled from yield, those with nothing to expect from, and entered flows now overdue. Absent in a book read before it was added. */
+  equity?: { entered: number; fromTerms: number; nothingExpected: Array<{ id: string; fundId: string; value: number }>; overdue: Array<{ id: string; positionId: string; fundId: string; date: string; kind: ProjectedKind; amount: number }> };
   indexes: Array<{ index: string; rate: number; from: number }>;
   assumptions: string[];
   gaps: { noFeeRate: string[]; noExpenseRatio: string[]; noFacilitySpread: string[] };

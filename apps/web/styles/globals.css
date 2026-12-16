@@ -17968,3 +17968,16 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 /* A document's answer: section names in the list that the answer cites, numbered as its sources. */
 .dw-srcname { font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
 .dw-cited { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #0b5d73; color: #fff; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+
+/* The control around a certification: its rule in words, the rules and the saved versions. */
+.cert-control { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-alt); font-size: 13px; }
+.cert-control.cert-warn { border-color: var(--badge-warn-fg); background: var(--badge-warn-bg); }
+.cert-control-line { margin: 0; }
+.cert-control .cert-history { margin-top: 6px; }
+.cert-rules { display: grid; gap: 6px; margin-top: 6px; }
+.cert-rules label { display: flex; gap: 8px; align-items: flex-start; }
+.cert-rules label small { display: block; color: var(--text-secondary); font-size: 12px; }
+.cert-rules-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cert-rules-foot small { color: var(--text-secondary); font-size: 12px; }
+.cert-tag { margin-left: 8px; padding: 1px 6px; border-radius: 10px; background: var(--badge-ok-bg, #e6f4ea); color: var(--badge-ok-fg, #1e6b3a); font-size: 12px; }
+.cert-control li small { font-size: 12px; }
