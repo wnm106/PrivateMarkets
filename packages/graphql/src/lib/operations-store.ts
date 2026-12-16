@@ -13,11 +13,11 @@
  * tables directly.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { asOfDate, flag, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, numeric, read, text, valuesFor, type Def, type EntityRow, type ValueRow } from './fund-surface';
+import { asOfDate, flag, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, loadEntityStates, numeric, read, text, valuesFor, type Def, type EntityRow, type ValueRow } from './fund-surface';
 import { defsFor } from './performance-store';
 import { loadCashRec } from './cash-rec-store';
 import { loadSecurityTermRecords } from './cashflow-engine-store';
-import { projectOperations, type OperationsProjection } from './operations-projection';
+import { hasNoSchedule, projectOperations, type ExpectedFlow, type OperationsProjection } from './operations-projection';
 import { industryLabels } from './industry';
 import { isBookedStage, isDealProposalScenario } from './deal-bookings';
 import { loadFundGroups, orderedFundGroups } from './fund-summaries';
@@ -61,7 +61,12 @@ const PAYMENT_SOURCES = [
   { code: 'PAYMENT_TRANSFER', kind: 'TRANSFER' },
 ] as const;
 
+/** A cash flow on a position that has not happened yet (accounting/store.ts leaves the same statuses out of the books). */
+const EXPECTED_STATUSES = new Set(['EXPECTED', 'PROJECTED', 'SCHEDULED', 'FORECAST', 'PENDING']);
+const FLOW_CODES = ['PAYMENT_STATUS', 'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT'] as const;
+
 const CODES = [
+  'DIVIDEND_YIELD',
   // funds
   'NAV', 'FUND_CASH_BALANCE', 'FUND_MIN_CASH_BUFFER', 'FUND_STRUCTURE', 'FUND_STRATEGY', 'FUND_TOTAL_COMMITMENTS', 'FUND_LIQUIDITY_COVERAGE_MIN',
   'FUND_UNFUNDED_BORROWER_COMMITMENTS', 'NAV_CURRENCY', 'FUND_CALL_NOTICE_DAYS', 'FUND_LINE_NOTICE_DAYS',
@@ -125,7 +130,7 @@ export interface OpsPosition {
   par: number | null; price: number | null; marketValue: number | null; cost: number | null; unfunded: number | null;
   assignedValue: number | null; advanceRate: number | null; ebitda: number | null; seniorLeverage: number | null; totalLeverage: number | null;
   nonAccrual: boolean; revaluation: string; recurring: boolean; covLite: boolean; fixedRate: boolean; revolver: boolean; delayedDraw: boolean;
-  spreadBps: number | null; maturity: string; coupon: string | null;
+  spreadBps: number | null; maturity: string; coupon: string | null; dividendYieldPct: number | null;
 }
 export interface OpsActivity { id: string; name: string; fundId: string; kind: string; status: string; date: string; amount: number; outstanding: number | null }
 export interface OpsForecastQuarter { id: string; fundId: string; quarterEnd: string; interest: number; repayments: number; calls: number; fundings: number; distributions: number; fees: number; paydown: number }
@@ -200,6 +205,25 @@ class Facts {
   t(id: string | null | undefined, code: string): string { return id ? text(read(this.values, id, this.defs.get(code))).trim() : ''; }
   b(id: string | null | undefined, code: string): boolean { return id ? flag(read(this.values, id, this.defs.get(code))) : false; }
   s(id: string | null | undefined, code: string): string | null { return this.t(id, code) || null; }
+}
+
+/**
+ * The expected cash flows entered on positions with no schedule: cash flow records on the position
+ * (POSITION_CASHFLOW) still marked Expected. Only these positions are read, so a loan's long history of
+ * receipts is never loaded here.
+ */
+async function loadExpectedFlows(supabase: SupabaseClient, positionIds: string[], asOf: string, knowledge: string): Promise<ExpectedFlow[]> {
+  if (!positionIds.length) return [];
+  const rels = await links(supabase, 'POSITION_CASHFLOW', 'parent_entity_id', positionIds, asOf, knowledge);
+  const flowIds = uniq(rels.map((row) => row.child_entity_id));
+  if (!flowIds.length) return [];
+  const [states, defs] = await Promise.all([loadEntityStates(supabase, flowIds), defsFor(supabase, [...FLOW_CODES])]);
+  const live = states.filter((row) => row.is_active !== false).map((row) => row.id);
+  const f = new Facts(defs, await valuesFor(supabase, live, defs, asOf, knowledge, { concurrency: 4 }));
+  const positionOf = new Map(rels.map((row) => [row.child_entity_id, row.parent_entity_id]));
+  return live
+    .filter((id) => EXPECTED_STATUSES.has(f.t(id, 'PAYMENT_STATUS').toUpperCase()))
+    .map((id) => ({ id, positionId: positionOf.get(id)!, date: f.t(id, 'CASHFLOW_DATE').slice(0, 10), type: f.t(id, 'CASHFLOW_TYPE'), amount: f.n(id, 'AMOUNT') ?? 0 }));
 }
 
 /** The last day of the twelfth calendar month from the As Of date's month, as the Cash ladder's monthly view ends. */
@@ -369,7 +393,7 @@ export async function loadOperationsBook(
         nonAccrual: f.b(id, 'IS_NON_ACCRUAL'), revaluation: f.t(id, 'POSITION_REVALUATION_EVENT'),
         recurring: f.b(securityId, 'IS_RECURRING_REVENUE'), covLite: f.b(securityId, 'IS_COV_LITE'), fixedRate: f.b(securityId, 'IS_FIXED_RATE'),
         revolver: f.b(securityId, 'IS_REVOLVER'), delayedDraw: f.b(securityId, 'IS_DELAYED_DRAW'),
-        spreadBps: f.n(securityId, 'SPREAD_BPS'), maturity: f.t(securityId, 'MATURITY_DATE'), coupon: f.s(id, 'POSITION_COUPON'),
+        spreadBps: f.n(securityId, 'SPREAD_BPS'), maturity: f.t(securityId, 'MATURITY_DATE'), coupon: f.s(id, 'POSITION_COUPON'), dividendYieldPct: f.n(securityId, 'DIVIDEND_YIELD'),
       };
     })
     .sort((a, b) => a.code.localeCompare(b.code));
@@ -507,12 +531,14 @@ export async function loadOperationsBook(
     }
   }));
 
-  const [{ facilityRules, tests, unscoredFacilityIds }, terms, industries] = await Promise.all([
+  const [{ facilityRules, tests, unscoredFacilityIds }, terms, industries, expected] = await Promise.all([
     loadFacilityTests(supabase, facilities, asOf, knowledge),
     loadSecurityTermRecords(supabase, { securityIds: positions.filter((p) => !p.nonAccrual && ((p.par ?? 0) > 0 || (p.unfunded ?? 0) > 0)).map((p) => p.securityId ?? ''), asOf, knowledge }),
     industryLabels(supabase),
+    loadExpectedFlows(supabase, positions.filter((p) => p.fundId && hasNoSchedule(p)).map((p) => p.id), asOf, knowledge),
   ]);
   const projection = projectOperations({
+    expected,
     asOf, horizonEnd: twelveMonthsFrom(asOf), funds, positions, facilities,
     securities: terms.securities, contracts: terms.contracts, curves: terms.curves,
   });

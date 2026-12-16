@@ -3883,6 +3883,8 @@ type PerformanceStatement {
   contributions: Float!
   distributions: Float!
   closing: Float!
+  # The balance the statement opens with (CAPACCT_OPENING).
+  opening: Float
   commitment: Float
   contributedItd: Float
   distributedItd: Float
@@ -5421,6 +5423,31 @@ type Certification {
   revokeReason: String
 }
 
+"""A client's certification rule for a process on a record, with who last changed what it certifies."""
+type CertificationRule {
+  processCode: String!
+  subjectEntityId: ID!
+  """The person who made the last change cannot certify it. Someone else must."""
+  secondPerson: Boolean!
+  """The step after needs a certification in force. For a deal's allocation that step is confirming it."""
+  requiredToProceed: Boolean!
+  setBy: String
+  setAt: DateTime
+  """Whether the caller may change the rule (compliance.manage in the record's client)."""
+  canSet: Boolean!
+  lastChangedBy: String
+  lastChangedAt: DateTime
+  lastChangedByCaller: Boolean!
+}
+
+"""One saved change to what a process certifies, with its key figures as saved: { key: { label, value } }."""
+type CertificationChange {
+  id: ID!
+  figures: JSON!
+  changedBy: String
+  changedAt: DateTime!
+}
+
 input CertifyInput {
   processCode: String!
   subjectEntityId: ID!
@@ -5563,6 +5590,8 @@ type Query {
   fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on."""
   securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund)."""
+  securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
@@ -5575,6 +5604,10 @@ type Query {
   certification(processCode: String!, subjectEntityId: ID!, periodEnd: Date): Certification
   """Every certification of a record, reopened ones included, newest first."""
   certificationHistory(subjectEntityId: ID!, processCode: String): [Certification!]!
+  """The certification rule in force for a process on a record: whether a second person must certify and whether the step after needs a certification. Both are off until the record's client sets them."""
+  certificationRule(processCode: String!, subjectEntityId: ID!): CertificationRule!
+  """Every saved change to what a process certifies on a record (each committed allocation of a deal), newest first, with the key figures as saved."""
+  certificationChanges(processCode: String!, subjectEntityId: ID!): [CertificationChange!]!
   """One borrower's quarter: statement lines by quarter, how the key lines moved, each covenant with its limit, our calculation and the borrower's certificate, and what is open."""
   borrowerFinancials(borrowerId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Positional cash flows matched to the fund's bank transactions, with the tie-out."""
@@ -5672,6 +5705,8 @@ type Query {
   dqReviewer: DqReviewer!
   """The data quality failures in scope as groups (one per rule and type, one per missing required attribute and type), ranked by impact, for choosing what a reviewer run covers."""
   dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!
+  """What a full pass would send now: groups no open review holds, narrowed to records the reviewer has not seen with their current value (every record when fresh), and roughly what it costs. Reads every group's records, so ask for it on demand."""
+  dqFullReviewPreview(domainCode: String, entityId: ID, fresh: Boolean): DqFullReviewPreview!
   dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
@@ -6025,6 +6060,14 @@ type Mutation {
   reorderTemplateAttributes(input: ReorderTemplateAttributesInput!): ReorderTemplateAttributesResult!
   unassignAttributeFromTemplate(templateId: ID!, attributeId: ID!): MutationResult!
   applyStatementTemplate(input: ApplyStatementTemplateInput!): ApplyStatementTemplateResult!
+  """
+  Enter a borrower's twelve-month figures (an LTM, or a full year) by hand, from the CIM, the model or a lender
+  presentation. They go onto the borrower's statement record for that period end, period type and basis (made when
+  there is none) as Manual Entry values, valid from the period end, with the reason. With fewer than four quarters on
+  file the deal's Financials roll them forward as a pro forma twelve months. figures maps a statement line code to an
+  amount in the stored sign (costs positive), whole units. Returns entityId, entityCode, entityName, created, written.
+  """
+  enterStatementFigures(issuerId: ID!, periodEnd: Date!, periodType: String!, basis: String, figures: JSON!, reason: String!): JSON!
   updateTemplateSourcePreference(input: UpdateTemplateSourcePreferenceInput!): UpdateTemplateSourcePreferenceResult!
   mergeEntities(survivorId: ID!, retiredId: ID!, fieldChoices: [MergeFieldChoiceInput!], matchScore: Int, matchReasons: JSON): MergeEntitiesResult!
   updateMatchRule(input: UpdateMatchRuleInput!): UpdateMatchRuleResult!
@@ -6038,6 +6081,8 @@ type Mutation {
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
   revokeCertification(id: ID!, reason: String!): Certification!
+  """Set, for the record's client, whether a second person must certify the process and whether the step after needs a certification in force. Needs compliance.manage. Every setting is kept."""
+  setCertificationRule(processCode: String!, subjectEntityId: ID!, secondPerson: Boolean!, requiredToProceed: Boolean!): CertificationRule!
   # Run the deal performance model on the committed allocation and store its outputs as attribute values.
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   
@@ -6244,6 +6289,8 @@ type Mutation {
   certifyRecClose(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
   submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
+  """Write the model valuation as Valuation Model values on the security and its positions, dated As Of. The server runs the valuation again from the inputs."""
+  saveSecurityValuationMark(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
   """Enters by hand a value a NAV close's input is missing (inputKey marks: POSITION_MARK or POSITION_AGENT_MARK on a position; terms: a fund fee or waterfall term on the fund). Written as a Manual Entry value dated at periodEnd, with the reason, who and when. The close uses the file's own value once one arrives. data: valueId."""
   fillRecInput(fundId: ID!, periodEnd: Date!, inputKey: String!, entityId: ID!, attributeCode: String!, value: String!, reason: String!): JSON!
   """Withdraws a value entered by hand on a NAV close: it is no longer known from now, and the gap shows again. Earlier Known dates still see it."""
@@ -6415,6 +6462,8 @@ type Mutation {
   loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
   """Records or changes one entity's holding in another: share is the fraction held (0 to 1), method is FAIR_VALUE, EQUITY_PICKUP, PASS_THROUGH or COST (ENDED closes it). Refused when it would make a loop. Needs accounting.manage on the holder."""
   setEntityHolding(bookId: ID!, investeeId: ID!, method: String!, share: Float!, startsOn: Date!, note: String): AccountingResult!
+  """Records or changes the plan to sell part of one owner's interest in a book on, for the cap table: fraction is the part of the interest still to sell (0 ends the plan), dueOn the day it is due, toName who it is meant for, and bridge marks an interest held only until it is sold. It books nothing; the sale is a TRANSFER capital event. Needs accounting.manage."""
+  setSellDownPlan(bookId: ID!, interestCode: String!, fraction: Float!, dueOn: Date, toName: String, bridge: Boolean, note: String): AccountingResult!
   """Books the period's pickup from an entity the book holds, worked out on the server from the investee's locked figures by the holding's method. capital is what the holder itself put in less took out in the period; left out, its share of the investee's capital movement is used. Needs accounting.manage on the holder."""
   postEntityPickup(bookId: ID!, investeeId: ID!, basis: String!, from: Date!, to: Date!, capital: Float): AccountingResult!
   """Books every pickup that is ready across the family of entities joined to a book by holdings, for the period: each holding whose investee is locked through the end day and whose holder has not booked the period's pickup, worked out on the server as postEntityPickup does. data.booked lists the pickups booked and data.refused the ones refused with the reason (for example a holder the caller cannot manage); one refusal does not stop the rest. Needs accounting.manage on each holder."""
@@ -6437,7 +6486,7 @@ type Mutation {
   cancelOwnerAllocation(bookId: ID!, basis: String!, periodEnd: Date!, reason: String!): AccountingResult!
   """Cancels a capital event with a reason; every version is kept. Needs accounting.manage."""
   cancelCapitalEvent(bookId: ID!, key: String!, reason: String!): AccountingResult!
-  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
+  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE), AMORTIZATION_RECAST (PROSPECTIVE, RETROSPECTIVE), TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE) or VALUATION (FAIR_VALUE, LOWER_OF_COST, NONE: what a mark does on the basis). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
@@ -6486,6 +6535,8 @@ type Mutation {
   setUpDqReviewer: DqReviewerResult!
   """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
   askDqReviewer(filters: JSON!, groups: [String!], focus: String, force: Boolean): DqAskResult!
+  """Starts a full pass: every group in scope with records the reviewer has not seen with their current value (all records when fresh), most valuable first, in runs of at most maxGroups, all done in the background. Groups an open run already holds are left out. Each run is given only its groups' new and changed records."""
+  startDqFullReview(domainCode: String, entityId: ID, focus: String, fresh: Boolean): DqFullReviewResult!
   """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
   setDqAutoReview(on: Boolean!): DqReviewerResult!
   """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
@@ -8974,8 +9025,10 @@ type DqReviewer {
   """The trigger that reviews new failures automatically, when there is one."""
   autoReview: WorkflowTrigger
   runs: [DqReviewerRun!]!
+  """The latest full pass, and how far its runs have got. Null when none was started."""
+  fullPass: DqFullPass
   suggestions: [DqRuleSuggestion!]!
-  """The reviews of the latest runs still waiting for a person, with how far the choices have got."""
+  """Every reviewer review still waiting for a person (the latest runs' and a full pass's), with how far the choices have got."""
   openReviews: [DqOpenReview!]!
   """Every change in those reviews, keyed to the record and attribute, or the rule, it touches. The data quality screen marks its rows with them."""
   openItems: [DqSuggestion!]!
@@ -9060,6 +9113,92 @@ type DqReviewPlan {
   maxGroups: Int!
   """A rough cost in dollars of a run over 1, 2, ... groups."""
   costPerRun: [Float!]!
+  """What a full pass over every group in scope takes."""
+  fullPass: DqPassPlan!
+}
+
+type DqPassPlan {
+  groups: Int!
+  records: Int!
+  """Runs of at most maxGroups each."""
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+}
+
+"""A full pass of the data quality reviewer: every group in scope, split into runs done in the background."""
+type DqFullPass {
+  id: ID!
+  startedAt: DateTime!
+  plannedRuns: Int!
+  runs: [DqPassRun!]!
+  groups: Int!
+  queued: Int!
+  running: Int!
+  """Runs whose proposals wait for a person's review."""
+  waiting: Int!
+  done: Int!
+  """Runs that failed or were cancelled."""
+  stopped: Int!
+  """Groups in runs the agent has finished."""
+  groupsReviewed: Int!
+  """No run is queued or running."""
+  finished: Boolean!
+}
+
+type DqFullReviewPreview {
+  """Groups and records a pass would send."""
+  groups: Int!
+  records: Int!
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+  inScopeGroups: Int!
+  inScopeRecords: Int!
+  """Groups left out because a review under way or waiting for you holds them."""
+  heldGroups: Int!
+  """Groups, and records, left out because the reviewer has seen them with their current value."""
+  seenGroups: Int!
+  seenRecords: Int!
+  """Whether the reviewer's memory is kept (false until the database has it: every record then counts as new)."""
+  remembers: Boolean!
+  fresh: Boolean!
+  """The first 20 groups it would send, most valuable first."""
+  top: [DqPreviewGroup!]!
+}
+
+type DqPreviewGroup {
+  key: String!
+  label: String!
+  domainCode: String
+  """Records sent: new or changed since the reviewer last saw them."""
+  records: Int!
+  """Records in the group now."""
+  inGroup: Int!
+}
+
+type DqPassRun {
+  id: ID!
+  run: Int!
+  groups: Int!
+  """QUEUED, RUNNING, WAITING, DONE or STOPPED."""
+  state: String!
+}
+
+type DqFullReviewStart {
+  id: ID!
+  """Runs started, of those planned."""
+  runs: Int!
+  plannedRuns: Int!
+  groups: Int!
+  records: Int!
+  """Rough cost in dollars; null when not every run started."""
+  cost: Float
+}
+
+type DqFullReviewResult {
+  pass: DqFullReviewStart
+  errors: [MutationError!]!
 }
 
 """One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""

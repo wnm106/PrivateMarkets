@@ -6,7 +6,7 @@
 
 /** What an event does to a position. Each event type names one; posting rules turn its amounts into lines. */
 export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUAL' | 'VALUE' | 'ACCRUED' | 'COMMITMENT_INCREASE' | 'COMMITMENT_DECREASE'
-  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN' | 'CASH_SETTLED';
+  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN' | 'CASH_SETTLED' | 'RETURN_OF_CAPITAL' | 'UNITS';
 
 /**
  * VALUE is a mark: the position's fair value on a day, posted as the change in unrealized.
@@ -29,7 +29,7 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * amortization, unrealized); the in side, which names the out event, opens lots with the same, from the
  * same trade dates. Each basis carries its own figures, so the books need no price.
  */
-export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN', 'CASH_SETTLED'];
+export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN', 'CASH_SETTLED', 'RETURN_OF_CAPITAL', 'UNITS'];
 
 export type CoverageMode = 'REPORTING_ONLY' | 'SHADOW' | 'BOOK_OF_RECORD';
 
@@ -254,7 +254,7 @@ export interface FaceMove {
   /** Cost that moved with the face: paid on a purchase, capitalized with PIK, relieved on a sale or paydown, taken off by an up-front fee. */
   cost?: number;
   /** FEE moves cost only: an up-front fee taken into the lot's cost. */
-  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT';
+  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'RETURN_OF_CAPITAL' | 'UNITS';
   /** The lot's currency. */
   currency?: string;
   /** A trade that settles after the day it is booked: the face accrues interest from (or stops on) this day. */

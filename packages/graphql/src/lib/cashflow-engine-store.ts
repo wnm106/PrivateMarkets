@@ -68,13 +68,14 @@ async function recordsOf(supabase: SupabaseClient, ids: string[]): Promise<Array
  */
 export async function loadSecurityTermRecords(
   supabase: SupabaseClient,
-  input: { securityIds: string[]; asOf: string; knowledge?: string | null },
-): Promise<{ securities: Map<string, TermRecord>; contracts: Map<string, TermRecord[]>; curves: Curve[] }> {
+  input: { securityIds: string[]; asOf: string; knowledge?: string | null; schedule?: boolean; curves?: boolean },
+): Promise<{ securities: Map<string, TermRecord>; contracts: Map<string, TermRecord[]>; curves: Curve[]; schedules: Map<string, TermRecord[]> }> {
   const securityIds = [...new Set(input.securityIds.filter(Boolean))];
   const known = input.knowledge || null;
-  const [contractLinks, curveRows] = await Promise.all([
+  const [contractLinks, curveRows, schedules] = await Promise.all([
     securityIds.length ? childLinks(supabase, 'SECURITY_CONTRACT', securityIds, input.asOf, known) : Promise.resolve([]),
-    loadEntitiesOfDomain(supabase, 'FORWARD_CURVE').then((rows) => rows.map((row) => ({ id: row.id, name: row.entity_name || '' }))),
+    input.curves === false ? Promise.resolve([]) : loadEntitiesOfDomain(supabase, 'FORWARD_CURVE').then((rows) => rows.map((row) => ({ id: row.id, name: row.entity_name || '' }))),
+    input.schedule ? loadSecuritySchedules(supabase, securityIds, input.asOf, known) : Promise.resolve(new Map<string, TermRecord[]>()),
   ]);
   const rateLinks = curveRows.length ? await childLinks(supabase, 'CURVE_FORWARD_RATE', curveRows.map((row) => row.id), input.asOf, known) : [];
   const [contractRows, rateRows] = await Promise.all([
@@ -104,7 +105,22 @@ export async function loadSecurityTermRecords(
     curveRows.map((row) => ({ id: row.id, name: row.name, attributes: curveAttrs.get(row.id) || {} })),
     rateRows.map((row) => ({ id: row.id, name: row.name, attributes: rateAttrs.get(row.id) || {}, parentId: rateLinks.find((link) => link.child === row.id)?.parent || null })),
   );
-  return { securities, contracts, curves };
+  return { securities, contracts, curves, schedules };
+}
+
+/** Each security's AMORTIZATION rows (draws, installments, prepayments on file), as known at an instant. */
+async function loadSecuritySchedules(supabase: SupabaseClient, securityIds: string[], asOf: string, known: string | null): Promise<Map<string, TermRecord[]>> {
+  const out = new Map<string, TermRecord[]>();
+  if (!securityIds.length) return out;
+  const rowLinks = await childLinks(supabase, 'SECURITY_AMORTIZATION', securityIds, asOf, known);
+  if (!rowLinks.length) return out;
+  const [rows, ids] = await Promise.all([recordsOf(supabase, rowLinks.map((link) => link.child)), attributeIds(supabase, [...TERM_ATTRIBUTES.AMORTIZATION])]);
+  const attrs = await attributesOf(supabase, rows.map((row) => row.id), ids, TERM_ATTRIBUTES.AMORTIZATION, asOf, known);
+  for (const row of rows) {
+    const parent = rowLinks.find((link) => link.child === row.id)?.parent;
+    if (parent) out.set(parent, [...(out.get(parent) || []), { id: row.id, name: row.name, attributes: attrs.get(row.id) || {} }]);
+  }
+  return out;
 }
 
 /**

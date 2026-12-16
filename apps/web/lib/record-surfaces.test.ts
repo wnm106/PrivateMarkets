@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  linkedRecordHref,
   matchSurfaceUrl,
   openableRecordSurfaces,
   recordViewHref,
@@ -65,4 +66,38 @@ test('shows no buttons on pages that are not one record of a type with a surface
   for (const path of ['/', '/deals', '/deals/new', '/issuers/abc', '/deals/abc/edit', '/admin/record-surfaces']) {
     assert.equal(recordWindow(links, path, none), null, path);
   }
+});
+
+const TRANCHE = '/records/{id}/linked?link=CAPSTACK_TRANCHE_SECURITY';
+const withTranche: RecordSurfaceLink[] = [
+  { domainCode: 'SECURITY', surfaceName: 'Security', surfaceUrl: '/securities/{id}/surface' },
+  { domainCode: 'CAPITAL_STACK_TRANCHE', surfaceName: 'Security', surfaceUrl: TRANCHE },
+];
+
+test('a tranche linked to a security opens on the security\'s surface', () => {
+  assert.equal(surfaceUrlProblem(TRANCHE), null);
+  const tranche = {
+    domainCode: 'CAPITAL_STACK_TRANCHE',
+    childRelationships: [
+      { childEntityId: 'structure-1', childDomainCode: 'CAPITAL_STRUCTURE', relationshipCode: 'CAPSTACK_TRANCHE_STRUCTURE' },
+      { childEntityId: 'sec-1', childDomainCode: 'SECURITY', relationshipCode: 'CAPSTACK_TRANCHE_SECURITY' },
+    ],
+  };
+  assert.equal(linkedRecordHref('t-1', tranche, 'CAPSTACK_TRANCHE_SECURITY', withTranche), '/securities/sec-1/surface');
+  // The tranche's own address opens the linked page, and the linked page is the tranche's surface.
+  assert.deepEqual(recordWindow(withTranche, '/capital_stack_tranches/t-1', none)?.open, 'record');
+  assert.equal(recordWindow(withTranche, '/records/t-1/linked', new URLSearchParams('link=CAPSTACK_TRANCHE_SECURITY'))?.id, 't-1');
+});
+
+test('a tranche with no security keeps its record page', () => {
+  const tranche = { domainCode: 'CAPITAL_STACK_TRANCHE', childRelationships: [], parentRelationships: [] };
+  assert.equal(linkedRecordHref('t-2', tranche, 'CAPSTACK_TRANCHE_SECURITY', withTranche), '/capital_stack_tranches/t-2?view=record');
+  assert.equal(linkedRecordHref('t-2', null, 'CAPSTACK_TRANCHE_SECURITY', withTranche), null);
+});
+
+test('a linked record whose type has no surface opens its page, and one that links back opens its record', () => {
+  const record = { domainCode: 'X', parentRelationships: [{ parentEntityId: 'i-1', parentDomainCode: 'ISSUER', relationshipCode: 'L' }] };
+  assert.equal(linkedRecordHref('x-1', record, 'L', withTranche), '/issuers/i-1');
+  const back = { domainCode: 'SECURITY', parentRelationships: [{ parentEntityId: 't-1', parentDomainCode: 'CAPITAL_STACK_TRANCHE', relationshipCode: 'CAPSTACK_TRANCHE_SECURITY' }] };
+  assert.equal(linkedRecordHref('sec-1', back, 'CAPSTACK_TRANCHE_SECURITY', withTranche), '/capital_stack_tranches/t-1?view=record');
 });

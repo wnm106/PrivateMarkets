@@ -27,8 +27,8 @@ function Vintage({ fund }: { fund: Fund | undefined }) {
   );
 }
 
-function NetIrr({ ctx, group, fund, heldOut }: { ctx: Ctx; group: Group; fund: Fund | undefined; heldOut?: boolean }) {
-  if (group.net?.legs && !(heldOut && fund?.reportedNetIrr != null)) return <Metric ctx={ctx} group={group} basis="net" k="irr" />;
+function NetIrr({ ctx, group, fund }: { ctx: Ctx; group: Group; fund: Fund | undefined }) {
+  if (group.net?.legs) return <Metric ctx={ctx} group={group} basis="net" k="irr" />;
   if (fund?.reportedNetIrr != null) return <span className="x-mut"><BoundOr bind={onFund(fund, ATTR.netIrr, 'Net IRR (reported)')} value={fund.reportedNetIrr} shown={fmtPctValue(fund.reportedNetIrr)} /> rep.</span>;
   return <span className="x-nil" title="No capital accounts">—</span>;
 }
@@ -41,7 +41,7 @@ function Cells({ ctx, group, fund, flags, basis }: { ctx: Ctx; group: Group; fun
       <td className="num"><Metric ctx={ctx} group={group} basis="gross" k="paidIn" /></td>
       <td className="num"><Metric ctx={ctx} group={group} basis="gross" k="closing" /></td>
       <td className="num"><Metric ctx={ctx} group={group} basis="gross" k="irr" /></td>
-      <td className="num"><NetIrr ctx={ctx} group={group} fund={fund} heldOut={tvpiOdd} /></td>
+      <td className="num"><NetIrr ctx={ctx} group={group} fund={fund} /></td>
       <td className={`num${above ? ' acct-warn' : ''}`}><Spread ctx={ctx} group={group} />{above && <span title={FLAG_INFO.netAboveGross.detail}> ⚑</span>}</td>
       <td className={`num${tvpiOdd ? ' acct-warn' : ''}`}><Metric ctx={ctx} group={group} basis="net" k="moic" />{tvpiOdd && <span title={FLAG_INFO.implausibleTvpi.detail}> ⚠</span>}</td>
       <td className="num"><Metric ctx={ctx} group={group} basis="net" k="dpi" /></td>
@@ -51,7 +51,7 @@ function Cells({ ctx, group, fund, flags, basis }: { ctx: Ctx; group: Group; fun
 }
 
 /** Every fund family and vehicle, gross and net, with what needs attention first. */
-export function FundsTab({ ctx, netCtx, story, filter, onFilter, onFund }: { ctx: Ctx; netCtx: Ctx | null; story: FundsStory; filter: FundsFilter; onFilter: (f: FundsFilter) => void; onFund: (id: string) => void }) {
+export function FundsTab({ ctx, story, filter, onFilter, onFund }: { ctx: Ctx; story: FundsStory; filter: FundsFilter; onFilter: (f: FundsFilter) => void; onFund: (id: string) => void }) {
   const [find, setFind] = useState('');
   const [vintage, setVintage] = useState('');
   const [strategy, setStrategy] = useState('');
@@ -114,7 +114,7 @@ export function FundsTab({ ctx, netCtx, story, filter, onFilter, onFund }: { ctx
                   const own = !multi;
                   return (
                     <Fragment key={view.family.key}>
-                      <tr className={`x-parent${view.heldOut ? ' x-flagged' : ''}`}>
+                      <tr className={`x-parent${view.flags.includes('implausibleTvpi') || [...view.vehicleFlags.values()].some((f) => f.includes('implausibleTvpi')) ? ' x-flagged' : ''}`}>
                         <td>
                           <div className="x-namerow">
                             {multi ? <Caret open={isOpen} onToggle={() => toggle(view.family.key)} label={`the vehicles of ${view.family.label}`} /> : <span className="x-sp" />}
@@ -138,14 +138,14 @@ export function FundsTab({ ctx, netCtx, story, filter, onFilter, onFund }: { ctx
               <tfoot>
                 <tr>
                   <th>Firm total</th>
-                  <th className="acct-muted">{story.heldOut.length ? `Net excludes ${story.heldOut.join(', ')}` : ''}</th>
+                  <th />
                   <th className="num"><Metric ctx={ctx} group={total} basis="gross" k="paidIn" /></th>
                   <th className="num"><Metric ctx={ctx} group={total} basis="gross" k="closing" /></th>
                   <th className="num"><Metric ctx={ctx} group={total} basis="gross" k="irr" /></th>
-                  <th className="num">{story.netTotal && (netCtx || !story.heldOut.length) ? <Metric ctx={netCtx ?? ctx} group={story.netTotal} basis="net" k="irr" /> : <span className="x-nil" title="Measuring without the held-out families">—</span>}</th>
+                  <th className="num">{story.netTotal ? <Metric ctx={ctx} group={story.netTotal} basis="net" k="irr" /> : <span className="x-nil">—</span>}</th>
                   <th className="num" />
-                  <th className="num">{story.netTotal && (netCtx || !story.heldOut.length) ? <Metric ctx={netCtx ?? ctx} group={story.netTotal} basis="net" k="moic" /> : <span className="x-nil">—</span>}</th>
-                  <th className="num">{story.netTotal && (netCtx || !story.heldOut.length) ? <Metric ctx={netCtx ?? ctx} group={story.netTotal} basis="net" k="dpi" /> : <span className="x-nil">—</span>}</th>
+                  <th className="num">{story.netTotal ? <Metric ctx={ctx} group={story.netTotal} basis="net" k="moic" /> : <span className="x-nil">—</span>}</th>
+                  <th className="num">{story.netTotal ? <Metric ctx={ctx} group={story.netTotal} basis="net" k="dpi" /> : <span className="x-nil">—</span>}</th>
                   <th />
                 </tr>
               </tfoot>

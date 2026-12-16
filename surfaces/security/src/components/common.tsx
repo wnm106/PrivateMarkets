@@ -50,7 +50,7 @@ const flowLine = (flow: CashFlow): SurfaceCashFlow => ({
 });
 
 /** A derivation as the host's sources panel takes it. */
-function toPanel(d: Derivation, host: SurfaceHost): SurfaceDerivation {
+export function toPanel(d: Derivation, host: SurfaceHost): SurfaceDerivation {
   const load = d.load;
   return {
     title: d.title,

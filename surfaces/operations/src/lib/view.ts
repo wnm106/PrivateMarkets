@@ -508,6 +508,14 @@ export function industryName(book: OperationsBook, code: string | null): string 
   return book.industryLabels?.[code] ?? code;
 }
 
+/** The kinds of facility test the Concentration limits tab shows, as the rules' own metadata names them. */
+const CONCENTRATION_TESTS = ['CONCENTRATION', 'OBLIGOR', 'INDUSTRY'];
+
+/** The concentration rules among the facility rules: the ones the tab's Results grid is narrowed to. */
+export function concentrationRuleIds(book: OperationsBook): string[] {
+  return book.facilityRules.filter((rule) => CONCENTRATION_TESTS.includes(rule.test)).map((rule) => rule.id);
+}
+
 export function concentrationView(ctx: Ctx, facility: OpsFacility): ConcentrationView {
   const tests = ctx.book.tests.filter((t) => t.facilityId === facility.id);
   const row = (t: OpsTest, text: string): LimitRow => ({ test: t, label: text, sharePct: t.computed, limitPct: t.hard, watchPct: t.soft, excess: groupedExcessOf(t), status: t.status });
@@ -599,6 +607,7 @@ const isSubscription = (f: OpsFacility) => /SUBSCRIPTION|CAPITAL_CALL/i.test(f.t
 const PROJECTED_WORD: Record<ProjectedKind, string> = {
   INTEREST: 'interest', FEE_INCOME: 'commitment fee', AMORTIZATION: 'amortization', MATURITY: 'repaid at maturity', PREPAYMENT: 'prepayment',
   FACILITY_INTEREST: 'interest', FACILITY_FEE: 'unused fee', FACILITY_MATURITY: 'repaid at maturity', MANAGEMENT_FEE: 'management fee', FUND_EXPENSES: 'fund expenses',
+  DIVIDEND: 'dividend', EQUITY_DISTRIBUTION: 'distribution', EQUITY_EXIT: 'exit proceeds', EQUITY_CALL: 'capital call to pay', EXPECTED_IN: 'expected receipt', EXPECTED_OUT: 'expected payment',
 };
 /** The field behind a projected amount: the par, drawn balance or fee term a right-click opens. */
 const PROJECTED_ATTR: Record<ProjectedKind, [string, string]> = {
@@ -606,6 +615,8 @@ const PROJECTED_ATTR: Record<ProjectedKind, [string, string]> = {
   MATURITY: ['FUNDED_PAR_AMOUNT', 'Funded Par'], PREPAYMENT: ['FUNDED_PAR_AMOUNT', 'Funded Par'],
   FACILITY_INTEREST: ['FACILITY_DRAWN', 'Drawn'], FACILITY_FEE: ['FACILITY_UNUSED_FEE_BPS', 'Unused Fee (bps)'], FACILITY_MATURITY: ['FACILITY_MATURITY', 'Maturity'],
   MANAGEMENT_FEE: ['FUND_MGMT_FEE_RATE_PCT', 'Management Fee Rate'], FUND_EXPENSES: ['FUND_EXPENSE_PCT', 'Fund Expenses'],
+  DIVIDEND: ['MARKET_VALUE', 'Market Value'], EQUITY_DISTRIBUTION: ['MARKET_VALUE', 'Market Value'], EQUITY_EXIT: ['MARKET_VALUE', 'Market Value'],
+  EQUITY_CALL: ['UNFUNDED_COMMITMENT_AMOUNT', 'Unfunded Commitment'], EXPECTED_IN: ['MARKET_VALUE', 'Market Value'], EXPECTED_OUT: ['MARKET_VALUE', 'Market Value'],
 };
 
 /** A projected amount as a ladder line: named for its position, facility or fund, opening the field behind it. */
@@ -613,6 +624,13 @@ function projectedLine(ctx: Ctx, pf: ProjectedFlow): FlowLine {
   const position = ctx.position.get(pf.sourceId);
   const facility = ctx.facility.get(pf.sourceId);
   const who = position ? (position.issuer || position.name) : facility ? facility.name : ctx.fundName(pf.sourceId);
+  // An expected flow a person entered opens the cash flow record itself.
+  if (pf.enteredId) {
+    return {
+      label: `${who}: ${PROJECTED_WORD[pf.kind]} (entered)`, amount: pf.amount, kind: PROJECTED_ROW[pf.kind], recordId: pf.enteredId,
+      domain: 'CASH_FLOW', fundId: pf.fundId, attr: ['AMOUNT', 'Amount'],
+    };
+  }
   return {
     label: `${who}: ${PROJECTED_WORD[pf.kind]}`, amount: pf.amount, kind: PROJECTED_ROW[pf.kind], recordId: pf.sourceId,
     domain: position ? 'POSITION' : facility ? 'CREDIT_FACILITY' : 'FUND', fundId: pf.fundId,
@@ -993,10 +1011,14 @@ export const LADDER_ROWS: readonly LadderRow[] = [
   { side: 'in', group: 'Portfolio', kind: 'Amortization', label: 'Scheduled amortization', note: 'Principal repaid on each position\u2019s amortization schedule.' },
   { side: 'in', group: 'Portfolio', kind: 'Maturity', label: 'Repayments at maturity', note: 'Each position\u2019s par, repaid on its maturity date.' },
   { side: 'in', group: 'Portfolio', kind: 'Prepayment', label: 'Prepayments and sweeps', note: 'Mandatory and voluntary prepayments on the contracts.' },
+  { side: 'in', group: 'Portfolio', kind: 'Equity dividends', label: 'Equity dividends', note: 'Dividends on positions with no coupon or maturity: expected dividends entered on the position, else the security\u2019s dividend yield on today\u2019s value, quarterly.' },
+  { side: 'in', group: 'Portfolio', kind: 'Equity distributions', label: 'Equity distributions', note: 'Distributions and other receipts entered as expected on an equity or fund-interest position.' },
+  { side: 'in', group: 'Portfolio', kind: 'Equity exits', label: 'Equity exit proceeds', note: 'Sale or redemption proceeds entered as expected on a position. Nothing is assumed where none is entered.' },
   { side: 'in', group: 'Portfolio', kind: 'Forecast income', label: 'Interest and repayments (fund forecast)', optional: true, note: 'A fund\u2019s quarterly forecast, used only for a fund whose positions could not be projected.' },
   { side: 'in', group: 'Other', kind: 'Transfer in', label: 'Transfers in from affiliates', note: 'Equity transfers into the funds in view from an affiliated entity.' },
   { side: 'out', group: 'Portfolio', kind: 'Deal funding', label: 'New deal fundings', note: 'Each deal funding plan, gross, on the close date. Its line and call parts come in the same day.' },
   { side: 'out', group: 'Portfolio', kind: 'Delayed draw', label: 'Delayed draw and revolver fundings', note: 'Projected draws borrowers make on their unfunded commitments, at our share.' },
+  { side: 'out', group: 'Portfolio', kind: 'Equity calls', label: 'Calls and follow-ons to pay', note: 'Capital calls on fund interests and follow-on purchases entered as expected on a position.' },
   { side: 'out', group: 'Leverage', kind: 'Subscription line repayment', label: 'Subscription line repayments', note: 'Repayments on subscription facilities.' },
   { side: 'out', group: 'Leverage', kind: 'Facility repayment', label: 'Asset-based facility repayments', note: 'Repayments on asset-based and other facilities, and a facility\u2019s drawn balance at its maturity.' },
   { side: 'out', group: 'Leverage', kind: 'Borrowing base cure', label: 'Borrowing base cures', note: 'A borrowing base deficiency repaid within the facility\u2019s cure period.' },
@@ -1013,11 +1035,43 @@ export const LADDER_IN = LADDER_ROWS.filter((r) => r.side === 'in').map((r) => r
 export const LADDER_OUT = LADDER_ROWS.filter((r) => r.side === 'out').map((r) => r.kind);
 export const LADDER_LABEL: Record<string, string> = Object.fromEntries(LADDER_ROWS.map((r) => [r.kind, r.label]));
 
+/** What an expected flow on a position can be entered as, with the cash flow type it is saved under. */
+export const EXPECTED_TYPES = [
+  { type: 'DIVIDEND', label: 'Dividend', out: false },
+  { type: 'DISTRIBUTION', label: 'Distribution', out: false },
+  { type: 'SALE', label: 'Exit proceeds', out: false },
+  { type: 'CAPITAL_CALL', label: 'Capital call to pay', out: true },
+] as const;
+const noSchedule = (p: OpsPosition) => !p.coupon && !p.maturity;
+export interface ExpectedRow { id: string; positionId: string; position: string; fundId: string; fund: string; what: string; date: string; amount: number; overdue: boolean }
+/**
+ * The Cash ladder's expected equity flows: the positions in view with no coupon and no maturity (so no
+ * schedule to project), and every expected flow entered on them inside the twelve months, with those
+ * whose date has passed.
+ */
+export function expectedEquityView(ctx: Ctx, scope: Scope) {
+  const funds = ctx.funds(scope);
+  const projection = ctx.book.projection;
+  const named = (id: string) => { const p = ctx.position.get(id); return p ? (p.issuer && !p.name.toLowerCase().startsWith(p.issuer.toLowerCase()) ? `${p.issuer}: ${p.name}` : p.name) : id; };
+  const row = (id: string, positionId: string, fundId: string, kind: ProjectedKind, date: string, amount: number, overdue: boolean): ExpectedRow => ({
+    id, positionId, position: named(positionId), fundId, fund: ctx.fundName(fundId), what: PROJECTED_WORD[kind].replace(/^./, (c) => c.toUpperCase()), date, amount, overdue,
+  });
+  const rows = [
+    ...(projection?.equity?.overdue ?? []).filter((x) => funds.has(x.fundId)).map((x) => row(x.id, x.positionId, x.fundId, x.kind, x.date, x.amount, true)),
+    ...(projection?.flows ?? []).filter((x) => x.enteredId && funds.has(x.fundId)).map((x) => row(x.enteredId!, x.sourceId, x.fundId, x.kind, x.date, x.amount, false)),
+  ];
+  const positions = (ctx.book.positions as OpsPosition[]).filter((p) => funds.has(p.fundId) && noSchedule(p) && ((p.marketValue ?? 0) > 0 || (p.par ?? 0) > 0 || (p.cost ?? 0) > 0 || (p.unfunded ?? 0) > 0))
+    .map((p) => ({ id: p.id, name: named(p.id), fundId: p.fundId, fund: ctx.fundName(p.fundId) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { positions, rows, expectedIn: rows.filter((r) => !r.overdue && r.amount > 0).reduce((n, r) => n + r.amount, 0), expectedOut: rows.filter((r) => !r.overdue && r.amount < 0).reduce((n, r) => n + r.amount, 0), overdue: rows.filter((r) => r.overdue).length };
+}
+
 /** The ladder row a projected amount falls in. */
 export const PROJECTED_ROW: Record<ProjectedKind, string> = {
   INTEREST: 'Interest income', FEE_INCOME: 'Fee income', AMORTIZATION: 'Amortization', MATURITY: 'Maturity', PREPAYMENT: 'Prepayment',
   FACILITY_INTEREST: 'Facility interest', FACILITY_FEE: 'Facility fees', FACILITY_MATURITY: 'Facility repayment',
   MANAGEMENT_FEE: 'Management fee', FUND_EXPENSES: 'Fund expenses',
+  DIVIDEND: 'Equity dividends', EQUITY_DISTRIBUTION: 'Equity distributions', EQUITY_EXIT: 'Equity exits', EQUITY_CALL: 'Equity calls', EXPECTED_IN: 'Equity distributions', EXPECTED_OUT: 'Equity calls',
 };
 
 /** The ladder row an instructed payment not tied to a record falls in, by its kind. */
@@ -1124,6 +1178,10 @@ export interface LadderGaps {
   /** Positions in view the cashflow engine could not project, with their par and why. */
   skippedPositions: Array<{ id: string; par: number; reason: string }>;
   noFeeRate: string[]; noExpenseRatio: string[]; noFacilitySpread: string[];
+  /** Positions with no coupon or maturity, no expected flow entered and no dividend yield: no cash is shown for them. */
+  equityNothingExpected: Array<{ id: string; value: number }>;
+  /** Expected flows entered on a position, dated before As Of and still marked Expected. */
+  equityOverdue: Array<{ id: string; positionId: string; date: string; amount: number }>;
   /** Funds in view with unfunded borrower commitments and no Unfunded Reserve set. */
   noReservePct: string[];
 }
@@ -1221,6 +1279,8 @@ export function ladderView(ctx: Ctx, scope: Scope, exclude?: (flow: FlowLine) =>
     unfundedByFund, unfunded: sum(unfundedByFund, (r) => r.unfunded), reserve: reserveOf(),
     gaps: {
       skippedPositions: (projection?.positions.skipped ?? []).filter((p) => funds.has(p.fundId)).map(({ id, par, reason }) => ({ id, par, reason })),
+      equityNothingExpected: (projection?.equity?.nothingExpected ?? []).filter((p) => funds.has(p.fundId)).map(({ id, value }) => ({ id, value })),
+      equityOverdue: (projection?.equity?.overdue ?? []).filter((p) => funds.has(p.fundId)).map(({ id, positionId, date, amount }) => ({ id, positionId, date, amount })),
       noFeeRate: inView(projection?.gaps.noFeeRate), noExpenseRatio: inView(projection?.gaps.noExpenseRatio),
       noFacilitySpread: (projection?.gaps.noFacilitySpread ?? []).filter((id) => { const f = ctx.facility.get(id); return !!f?.fundId && funds.has(f.fundId); }),
       noReservePct: unfundedByFund.filter((r) => r.reservePct == null).map((r) => r.fundId),

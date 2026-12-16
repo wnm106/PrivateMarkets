@@ -996,6 +996,32 @@ describe('roll-forward from transactions against the administrator\'s', () => {
     expect(result.rows[0].state).toBe('Ties');
   });
 
+  it('reads our closing accrued from the roll-forward when our book has none at period end', () => {
+    const result = compareRollForward([position({ ourEndAccrued: null, rollId: 'r1', roll: roll({ ourAccrued: 120_000 }) })], '2026-06-30', null);
+    const row = result.rows[0];
+    expect(row.state).toBe('Ties');
+    expect(row.ours[11]).toBe(11_270_000);
+    expect(row.oursParts.endAccrued?.value).toBe(120_000);
+    expect(row.oursSources[11].some((bind) => bind.code === 'ROLL_OUR_ACCRUED')).toBe(true);
+  });
+
+  it('never calls a position a tie when our ending value cannot be built', () => {
+    const result = compareRollForward([position({ ourEndAccrued: null })], '2026-06-30', null);
+    const row = result.rows[0];
+    expect(row.ours[11]).toBeNull();
+    expect(row.state).toBe('Ending not built');
+    expect(row.missing).toMatch(/accrued interest at period end/);
+    expect(result.counts.ties).toBe(0);
+    expect(result.counts.notBuilt).toBe(1);
+  });
+
+  it('carries the parts each side is worked out from, with the transactions behind a flow', () => {
+    const row = compareRollForward([position()], '2026-06-30', null).rows[0];
+    expect(row.oursParts.repayments).toMatchObject({ value: 1_000_000, items: [{ value: 1_000_000 }] });
+    expect(row.oursParts.begin?.value).toBe(10_000_000);
+    expect(row.adminParts.endFv?.value).toBe(11_150_000);
+  });
+
   it('has no administrator side when no roll-forward was sent', () => {
     const result = compareRollForward([position({ adminRoll: null })], '2026-06-30', null);
     expect(result.rows[0].state).toBe('No administrator roll-forward');

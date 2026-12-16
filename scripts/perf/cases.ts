@@ -584,6 +584,20 @@ export const CASES: PerfCase[] = [
     needs: (f) => !!f.anchorFundId,
   },
   {
+    name: 'kyc_investor_overviews',
+    why: 'The KYC register: every investor\'s risk and standing at once (16.8 s signed in for 18 investors on 2026-12-16, timed out)',
+    signedIn: true,
+    sql: `SELECT length(public.kyc_investor_overviews(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
+    params: (f) => [f.asOf, f.knowledge],
+  },
+  {
+    name: 'kyc_review_queue',
+    why: 'The KYC Review queue: what waits on compliance across every investor (5.9 s signed in on 2026-12-16)',
+    signedIn: true,
+    sql: `SELECT length(public.kyc_review_queue(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
+    params: (f) => [f.asOf, f.knowledge],
+  },
+  {
     name: 'data_quality_dashboard',
     why: 'Data quality dashboard for the largest domain (6.8s mean in live stats)',
     signedIn: true,

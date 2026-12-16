@@ -124,6 +124,8 @@ export interface PrincipalEvent {
   amount: number;
   kind: PrincipalKind;
   status: string;
+  /** A prepayment's own application, when it differs from the facility's (INVERSE_ORDER, DIRECT_ORDER or PRO_RATA). */
+  application?: PrepaymentApplication;
 }
 
 export interface InstrumentTerms {

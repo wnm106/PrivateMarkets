@@ -58,12 +58,6 @@ export function newTasks(known: ReadonlySet<string>, tasks: readonly WorkflowTas
   return tasks.filter((task) => !known.has(task.id));
 }
 
-/** The page title with the count in front: "(3) Fund reconciliation". */
-export function titleWithCount(title: string, count: number): string {
-  const bare = title.replace(/^\(\d+\+?\)\s+/, '');
-  return count > 0 ? `(${count > 99 ? '99+' : count}) ${bare}` : bare;
-}
-
 /** What the count says to someone who cannot see the badge. */
 export function countLabel(list: Pick<TaskList, 'total' | 'overdue'> | null): string {
   if (!list || list.total === 0) return 'Tasks: nothing waiting for you';

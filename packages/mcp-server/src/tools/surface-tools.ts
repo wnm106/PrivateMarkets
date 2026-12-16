@@ -23,8 +23,9 @@ import { buildTabs as buildFundHomeTabs, TAB_INFO as FUND_HOME_TAB_INFO } from '
 import type { Home as FundHomeBook } from '../../../../surfaces/fund-home/src/lib/data';
 import { manifest as fundHomeManifest } from '../../../../surfaces/fund-home/src/manifest';
 import { loadSecurityBook } from '@tapestrai/graphql/src/lib/security-book-store';
+import { loadSecurityValuation } from '@tapestrai/graphql/src/lib/security-valuation-store';
 import { buildTabs as buildSecurityTabs, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
-import type { AssetClass as SecurityAssetClass, SecurityBook } from '../../../../surfaces/security/src/lib/data';
+import { VALUES as SECURITY_VALUES, type AssetClass as SecurityAssetClass, type SecurityBook, type Valuation as SecurityValuation } from '../../../../surfaces/security/src/lib/data';
 import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
@@ -32,7 +33,7 @@ import type { CloModel } from '../../../../surfaces/clo/src/lib/model';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
 import { loadOperationsBook } from '@tapestrai/graphql/src/lib/operations-store';
 import { buildTabs as buildOperationsTabs, TAB_INFO as OPERATIONS_TAB_INFO } from '../../../../surfaces/operations/src/lib/publish';
-import { Ctx as OperationsCtx, parseScope as parseOperationsScope, recFundOf } from '../../../../surfaces/operations/src/lib/view';
+import { concentrationRuleIds, Ctx as OperationsCtx, parseScope as parseOperationsScope, recFundOf } from '../../../../surfaces/operations/src/lib/view';
 import type { CashRec as OperationsCashRec } from '../../../../surfaces/operations/src/lib/cash-rec';
 import type { RuleBook as OperationsRuleBook } from '../../../../surfaces/operations/src/lib/cash-rules';
 import { listCashRules } from '@tapestrai/graphql/src/lib/cash-rule-store';
@@ -160,9 +161,14 @@ for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BO
     name: manifest.title,
     tabs: Object.fromEntries(SECURITY_TABS[assetClass].map((key) => [key, info[key]])),
     read: async (supabase, securityId, { asOfDate, knowledgeDate }) => {
-      const book = await loadSecurityBook(supabase, { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null });
-      // The book is the JSON the surface's securityBook query returns.
-      return buildSecurityTabs(assetClass, book as unknown as SecurityBook);
+      const dates = { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null };
+      // The Valuation tab runs the model with its default inputs, as the page does before anyone changes them.
+      const [book, valuation] = await Promise.all([
+        loadSecurityBook(supabase, dates),
+        SECURITY_VALUES(assetClass as SecurityAssetClass) ? loadSecurityValuation(supabase, dates).catch(() => null) : Promise.resolve(null),
+      ]);
+      // The book and the valuation are the JSON the surface's securityBook and securityValuation queries return.
+      return buildSecurityTabs(assetClass, book as unknown as SecurityBook, valuation as unknown as SecurityValuation | null);
     },
   });
 }
@@ -218,13 +224,15 @@ registerReadableSurface(performanceManifest.code, {
  * own builder with the record selected in its tree, as the page shows it. A facility reads as the
  * page shows it: its stored test results for the As Of date, or not scored. The reader never scores.
  * A fund or bank account also reads the fund's cash reconciliation for the period now closing.
+ * A facility's Concentration limits tab is Tools > Compliance's Results for its concentration
+ * rules, built by the platform's builder as host.useComplianceResults builds it on the page.
  */
 const OPERATIONS_DOMAINS: Record<string, 'fund' | 'facility' | 'account'> = { FUND: 'fund', CREDIT_FACILITY: 'facility', BANK_ACCOUNT: 'account' };
 registerReadableSurface(operationsManifest.code, {
   name: operationsManifest.title,
   tabs: OPERATIONS_TAB_INFO,
   covers: async (supabase, entityId) => Boolean(OPERATIONS_DOMAINS[(await loadEntities(supabase, [entityId]))[0]?.domain_code ?? '']),
-  read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+  read: async (supabase, entityId, { asOfDate, knowledgeDate, run }) => {
     const record = (await loadEntities(supabase, [entityId]))[0];
     const kind = OPERATIONS_DOMAINS[record?.domain_code ?? ''] ?? 'fund';
     // The book is the JSON the surface's operationsBook query returns.
@@ -241,7 +249,10 @@ registerReadableSurface(operationsManifest.code, {
         listCashRules(supabase, recFund, book.asOfDate, knowledgeDate ?? null).catch(() => null) as Promise<unknown> as Promise<OperationsRuleBook | null>,
       ])
       : [null, null];
-    return buildOperationsTabs({ book, scope, cashRec, cashRules: recFund && rules ? { fundId: recFund, book: rules, finder: null } : null });
+    const concentration = scope.kind === 'facility'
+      ? { facilityId: scope.id, tab: await readEntityComplianceTab(run, { domainCode: 'CREDIT_FACILITY', entityIds: [scope.id], entityId: scope.id, asOfDate: book.asOfDate, knowledgeDate, ruleIds: concentrationRuleIds(book) }) }
+      : null;
+    return buildOperationsTabs({ book, scope, cashRec, cashRules: recFund && rules ? { fundId: recFund, book: rules, finder: null } : null, concentration });
   },
 });
 

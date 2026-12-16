@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nestTable, parseChatAnswer, presentAnswer } from './chat-answer';
+import { tableLayout, nestTable, parseChatAnswer, presentAnswer } from './chat-answer';
 
 const message = `Here is the exposure.
 
@@ -97,18 +97,42 @@ describe('parseChatAnswer', () => {
     expect(answer?.chart?.chartType).toBe('line');
     expect(answer?.chart?.series[0].values).toEqual([40, 51]);
   });
-  it('keeps a link on a cell or a card, and drops one that leaves the app', () => {
+  it('keeps a link on a cell or a card, a web page on a cell only, and drops a script', () => {
     const answer = parseChatAnswer(`\`\`\`answer
-{"lead":"Start with [Confirm where each column goes](/workflows/runs/r1).","kpis":[{"label":"Decisions waiting","value":"6","href":"/workflows/runs"},{"label":"Bad","value":"1","href":"javascript:alert(1)"}],"tables":[{"columns":["Task","Count"],"rows":[[{"text":"Confirm where each column goes","href":"/workflows/runs/r1"},1],[{"text":"Elsewhere","href":"https://evil.example"},2],["[Acme Fund III](entity:FUND/f1)",3]]}]}
+{"lead":"Start with [Confirm where each column goes](/workflows/runs/r1).","kpis":[{"label":"Decisions waiting","value":"6","href":"/workflows/runs"},{"label":"Bad","value":"1","href":"javascript:alert(1)"}],"tables":[{"columns":["Task","Count"],"rows":[[{"text":"Confirm where each column goes","href":"/workflows/runs/r1"},1],[{"text":"Elsewhere","href":"https://evil.example"},2],["[Acme Fund III](entity:FUND/f1)",3],[{"text":"KBRA Research","href":"https://www.kbra.com/publications/abc"},4],[{"text":"Script","href":"javascript:alert(1)"},5]]}]}
 \`\`\``);
     expect(answer?.kpis[0].href).toBe('/workflows/runs');
     expect(answer?.kpis[1].href).toBeUndefined();
     expect(answer?.tables[0].rows[0][0]).toEqual({ text: 'Confirm where each column goes', href: '/workflows/runs/r1' });
-    expect(answer?.tables[0].rows[1][0]).toBe('Elsewhere');
+    // A web page is kept on a cell (the chat route unlinks one the turn never read); a script never is.
+    expect(answer?.tables[0].rows[1][0]).toEqual({ text: 'Elsewhere', href: 'https://evil.example' });
+    expect(answer?.tables[0].rows[3][0]).toEqual({ text: 'KBRA Research', href: 'https://www.kbra.com/publications/abc' });
+    expect(answer?.tables[0].rows[4][0]).toBe('Script');
     expect(answer?.tables[0].rows[2][0]).toBe('[Acme Fund III](entity:FUND/f1)');
     expect(presentAnswer(`\`\`\`answer
 {"tables":[{"columns":["Task"],"rows":[[{"text":"Map columns","href":"/workflows/runs/r1"}]]}]}
 \`\`\``)).toContain('[Map columns](/workflows/runs/r1)');
+  });
+});
+
+describe('table or cards', () => {
+  const table = (rows: unknown[][], extra: Record<string, unknown> = {}) => parseChatAnswer(`\`\`\`answer\n${JSON.stringify({ tables: [{ columns: ['Risk', 'Finding', 'Source', 'Position'], rows, ...extra }] })}\n\`\`\``)!.tables[0];
+  const sentence = 'Healthcare practice roll-ups had the highest payment default rate of any sector in private credit portfolios, driven by integration delays and add-back leakage across the platform, with aggressive debt-funded acquisitions adding to the strain on borrowers through the year.';
+
+  it('draws a few rows of sentences as cards and keeps the sentence whole', () => {
+    const parsed = table([['Roll-up execution', sentence, 'KBRA Research', sentence]]);
+    expect(parsed.rows[0][1]).toBe(sentence);
+    expect(tableLayout(parsed)).toBe('cards');
+  });
+
+  it('keeps figures, short cells and many rows as a table', () => {
+    expect(tableLayout(table([['Fund A', 'Software', 'Admin', 12], ['Fund B', 'Energy', 'Admin', 9]]))).toBe('table');
+    expect(tableLayout(table(Array.from({ length: 9 }, () => ['Risk', sentence, 'KBRA', sentence])))).toBe('table');
+  });
+
+  it('follows the layout the model set', () => {
+    expect(tableLayout(table([['Fund A', 'Software', 'Admin', 12]], { layout: 'cards' }))).toBe('cards');
+    expect(tableLayout(table([['Risk', sentence, 'KBRA', sentence]], { layout: 'table' }))).toBe('table');
   });
 });
 

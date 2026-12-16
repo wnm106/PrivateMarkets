@@ -17,6 +17,11 @@
  *               facility's maturity); the undrawn commitment is another (the unused fee).
  *   index       a forward curve when one is loaded; otherwise the level the positions' printed coupons
  *               imply for that index (all-in less spread, the median), stated as an assumption.
+ *   equity      a position with no coupon and no maturity has no schedule to project. Expected flows a
+ *               person entered on it (a cash flow on the position still marked Expected: a dividend, a
+ *               distribution, a capital call to pay, exit proceeds) are taken as entered, on their dates.
+ *               Where none of a kind is entered, the terms on file fill in what they can: a dividend at
+ *               the security's dividend yield on today's value, in equal quarters. Entered wins over terms.
  *   fees        the management fee rate on its basis (commitments unless the fund says otherwise), charged
  *               at each quarter end, stepping down where the fund's terms say; expenses at the fund's
  *               expense ratio on NAV, in equal quarters.
@@ -32,7 +37,24 @@ import { feeSegments } from './nav-pack';
 export type ProjectedKind =
   | 'INTEREST' | 'FEE_INCOME' | 'AMORTIZATION' | 'MATURITY' | 'PREPAYMENT'
   | 'FACILITY_INTEREST' | 'FACILITY_FEE' | 'FACILITY_MATURITY'
-  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES';
+  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES'
+  | 'DIVIDEND' | 'EQUITY_DISTRIBUTION' | 'EQUITY_EXIT' | 'EQUITY_CALL' | 'EXPECTED_IN' | 'EXPECTED_OUT';
+
+/** The kinds an expected flow on a position with no schedule can be. */
+export const EQUITY_KINDS: ReadonlySet<ProjectedKind> = new Set<ProjectedKind>(['DIVIDEND', 'EQUITY_DISTRIBUTION', 'EQUITY_EXIT', 'EQUITY_CALL', 'EXPECTED_IN', 'EXPECTED_OUT']);
+
+/** An expected cash flow a person entered on a position: a cash flow record still marked Expected. */
+export interface ExpectedFlow { id: string; positionId: string; date: string; type: string; amount: number }
+
+const EXPECTED_KIND: Record<string, ProjectedKind> = {
+  DIVIDEND: 'DIVIDEND', DISTRIBUTION: 'EQUITY_DISTRIBUTION', RETURN_OF_CAPITAL: 'EQUITY_DISTRIBUTION',
+  SALE: 'EQUITY_EXIT', EXIT: 'EQUITY_EXIT', REDEMPTION: 'EQUITY_EXIT', REPAYMENT: 'EQUITY_EXIT',
+  CAPITAL_CALL: 'EQUITY_CALL', PURCHASE: 'EQUITY_CALL', FUNDING: 'EQUITY_CALL',
+};
+/** The kind an entered flow is, by its cash flow type: one we pay goes out, anything else comes in. */
+export function expectedKind(type: string, amount: number): ProjectedKind {
+  return EXPECTED_KIND[type.trim().toUpperCase()] ?? (amount < 0 ? 'EXPECTED_OUT' : 'EXPECTED_IN');
+}
 
 export interface ProjectedFlow {
   fundId: string;
@@ -48,6 +70,8 @@ export interface ProjectedFlow {
   rate: number | null;
   /** The share of a year it accrued over, or null for principal. */
   years: number | null;
+  /** Set when a person entered it: the cash flow record it is. */
+  enteredId?: string;
 }
 
 export interface OperationsProjection {
@@ -59,6 +83,16 @@ export interface OperationsProjection {
   /** Funds with a management fee or expenses projected: their quarterly forecast's fees are then not used. */
   feeFunds: string[];
   positions: { projected: number; projectedPar: number; skipped: Array<{ id: string; fundId: string; par: number; reason: string }> };
+  /**
+   * Positions with no schedule (no coupon and no maturity): how many have expected flows entered, how many
+   * are filled from a dividend yield, and those with nothing to expect from, which the ladder shows no cash for.
+   */
+  equity: {
+    entered: number; fromTerms: number;
+    nothingExpected: Array<{ id: string; fundId: string; value: number }>;
+    /** Entered flows dated before the As Of day and still marked Expected: late, or received and not recorded. */
+    overdue: Array<{ id: string; positionId: string; fundId: string; date: string; kind: ProjectedKind; amount: number }>;
+  };
   /** The index level held flat for each index with no curve, and how many coupons it was implied from. */
   indexes: Array<{ index: string; rate: number; from: number }>;
   assumptions: string[];
@@ -80,6 +114,8 @@ export interface ProjectionFund {
 export interface ProjectionPosition {
   id: string; fundId: string; securityId: string | null; par: number | null; unfunded: number | null; cost: number | null;
   coupon: string | null; maturity: string; nonAccrual: boolean;
+  /** Fair value, and the security's indicated annual dividend yield in percent, where on file. */
+  marketValue?: number | null; dividendYieldPct?: number | null;
 }
 export interface ProjectionFacility {
   id: string; fundId: string | null; commitment: number; drawn: number; benchmark: string; spreadBps: number | null; unusedFeeBps: number | null; maturity: string;
@@ -93,6 +129,13 @@ export interface ProjectionInput {
   securities: Map<string, TermRecord>;
   contracts: Map<string, TermRecord[]>;
   curves: Curve[];
+  /** Expected flows entered on positions with no schedule. */
+  expected?: ExpectedFlow[];
+}
+
+/** A position the cashflow engine has no schedule for: no coupon and no maturity. Its cash is expected, not contracted. */
+export function hasNoSchedule(p: Pick<ProjectionPosition, 'coupon' | 'maturity'>): boolean {
+  return !p.coupon && !p.maturity;
 }
 
 const DAY = 86_400_000;
@@ -152,11 +195,45 @@ export function projectOperations(input: ProjectionInput): OperationsProjection 
   const projectedFunds = new Set<string>();
   const skipped: OperationsProjection['positions']['skipped'] = [];
   let projected = 0; let projectedPar = 0;
+  const enteredBy = new Map<string, ExpectedFlow[]>();
+  for (const flow of input.expected ?? []) enteredBy.set(flow.positionId, [...(enteredBy.get(flow.positionId) ?? []), flow]);
+  const equity: OperationsProjection['equity'] = { entered: 0, fromTerms: 0, nothingExpected: [], overdue: [] };
   for (const p of input.positions) {
     const par = p.par ?? 0;
     const unfunded = p.unfunded ?? 0;
     const skip = (reason: string) => skipped.push({ id: p.id, fundId: p.fundId, par, reason });
     if (!p.fundId) continue;
+    if (hasNoSchedule(p)) {
+      const loadedTerms = p.securityId ? input.securities.get(p.securityId) : null;
+      const contracted = (p.securityId ? input.contracts.get(p.securityId)?.length : 0) || (loadedTerms && (loadedTerms.attributes.MATURITY_DATE || loadedTerms.attributes.COUPON_RATE || loadedTerms.attributes.SPREAD_BPS));
+      if (!contracted) {
+        const value = p.marketValue ?? p.cost ?? par;
+        const entered = enteredBy.get(p.id) ?? [];
+        const kinds = new Set<ProjectedKind>();
+        for (const flow of entered) {
+          const kind = expectedKind(flow.type, flow.amount);
+          const amount = kind === 'EQUITY_CALL' || kind === 'EXPECTED_OUT' ? -Math.abs(flow.amount) : Math.abs(flow.amount);
+          if (!amount || !flow.date) continue;
+          if (flow.date < asOf) { equity.overdue.push({ id: flow.id, positionId: p.id, fundId: p.fundId, date: flow.date, kind, amount }); continue; }
+          if (flow.date > horizonEnd) continue;
+          kinds.add(kind);
+          flows.push({ fundId: p.fundId, sourceId: p.id, date: flow.date, kind, amount, balance: Math.abs(amount), rate: null, years: null, enteredId: flow.id });
+        }
+        if (kinds.size) equity.entered += 1;
+        // Terms fill in what was not entered: a dividend at the yield on file, on today's value, in equal quarters.
+        const yieldPct = p.dividendYieldPct ?? 0;
+        if (!kinds.has('DIVIDEND') && yieldPct > 0 && value > 0) {
+          for (let q = quarterEndOf(asOf); q <= horizonEnd; q = quarterEndOf(addDays(q, 1))) {
+            flows.push({ fundId: p.fundId, sourceId: p.id, date: q, kind: 'DIVIDEND', amount: value * (yieldPct / 100) * 0.25, balance: value, rate: yieldPct / 100, years: 0.25 });
+          }
+          equity.fromTerms += 1;
+          assumptions.add('A dividend not entered as expected is the security’s dividend yield on today’s value, paid in equal quarters at each quarter end.');
+        } else if (!kinds.size && value > 0) {
+          equity.nothingExpected.push({ id: p.id, fundId: p.fundId, value });
+        }
+        continue;
+      }
+    }
     // Repaid in full, or never funded: nothing left to project, and nothing missing.
     if (par <= 0 && unfunded <= 0) continue;
     if (p.nonAccrual) { skip('Non-accrual: no receipts assumed'); continue; }
@@ -275,6 +352,7 @@ export function projectOperations(input: ProjectionInput): OperationsProjection 
     projectedFunds: [...projectedFunds],
     feeFunds: [...feeFunds],
     positions: { projected, projectedPar, skipped },
+    equity: { ...equity, overdue: equity.overdue.sort((a, b) => a.date.localeCompare(b.date)) },
     indexes: [...usedIndexes].map((index) => ({ index, rate: implied.get(index)!.rate, from: implied.get(index)!.from })),
     assumptions: [...assumptions],
     gaps: { noFeeRate, noExpenseRatio, noFacilitySpread },

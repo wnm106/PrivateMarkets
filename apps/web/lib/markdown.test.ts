@@ -140,3 +140,41 @@ describe('answer pills and buttons', () => {
     assert.match(html, /<button type="button" class="chat-action" data-show-row="a&quot;b">Show in grid<\/button>/);
   });
 });
+
+describe('long cells and cards in an answer', () => {
+  const sentence = 'Healthcare practice roll-ups had the highest payment default rate of any sector in private credit portfolios.';
+  const block = (body: unknown) => `\`\`\`answer\n${JSON.stringify(body)}\n\`\`\``;
+
+  it('draws a few rows of sentences as one card per row, with the source linked under its finding', () => {
+    const html = markdownToHtml(block({ tables: [{
+      columns: ['Risk Factor', 'Public Finding', 'Public Source', 'Internal Position'],
+      rows: [
+        ['Roll-up execution', sentence, { text: 'KBRA Research', href: 'https://www.kbra.com/publications/abc' }, sentence],
+        ['Labor', sentence, "Moody's", sentence],
+      ],
+    }] }));
+    assert.equal((html.match(/<article class="chat-card">/g) ?? []).length, 2);
+    assert.ok(!html.includes('<table'));
+    assert.match(html, /<h4 class="chat-card-title">Roll-up execution<\/h4>/);
+    assert.match(html, /<p>Healthcare practice[^<]*<\/p><div class="chat-card-source"><span class="chat-card-source-label">Public Source<\/span><a href="https:\/\/www\.kbra\.com\/publications\/abc" target="_blank" rel="noopener noreferrer" class="md-link">KBRA Research<\/a><\/div><\/div>/);
+    // A source with no page behind it says so.
+    assert.match(html, /Moody&#39;s|Moody's/);
+    assert.match(html, /<span class="chat-card-unlinked">no link<\/span>/);
+  });
+
+  it('keeps figures as a table and lets a long cell wrap', () => {
+    const html = markdownToHtml(block({ tables: [{
+      columns: ['Fund', 'Exposure', 'Share', 'Rating', 'Note'],
+      rows: [['Fund A', 1200000, 0.4, 'B2', sentence], ['Fund B', 900000, 0.3, 'B3', 'None']],
+    }] }));
+    assert.ok(html.includes('<table class="chat-answer-table">'));
+    assert.ok(html.includes(`<td class="is-long">${sentence}</td>`));
+    assert.ok(html.includes('<td>None</td>'));
+  });
+
+  it('lets a long cell wrap in a table written by hand', () => {
+    const html = markdownToHtml(`| Risk | Finding |\n| --- | --- |\n| Labor | ${sentence} |`);
+    assert.ok(html.includes(`<td class="is-long">${sentence}</td>`));
+    assert.ok(html.includes('<td>Labor</td>'));
+  });
+});

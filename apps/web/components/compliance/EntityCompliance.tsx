@@ -6,8 +6,10 @@ import { useTemporalStore } from '@/lib/store';
 import { ComplianceTests } from '@/components/compliance/ComplianceTests';
 import { useComplianceActions } from '@/components/compliance/useComplianceActions';
 import {
+  boardForRules,
   boardWithScore,
   entityComplianceTab,
+  resultsForRules,
   SCOPED_COMPLIANCE_RESULTS_QUERY,
   SCOPED_COMPLIANCE_TARGET_BOARD_QUERY,
   type ComplianceResults,
@@ -44,6 +46,10 @@ export interface EntityComplianceInput {
   /** Stored results are read unless a score is supplied. */
   supplied?: SuppliedScore | null;
   enabled?: boolean;
+  /** Shows only these rules (a facility's concentration limits). Null or left out: every rule. */
+  ruleIds?: readonly string[] | null;
+  /** Change it to read again, after the page itself scored. */
+  revision?: number;
 }
 
 export type EntityComplianceState = ReturnType<typeof useEntityCompliance>;
@@ -55,11 +61,13 @@ export type EntityComplianceState = ReturnType<typeof useEntityCompliance>;
  * Compliance tab is the same grid as Tools > Compliance, filtered to its records.
  */
 export function useEntityCompliance(input: EntityComplianceInput) {
-  const { domainCode, includeDescendants = false, entityId = null, supplied = null, enabled = true } = input;
+  const { domainCode, includeDescendants = false, entityId = null, supplied = null, enabled = true, revision = 0 } = input;
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const idKey = [...new Set(input.entityIds)].sort().join(',');
   const entityIds = useMemo(() => (idKey ? idKey.split(',') : []), [idKey]);
+  const ruleKey = input.ruleIds ? [...new Set(input.ruleIds)].sort().join(',') : null;
+  const ruleIds = useMemo(() => (ruleKey == null ? null : ruleKey ? ruleKey.split(',') : []), [ruleKey]);
 
   const [board, setBoard] = useState<TargetBoard | null>(null);
   const [stored, setStored] = useState<ComplianceResults | null>(null);
@@ -74,12 +82,13 @@ export function useEntityCompliance(input: EntityComplianceInput) {
       { domainCode, entityIds, includeDescendants },
       'network-only',
     );
-    const next = result.data?.complianceTargetBoard;
-    if (result.error || !next) throw new Error(result.error?.message || 'The compliance limits could not be loaded.');
+    const whole = result.data?.complianceTargetBoard;
+    if (result.error || !whole) throw new Error(result.error?.message || 'The compliance limits could not be loaded.');
+    const next = boardForRules(whole, ruleIds);
     boardIds.current = next.entities.map((item) => item.entityId);
     setBoard(next);
     return next;
-  }, [domainCode, entityIds, includeDescendants]);
+  }, [domainCode, entityIds, includeDescendants, ruleIds]);
 
   const loadStored = useCallback(async (ids: string[]) => {
     const result = await graphqlQuery<{ complianceDashboard: ComplianceResults }, Record<string, unknown>>(
@@ -89,8 +98,8 @@ export function useEntityCompliance(input: EntityComplianceInput) {
     );
     const next = result.data?.complianceDashboard;
     if (result.error || !next) throw new Error(result.error?.message || 'The compliance results could not be loaded.');
-    setStored(next);
-  }, [asOfDate, knowledgeDate, domainCode]);
+    setStored(resultsForRules(next, ruleIds));
+  }, [asOfDate, knowledgeDate, domainCode, ruleIds]);
 
   const scoreSupplied = supplied != null;
   useEffect(() => {
@@ -112,7 +121,7 @@ export function useEntityCompliance(input: EntityComplianceInput) {
         if (ticket === latest.current) setLoading(false);
       }
     })();
-  }, [enabled, entityIds, loadBoard, loadStored, scoreSupplied]);
+  }, [enabled, entityIds, loadBoard, loadStored, scoreSupplied, revision]);
 
   const reloadBoard = useCallback(async () => { await loadBoard(); }, [loadBoard]);
   const reloadResults = useCallback(async () => {

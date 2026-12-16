@@ -20,6 +20,11 @@ export function useRecordSurfaceHref(domainCode: string | null | undefined, id: 
   return link && id ? surfaceHref(link.surfaceUrl, id) : null;
 }
 
+/** The record surfaces that apply to the caller, for a page that works out its record's type itself. */
+export function useRecordSurfaces(): readonly RecordSurfaceLink[] {
+  return useContext(RecordSurfacesContext);
+}
+
 /**
  * One window for a record whose type has a surface (lib/record-surfaces.ts): two buttons, the
  * surface and the record, above whichever is open. A record's bare address opens the surface;

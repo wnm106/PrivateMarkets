@@ -6,6 +6,12 @@
 import { formatReading, fundBans, money, standingsForFund, tightestRoom, type CapacityReading } from '../capacity-view';
 import { proFormaStory, resultKey, type Board } from './compliance';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
+import { ALLOCATION_PROCESS } from '@tapestrai/graphql/src/lib/allocation-figures';
+import { CERTIFICATION_HISTORY_QUERY, type Certification } from '@tapestrai/graphql/src/lib/certification-core';
+import {
+  CERTIFICATION_CONTROL_QUERY, savedVersions,
+  type CertificationChange, type CertificationRule, type SavedVersion,
+} from '@tapestrai/graphql/src/lib/certification-control';
 
 export interface Cell {
   trancheId: string;
@@ -182,6 +188,23 @@ export const ALLOCATION_TAB = {
 };
 
 /** The certification the board shows the allocation under, as useCertification gives it. */
+/** The client's certification rule for allocations and the saved versions, as the control bar shows them. */
+export interface AllocationControl {
+  rule: CertificationRule;
+  saved: SavedVersion[];
+}
+
+/** The control read for a reader with no page: the rule, the saved versions and the certifications made on them. */
+export async function loadAllocationControl(run: Run, dealId: string): Promise<AllocationControl | null> {
+  const variables = { processCode: ALLOCATION_PROCESS, subjectEntityId: dealId };
+  const [control, history] = await Promise.all([
+    run<{ certificationRule: CertificationRule; certificationChanges: CertificationChange[] }>(CERTIFICATION_CONTROL_QUERY, variables),
+    run<{ certificationHistory: Certification[] }>(CERTIFICATION_HISTORY_QUERY, variables),
+  ]);
+  if (control.aborted || control.error || !control.data?.certificationRule) return null;
+  return { rule: control.data.certificationRule, saved: savedVersions(control.data.certificationChanges || [], history.data?.certificationHistory || []) };
+}
+
 export interface AllocationCertification {
   certifiedBy?: string | null; certifiedAt?: string | null; asOfDate?: string | null; knowledgeAt?: string | null; version?: number | string | null;
 }
@@ -195,6 +218,8 @@ export function allocationTab(input: {
   preview: Preview | null; holds: Record<string, number>; board: Board | null;
   funds: Array<{ fundId: string; fundName: string; parentFundId?: string | null; level: string }>;
   certification: AllocationCertification | null | undefined; pinned: boolean;
+  /** The client's certification rule and the saved versions. Null where they are not read. */
+  control?: AllocationControl | null;
 }): SurfaceTab {
   const { preview, holds, board, funds } = input;
   const scope = { certification: input.certification, pinned: input.pinned };
@@ -205,7 +230,7 @@ export function allocationTab(input: {
   const heldBy = (cell: Cell) => heldByHeadroom(headroomRules, cell);
   return {
   ...ALLOCATION_TAB,
-  howToRead: 'deal is the page header: stage is where the deal sits in its life cycle (ORIGINATION, DILIGENCE, COMMITTEE is IC approved, ALLOCATION, CLOSING, CLOSED is funded); targetHold is our hold of the facility across tranches, allocated what the portfolios are placed, unallocated the difference. This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A tranche cell with heldByHeadroom is shown highlighted: the engine stopped that amount at the room left under the named compliance rule; capReason without heldByHeadroom is another cap, such as available capital. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. tightestHeadroom is the side panel\'s headline: roomBeforeAllocation is the least room before this allocation across the limits that bind that fund and count every tranche, which is the most the fund can be allocated on this deal; the rule and group set it (countsOnly names the tranches only when no limit counts them all). trancheCaps are tighter limits that count only some tranches: they cap those tranches, not the fund. allocatedHere is what the grid places against it and leftAfterAllocation what remains (negative when over). Bans (a limit of 0, listed in notPermitted) and limits set on one sub-portfolio only are not part of it. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. subPortfolioOnly marks a limit that binds only that sub-portfolio: a limit of 0 there (status Sub-portfolio only) means that sub-portfolio may not hold the security, not the portfolio, whose other sub-portfolios may. Not permitted on a portfolio means every sub-portfolio bans it. The side panel\'s Compliance with this allocation section is complianceRules (now, withDeal and room) followed by proForma.movedNotSized: rules a deal position counts in that have no room to size, scored with the allocation in. proForma.alreadyOutsideLimit is the second section, the fund\'s other rules already over their limit (or soft limit) on its own book, which this deal does not change; otherRulesWithinLimit counts the rest. Both are ordered by status, then by how close they are to the limit. Do not attribute an alreadyOutsideLimit breach to this deal. proForma is null until the score loads. A full before-and-after test of every rule is the Compliance tab\'s Hypo run. booking says whether the saved allocation is booked into the funds\' real positions: confirmed is true at Closing or Funded, when each fund\'s saved amount is in its position in the tranche\'s security (the position was created if the fund held none); bookedTotal and byPortfolio are those amounts, booked from since. Stepping the deal back to Allocation or earlier, or cancelling it, takes them back out. While confirmed, this deal\'s headroom and compliance figures are read with its booked amounts backed out of the positions, so they are not counted twice.',
+  howToRead: 'deal is the page header: stage is where the deal sits in its life cycle (ORIGINATION, DILIGENCE, COMMITTEE is IC approved, ALLOCATION, CLOSING, CLOSED is funded); targetHold is our hold of the facility across tranches, allocated what the portfolios are placed, unallocated the difference. This is the allocation grid as shown, with any unsaved adjustments. Report allocations by portfolio, the top level in portfolios. A tranche cell with heldByHeadroom is shown highlighted: the engine stopped that amount at the room left under the named compliance rule; capReason without heldByHeadroom is another cap, such as available capital. A portfolio is a fund. Its subPortfolios are its sleeves and sum to it. Describe subPortfolios only when asked to break a portfolio down. Do not list them as separate funds, and never add them to the portfolio total. tightestHeadroom is the side panel\'s headline: roomBeforeAllocation is the least room before this allocation across the limits that bind that fund and count every tranche, which is the most the fund can be allocated on this deal; the rule and group set it (countsOnly names the tranches only when no limit counts them all). trancheCaps are tighter limits that count only some tranches: they cap those tranches, not the fund. allocatedHere is what the grid places against it and leftAfterAllocation what remains (negative when over). Bans (a limit of 0, listed in notPermitted) and limits set on one sub-portfolio only are not part of it. complianceRules are the rules this deal would worsen for that fund, read from the booked book without running them: now is the figure today, withDeal the figure with this allocation, room the dollars the fund can add before the limit, allocatedHere what the grid places in the tranches the rule counts. heldBy names the sub-portfolio a rule is set on when the portfolio has none. subPortfolioOnly marks a limit that binds only that sub-portfolio: a limit of 0 there (status Sub-portfolio only) means that sub-portfolio may not hold the security, not the portfolio, whose other sub-portfolios may. Not permitted on a portfolio means every sub-portfolio bans it. The side panel\'s Compliance with this allocation section is complianceRules (now, withDeal and room) followed by proForma.movedNotSized: rules a deal position counts in that have no room to size, scored with the allocation in. proForma.alreadyOutsideLimit is the second section, the fund\'s other rules already over their limit (or soft limit) on its own book, which this deal does not change; otherRulesWithinLimit counts the rest. Both are ordered by status, then by how close they are to the limit. Do not attribute an alreadyOutsideLimit breach to this deal. proForma is null until the score loads. A full before-and-after test of every rule is the Compliance tab\'s Hypo run. booking says whether the saved allocation is booked into the funds\' real positions: confirmed is true at Closing or Funded, when each fund\'s saved amount is in its position in the tranche\'s security (the position was created if the fund held none); bookedTotal and byPortfolio are those amounts, booked from since. Stepping the deal back to Allocation or earlier, or cancelling it, takes them back out. While confirmed, this deal\'s headroom and compliance figures are read with its booked amounts backed out of the positions, so they are not counted twice. certificationControl is the line under the certification banner and its two folds, Certification rules and Saved versions: secondPersonMustCertify means the person who saved the last change (lastSavedBy; viewerSavedLast says whether that is the viewer) cannot certify it, and certificationNeededBeforeConfirming means Confirm allocation, and moving the deal to Closing or Funded, is refused until a certification is in force. Both are the client\'s choice for every deal and are off until set. savedVersions lists each committed allocation newest first with the key figures it changed from the one before (amounts in dollars) and the certification made on it; certifiedAsVersion is that certification\'s version, which counts certifications, not saves. certificationControl is null when the rule was not read.',
   data: preview ? {
   // The deal as the page's header shows it: its stage in the life cycle and our hold against what is placed.
   deal: {
@@ -223,6 +248,19 @@ export function allocationTab(input: {
       certifiedBy: scope.certification.certifiedBy, certifiedAt: scope.certification.certifiedAt,
       asOfDate: scope.certification.asOfDate, knowledgeAt: scope.certification.knowledgeAt, version: scope.certification.version,
       showing: scope.pinned ? 'the certified allocation, as known at knowledgeAt' : 'current data, not the certified allocation',
+    }
+    : null,
+  certificationControl: input.control
+    ? {
+      secondPersonMustCertify: input.control.rule.secondPerson,
+      certificationNeededBeforeConfirming: input.control.rule.requiredToProceed,
+      lastSavedBy: input.control.rule.lastChangedBy, lastSavedAt: input.control.rule.lastChangedAt,
+      viewerSavedLast: input.control.rule.lastChangedByCaller,
+      viewerMayChangeRules: input.control.rule.canSet,
+      savedVersions: input.control.saved.slice(0, 20).map((item) => ({
+        number: item.number, savedBy: item.changedBy, savedAt: item.changedAt, certifiedAsVersion: item.certifiedAs,
+        changedFromPrevious: item.first ? null : item.moved.slice(0, 12).map((move) => ({ figure: move.label, before: move.before, after: move.after })),
+      })),
     }
     : null,
   tranches: tranches.map((tranche) => ({

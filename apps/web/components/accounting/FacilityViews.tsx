@@ -11,12 +11,13 @@ import { contractsForList, contractWindow, FACILITY_LEDGER_PART_KEYS, FACILITY_L
 import { Bars, bridgeFloor, bridgeRows, More, signed, Tile, type BarRow } from './OverviewViews';
 import { Col, ContractForm, CouponSchedule, Fig, IssueList, Line, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
 import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
+import { ScheduleTab, type TriedPrepayment } from './ScheduleViews';
 import { bRow, diffRows, entryRows, mRow, pRow, ratioRows, rollWork, sumRows, TIE_WORK, toDerivation, tRow, useFacilitySource, useWorkings, WorkingProvider, wRow } from './working';
 import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 
 /**
- * One facility across the books that hold it, told as seven stories (docs/INVESTMENT_ACCOUNTING.md, "A
- * facility's tabs"): Overview, Global, Accruals, Positions, Activity, P&L and Ledger. What each tab says
+ * One facility across the books that hold it, told as eight stories (docs/INVESTMENT_ACCOUNTING.md, "A
+ * facility's tabs"): Overview, Global, Accruals, Schedule, Positions, Activity, P&L and Ledger. What each tab says
  * is built in packages/graphql/src/lib/accounting/facility-stories.ts and, for Global, facility-global.ts;
  * this file only draws it.
  */
@@ -43,6 +44,9 @@ export interface FacilityPanelProps {
   onAccount: (code: string | null) => void;
   /** Roll a contract in place: opens the roll on this facility with the contract ticked. */
   onRoll?: (contractId: string) => void;
+  /** A prepayment tried on the Schedule tab (kept in the URL), and how to set or clear it. */
+  tried: TriedPrepayment | null;
+  onTry: (next: TriedPrepayment | null) => void;
 }
 
 export function FacilityPanel(props: FacilityPanelProps) {
@@ -56,6 +60,7 @@ export function FacilityPanel(props: FacilityPanelProps) {
       <div className="acct-facility-tab" hidden={tab !== 'overview'}>{tabs.overview.data ? <OverviewTab {...props} data={tabs.overview.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'global'}>{tabs.global.data ? <GlobalTab {...props} data={tabs.global.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'accruals'}>{tabs.accruals.data ? <AccrualsTab {...props} data={tabs.accruals.data} /> : <Loading />}</div>
+      <div className="acct-facility-tab" hidden={tab !== 'schedule'}>{tabs.schedule.data ? <ScheduleTab data={tabs.schedule.data} tried={props.tried} onTry={props.onTry} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'positions'}>{tabs.positions.data ? <PositionsTab {...props} data={tabs.positions.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'activity'}>{tabs.activity.data ? <ActivityTab {...props} data={tabs.activity.data} /> : <Loading what="The transactions are not read yet." />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'pnl'}>{tabs.pnl.data ? <PnlTab {...props} data={tabs.pnl.data} /> : <Loading what="The holders' ledger lines are not read yet." />}</div>

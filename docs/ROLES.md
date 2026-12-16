@@ -18,7 +18,7 @@ Each right carries `area`, `label` and `sort_order` in `tenancy.permissions`.
 | Records | `entity.read`, `entity.write`, `entity.delete`, `entity_access.manage`, `responsibility.manage` |
 | Data intake | `feed.manage`, `load.promote`, `job.manage` |
 | Data quality | `dq.manage` |
-| Portfolio compliance | `compliance.manage` (client rule editing: docs/COMPLIANCE_CLIENT_RULES.md) |
+| Portfolio compliance | `compliance.manage` (client rule editing: docs/COMPLIANCE_CLIENT_RULES.md; the certification rules: docs/CERTIFICATION.md) |
 | KYC and AML | `kyc.read`, `kyc.manage`, `kyc.approve`, `kyc.pii.read`, `kyc.sar` |
 | Accounting | `accounting.manage` (book, run, lock days, submit a month), `accounting.approve` (approve another person's booking or journal; return, close or reopen a month; approve, reject or turn on a cash match rule someone else proposed, docs/CASH_RULES.md) |
 | Workflows and agents | `workflow.run`, `workflow.review`, `workflow.manage`, `agent.manage` |

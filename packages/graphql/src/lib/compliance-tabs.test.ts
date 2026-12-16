@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boardWithScore, capGroupRows, complianceAssist, entityComplianceTab, readEntityComplianceTab, GROUP_CAP, limitSourceOf, testCapacity, testLines, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
+import { boardForRules, boardWithScore, capGroupRows, complianceAssist, entityComplianceTab, readEntityComplianceTab, resultsForRules, GROUP_CAP, limitSourceOf, testCapacity, testLines, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
 
 const board: TargetBoard = {
   types: [{ domainCode: 'FUND', domainName: 'Fund', ruleCount: 2, targetedCount: 1 }],
@@ -217,5 +217,32 @@ describe('a surface\'s Compliance tab', () => {
     expect(calls[0]).toMatchObject({ domainCode: 'FUND', entityIds: ['f1'], includeDescendants: true });
     expect(calls[1]).toMatchObject({ entityIds: ['f1', 'f2'], asOfDate: '2026-12-04' });
     expect((tab.data as { record: string }).record).toBe('Fund One');
+  });
+
+  it('narrows the board and the results to the rules a tab asks for', async () => {
+    const narrowed = boardForRules(board, ['r2']);
+    expect(narrowed.rules.map((rule) => rule.id)).toEqual(['r2']);
+    expect(narrowed.thresholds).toEqual([]);
+    expect(narrowed.enrollments).toEqual([]);
+    expect(narrowed.entities).toBe(board.entities);
+    expect(boardForRules(board, null)).toBe(board);
+    expect(resultsForRules({ results }, ['r2']).results).toEqual([]);
+    expect(resultsForRules({ results }, ['r1']).results).toHaveLength(2);
+
+    // Fund One is scored for both rules.
+    const both: TargetBoard = {
+      ...board,
+      thresholds: [...board.thresholds, { id: 't2', ruleId: 'r2', entityId: 'f1', limitDirection: 'MIN', softLimitValue: 25, hardLimitValue: 20, applies: true }],
+      enrollments: [...board.enrollments, { ruleId: 'r2', entityIds: ['f1'] }],
+    };
+    const run = (async (query: string) => (query.includes('complianceTargetBoard')
+      ? { data: { complianceTargetBoard: both } }
+      : { data: { complianceDashboard: { asOfDate: '2026-12-04', results: [...results, result({ id: 'c', ruleId: 'r2', computedValue: 30 })] } } }
+    )) as Parameters<typeof readEntityComplianceTab>[0];
+    const all = JSON.stringify((await readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: ['f1'], entityId: 'f1' })).data);
+    const one = JSON.stringify((await readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: ['f1'], entityId: 'f1', ruleIds: ['r1'] })).data);
+    expect(all).toContain('Minimum positions');
+    expect(one).toContain('Issuer cap');
+    expect(one).not.toContain('Minimum positions');
   });
 });

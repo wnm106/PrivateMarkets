@@ -17,7 +17,11 @@
  * contributions (money in) and distributions (money back) are dated at its
  * period end, and the latest statement's closing balance is the value. A
  * window opens with the closing balance of the last statement on or before
- * the start.
+ * the start. When the earliest statement on file carries an opening balance
+ * (the account's history before it is not on file), the account opens with
+ * that balance at the start of that statement's quarter, counted as money put
+ * in that day, so its figures run from the first statement on file rather than
+ * reading the whole NAV as profit on one quarter's contributions.
  *
  * Amounts are dollars. Rates and multiples are decimals (0.12 is 12 percent).
  */
@@ -175,6 +179,8 @@ export interface Statement {
   contributions: number;
   distributions: number;
   closing: number;
+  /** The balance the statement opens with. On the earliest statement on file it stands in for the history before it. */
+  opening?: number | null;
   commitment?: number | null;
   contributedItd?: number | null;
   distributedItd?: number | null;
@@ -189,16 +195,25 @@ export function accountLeg(statements: Statement[], window: Pick<Window, 'start'
   // No statement inside the window: the account had no activity to measure in it.
   if (!inside.length) return { flows: [] };
   const last = inside[inside.length - 1];
+  // The earliest statement on file opens with a balance: what came before it is not on file, so the account opens there.
+  const first = sorted[0];
+  const unopened = !before && first === inside[0] && first.opening ? { date: [quarterBefore(first.periodEnd), window.start ?? ''].sort()[1], value: first.opening, recordId: first.recordId } : null;
   const flows: Flow[] = [];
   for (const s of inside) {
     if (s.contributions) flows.push({ date: s.periodEnd, amount: -Math.abs(s.contributions), recordId: s.recordId });
     if (s.distributions) flows.push({ date: s.periodEnd, amount: Math.abs(s.distributions), recordId: s.recordId });
   }
   return {
-    open: before && before.closing ? { date: before.periodEnd, value: before.closing, recordId: before.recordId } : null,
+    open: before && before.closing ? { date: before.periodEnd, value: before.closing, recordId: before.recordId } : unopened,
     close: last.closing ? { date: last.periodEnd, value: last.closing, recordId: last.recordId } : null,
     flows,
   };
+}
+
+/** The last day of the quarter before the one a statement's period end falls in: the day its opening balance is read. */
+export function quarterBefore(periodEnd: string): string {
+  const [y, m] = periodEnd.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, Math.floor((m - 1) / 3) * 3, 0)).toISOString().slice(0, 10);
 }
 
 /** The last statement date inside the window across the accounts: the day their net runs to. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { countLabel, newTasks, placeText, taskHref, titleWithCount, whenText, type WorkflowTask } from './tasks';
+import { countLabel, newTasks, placeText, taskHref, whenText, type WorkflowTask } from './tasks';
 
 const NOW = Date.parse('2026-11-21T12:00:00Z');
 
@@ -9,14 +9,6 @@ function task(id: string, overrides: Partial<WorkflowTask> = {}): WorkflowTask {
 }
 
 describe('tasks in the app’s frame', () => {
-  it('put the count in front of the page title, once', () => {
-    assert.equal(titleWithCount('Fund reconciliation', 3), '(3) Fund reconciliation');
-    assert.equal(titleWithCount('(3) Fund reconciliation', 4), '(4) Fund reconciliation');
-    assert.equal(titleWithCount('(4) Fund reconciliation', 0), 'Fund reconciliation');
-    assert.equal(titleWithCount('Home', 140), '(99+) Home');
-    assert.equal(titleWithCount('(99+) Home', 2), '(2) Home');
-  });
-
   it('say the count to someone who cannot see the badge', () => {
     assert.equal(countLabel(null), 'Tasks: nothing waiting for you');
     assert.equal(countLabel({ total: 3, overdue: 1 }), 'Tasks: 3 waiting for you, 1 overdue');

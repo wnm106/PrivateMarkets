@@ -197,7 +197,7 @@ describe('the facility view', () => {
   const withLedger = facilityTabs({ ...view, ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [] } });
 
   it('the book tabs on a facility: every tab, and no ledger data before the ledger is read', () => {
-    expect(Object.keys(tabs)).toEqual(['overview', 'global', 'accruals', 'positions', 'activity', 'pnl', 'ledger']);
+    expect(Object.keys(tabs)).toEqual(['overview', 'global', 'accruals', 'schedule', 'positions', 'activity', 'pnl', 'ledger']);
     expect([tabs.pnl.data, tabs.ledger.data]).toEqual([null, null]);
     expect(Object.values(facilityTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
   });

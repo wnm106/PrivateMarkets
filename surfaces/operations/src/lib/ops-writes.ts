@@ -118,3 +118,33 @@ export async function scheduleCall(host: SurfaceHost, ctx: Ctx, plan: CallPlan):
   }
   return null;
 }
+
+/**
+ * Enter an expected flow on a position with no schedule: a cash flow record on the position, marked
+ * Expected. The books leave an expected flow out until it is marked received, so nothing posts; the
+ * Cash ladder shows it on its date.
+ */
+export async function addExpectedFlow(host: SurfaceHost, ctx: Ctx, input: { positionId: string; type: string; label: string; date: string; amount: number }): Promise<string | null> {
+  const position = ctx.position.get(input.positionId);
+  if (!position) return 'The position is not in the book.';
+  if (!(input.amount > 0)) return 'Give an amount above zero.';
+  if (!input.date || input.date < ctx.asOf) return 'Give a date on or after the As Of date.';
+  const made = await host.mutate<{ createEntity: { entity: { id: string } | null; errors: Array<{ message: string }> } }>(CREATE, {
+    input: {
+      entityCode: `${codePart(position.code || position.name)}-EXP-${stamp()}`,
+      entityName: `${position.name}: ${input.label.toLowerCase()} expected ${input.date}`,
+      domainCode: 'CASH_FLOW', templateCode: 'STANDARD_CASHFLOW',
+      description: `Expected ${input.label.toLowerCase()} entered on the Operations hub's Cash ladder.`,
+      attributes: {}, asOfDate: ctx.asOf,
+      // childEntityId is required by the input type and ignored for a parent link: the new record is the child.
+      parentRelationships: [{ parentEntityId: input.positionId, childEntityId: input.positionId, relationshipType: 'Position cash flow', relationshipCode: 'POSITION_CASHFLOW', isPrimary: true, validFrom: ctx.asOf }],
+    },
+  });
+  const id = made.data?.createEntity.entity?.id ?? null;
+  const failed = made.error?.message || made.data?.createEntity.errors?.[0]?.message || (id ? null : 'The record was not saved.');
+  if (failed || !id) return failed;
+  return setValues(host, id, [
+    ['CASHFLOW_TYPE', input.type], ['CASHFLOW_DATE', input.date], ['AMOUNT', String(input.amount)], ['PAYMENT_STATUS', 'EXPECTED'],
+    ...(position.currency ? [['CURRENCY', position.currency] as [string, string]] : []),
+  ], ctx.asOf, 'Expected flow entered on the Cash ladder');
+}
