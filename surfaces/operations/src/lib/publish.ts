@@ -10,7 +10,7 @@ import { cashRulesData, type FinderStatus, type RuleBook } from './cash-rules';
 import { DUE_TAB, FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab, type TabKey } from './tab-info';
 import {
   calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, eligibilityView, facilityView,
-  financingView, forecastView, investorView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
+  financingView, forecastView, investorView, expectedEquityView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
 } from './view';
 import { label } from './format';
 import { dueToday } from './due';
@@ -62,6 +62,8 @@ export function ladderData(v: LadderView, ctx: Ctx): Record<string, unknown> {
     gaps: {
       positionsNotProjected: v.gaps.skippedPositions.length,
       positionsNotProjectedByReason: Object.entries(v.gaps.skippedPositions.reduce<Record<string, number>>((m, p) => ({ ...m, [p.reason]: (m[p.reason] ?? 0) + 1 }), {})).map(([reason, count]) => ({ reason, count })),
+      equityPositionsWithNothingExpected: v.gaps.equityNothingExpected.map((p) => ({ position: ctx.position.get(p.id)?.name ?? p.id, value: r0(p.value) })).slice(0, 40),
+      expectedFlowsOverdue: v.gaps.equityOverdue.map((p) => ({ position: ctx.position.get(p.positionId)?.name ?? p.positionId, date: p.date, amount: r0(p.amount) })).slice(0, 40),
       fundsWithNoFeeRate: v.gaps.noFeeRate.map((id) => ctx.fundName(id)), fundsWithNoExpenseRatio: v.gaps.noExpenseRatio.map((id) => ctx.fundName(id)),
       facilitiesWithNoSpread: v.gaps.noFacilitySpread.map((id) => ctx.facility.get(id)?.name ?? id), fundsWithNoReservePct: v.gaps.noReservePct.map((id) => ctx.fundName(id)),
     },
@@ -169,6 +171,13 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab, callOptions?: (C
         weekly: ladderData(ladderView(ctx, scope, undefined, 'week'), ctx),
         monthly: ladderData(ladderView(ctx, scope, undefined, 'month'), ctx),
       },
+      expectedEquity: (() => {
+        const e = expectedEquityView(ctx, scope);
+        return {
+          positionsWithNoSchedule: e.positions.length, expectedIn: r0(e.expectedIn), expectedOut: r0(e.expectedOut), pastTheirDate: e.overdue,
+          flows: e.rows.slice(0, 60).map((r) => ({ position: r.position, fund: r.fund, expected: r.what, date: r.date, amount: r0(r.amount), standing: r.overdue ? 'Past its date' : 'In the ladder' })),
+        };
+      })(),
       coverage: { cash: r0(v.coverage.cash), facilityAvailability: r0(v.coverage.availability), unfundedCommitments: r0(v.coverage.unfunded), ratio: r2(v.coverage.ratio), minimum: v.coverage.min },
       suggestions: v.suggestions.map((s) => ({ fund: s.fund, weekOf: s.week, shortfall: r0(s.shortfall), action: s.action, text: s.text })),
     };

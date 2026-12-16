@@ -224,6 +224,13 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Operations',
   },
   {
+    // Expected equity flows: entered dividends, distributions, exits and calls on positions with no schedule.
+    name: 'operations expected equity cash',
+    question: 'In the operations hub, what cash do we expect from equity and fund-interest positions over the next year, which of it was entered by hand, and which positions have nothing expected?',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
     // The Cash ladder's projected sources and uses, and capacity: interest, maturities, facility costs, fees, the unfunded reserve and net liquidity.
     name: 'operations sources and uses',
     question: 'For Halyard Senior Credit Fund II in the operations hub, how much interest and principal do we expect back from the portfolio next quarter, what do facility interest and management fees cost, and what is net liquidity after the unfunded reserve?',

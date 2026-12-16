@@ -485,6 +485,8 @@ What is built so far, and how it follows this design, is in [AGENT_NOTICES.md](A
 - An activity that blocks the day lock is cleared, or accepted with a reason, before the day locks.
 - Each tree item on the Accounting page shows its count of open activities.
 
+**As built so far.** Unmet items live where they are cleared: the Accounting Workflows Inbox (rolls due, interest short or unpaid, overlapping terms, flags) and the Operations hub (Due today, Cash reconciliation ageing). Expected cash is the Operations **Cash ladder**: contracted cash is projected by the cashflow engine, and since 2026-12-15 a position with no coupon and no maturity (equity, a fund interest) takes expected flows a person enters on it. An expected flow is a cash flow on the position marked Expected, which the books already leave out (`accounting/store.ts`), so entering one posts nothing; the ladder shows it on its date, and where no dividend is entered it fills one from the security's dividend yield (`operations-projection.ts`, "equity"). One past its date and still Expected is listed as overdue. Not built: `accounting.activity_kinds`, expectations written by the engine and met by a notice or a cash match, a count on each tree item, and blocking the day lock.
+
 ## 13. A position's balance sheet: assets against liabilities
 
 A position's Balance sheet tab shows everything it holds and owes, on every basis, against every outside source, on one screen.
