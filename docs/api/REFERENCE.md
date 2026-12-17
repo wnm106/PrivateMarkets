@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 279 | 135 |
-| Mutations | 362 | 160 |
+| Queries | 280 | 136 |
+| Mutations | 364 | 162 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
