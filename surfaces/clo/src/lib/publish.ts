@@ -2,7 +2,7 @@
  * What every tab tells the assistant, open or not (docs/SURFACE_TABS.md). Each tab's data is
  * built from the same book, groupings and series the tab draws, with the user's dates applied.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
 import { orderOpenFirst } from './view';
@@ -160,3 +160,36 @@ export function buildTabs(input: {
     }, 'Ranked: buys the compliance engine approves first (no test pushed into breach or made worse while failing), then the most failing tests cured, then the composition score: each measure’s gain as a share of its cushion, each held to ±100, added up. A ranking is a proposal; buying goes through the allocation and pre-trade flow.'),
   };
 }
+
+/**
+ * What the Outlook pane shows for a CLO (pane summary, docs/SURFACE_TABS.md), by tab, from the data
+ * buildTabs publishes: the indenture tests, the collateral and the model portfolio's build.
+ */
+export const PANE: SurfacePaneSummary = {
+  indenture: [
+    { label: 'Tests', path: 'testCounts.tests', format: 'number' },
+    { label: 'Hard breaches', path: 'testCounts.breaches', format: 'number' },
+    { label: 'Warnings', path: 'testCounts.warnings', format: 'number' },
+    { label: 'No data', path: 'testCounts.noData', format: 'number' },
+    { label: 'Tightest test', path: 'testCounts.tightest.label' },
+    { label: 'Its cushion', path: 'testCounts.tightest.cushionPct', format: 'percent' },
+  ],
+  collateral: [
+    { label: 'Par', path: 'totals.par', format: 'amount' },
+    { label: 'Defaulted par', path: 'totals.defaultedPar', format: 'amount' },
+    { label: 'Holdings', path: 'totals.count', format: 'number' },
+    { label: 'Obligors', path: 'totals.obligors', format: 'number' },
+    { label: 'Weighted price', path: 'totals.weightedPrice', format: 'number' },
+    { label: 'CCC share', path: 'totals.cccPct', format: 'percent' },
+    { label: 'Largest obligor', path: 'totals.largestObligorPct', format: 'percent' },
+    { label: 'Diversity score', path: 'totals.diversity', format: 'number' },
+  ],
+  model: [
+    { label: 'Model status', path: 'model.status', format: 'label' },
+    { label: 'Built', path: 'build.progressPct', format: 'percent' },
+    { label: 'Target par', path: 'build.cloTargetPar', format: 'amount' },
+    { label: 'Filled par', path: 'build.filledPar', format: 'amount' },
+    { label: 'Remaining par', path: 'build.remainingPar', format: 'amount' },
+    { label: 'Open targets', path: 'build.openTargets', format: 'number' },
+  ],
+};

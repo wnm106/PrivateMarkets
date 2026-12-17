@@ -15,19 +15,19 @@ import { buildTabs as buildPerformanceTabs, TAB_INFO as PERFORMANCE_TAB_INFO } f
 import { DEFAULT_SPEC as PERFORMANCE_DEFAULT_SPEC } from '../../../../surfaces/performance/src/lib/adhoc';
 import type { Book as PerformanceBook } from '../../../../surfaces/performance/src/lib/data';
 import { manifest as performanceManifest } from '../../../../surfaces/performance/src/manifest';
-import { buildTabs as buildBdcTabs, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
+import { buildTabs as buildBdcTabs, PANE as BDC_PANE, TAB_INFO as BDC_TAB_INFO } from '../../../../surfaces/bdc/src/lib/publish';
 import type { Book as BdcBook, Portfolio as BdcPortfolio } from '../../../../surfaces/bdc/src/lib/data';
 import { manifest as bdcManifest } from '../../../../surfaces/bdc/src/manifest';
 import { loadFundHome } from '@tapestrai/graphql/src/lib/fund-home-store';
-import { buildTabs as buildFundHomeTabs, TAB_INFO as FUND_HOME_TAB_INFO } from '../../../../surfaces/fund-home/src/lib/publish';
+import { buildTabs as buildFundHomeTabs, PANE as FUND_HOME_PANE, TAB_INFO as FUND_HOME_TAB_INFO } from '../../../../surfaces/fund-home/src/lib/publish';
 import type { Home as FundHomeBook } from '../../../../surfaces/fund-home/src/lib/data';
 import { manifest as fundHomeManifest } from '../../../../surfaces/fund-home/src/manifest';
 import { loadSecurityBook } from '@tapestrai/graphql/src/lib/security-book-store';
 import { loadSecurityValuation } from '@tapestrai/graphql/src/lib/security-valuation-store';
-import { buildTabs as buildSecurityTabs, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
+import { buildTabs as buildSecurityTabs, PANE_BY_CLASS as SECURITY_PANE, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
 import { VALUES as SECURITY_VALUES, type AssetClass as SecurityAssetClass, type SecurityBook, type Valuation as SecurityValuation } from '../../../../surfaces/security/src/lib/data';
 import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
-import { buildTabs as buildCloTabs, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
+import { buildTabs as buildCloTabs, PANE as CLO_PANE, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import type { CloModel } from '../../../../surfaces/clo/src/lib/model';
 import { manifest as cloManifest } from '../../../../surfaces/clo/src/manifest';
@@ -55,7 +55,7 @@ import { manifest as ocioManifest } from '../../../../surfaces/ocio/src/manifest
 import { pipelineManifest as ocioPipelineManifest } from '../../../../surfaces/ocio/src/pipeline-manifest';
 import { ATTR as OCIO_ATTR, loadOcio, text as ocioText } from '../../../../surfaces/ocio/src/lib/data';
 import { loadRuleMeta, loadSleeveResults, rulesFromSnapshot } from '../../../../surfaces/ocio/src/lib/compliance';
-import { readEntityComplianceTab } from '@tapestrai/graphql/src/lib/compliance-tabs';
+import { ENTITY_COMPLIANCE_PANE, readEntityComplianceTab } from '@tapestrai/graphql/src/lib/compliance-tabs';
 import { buildTrees } from '../../../../surfaces/ocio/src/lib/tree';
 import { summarize } from '../../../../surfaces/ocio/src/lib/summary';
 import { parseDay } from '../../../../surfaces/ocio/src/lib/format';
@@ -67,7 +67,7 @@ import {
   PIPELINE_TAB_INFO as OCIO_PIPELINE_TAB_INFO,
 } from '../../../../surfaces/ocio/src/lib/publish';
 import { REPORT_TAB_INFO, reportTabs } from '@tapestrai/graphql/src/lib/report-tabs';
-import { buildTabs as buildInvestorTabs, TAB_INFO as INVESTOR_TAB_INFO } from '../../../../surfaces/investors/src/lib/publish';
+import { buildTabs as buildInvestorTabs, PANE as INVESTOR_PANE, TAB_INFO as INVESTOR_TAB_INFO } from '../../../../surfaces/investors/src/lib/publish';
 import { loadDocuments as loadInvestorDocuments, loadInvestor, loadKyc as loadInvestorKyc, loadOwners as loadInvestorOwners, loadPipeline as loadInvestorPipeline, loadQueue as loadKycQueue, loadRegister as loadKycRegister } from '../../../../surfaces/investors/src/lib/data';
 import { manifest as investorsManifest } from '../../../../surfaces/investors/src/manifest';
 import { ToolRegistry } from '../lib/tool-registry';
@@ -84,6 +84,7 @@ import { ToolDefinition } from '../lib/types';
 registerReadableSurface(cloManifest.code, {
   name: cloManifest.title,
   tabs: CLO_TAB_INFO,
+  pane: CLO_PANE,
   read: async (supabase, fundId, { requested, asOfDate, knowledgeDate }) => {
     const dates = { asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null };
     const wants = (key: string) => requested?.has(key) ?? false;
@@ -121,6 +122,7 @@ registerReadableSurface(cloManifest.code, {
 registerReadableSurface(bdcManifest.code, {
   name: bdcManifest.title,
   tabs: BDC_TAB_INFO,
+  pane: { quarter: BDC_PANE.quarter, capital: BDC_PANE.capital, liquidity: BDC_PANE.liquidity, compliance: ENTITY_COMPLIANCE_PANE },
   read: async (supabase, fundId, { asOfDate, knowledgeDate, run }) => {
     const [book, portfolio, compliance] = await Promise.all([
       loadBdcBook(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null }),
@@ -143,6 +145,7 @@ registerReadableSurface(bdcManifest.code, {
 registerReadableSurface(fundHomeManifest.code, {
   name: fundHomeManifest.title,
   tabs: FUND_HOME_TAB_INFO,
+  pane: { ...FUND_HOME_PANE, compliance: ENTITY_COMPLIANCE_PANE },
   read: async (supabase, fundId, { asOfDate, knowledgeDate, run }) => {
     const [home, compliance] = await Promise.all([
       loadFundHome(supabase, { fundId, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null }),
@@ -165,6 +168,7 @@ for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BO
   registerReadableSurface(manifest.code, {
     name: manifest.title,
     tabs: Object.fromEntries(SECURITY_TABS[assetClass].map((key) => [key, info[key]])),
+    pane: SECURITY_PANE[assetClass as SecurityAssetClass],
     read: async (supabase, securityId, { asOfDate, knowledgeDate }) => {
       const dates = { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null };
       // The Valuation tab runs the model with its default inputs, as the page does before anyone changes them.
@@ -361,6 +365,7 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
 registerReadableSurface(investorsManifest.code, {
   name: investorsManifest.title,
   tabs: INVESTOR_TAB_INFO,
+  pane: INVESTOR_PANE,
   covers: async (supabase, entityId) => (await loadEntities(supabase, [entityId]))[0]?.domain_code === 'INVESTOR',
   read: async (supabase, investorId, { requested, run, asOfDate, knowledgeDate }) => {
     const host = serverHost(run, { asOfDate, knowledgeDate });

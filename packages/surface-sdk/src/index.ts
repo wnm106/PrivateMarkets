@@ -418,6 +418,26 @@ export interface SurfaceTabPayload {
   data: Record<string, unknown> | null;
 }
 
+/**
+ * A tab's pane summary: the few figures the Outlook pane shows for a record on this surface, read
+ * from the tab's published data. The same shape as PaneField in packages/graphql/src/lib/pane-summary.ts.
+ * format: amount (written short), percent (already in percent), fraction (0.1 is 10%), multiple,
+ * bps, points, label (an upper-case code in words), date, number, yesNo or text.
+ */
+export interface SurfacePaneField {
+  label: string;
+  /** Dotted path into the tab's data, such as "totals.nav". */
+  path?: string;
+  /** Or a value worked out from the tab's data; null leaves the line out. */
+  value?: (data: Record<string, unknown>) => unknown;
+  /** Or several lines labelled by the data itself. */
+  rows?: (data: Record<string, unknown>) => Array<{ label: string; value: unknown }>;
+  format?: 'text' | 'label' | 'date' | 'amount' | 'number' | 'percent' | 'fraction' | 'multiple' | 'bps' | 'points' | 'yesNo';
+}
+
+/** By tab key, in the order the pane shows the tabs. Registered with the surface's server reader. */
+export type SurfacePaneSummary = Record<string, readonly SurfacePaneField[]>;
+
 export interface SurfaceManifest {
   /** Stable code; the route is /s/<code>. Lowercase kebab-case. */
   code: string;
