@@ -219,7 +219,7 @@ export function LogTouchForm({ ctx, companyId, contactId, onDone, title }: { ctx
         </label>
         <label>Tag
           <select value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">No deal or raise</option>
+            <option value="">No deal or campaign</option>
             {tagOptions.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
         </label>

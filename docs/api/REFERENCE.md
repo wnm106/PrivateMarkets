@@ -6,12 +6,14 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 275 | 131 |
+| Queries | 278 | 134 |
 | Mutations | 360 | 158 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
 
+- `absStructure(securityId: ID!, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
+  One class of an asset-backed vehicle (an SPV or securitization trust) as the ABS surface shows it: the vehicle's collateral pool lines projected month by month (residential and commercial mortgages: amortization, interest-only, balloons, lockout, prepayment at a CPR, defaults at a CDR, severity and recovery lag), stepped down the note stack each payment date (fees, note interest by priority, OC test and turbo, loss cure, sequential or pro rata principal, write-downs, clean-up call, equity), every class's next payment, payments to maturity, average life and yield at the mark, and every fund's share of this class's payments. assumptions overrides cprPct, cdrPct, severityPct, recoveryLagMonths, rateShiftBps and exerciseCall.
 - `accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!`  
   The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these.
 - `accountingAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
@@ -247,6 +249,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `intersectionType(id: ID, intersectionCode: String): IntersectionType`
 - `intersectionTypes: [IntersectionType!]!`
 - `investmentCapacity(anchorEntityId: ID!, securityId: ID, securityCode: String, asOfDate: Date!, knowledgeDate: DateTime, sourceScope: String, ruleCodes: [String!], limitKind: String, legs: [ComplianceProformaLegInput!], probeAttributes: JSON, probeParAttributes: [String!], bookedPar: Float): ComplianceCapacity!`
+- `investorCampaigns(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The fundraising campaigns (the CRM's raises) one investor is in: each campaign's terms, the investor's stage, the target we set for it and what it has indicated or committed, where the campaign stands, and a timeline of activity tagged to the campaign and with the investor, with each recorded change of its stage, target and amount.
 - `investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!`  
   One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read.
 - `investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!`  
@@ -254,6 +258,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `investors(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!`  
   One investor across every fund it is in: investments, capital, returns, statements and look-through.
+- `investorWaterfall(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  How one investor gets its capital back in each fund it is in: the fund's European waterfall told for this investor (capital, preferred return, catch-up, split, its carry and what it would receive on a liquidation at net assets), or why a fund is not run.
 - `issuers(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `jobRuns(status: String, scheduleId: ID, first: Int): [JobRun!]!`  
   Recent job runs, newest first.
@@ -361,7 +367,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Match a record by its name, another stored name, a related name, or a parent name. ALIAS means the other name matched. Parent domains rank before child domains.
 - `securities(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
-  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on.
+  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund) or ABS (a class of an asset-backed vehicle), the surface it opens on.
 - `securityCapacity(security: String!, asOfDate: Date!, knowledgeDate: DateTime, limitKind: String): SecurityCapacityReport!`
 - `securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
   A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund).

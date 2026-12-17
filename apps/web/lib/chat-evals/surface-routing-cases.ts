@@ -930,6 +930,38 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund interest',
   },
   {
+    // The investor surface's Waterfall tab: each fund's European waterfall run for this investor, from the same build as Fund > Waterfall.
+    name: 'investor waterfall',
+    question: "How would Northgate Teachers' Retirement get its capital back in Halyard Senior Credit Fund II: how much carry does it bear and what would it receive on a liquidation today?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The investor surface's Campaigns tab: the CRM raises the investor is in, its stage and target, and the tagged activity timeline.
+    name: 'investor campaigns',
+    question: "Which fundraising campaigns is Northgate Teachers' Retirement in, what target have we set for it, and what happened with it most recently?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The asset-backed surface (sample records, supabase/seed/abs_structured_sample.sql): next payment on Overview / Cashflows.
+    name: 'security abs next payment',
+    question: 'When is the next payment on our Merrow Residential Mortgage Trust 2025-1 Class M-1 notes, how much of it is interest and principal, and what do we get through maturity?',
+    recordName: 'Merrow Residential Mortgage Trust 2025-1 Class M-1',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
+    // The asset-backed surface's Structure and Collateral tabs: the capital stack, OC test and collateral assumptions.
+    name: 'security abs structure',
+    question: 'How much credit enhancement sits under the Harrow Point CRE CLO 2026-FL1 Class C notes, is the OC test passing, and what prepayment and default rates is the collateral projected at?',
+    recordName: 'Harrow Point CRE CLO 2026-FL1 Class C',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

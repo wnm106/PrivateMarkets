@@ -6,6 +6,7 @@
 import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { InvestorKyc, KycCase, KycParty, KycQueue, KycRegister } from './kyc-types';
 import { hitRows, queueLine } from './kyc-rows';
+import type { InvestorCampaigns, InvestorWaterfall } from './campaigns';
 import type { DocumentRow, Investor, Pipeline, PipelineRow, TabKey } from './types';
 
 export type PublishKey = 'pipeline' | 'review' | 'register' | TabKey;
@@ -36,6 +37,11 @@ export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howT
     purpose: 'What the investor paid in and was paid back each quarter across all its funds, running totals, and the NAV on the statements dated each quarter end.',
     howToRead: 'Amounts are US dollars. net is distributions less contributions: negative is cash paid in. statementNav adds only the funds with a statement dated that quarter end, so it is not the investor\'s whole NAV when a statement is missing. estimated means part of the quarter is a commitment share of a fund\'s own activity.',
   },
+  waterfall: {
+    label: 'Waterfall',
+    purpose: 'How the investor gets its capital back in each fund it is in: the fund\'s European waterfall run for this investor on a liquidation at net assets at the As Of date (return of capital, preferred return, catch-up, then the split), what it would receive, the carry it bears, and why any fund is not run.',
+    howToRead: 'Amounts are US dollars. A fund is run when its book keeps owners, one of them is this investor\'s record, its class pays carry and the carry terms are set; otherwise status says why (NO_BOOK, NO_OWNERS, NOT_AN_OWNER, PAYS_NO_CARRY, WAITING, PENDING while the books as known at Known are worked out). The figures are the same calculation as Accounting > Fund > Waterfall > Investor for the fund: distributable is the investor\'s share of a liquidation before carry (its capital account less carry already allocated, or net assets by capital put in less taken out when no accounts are kept); each tier takes what the tiers before it left; toInvestor is distributable less carry; carryPercentOfProfit of 20 means the catch-up has run in full. preferredOutstanding is the preferred return grown on its own contributions from each day it paid in, less what has been paid. netMultiple is (toInvestor plus returned) over contributed. totals add the funds run only. wholeFund is the same liquidation for every investor in the fund that pays carry. steps lists each contribution (positive) and return (negative) with the preferred return grown between them.',
+  },
   lookthrough: {
     label: 'Look-through',
     purpose: 'The investor\'s share of what each of its funds holds, by fund, industry (the issuer\'s Moody\'s industry), instrument type and issuer.',
@@ -51,19 +57,24 @@ export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howT
     purpose: 'How the investor is in each fund: the fund program, the vehicle it comes in through and its role, its share of that vehicle, and what is missing on the investor and its investments.',
     howToRead: 'sharePct is the commitment over the vehicle\'s total commitments. ownershipPct is what the latest statement says. A co-invest vehicle and a separate account sit under the same fund program as its main fund.',
   },
+  campaigns: {
+    label: 'Campaigns',
+    purpose: 'The fundraising campaigns in the CRM the investor is in: for each, its stage, the target we set for it, what it has indicated or committed and its weighted amount, where the campaign stands against its own target and first close, and a timeline of the activity tagged to the campaign and with the investor, with each change to its stage, target and amount.',
+    howToRead: 'Amounts are US dollars. A campaign is a FUNDRAISE record; the investor is in it through its company (a RAISE_INVESTOR record). target is Our Ask on that record; amount is Indicated or Committed, zero before soft circle. weighted is the amount (the target while the amount is zero) times the stage\'s probability on the campaign stage list. campaignSoFar.indicated adds every investor\'s amount at soft circle, committed and closed; pctOfTarget is that over the campaign\'s target. The timeline holds an email, meeting, call, note or task only when it is both tagged to the campaign (or to the investor\'s place in it) and with the investor, its company or a person at it; untaggedTouches counts touches with the investor tagged to none of its campaigns. Changes are the recorded values of stage, target and amount by the day each took effect, on or before the As Of date and known at Knowledge. done campaigns are closed or stopped.',
+  },
   kyc: {
     label: 'KYC',
-    purpose: 'The investor\'s KYC standing, its risk rating and how it is scored, and its KYC cases (onboarding, periodic refresh, trigger review), each with the documents and checks it requires and how far they are met.',
+    purpose: 'The KYC tab opens on Cases, with Alerts and Parties beside it. The investor\'s KYC standing, its risk rating and how it is scored, and its KYC cases (onboarding, periodic refresh, trigger review), each with the documents and checks it requires and how far they are met.',
     howToRead: 'standing is worked out, not typed: On hold while an open, escalated or confirmed sanctions match stands on the investor or one of its parties (calls, distributions, payments and new commitments are refused), Refresh due once the next review date has passed, In review while a case is open, Cleared once a case is approved. riskScore is the sum of each factor\'s points; the policy\'s bands turn the score into Low, Medium or High, and a prohibiting factor makes it Prohibited whatever the score. A requirement is met when Verified or Waived; Received still waits for a reviewer; Expired is past its expiry at the As Of date. A case run by the fund administrator is for one fund only.',
   },
   alerts: {
     label: 'Alerts',
-    purpose: 'Screening matches on the investor and its parties, each list record set beside ours field by field with the screening reviewer\'s proposal and who decided it and why; and AML monitoring alerts on its money movements, with what the rule saw and how each was decided.',
+    purpose: 'A view inside the KYC tab (choose Alerts). Screening matches on the investor and its parties, each list record set beside ours field by field with the screening reviewer\'s proposal and who decided it and why; and AML monitoring alerts on its money movements, with what the rule saw and how each was decided.',
     howToRead: 'A match is Open until decided as a false positive, a true match or escalated; an open or escalated sanctions match puts the investor On hold. compared gives, per field (name, born, nationality, residence), whether the list record agrees with ours, partly agrees, differs, or cannot be compared because one side holds nothing. approvalsNeeded is the client policy for that list type; the person who started a review cannot approve it. An AML alert is Open until cleared or escalated in the AML alert review; Reported means a suspicious activity report was filed, a decision for the MLRO alone. Whether or when a report was filed is never published here. Personal details (birth dates, identity numbers) are never published here.',
   },
   parties: {
     label: 'Parties',
-    purpose: 'Who stands behind the investor: its owners layer by layer with their effective ownership, who controls it, who signs for it, who counts as a beneficial owner, and each party\'s verification and latest screening.',
+    purpose: 'A view inside the KYC tab (choose Parties). Who stands behind the investor: its owners layer by layer with their effective ownership, who controls it, who signs for it, who counts as a beneficial owner, and each party\'s verification and latest screening.',
     howToRead: 'directPct is the share one party holds of the next; effectivePct multiplies the shares along each chain and adds the chains. A beneficial owner holds at least the policy threshold effectively (lower for a high-risk investor), or controls the investor; when nobody does, a senior managing official is named instead. identifiedPct is how much of the investor\'s ownership is traced to named parties; a gap is ownership not yet traced. Personal details (identity numbers, birth dates, addresses) are never published here.',
   },
 };
@@ -104,6 +115,9 @@ export function buildTabs(args: {
   queue: { data: KycQueue | null; failed: string | null } | null;
   /** Every investor's KYC standing; null when the user may not read KYC. */
   register?: { data: KycRegister | null; failed: string | null } | null;
+  /** The open investor's campaigns and its waterfall by fund; data null while loading. Left out, they read as not loaded yet. */
+  campaigns?: { data: InvestorCampaigns | null; failed: string | null } | null;
+  waterfall?: { data: InvestorWaterfall | null; failed: string | null } | null;
 }): Record<PublishKey, SurfaceTabPayload> {
   const { pipeline, investor, documents } = args;
   const tab = (key: PublishKey, data: Record<string, unknown> | null): SurfaceTabPayload => ({ ...TAB_INFO[key], data });
@@ -117,6 +131,13 @@ export function buildTabs(args: {
     if (!investor && !args.investorChosen) return tab(key, closed);
     if (!args.kyc.data) return tab(key, args.kyc.failed ? { note: `The KYC records could not be read: ${args.kyc.failed}` } : null);
     return tab(key, { investor: args.kyc.data.investorName, asOf: args.kyc.data.asOf, ...build(args.kyc.data) });
+  };
+
+  // A tab with its own read: closed with no investor, null while loading, a note when the read failed.
+  const ownTab = <T,>(key: 'campaigns' | 'waterfall', read: { data: T | null; failed: string | null } | null | undefined, build: (data: T) => Record<string, unknown>) => {
+    if (!investor && !args.investorChosen) return tab(key, closed);
+    if (!read?.data) return tab(key, read?.failed ? { note: `The ${TAB_INFO[key].label.toLowerCase()} could not be read: ${read.failed}` } : null);
+    return tab(key, build(read.data));
   };
 
   return {
@@ -182,6 +203,8 @@ export function buildTabs(args: {
         sharePct: round(holding.sharePct), ownershipPct: round(holding.ownershipPct), status: holding.statusLabel || null, pastDue: holding.pastDue, missing: holding.gaps,
       })),
     })),
+    waterfall: ownTab('waterfall', args.waterfall, waterfallStory),
+    campaigns: ownTab('campaigns', args.campaigns, campaignsStory),
     review: tab('review', !args.queue
       ? { note: 'The review queue needs the permission to read KYC; this user does not have it, so it is not shown.' }
       : !args.queue.data ? (args.queue.failed ? { note: `The review queue could not be read: ${args.queue.failed}` } : null)
@@ -193,6 +216,51 @@ export function buildTabs(args: {
     kyc: kycTab('kyc', kycStory),
     alerts: kycTab('alerts', alertsStory),
     parties: kycTab('parties', partiesStory),
+  };
+}
+
+const r0 = (value: number | null | undefined) => (value == null ? null : Math.round(value));
+
+export function campaignsStory(data: InvestorCampaigns) {
+  return {
+    investor: data.investorName, asOf: data.asOf,
+    totals: { campaigns: data.totals.campaigns, open: data.totals.open, targetOpen: r0(data.totals.target), amountOpen: r0(data.totals.amount), weightedOpen: r0(data.totals.weighted), touches: data.totals.touches },
+    untaggedTouches: data.untagged.count,
+    noCompanyInCrm: data.noCompany,
+    campaigns: data.campaigns.slice(0, 12).map((c) => ({
+      campaign: c.name, raisesFor: c.fundName, status: c.status?.label || null, done: c.done, ledBy: c.owner,
+      campaignTarget: c.raiseTarget, hardCap: c.hardCap, firstClose: c.firstClose, daysToFirstClose: c.daysToFirstClose,
+      stage: c.stage?.label || null, stageProbabilityPct: c.stage ? round(c.stage.probability * 100, 0) : null,
+      target: c.target, amount: c.amount, weighted: r0(c.weighted), note: c.note,
+      shareOfCampaignTargetPct: c.shareOfRaiseTarget == null ? null : round(c.shareOfRaiseTarget * 100, 1),
+      campaignSoFar: { investors: c.campaign.investors, targeted: c.campaign.targeted, indicated: c.campaign.indicated, committed: c.campaign.committed, pctOfTarget: c.campaign.pctOfTarget == null ? null : round(c.campaign.pctOfTarget * 100, 1) },
+      touches: c.touches, lastTouch: c.lastTouch ? c.lastTouch.slice(0, 10) : null, openTasks: c.openTasks,
+      timeline: c.timeline.slice(0, 30).map((event) => ({ on: event.at.slice(0, 10), kind: event.kind, what: event.title, with: event.with, ourSide: event.ours, says: event.detail, by: event.by, open: event.open || undefined })),
+      timelineNotListed: Math.max(0, c.timeline.length - 30),
+    })),
+  };
+}
+
+export function waterfallStory(data: InvestorWaterfall) {
+  const t = data.totals;
+  return {
+    investor: data.investorName, asOf: data.asOf,
+    totals: { funds: t.funds, run: t.run, contributed: r0(t.contributed), returned: r0(t.returned), capitalOutstanding: r0(t.capital), preferredOutstanding: r0(t.preferredOutstanding), distributable: r0(t.distributable), carry: r0(t.carry), toInvestor: r0(t.toInvestor), netMultiple: round(t.netMultiple, 3) },
+    funds: data.funds.slice(0, 20).map((f) => ({
+      fund: f.fundName, status: f.status, why: f.status === 'RUN' ? null : f.note,
+      terms: f.terms ? { carryPct: f.terms.carryPercent, preferredPct: f.terms.preferredPercent, compounding: f.terms.compounding, catchUpPct: f.terms.catchUpPercent } : null,
+      runOn: f.waterfallBasis,
+      investor: f.investor ? {
+        commitment: r0(f.investor.commitment), contributed: r0(f.investor.contributed), returned: r0(f.investor.returned), capitalOutstanding: r0(f.investor.capital), preferredOutstanding: r0(f.investor.preferredOutstanding),
+        distributable: r0(f.investor.distributable), profit: r0(f.investor.profit), carry: r0(f.investor.carry), toInvestor: r0(f.investor.toInvestor), netMultiple: round(f.investor.netMultiple, 3),
+        tiers: f.investor.tiers.map((tier) => ({ tier: tier.label, total: r0(tier.total), toInvestor: r0(tier.lp), toCarry: r0(tier.gp) })),
+      } : null,
+      interests: f.owners.map((row) => ({ class: row.className, cameInAt: row.closeLabel ? `${row.closeLabel}, ${row.closeDate}` : null, carryPercentOfProfit: row.carryPercentOfProfit, steps: row.steps.slice(-24).map((step) => ({ on: step.date, what: step.what, amount: r0(step.amount), preferredGrown: r0(step.accrued), capitalAfter: r0(step.capital), preferredOwedAfter: r0(step.preferred) })) })),
+      notPaying: f.notPaying.map((row) => ({ class: row.className, why: row.why })),
+      shareOfFundCarryPct: f.shareOfFundCarry == null ? null : round(f.shareOfFundCarry * 100, 1),
+      wholeFund: f.fund ? { distributable: r0(f.fund.distributable), carry: r0(f.fund.earned), closes: f.fund.closes, payingInvestors: f.fund.payingOwners } : null,
+      flags: f.flags,
+    })),
   };
 }
 
@@ -316,13 +384,11 @@ export const PANE: SurfacePaneSummary = {
     { label: 'TVPI', path: 'totals.tvpi', format: 'multiple' },
     { label: 'Investments', path: 'totals.investments', format: 'number' },
   ],
-  structure: [
-    { label: 'Type', path: 'profile.type' },
-    { label: 'Domicile', path: 'profile.domicile' },
-    { label: 'Tax status', path: 'profile.taxStatus' },
-    { label: 'Assets', path: 'profile.assets', format: 'amount' },
-    { label: 'Investor since', path: 'profile.investorSince', format: 'date' },
-    { label: 'Consultant', path: 'profile.consultant' },
+  campaigns: [
+    { label: 'Open campaigns', path: 'totals.open', format: 'number' },
+    { label: 'Target (open)', path: 'totals.targetOpen', format: 'amount' },
+    { label: 'Indicated or committed', path: 'totals.amountOpen', format: 'amount' },
+    { label: 'Weighted', path: 'totals.weightedOpen', format: 'amount' },
   ],
   kyc: [
     { label: 'Standing', path: 'standing' },
@@ -331,6 +397,20 @@ export const PANE: SurfacePaneSummary = {
     { label: 'Risk score', path: 'riskScore', format: 'number' },
     { label: 'Open hits', path: 'openItems.hits', format: 'number' },
     { label: 'Open requirements', path: 'openItems.requirements', format: 'number' },
+  ],
+  waterfall: [
+    { label: 'Funds run', path: 'totals.run', format: 'number' },
+    { label: 'Would receive', path: 'totals.toInvestor', format: 'amount' },
+    { label: 'Carry borne', path: 'totals.carry', format: 'amount' },
+    { label: 'Net multiple', path: 'totals.netMultiple', format: 'multiple' },
+  ],
+  structure: [
+    { label: 'Type', path: 'profile.type' },
+    { label: 'Domicile', path: 'profile.domicile' },
+    { label: 'Tax status', path: 'profile.taxStatus' },
+    { label: 'Assets', path: 'profile.assets', format: 'amount' },
+    { label: 'Investor since', path: 'profile.investorSince', format: 'date' },
+    { label: 'Consultant', path: 'profile.consultant' },
   ],
   statements: [
     { label: 'Latest statement', path: 'latest', format: 'date' },

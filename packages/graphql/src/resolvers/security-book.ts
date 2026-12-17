@@ -1,4 +1,5 @@
 import type { Context } from '../context';
+import { loadAbsStructure } from '../lib/abs-structure-store';
 import { loadSecurityBook } from '../lib/security-book-store';
 import { VALUATION_SOURCE_NAME, saveSecurityValuationMark } from '../lib/security-valuation-save';
 import { loadSecurityValuation } from '../lib/security-valuation-store';
@@ -12,6 +13,9 @@ export const securityBookResolvers = {
       loadSecurityBook(context.supabase, args),
     securityValuation: async (_: unknown, args: { securityId: string; assetClass?: string | null; assumptions?: Record<string, unknown> | null } & Dates, context: Context) =>
       loadSecurityValuation(context.supabase, args),
+    // A class of an asset-backed vehicle: its collateral projected and stepped down the note stack. Nothing is saved.
+    absStructure: async (_: unknown, args: { securityId: string; assumptions?: Record<string, unknown> | null } & Dates, context: Context) =>
+      loadAbsStructure(context.supabase, args),
   },
   Mutation: {
     // The model's figure written as Valuation Model values on the security and its positions; the source preference decides the mark.
