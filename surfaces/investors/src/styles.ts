@@ -92,6 +92,9 @@ export const INVESTOR_CSS = `
 /* Pinned at the top of the page: the investor's name and figures stay, the profile and the note go. */
 .inv .da-stick[data-stuck] :is(.x-profile, .x-ribbon-note, .x-chips) { display: none; }
 .inv .x-tabrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; border-bottom: 1px solid var(--line); }
+.inv .x-subtabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.inv .x-subtabs button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.inv .x-subtabs button.on { background: #0b5d73; border-color: #0b5d73; color: #fff; }
 .inv .da-tabs.x-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
 .inv .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; padding: 9px 12px; white-space: nowrap; }
 .inv .x-tabacts { display: flex; align-items: center; gap: 8px; flex: none; padding-bottom: 4px; }

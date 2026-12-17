@@ -33,7 +33,7 @@ function useUrlState(name: string): [string | null, (value: string | null) => vo
   return [value, set];
 }
 
-const KIND_CHIP = { firm: 'Relationships', company: 'Company', contact: 'Person', deal: 'Deal', raise: 'Raise' } as const;
+const KIND_CHIP = { firm: 'Relationships', company: 'Company', contact: 'Person', deal: 'Deal', raise: 'Campaign' } as const;
 
 function Crm() {
   const host = useSurfaceHost();
@@ -185,7 +185,7 @@ function Crm() {
       <header className="page-header x-head">
         <div className="page-title-block">
           <span className="page-title">CRM</span>{' '}
-          <span className="page-meta">· Relationships, coverage, deals and raises{book ? ` · as of ${fmtDay(book.asOf)}` : ''}</span>
+          <span className="page-meta">· Relationships, coverage, deals and campaigns{book ? ` · as of ${fmtDay(book.asOf)}` : ''}</span>
         </div>
         <div className="x-headacts">
           {loading && book && <span className="x-refreshing" role="status"><Spinner />Reading again…</span>}

@@ -50,8 +50,8 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   activity: {
     label: 'Activity',
-    purpose: 'Every email, meeting, call, note and task with what is chosen in the tree, grouped by week, with the deals and raises each is tagged to, a one-tap suggested tag, open tasks and signals.',
-    howToRead: `${TOUCH} Duplicate threads (same subject without Re:/Fw:, kind and day) are one row while Collapse duplicate threads is on. A suggested tag is the company's open deal, else a raise it is an investor in. A signal is a phrase in a subject or note that a signal type lists; a task is made from it only when someone chooses Add task.`,
+    purpose: 'Every email, meeting, call, note and task with what is chosen in the tree, grouped by week, with the deals and campaigns each is tagged to, a one-tap suggested tag, open tasks and signals.',
+    howToRead: `${TOUCH} Duplicate threads (same subject without Re:/Fw:, kind and day) are one row while Collapse duplicate threads is on. A suggested tag is the company's open deal, else a campaign it is an investor in. A signal is a phrase in a subject or note that a signal type lists; a task is made from it only when someone chooses Add task.`,
   },
   deals: {
     label: 'Deals',
@@ -61,7 +61,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   fundraising: {
     label: 'Fundraising',
     purpose: 'Every raise: investors in it, first close and days left, committed, soft circled and weighted pipeline against target.',
-    howToRead: 'Committed is amounts at committed or closed stages; soft circled amounts at soft circle; indicated is both. Pipeline is asks before soft circle. Weighted is each investor\'s amount (its ask while the amount is zero) times its stage\'s probability. Stage probabilities are on the raise stage list.',
+    howToRead: 'Committed is amounts at committed or closed stages; soft circled amounts at soft circle; indicated is both. Pipeline is asks before soft circle. Weighted is each investor\'s amount (its ask while the amount is zero) times its stage\'s probability. Stage probabilities are on the campaign stage list.',
   },
   inbox: {
     label: 'Inbox',
@@ -91,7 +91,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   companyDeals: {
     label: 'Deals',
     purpose: 'The deals with the company and its place in each raise: stage, ask, indicated and communications tagged.',
-    howToRead: 'Deals where the company is the issuer\'s or sponsor\'s company. Raises where the company is an investor.',
+    howToRead: 'Deals where the company is the issuer\'s or sponsor\'s company. Campaigns where the company is an investor.',
   },
   companyInbox: {
     label: 'Inbox',
@@ -111,21 +111,21 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   dealComms: {
     label: 'Communications',
     purpose: 'Every communication tagged to the deal, and untagged ones with its counterparties to tag here in one tap.',
-    howToRead: 'Untagged lists touches with the counterparties in the last 90 days that carry no deal or raise tag.',
+    howToRead: 'Untagged lists touches with the counterparties in the last 90 days that carry no deal or campaign tag.',
   },
   raise: {
-    label: 'Raise',
+    label: 'Campaign',
     purpose: 'One raise: its story, progress against target and hard cap, terms, days to first close, pace needed and the stage funnel.',
     howToRead: 'Committed is amounts at committed or closed stages, soft circled at soft circle, pipeline is asks before soft circle; weighted applies each stage\'s probability. Gap is target less indicated; pace needed is the gap over the weeks to first close.',
   },
   raiseInvestors: {
     label: 'Investors',
-    purpose: 'Every investor in the raise with stage, our ask, indicated or committed, weight, last touch, communications tagged and owner, editable in place; and investors not in it yet.',
-    howToRead: 'Moving to soft circle, committed or closed sets the amount to the ask when it is zero; moving before soft circle sets it to zero; an amount above zero on an earlier stage moves it to soft circle. Every change is kept with its date, so the As Of date shows the raise as it stood.',
+    purpose: 'Every investor in the campaign with stage, our ask, indicated or committed, weight, last touch, communications tagged and owner, editable in place; and investors not in it yet.',
+    howToRead: 'Moving to soft circle, committed or closed sets the amount to the ask when it is zero; moving before soft circle sets it to zero; an amount above zero on an earlier stage moves it to soft circle. Every change is kept with its date, so the As Of date shows the campaign as it stood.',
   },
   raiseComms: {
     label: 'Communications',
-    purpose: 'Every communication tagged to the raise, newest first.',
-    howToRead: 'Interactions tagged to the raise record.',
+    purpose: 'Every communication tagged to the campaign, newest first.',
+    howToRead: 'Interactions tagged to the campaign record.',
   },
 };

@@ -28,7 +28,7 @@ export function DealsTab({ ctx, onSelect, onActivity }: { ctx: Ctx; onSelect: (k
       <Tiles items={[
         { key: 'open', label: 'Open deals', value: <Derived name="Open deals" how={() => ({ title: 'Open deals', value: fmtCount(open.length), formula: 'Deals with a company in the CRM that have not reached the last stage of the deal stage list.', rows: open.map((r) => ({ label: r.deal.name, sub: r.stageLabel, value: fmtMoneyShort(r.size), bind: bind(r.deal.id, 'DEAL', 'DEAL_STAGE', 'Stage', r.deal.name) })) })}>{fmtCount(open.length)}</Derived>, note: <Derived name="Open deal size" how={() => ({ title: 'Size of open deals', value: fmtMoneyShort(open.reduce((s, r) => s + (r.size ?? 0), 0)), formula: 'The facility size of each open deal, added up.', rows: open.map((r) => ({ label: r.deal.name, value: fmtMoneyShort(r.size), bind: bind(r.deal.id, 'DEAL', 'DEAL_FACILITY_SIZE', 'Facility Size', r.deal.name) })) })}>{fmtMoneyShort(open.reduce((s, r) => s + (r.size ?? 0), 0))} in size</Derived> },
         { key: 'comms', label: 'Communications tagged', value: <Derived name="Communications tagged" how={() => listHow(ctx, 'Communications tagged to deals', fmtCount(comms.length), 'Emails, meetings, calls and notes tagged to a deal.', comms)}>{fmtCount(comms.length)}</Derived> },
-        { key: 'untagged', label: 'Untagged in 30 days', tone: loose.length ? 'warn' : null, onPick: () => onActivity('untagged'), value: <Derived name="Untagged in 30 days" how={() => listHow(ctx, 'Untagged touches in 30 days', fmtCount(loose.length), 'Emails, meetings, calls and notes in the 30 days to the As Of date that carry no deal or raise tag. Choose the tile to see them on Activity.', loose)}>{fmtCount(loose.length)}</Derived> },
+        { key: 'untagged', label: 'Untagged in 30 days', tone: loose.length ? 'warn' : null, onPick: () => onActivity('untagged'), value: <Derived name="Untagged in 30 days" how={() => listHow(ctx, 'Untagged touches in 30 days', fmtCount(loose.length), 'Emails, meetings, calls and notes in the 30 days to the As Of date that carry no deal or campaign tag. Choose the tile to see them on Activity.', loose)}>{fmtCount(loose.length)}</Derived> },
       ]} />
       <Section title="Deals" aside="Deals with a company in the CRM">
         <host.Grid<DealRow>
@@ -136,11 +136,11 @@ export function CompanyDealsTab({ ctx, companyId, onSelect }: { ctx: Ctx; compan
     .map((i) => ({ id: i.id, raiseId: i.raiseId as string, line: ctx.raiseRow(i.raiseId as string).lines.find((l) => l.inv.id === i.id) }));
   type L = (typeof lines)[number];
   const raiseCols = useMemo<SurfaceGridColumn<L>[]>(() => [
-    { id: 'raise', header: 'Raise', value: (l) => ctx.nameOf(l.raiseId), minWidth: 200, flex: 2, cell: (l) => <button type="button" className="x-linkbtn" onClick={() => onSelect(`raise:${l.raiseId}`)}>{ctx.nameOf(l.raiseId)}</button> },
+    { id: 'raise', header: 'Campaign', value: (l) => ctx.nameOf(l.raiseId), minWidth: 200, flex: 2, cell: (l) => <button type="button" className="x-linkbtn" onClick={() => onSelect(`raise:${l.raiseId}`)}>{ctx.nameOf(l.raiseId)}</button> },
     { id: 'stage', header: 'Stage', value: (l) => ctx.listLabel('CRM_RAISE_STAGE', l.line?.stage), minWidth: 130, cell: (l) => <Val id={l.id} domain="RAISE_INVESTOR" code="RAISE_INV_STAGE" name="Stage" value={l.line?.stage} shown={ctx.listLabel('CRM_RAISE_STAGE', l.line?.stage)} /> },
     { id: 'ask', header: 'Our ask', kind: 'number', value: (l) => l.line?.ask ?? null, minWidth: 110, cell: (l) => <Val id={l.id} domain="RAISE_INVESTOR" code="RAISE_INV_ASK" name="Our Ask" value={l.line?.inv.values.RAISE_INV_ASK} shown={fmtMoneyShort(l.line?.ask)} /> },
     { id: 'amount', header: 'Indicated', kind: 'number', value: (l) => l.line?.amount ?? null, minWidth: 110, cell: (l) => <Val id={l.id} domain="RAISE_INVESTOR" code="RAISE_INV_AMOUNT" name="Indicated or Committed" value={l.line?.inv.values.RAISE_INV_AMOUNT} shown={fmtMoneyShort(l.line?.amount)} /> },
-    { id: 'comms', header: 'Comms', kind: 'number', value: (l) => ctx.raiseRow(l.raiseId).comms.filter((i) => ctx.companiesOf(i).includes(companyId)).length, minWidth: 90, cell: (l) => { const c = ctx.raiseRow(l.raiseId).comms.filter((i) => ctx.companiesOf(i).includes(companyId)); return <Derived name="Communications" how={() => listHow(ctx, 'Communications with them tagged to the raise', fmtCount(c.length), 'Interactions tagged to the raise that are with this company or its people.', c)}>{fmtCount(c.length)}</Derived>; } },
+    { id: 'comms', header: 'Comms', kind: 'number', value: (l) => ctx.raiseRow(l.raiseId).comms.filter((i) => ctx.companiesOf(i).includes(companyId)).length, minWidth: 90, cell: (l) => { const c = ctx.raiseRow(l.raiseId).comms.filter((i) => ctx.companiesOf(i).includes(companyId)); return <Derived name="Communications" how={() => listHow(ctx, 'Communications with them tagged to the campaign', fmtCount(c.length), 'Interactions tagged to the campaign that are with this company or its people.', c)}>{fmtCount(c.length)}</Derived>; } },
   ], [ctx, companyId, onSelect]);
   const columns = useMemo(() => dealColumns(ctx, onSelect).filter((c) => c.id !== 'cp'), [ctx, onSelect]);
   return (
@@ -148,8 +148,8 @@ export function CompanyDealsTab({ ctx, companyId, onSelect }: { ctx: Ctx; compan
       <Section title="Deals">
         <host.Grid<DealRow> rows={deals} columns={columns} rowId={(r) => r.deal.id} height={gridHeight(deals.length, 44, 360)} rowHeight={44} emptyMessage="No deal with this company: it is not the issuer's or sponsor's company on any deal." />
       </Section>
-      <Section title="Raises">
-        <host.Grid<L> rows={lines} columns={raiseCols} rowId={(l) => l.id} height={gridHeight(lines.length, 40, 300)} rowHeight={40} emptyMessage="Not an investor in any raise." />
+      <Section title="Campaigns">
+        <host.Grid<L> rows={lines} columns={raiseCols} rowId={(l) => l.id} height={gridHeight(lines.length, 40, 300)} rowHeight={40} emptyMessage="Not an investor in any campaign." />
       </Section>
     </>
   );

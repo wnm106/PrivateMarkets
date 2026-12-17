@@ -10,7 +10,7 @@ import type { InvestorKyc, KycQueue, KycRegister } from './lib/kyc-types';
 import { money, multiple, pct } from './lib/format';
 import { PROFILE_ATTR } from './lib/how';
 import { buildTabs, TAB_INFO } from './lib/publish';
-import { KYC_TABS, TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
+import { KYC_TABS, KYC_VIEW_LABEL, ROW_KEYS, TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
 import { ErrorPanel, Loading } from './components/common';
 import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, type ProfileEdit } from './components/Detail';
 import { PipelineView } from './components/Pipeline';
@@ -78,6 +78,7 @@ function InvestorSurface() {
   const kycReader = host.permissions.includes('kyc.read');
   const tabKeys = kycReader ? TAB_KEYS : TAB_KEYS.filter((key) => !KYC_TABS.includes(key));
   const tab: TabKey = (tabKeys as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'investments';
+  const rowKeys = ROW_KEYS.filter((key) => tabKeys.includes(key));
   // With no investor open: the pipeline, or (for KYC readers) everything waiting on a KYC decision, or the KYC register.
   const view: 'pipeline' | 'review' | 'register' = kycReader && (viewParam === 'review' || viewParam === 'register') ? viewParam : 'pipeline';
 
@@ -303,11 +304,14 @@ function InvestorSurface() {
           {openKyc && <HoldBanner kyc={openKyc} onOpenParty={(id) => openParty(id)} />}
           <div className="x-tabrow">
             <div className="da-tabs x-tabs" role="tablist">
-              {tabKeys.map((key) => (
-                <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
+              {rowKeys.map((key) => {
+                const on = tab === key || (key === 'kyc' && KYC_TABS.includes(tab));
+                return (
+                <button key={key} className={on ? 'on' : ''} role="tab" aria-selected={on} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
                   {TAB_INFO[key].label}
                 </button>
-              ))}
+                );
+              })}
             </div>
             <div className="x-tabacts">
               {saving > 0 && <span className="da-note" role="status">Saving…</span>}
@@ -336,9 +340,16 @@ function InvestorSurface() {
         {KYC_TABS.includes(tab) && (
           kycError && !openKyc ? <ErrorPanel message={`The KYC records could not be read: ${kycError}`} onRetry={() => void refreshKyc(open.profile.id)} />
             : !openKyc ? <Loading text="Loading KYC cases, parties and screening…" />
-              : tab === 'kyc' ? <KycTab kyc={openKyc} caseId={caseParam} onCase={setCaseParam} />
+              : <>
+                <div className="x-subtabs" role="tablist" aria-label="KYC views">
+                  {(['kyc', 'alerts', 'parties'] as const).map((key) => (
+                    <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key)}>{KYC_VIEW_LABEL[key]}</button>
+                  ))}
+                </div>
+                {tab === 'kyc' ? <KycTab kyc={openKyc} caseId={caseParam} onCase={setCaseParam} />
                 : tab === 'alerts' ? <AlertsTab kyc={openKyc} hitId={hitParam} onHit={setHitParam} onChanged={() => { void refreshKyc(open.profile.id); void refreshQueue(); }} />
-                  : <PartiesTab kyc={openKyc} partyId={partyParam} onParty={setPartyParam} />
+                  : <PartiesTab kyc={openKyc} partyId={partyParam} onParty={setPartyParam} />}
+              </>
         )}
       </>
     );
