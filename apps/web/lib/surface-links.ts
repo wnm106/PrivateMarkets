@@ -1,4 +1,5 @@
 import { checkSurfaceAccess, type SurfaceManifest } from '@tapestrai/surface-sdk';
+import { NAV_CATALOG, navIcon, sortByNav, surfaceNavKey } from './nav-catalog';
 
 /** A mounted surface the sidebar can show. Plain data, safe to pass from the server. */
 export interface SurfaceNavLink {
@@ -10,28 +11,13 @@ export interface SurfaceNavLink {
   area?: 'finance';
 }
 
-const ICONS: Record<string, string> = {
-  'deal-pipeline': 'layers',
-  'fund-index': 'chart',
-  'fund-rec': 'chart',
-  investors: 'users',
-  performance: 'chart',
-};
-
-/** Surfaces that sit in the Fund accounting section of the sidebar, beside Accounting. */
-const AREAS: Record<string, SurfaceNavLink['area']> = {
-  'fund-rec': 'finance',
-  investors: 'finance',
-  performance: 'finance',
-};
-
 export type SurfaceNavUser = {
   clientCode: string | null;
   permissions: readonly string[];
   isTenantAdmin?: boolean;
 };
 
-/** Manifests the caller may open, in registry order. */
+/** Manifests the caller may open. */
 export function eligibleManifests(manifests: readonly SurfaceManifest[], user: SurfaceNavUser): SurfaceManifest[] {
   return manifests.filter((manifest) => checkSurfaceAccess(manifest, user).allowed);
 }
@@ -44,15 +30,19 @@ export function listedManifests(manifests: readonly SurfaceManifest[], user: Sur
   return eligibleManifests(manifests, user).filter((manifest) => manifest.listed !== false);
 }
 
-/** Sidebar entries for those surfaces. The route is always /s/<code>. */
+/**
+ * Sidebar entries for those surfaces, in catalog order. The route is always /s/<code>; the icon,
+ * the section and the position come from lib/nav-catalog.ts.
+ */
 export function surfaceNavLinks(manifests: readonly SurfaceManifest[], user: SurfaceNavUser): SurfaceNavLink[] {
-  return listedManifests(manifests, user).map((manifest) => ({
+  const links = listedManifests(manifests, user).map((manifest): SurfaceNavLink => ({
     code: manifest.code,
     href: `/s/${manifest.code}`,
     label: manifest.title,
-    icon: ICONS[manifest.code] ?? 'layers',
-    ...(AREAS[manifest.code] ? { area: AREAS[manifest.code] } : {}),
+    icon: navIcon(surfaceNavKey(manifest.code)),
+    ...(NAV_CATALOG[surfaceNavKey(manifest.code)]?.section === 'finance' ? { area: 'finance' as const } : {}),
   }));
+  return sortByNav(links, (link) => surfaceNavKey(link.code));
 }
 
 /**
