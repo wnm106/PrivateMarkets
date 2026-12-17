@@ -1,4 +1,4 @@
-import type { KgNode, KnowledgeGraph } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import type { KgNode, DataFabric } from '@tapestrai/graphql/src/lib/data-fabric-model';
 
 export type ColorBy = 'group' | 'type' | 'source';
 export type SizeBy = 'links' | 'values' | 'clientLinks' | 'records';
@@ -11,19 +11,19 @@ const HUES = [
 ];
 
 /** Relationship types take a hue in the order the graph lists them (most links first). */
-export function relationshipColor(graph: KnowledgeGraph, code: string): string {
+export function relationshipColor(graph: DataFabric, code: string): string {
   const at = graph.linkTypes.findIndex((type) => type.code === code);
   return HUES[(at < 0 ? graph.linkTypes.length : at) % HUES.length];
 }
 
 /** Shapes follow the record type's group, so a group reads at a glance whatever the hue shows. */
-export function groupIndex(graph: KnowledgeGraph, domainCode: string): number {
+export function groupIndex(graph: DataFabric, domainCode: string): number {
   const groups = [...new Set(graph.domains.map((domain) => domain.groupName))];
   const domain = graph.domains.find((item) => item.code === domainCode);
   return Math.max(0, groups.indexOf(domain?.groupName ?? ''));
 }
 
-export function nodeColor(graph: KnowledgeGraph, node: KgNode, colorBy: ColorBy): string {
+export function nodeColor(graph: DataFabric, node: KgNode, colorBy: ColorBy): string {
   if (colorBy === 'type') {
     const at = graph.domains.findIndex((domain) => domain.code === node.domainCode);
     return HUES[Math.max(0, at) % HUES.length];
@@ -44,7 +44,7 @@ export interface LegendEntry {
 }
 
 /** What each colour means under the current choice, for the records in the graph. */
-export function legendFor(graph: KnowledgeGraph, colorBy: ColorBy): LegendEntry[] {
+export function legendFor(graph: DataFabric, colorBy: ColorBy): LegendEntry[] {
   const used = new Set(graph.nodes.map((node) => node.domainCode));
   if (colorBy === 'source') {
     const sources: LegendEntry[] = graph.sources.map((source) => ({

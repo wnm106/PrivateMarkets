@@ -10,7 +10,7 @@ export interface RouteChatContext {
 const PAGES: Record<string, string> = {
   '/': 'Master data overview',
   '/quality': 'Data quality',
-  '/knowledge-graph': 'Knowledge graph',
+  '/data-fabric': 'Data Fabric',
   '/reconcile': 'Reconciliation',
   '/imports': 'Load data',
   '/maps': 'Import maps',

@@ -10,8 +10,8 @@ import {
   sliceGraph,
   timePoints,
   type KgNode,
-  type KnowledgeGraph,
-} from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+  type DataFabric,
+} from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { useAttributeInspect, type DerivedInspectTarget } from '@/components/detail/AttributeInspect';
 import { entityHref } from '@/components/detail/EntityGraphPanel';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
@@ -54,7 +54,7 @@ export const INITIAL_VIEW: GraphView = {
 };
 
 /** The view a graph opens in: entity types are sized by how many records they hold. */
-export function initialView(level: KnowledgeGraph['level']): GraphView {
+export function initialView(level: DataFabric['level']): GraphView {
   return level === 'types' ? { ...INITIAL_VIEW, sizeBy: 'records' } : INITIAL_VIEW;
 }
 
@@ -81,7 +81,7 @@ function Count({ name, value, how }: { name: string; value: number | string; how
 export function GraphTab({
   graph, view, setView, pointIndex, setPointIndex, onCentre,
 }: {
-  graph: KnowledgeGraph;
+  graph: DataFabric;
   view: GraphView;
   setView: (patch: Partial<GraphView>) => void;
   pointIndex: number;
@@ -620,7 +620,7 @@ function countRecords(count: number, view: GraphView, at: string, types: boolean
   };
 }
 
-function nodeDerivation(graph: KnowledgeGraph, id: string, sourceName: (code: string) => string): DerivedInspectTarget {
+function nodeDerivation(graph: DataFabric, id: string, sourceName: (code: string) => string): DerivedInspectTarget {
   const node = graph.nodes.find((item) => item.id === id);
   if (!node) return { title: 'Record', formula: 'This record is not in the graph shown.' };
   return {
@@ -633,7 +633,7 @@ function nodeDerivation(graph: KnowledgeGraph, id: string, sourceName: (code: st
   };
 }
 
-function edgeDerivation(graph: KnowledgeGraph, id: string, linkName: (code: string) => string): DerivedInspectTarget {
+function edgeDerivation(graph: DataFabric, id: string, linkName: (code: string) => string): DerivedInspectTarget {
   const edge = graph.edges.find((item) => item.id === id);
   if (!edge) return { title: 'Link', formula: 'This link is not in the graph shown.' };
   const name = (record: string) => graph.nodes.find((node) => node.id === record)?.name ?? record;
@@ -653,7 +653,7 @@ function edgeDerivation(graph: KnowledgeGraph, id: string, linkName: (code: stri
 function NodeDetail({
   graph, node, at, previous, slice, nodeById, isolate, onClose, onJump, onFly, onIsolate, onShowAll, onCentre, linkName, sourceName, domainName,
 }: {
-  graph: KnowledgeGraph;
+  graph: DataFabric;
   node: KgNode;
   at: string;
   previous: string;

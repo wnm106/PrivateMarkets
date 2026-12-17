@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { loadEntityTypeGraph, loadKnowledgeGraph } from './knowledge-graph';
+import { loadEntityTypeGraph, loadDataFabric } from './data-fabric';
 
 /** A query builder that answers from a table's rows and records what it was asked. */
 function fakeDb(tables: Record<string, any[]>, winners: any[]) {
@@ -89,10 +89,10 @@ const winners = [
   { entity_id: 'pos', attribute_id: 'a-cost', source_id: 's-admin' },
 ];
 
-describe('loadKnowledgeGraph', () => {
+describe('loadDataFabric', () => {
   it('builds records, links, sources, types and relationship types from the shared readers', async () => {
     const { client } = fakeDb(world(), winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05' });
 
     expect(graph.nodes.map((node) => node.id).sort()).toEqual(['fund', 'pos', 'pos2', 'sec']);
     const fund = graph.nodes.find((node) => node.id === 'fund')!;
@@ -111,7 +111,7 @@ describe('loadKnowledgeGraph', () => {
 
   it('gives each record type its group, its attributes and where its values came from', async () => {
     const { client } = fakeDb(world(), winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05' });
     const fund = graph.domains.find((domain) => domain.code === 'FUND')!;
     expect(fund).toMatchObject({ name: 'Fund', groupName: 'Funds', color: '#7c3aed', entities: 1 });
     expect(fund.attributes.map((attribute) => [attribute.code, attribute.timeVarying, attribute.values])).toEqual([['FUND_NAME', false, 1], ['NAV', true, 1]]);
@@ -120,14 +120,14 @@ describe('loadKnowledgeGraph', () => {
 
   it('takes a relationship type as declared, else from the types its links join', async () => {
     const { client } = fakeDb(world(), winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05' });
     expect(graph.linkTypes.find((type) => type.code === 'POSITION_FUND')).toMatchObject({ declared: true, cardinality: 'MANY_TO_ONE', links: 2 });
     expect(graph.linkTypes.find((type) => type.code === 'POSITION_SECURITY')).toMatchObject({ declared: false, parentDomain: 'POSITION', childDomain: 'SECURITY', cardinality: 'MANY_TO_MANY' });
   });
 
   it('reads links over the slider window at the known instant, and winning values at the As Of date', async () => {
     const { client, asked, rpcs } = fakeDb(world(), winners);
-    await loadKnowledgeGraph(client, { asOfDate: '2026-12-05' });
+    await loadDataFabric(client, { asOfDate: '2026-12-05' });
     const links = asked.find((query) => query.table === 'entity_relationships')!;
     expect(links.filters).toContainEqual(['valid_from', 'lte', '2026-12-05']);
     expect(links.filters).toContainEqual(['valid_to', 'gte', '2025-03-31']);
@@ -137,7 +137,7 @@ describe('loadKnowledgeGraph', () => {
 
   it('applies a past Knowledge date to links and values alike', async () => {
     const { client, asked, rpcs } = fakeDb(world(), winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05', knowledgeDate: '2026-06-30' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05', knowledgeDate: '2026-06-30' });
     expect(graph.knowledgeDate).toBe('2026-06-30');
     const links = asked.find((query) => query.table === 'entity_relationships')!;
     expect(links.filters).toContainEqual(['system_from', 'lte', '2026-06-30T23:59:59.999Z']);
@@ -146,13 +146,13 @@ describe('loadKnowledgeGraph', () => {
 
   it('centres on the focus record, and says so only when it has links', async () => {
     const { client } = fakeDb(world(), winners);
-    expect((await loadKnowledgeGraph(client, { asOfDate: '2026-12-05', focusEntityId: 'sec' })).focusId).toBe('sec');
-    expect((await loadKnowledgeGraph(client, { asOfDate: '2026-12-05', focusEntityId: 'nobody' })).focusId).toBeNull();
+    expect((await loadDataFabric(client, { asOfDate: '2026-12-05', focusEntityId: 'sec' })).focusId).toBe('sec');
+    expect((await loadDataFabric(client, { asOfDate: '2026-12-05', focusEntityId: 'nobody' })).focusId).toBeNull();
   });
 
   it('around one record, shows only that record, the records it links to and the links that touch it', async () => {
     const { client } = fakeDb(world(), winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05', focusEntityId: 'pos' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05', focusEntityId: 'pos' });
     expect(graph.nodes.map((node) => node.id).sort()).toEqual(['fund', 'pos', 'sec']);
     expect(graph.edges.map((edge) => edge.id).sort()).toEqual(['e1', 'e2']);
     expect(graph.focusId).toBe('pos');
@@ -163,7 +163,7 @@ describe('loadKnowledgeGraph', () => {
 
   it('around a record with no links, draws nothing, not another record\'s neighbourhood', async () => {
     const { client } = fakeDb(world(), winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05', focusEntityId: 'nobody' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05', focusEntityId: 'nobody' });
     expect(graph.nodes).toEqual([]);
     expect(graph.edges).toEqual([]);
     expect(graph.focusId).toBeNull();
@@ -172,7 +172,7 @@ describe('loadKnowledgeGraph', () => {
   it('reads nothing for a client with no links', async () => {
     const empty = { ...world(), entity_relationships: [] };
     const { client } = fakeDb(empty, winners);
-    const graph = await loadKnowledgeGraph(client, { asOfDate: '2026-12-05' });
+    const graph = await loadDataFabric(client, { asOfDate: '2026-12-05' });
     expect(graph.nodes).toEqual([]);
     expect(graph.edges).toEqual([]);
     expect(graph.totals).toMatchObject({ linksRead: 0, entitiesLinked: 0 });

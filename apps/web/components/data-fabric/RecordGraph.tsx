@@ -1,12 +1,12 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { KNOWN_ON_OPEN, RECORD_GRAPH_TAB_INFO, recordGraphTab, timePoints, type KgTab } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import { KNOWN_ON_OPEN, RECORD_GRAPH_TAB_INFO, recordGraphTab, timePoints, type KgTab } from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { GraphTab, initialView, type GraphView } from './GraphTab';
-import { useKnowledgeGraph } from './use-knowledge-graph';
+import { useDataFabric } from './use-data-fabric';
 
 /**
- * The Knowledge graph tab on a record: the record's own links to other records, the sources behind
+ * The Data Fabric tab on a record: the record's own links to other records, the sources behind
  * their values and the dates the links were true, as one graph centred on the record.
  *
  * Read only when the tab is first opened, as a costly tab is (docs/SURFACE_TABS.md): until then the
@@ -25,7 +25,7 @@ export function useRecordGraph(entityId: string, active: boolean) {
     if (active) setOpened(true);
   }, [active, entityId]);
 
-  const { graph, loading, error } = useKnowledgeGraph({ level: 'records', focusEntityId: entityId }, opened);
+  const { graph, loading, error } = useDataFabric({ level: 'records', focusEntityId: entityId }, opened);
   const [view, setViewState] = useState<GraphView>(() => initialView('records'));
   const [pointIndex, setPointIndex] = useState(7);
   const setView = useCallback((patch: Partial<GraphView>) => setViewState((current) => ({ ...current, ...patch })), []);

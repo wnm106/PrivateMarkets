@@ -3505,14 +3505,14 @@ type EntityGraph {
   edges: [EntityGraphEdge!]!
 }
 
-# The client's entity model as one graph, for the knowledge graph pop-out:
+# The client's entity model as one graph, for the data fabric pop-out:
 # records, the links between them, the sources behind their values and the dates on each.
-type KnowledgeGraphSourceUse {
+type DataFabricSourceUse {
   sourceCode: String!
   values: Int!
 }
 
-type KnowledgeGraphNode {
+type DataFabricNode {
   id: ID!
   code: String!
   name: String!
@@ -3520,11 +3520,11 @@ type KnowledgeGraphNode {
   since: String!
   degree: Int!
   valueCount: Int!
-  sources: [KnowledgeGraphSourceUse!]!
+  sources: [DataFabricSourceUse!]!
   records: Int
 }
 
-type KnowledgeGraphEdge {
+type DataFabricEdge {
   id: ID!
   parentId: ID!
   childId: ID!
@@ -3537,7 +3537,7 @@ type KnowledgeGraphEdge {
   counts: [Int!]
 }
 
-type KnowledgeGraphSource {
+type DataFabricSource {
   code: String!
   name: String!
   type: String!
@@ -3546,7 +3546,7 @@ type KnowledgeGraphSource {
   entities: Int!
 }
 
-type KnowledgeGraphAttribute {
+type DataFabricAttribute {
   code: String!
   name: String!
   dataType: String!
@@ -3555,19 +3555,19 @@ type KnowledgeGraphAttribute {
   values: Int!
 }
 
-type KnowledgeGraphDomain {
+type DataFabricDomain {
   code: String!
   name: String!
   groupName: String!
   color: String!
   entities: Int!
-  attributes: [KnowledgeGraphAttribute!]!
+  attributes: [DataFabricAttribute!]!
   attributeCount: Int!
   timeVaryingCount: Int!
   referenceCount: Int!
 }
 
-type KnowledgeGraphLinkType {
+type DataFabricLinkType {
   code: String!
   name: String!
   parentDomain: String
@@ -3577,7 +3577,7 @@ type KnowledgeGraphLinkType {
   links: Int!
 }
 
-type KnowledgeGraphTotals {
+type DataFabricTotals {
   linksRead: Int!
   entitiesLinked: Int!
   truncated: Boolean!
@@ -3585,17 +3585,17 @@ type KnowledgeGraphTotals {
   sampledRecords: Int!
 }
 
-type KnowledgeGraph {
+type DataFabric {
   level: String!
   asOfDate: String!
   knowledgeDate: String
   focusId: ID
-  nodes: [KnowledgeGraphNode!]!
-  edges: [KnowledgeGraphEdge!]!
-  sources: [KnowledgeGraphSource!]!
-  domains: [KnowledgeGraphDomain!]!
-  linkTypes: [KnowledgeGraphLinkType!]!
-  totals: KnowledgeGraphTotals!
+  nodes: [DataFabricNode!]!
+  edges: [DataFabricEdge!]!
+  sources: [DataFabricSource!]!
+  domains: [DataFabricDomain!]!
+  linkTypes: [DataFabricLinkType!]!
+  totals: DataFabricTotals!
 }
 
 input MergeCandidateFilter {
@@ -5021,8 +5021,8 @@ type Query {
   mergeCandidates(filter: MergeCandidateFilter): MergeCandidateResult!
   mergePreview(survivorId: ID!, retiredId: ID!, ruleCode: String): MergePreview!
   entityGraph(entityId: ID!, depth: Int, relationshipCodes: [String!]): EntityGraph!
-  knowledgeGraph(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): KnowledgeGraph!
-  entityTypeGraph(asOfDate: Date, knowledgeDate: DateTime): KnowledgeGraph!
+  dataFabric(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): DataFabric!
+  entityTypeGraph(asOfDate: Date, knowledgeDate: DateTime): DataFabric!
   previewAllocation(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!
   # Returns over any period. No start date is inception to date. The codes are series calcs such as DEAL_IRR_ITD.
   periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!

@@ -24,7 +24,7 @@ import { EntityAccessPanel, useCanManageEntityAccess } from '@/components/securi
 import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
-import { RecordGraphPanel, useRecordGraph } from '@/components/knowledge-graph/RecordGraph';
+import { RecordGraphPanel, useRecordGraph } from '@/components/data-fabric/RecordGraph';
 
 export interface TemplateAttribute {
   attributeCode: string;
@@ -363,7 +363,7 @@ export function GoldenRecordSections({
           onClick={() => setTab('relationships')}
         />
         <SectionTab
-          label="Knowledge graph"
+          label="Data Fabric"
           active={tab === 'graph'}
           onClick={() => setTab('graph')}
         />

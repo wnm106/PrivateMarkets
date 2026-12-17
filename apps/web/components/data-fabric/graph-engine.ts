@@ -5,14 +5,14 @@ import {
   pointLabel,
   sliceGraph,
   type KgNode,
-  type KnowledgeGraph,
+  type DataFabric,
   type SliceEdge,
   type SliceNode,
-} from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+} from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { groupIndex, hex, nodeColor, relationshipColor, type ColorBy, type SizeBy, type ViewMode } from './palette';
 
 /**
- * The three.js scene behind the Knowledge graph pop-out. It draws one KnowledgeGraph in
+ * The three.js scene behind the Data Fabric pop-out. It draws one DataFabric in
  * three projections of the same records and links:
  *
  * - network: a force-directed graph in true 3D, links coloured by relationship type;
@@ -145,7 +145,7 @@ export class GraphEngine {
   private readonly raycaster = new THREE.Raycaster();
   private readonly resize: ResizeObserver;
 
-  private graph: KnowledgeGraph | null = null;
+  private graph: DataFabric | null = null;
   private options: EngineOptions;
   private sims = new Map<string, Sim>();
   private entries = new Map<string, NodeEntry>();
@@ -233,7 +233,7 @@ export class GraphEngine {
 
   // ---- data and options -----------------------------------------------------------------
 
-  setGraph(graph: KnowledgeGraph) {
+  setGraph(graph: DataFabric) {
     this.graph = graph;
     this.groupOf = new Map(graph.nodes.map((node) => [node.id, graph.domains.find((domain) => domain.code === node.domainCode)?.groupName ?? '']));
     this.sims = new Map();
@@ -384,7 +384,7 @@ export class GraphEngine {
     }
   }
 
-  private sourcePlanes(graph: KnowledgeGraph): Plane[] {
+  private sourcePlanes(graph: DataFabric): Plane[] {
     const top = [...graph.sources].sort((a, b) => b.values - a.values).slice(0, MAX_PLANES).sort((a, b) => (a.rank ?? 999) - (b.rank ?? 999));
     const planes: Plane[] = top.map((source) => ({
       key: source.code,

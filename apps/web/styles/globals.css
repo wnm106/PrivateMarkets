@@ -16632,7 +16632,7 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .colmap-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 .imap-tree-cols { display: block; color: var(--ink-2); }
 
-/* Knowledge graph page (Domains menu): a standard page with a header and tabs, so the sidebar, the dates and the assistant sit beside it as on every other screen. Each class is defined once. */
+/* Data Fabric page (Domains menu): a standard page with a header and tabs, so the sidebar, the dates and the assistant sit beside it as on every other screen. Each class is defined once. */
 .sidebar-popout { color: var(--accent-2); font-weight: 600; }
 
 .kg-page { min-width: 0; }

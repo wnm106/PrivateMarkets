@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
-import type { SchemaModel } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import type { SchemaModel } from '@tapestrai/graphql/src/lib/data-fabric-model';
 import { useAttributeInspect } from '@/components/detail/AttributeInspect';
 import { HEADER_HEIGHT, ROW_HEIGHT, erdLayout, markerPath, type ErdBox, type ErdLine } from '@/lib/erd-layout';
 

@@ -156,8 +156,8 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.pageIds.length > 0 && (f.pageAttributeIds?.length ?? 0) > 0,
   },
   {
-    name: 'knowledge_graph_links',
-    why: 'The Knowledge graph pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
+    name: 'data_fabric_links',
+    why: 'The Data Fabric pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
     signedIn: true,
     // The first slider stop is the quarter end seven quarters before the quarter the As Of date falls in (timePoints).
     sql: `SELECT count(*) FROM public.entity_relationships
