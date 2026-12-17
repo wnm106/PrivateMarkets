@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 283 | 139 |
+| Queries | 284 | 140 |
 | Mutations | 368 | 166 |
 | Subscriptions | 3 | 0 |
 
@@ -113,6 +113,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   A hypothetical set of trades for one CLO, scored together by the compliance engine's pro forma. Each trade is {key, securityId or query (a name as typed after an @), par (signed: positive buys, negative sells) or max (the most the tests allow given the other trades), price}. Returns the legs resolved to securities, the tracked measures before and after, every test that moves or is not passing, cash, collateral and the industry and rating split before and after. Writes nothing.
 - `cloHypos(fundId: ID!): JSON!`  
   The hypos kept for one CLO, most recently changed first: each a name and its trades as typed ({key, query, securityId, par, max, price, from}). The pro forma is not kept; cloHypo scores the trades again.
+- `cloHypoSecurities(fundId: ID!, query: String!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The securities whose name, or whose issuer's name, fits what is typed after an @ in the Hypo chat, the CLO's own holdings first: a list of {securityId, name, issuer, held}.
 - `cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline.
 - `cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!`  

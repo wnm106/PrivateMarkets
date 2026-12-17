@@ -24,7 +24,7 @@ import { loadModel, type CloModel } from './lib/model';
 import { HypoTab, type ChatMessage } from './components/HypoTab';
 import { OverridesTab } from './components/OverridesTab';
 import { clearOverride, loadOverrides, setOverride, type OverridesData } from './lib/overrides';
-import { deleteHypo, loadHypo, loadHypos, saveHypo, tradesSig, type Hypo, type HypoTrade, type SavedHypo } from './lib/hypo';
+import { deleteHypo, loadHypo, loadHypos, saveHypo, searchSecurities, tradesSig, type Hypo, type HypoTrade, type SavedHypo } from './lib/hypo';
 import { fmtPar, parseChat, tradeKey } from './lib/hypo-parse';
 import { summaryText } from './lib/hypo-view';
 
@@ -207,16 +207,23 @@ function CloManager() {
   }, []);
   const switchHypo = useCallback(async (id: string) => { await persistNow(); const h = hypos.find((x) => x.id === id); if (h) openHypo(h); }, [persistNow, hypos, openHypo]);
   const newHypo = useCallback(async () => { await persistNow(); openHypo(null); }, [persistNow, openHypo]);
-  const renameHypo = useCallback(async (name: string) => {
-    if (!fundId || !name.trim()) return;
+  // Save: keep the open hypo under the name typed, with its trades as they are. With no name, a new hypo takes the default one.
+  const saveNamed = useCallback(async (name: string) => {
+    if (!fundId) return;
+    const typed = name.trim();
+    const current = hypos.find((h) => h.id === activeRef.current);
     setSave({ state: 'saving', error: null });
-    const r = await saveHypo(host, activeRef.current ? { fundId, hypoId: activeRef.current, name } : { fundId, name, trades: tradesRef.current });
+    await saveChain.current;
+    const trades = tradesRef.current;
+    const r = await saveHypo(host, activeRef.current
+      ? { fundId, hypoId: activeRef.current, trades, ...(typed && typed !== current?.name ? { name: typed } : {}) }
+      : { fundId, trades, ...(typed ? { name: typed } : {}) });
     if (!r.hypo) { setSave({ state: 'error', error: r.error }); return; }
-    if (!activeRef.current) savedSig.current = tradesSig(tradesRef.current);
+    savedSig.current = tradesSig(trades);
     activeRef.current = r.hypo.id; setActiveHypo(r.hypo.id);
     setHypos((list) => [r.hypo!, ...list.filter((h) => h.id !== r.hypo!.id)]);
     setSave({ state: 'saved', error: null });
-  }, [fundId, host]);
+  }, [fundId, host, hypos]);
   const removeHypo = useCallback(async () => {
     const id = activeRef.current;
     if (!id) { openHypo(null); return; }
@@ -256,7 +263,7 @@ function CloManager() {
       return [...cur.filter((t) => !added.some((n) => sameSecurity(t, n))), ...added];
     });
   }, []);
-  const onHypoSend = useCallback((text: string) => {
+  const onHypoSend = useCallback((text: string, picks: Record<string, string> = {}) => {
     say('you', text.trim());
     const p = parseChat(text);
     if (p.command?.kind === 'clear') { setTrades([]); say('hypo', 'Cleared every trade.'); return; }
@@ -271,11 +278,14 @@ function CloManager() {
       setTrades((cur) => cur.filter((t) => !hit.includes(t))); say('hypo', `Removed ${hit.map((t) => t.query).join(', ')}.`); return;
     }
     if (!p.trades.length) { say('hypo', p.problems.join(' ') || 'No trade found.'); return; }
-    addTrades(p.trades.map((t) => ({ key: tradeKey(t.query), query: t.query, securityId: null, par: t.par, max: t.max, price: t.price, from: 'chat' as const })));
+    // A name picked from the search list goes with its security, so it cannot be read as another.
+    const picked = (q: string) => picks[q.trim().toLowerCase()] ?? null;
+    addTrades(p.trades.map((t) => ({ key: tradeKey(t.query), query: t.query, securityId: picked(t.query), par: t.par, max: t.max, price: t.price, from: 'chat' as const })));
     replyNext.current = true;
     say('hypo', `Added ${p.trades.map((t) => `${t.max ? 'max buy' : t.par! > 0 ? `buy ${fmtPar(t.par!)}` : `sell ${fmtPar(-t.par!)}`} @${t.query}`).join(', ')}. Scoring…${p.problems.length ? ` Could not read: ${p.problems.join(' ')}` : ''}`);
   }, [trades, hypo.data, say, addTrades]);
   const setTradeSize = useCallback((key: string, par: number | null, max: boolean) => setTrades((cur) => cur.map((t) => (t.key === key ? { ...t, par, max } : t))), []);
+  const searchHypoSecurities = useCallback(async (query: string) => (fundId ? (await searchSecurities(host, fundId, query)).list : []), [fundId, host]);
   const removeTrade = useCallback((key: string) => setTrades((cur) => cur.filter((t) => t.key !== key)), []);
   const pickSecurity = useCallback((key: string, securityId: string) => { resolved.current[key] = securityId; setTrades((cur) => cur.map((t) => (t.key === key ? { ...t, securityId } : t))); }, []);
   // An idea from the Opportunities tab: a max buy, or an explicit par, added to the hypo.
@@ -367,8 +377,8 @@ function CloManager() {
         {tab === 'hypo' && (
           <HypoTab
             v={vehicle} trades={trades} hypo={hypo.data} loading={hypo.loading} error={hypo.error} messages={messages}
-            hypos={hypos} activeId={activeHypo} save={save} onSwitch={(id) => void switchHypo(id)} onNew={() => void newHypo()} onRename={(n) => void renameHypo(n)} onDelete={() => void removeHypo()}
-            onSend={onHypoSend} onSet={setTradeSize} onRemove={removeTrade} onPick={pickSecurity}
+            hypos={hypos} activeId={activeHypo} save={save} onSwitch={(id) => void switchHypo(id)} onNew={() => void newHypo()} onSave={(n) => void saveNamed(n)} onDelete={() => void removeHypo()}
+            onSend={onHypoSend} onSearch={searchHypoSecurities} onSet={setTradeSize} onRemove={removeTrade} onPick={pickSecurity}
             onClear={() => { setTrades([]); say('hypo', 'Cleared every trade.'); }}
             onRetry={() => setTrades((cur) => [...cur])}
           />

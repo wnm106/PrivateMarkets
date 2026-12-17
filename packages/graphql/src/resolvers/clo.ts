@@ -1,6 +1,6 @@
 import type { Context } from '../context';
 import { chooseMatrixPoint, loadCloBook, loadCloDrift, loadCloOpportunities } from '../lib/clo-book-store';
-import { loadCloHypo, type HypoTradeInput } from '../lib/clo-hypo-store';
+import { loadCloHypo, searchCloSecurities, type HypoTradeInput } from '../lib/clo-hypo-store';
 import { deleteCloHypo, fundClientId, listCloHypos, saveCloHypo } from '../lib/clo-hypo-saved';
 import { clearPortfolioOverride, listOverrideAttributes, listPortfolioOverrides, setPortfolioOverride } from '../lib/portfolio-overrides';
 import { asOfDate } from '../lib/fund-surface';
@@ -42,6 +42,8 @@ export const cloResolvers = {
       loadCloOpportunities(context.supabase, args),
     cloHypo: async (_: unknown, args: { fundId: string; trades: HypoTradeInput[] } & Dates, context: Context) =>
       loadCloHypo(context.supabase, args),
+    cloHypoSecurities: async (_: unknown, args: { fundId: string; query: string } & Dates, context: Context) =>
+      searchCloSecurities(context.supabase, args),
     cloHypos: async (_: unknown, args: { fundId: string }, context: Context) =>
       listCloHypos(context.supabase, args.fundId),
     cloModel: async (_: unknown, args: { fundId: string; baselineId?: string | null } & Dates, context: Context) =>

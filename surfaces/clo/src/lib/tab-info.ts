@@ -45,7 +45,7 @@ export const MODEL_TAB = {
 
 export const HYPO_TAB = {
   label: 'Hypo',
-  purpose: 'What the open CLO would look like after a set of buys and sells typed in a chat (@Name $5M, @Name -3M, @Name max) or promoted from an idea: the engine’s pro forma on every test, the tracked measures before and after, cash, collateral and the industry and rating mix.',
+  purpose: 'What the open CLO would look like after a set of buys and sells typed on one line, each security picked from a search after an @ (@Name $5M, @Name -3M, @Name max), or promoted from an idea: the engine’s pro forma on every test, the tracked measures before and after, cash, collateral and the industry and rating mix. Each test and each bucket opens to its pro forma detail or the positions in it.',
 };
 
 export const OVERRIDES_TAB = {
