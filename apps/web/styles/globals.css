@@ -16736,6 +16736,10 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 }
 .dqs-groups { display: grid; gap: 6px; margin-bottom: 10px; }
 .dqs-group { border-left-color: var(--accent); }
+.dqs-group-block { display: grid; gap: 0; }
+.dqs-group-records { margin: 0 0 6px 12px; border-left: 3px solid var(--accent); padding-left: 8px; }
+.dqs-rec-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dqs-rec-actions { display: inline-flex; gap: 6px; }
 /* A record list sectioned by the kind of change the reviewer proposes (EntityTable). */
 .dqs-type { margin-top: 10px; }
 .dqs-type-head {
