@@ -12,6 +12,8 @@
  * to a reader.
  */
 
+import type { PaneSummary } from './pane-summary';
+
 /** One tab as the assistant reads it. The same shape as TabPayload in apps/web/lib/view-context.ts. */
 export interface SurfaceTab {
   label: string;
@@ -234,6 +236,72 @@ export function pendingFundTabs(open: ReadonlySet<string>): Record<string, Surfa
 }
 
 /** Every tab of the fund surface, built from one load. `open` is the panel keys the surface rules render. */
+/**
+ * The fund page's pane summary (pane-summary.ts): what the Outlook pane shows for a fund, tab by
+ * tab, from the data fundTabs publishes. Amounts are dollars; IRRs and percentages are in percent.
+ * The order here is the order the pane shows the tabs; surface-reader.ts places Compliance after Liquidity.
+ */
+export const FUND_PANE: PaneSummary = {
+  nav: [
+    { label: 'NAV', path: 'nav', format: 'amount' },
+    { label: 'Reporting date', path: 'reportingDate', format: 'date' },
+    { label: 'NAV per 100 committed', path: 'navPer100Committed', format: 'number' },
+    { label: 'Investments at fair value', path: 'investmentsFairValue', format: 'amount' },
+    { label: 'Active positions', path: 'activePositions', format: 'number' },
+    { label: 'Facility drawn', path: 'facilityDrawn', format: 'amount' },
+  ],
+  returns: [
+    { label: 'Net IRR', path: 'netIrr', format: 'percent' },
+    { label: 'Gross IRR', path: 'grossIrr', format: 'percent' },
+    { label: 'TVPI', path: 'tvpi', format: 'multiple' },
+    { label: 'DPI', path: 'dpi', format: 'multiple' },
+    { label: 'RVPI', path: 'rvpi', format: 'multiple' },
+  ],
+  liquidity: [
+    { label: 'Available liquidity', path: 'availableLiquidity', format: 'amount' },
+    { label: 'Cash', path: 'cash', format: 'amount' },
+    { label: 'Facility availability', path: 'facilityAvailability', format: 'amount' },
+    { label: 'Liquidity coverage', path: 'liquidityCoverage', format: 'multiple' },
+    { label: 'Callable investor commitments', path: 'callableInvestorCommitments', format: 'amount' },
+    { label: 'Unfunded borrower commitments', path: 'unfundedBorrowerCommitments', format: 'amount' },
+  ],
+  pacing: [
+    { label: 'Called', path: 'pacing.calledPct', format: 'percent' },
+    { label: 'Plan', path: 'pacing.planPct', format: 'percent' },
+    { label: 'Behind plan', path: 'pacing.behindPts', format: 'points' },
+    { label: 'Call needed each quarter', path: 'pacing.requiredCall', format: 'amount' },
+    { label: 'Investment period ends', path: 'investmentPeriodEnd', format: 'date' },
+  ],
+  activity: [
+    { label: 'Called to date', path: 'called', format: 'amount' },
+    { label: 'Distributed to date', path: 'distributed', format: 'amount' },
+    { label: 'Net paid in', path: 'netPaidIn', format: 'amount' },
+    { label: 'Next call', path: 'nextCall.amount', format: 'amount' },
+    { label: 'Next call date', path: 'nextCall.date', format: 'date' },
+  ],
+  review: [
+    { label: 'Period', path: 'period' },
+    { label: 'Certified', path: 'certified', format: 'yesNo' },
+    { label: 'Lines flagged', path: 'flagged', format: 'number' },
+    { label: 'Still open', path: 'open', format: 'number' },
+  ],
+  investors: [
+    { label: 'Investors', path: 'investorCount', format: 'number' },
+    { label: 'Commitments', path: 'commitments', format: 'amount' },
+    { label: 'Largest investor', path: 'largestInvestor.name' },
+    { label: 'Largest investor share', path: 'largestInvestor.sharePct', format: 'percent' },
+    { label: 'Past due', path: 'pastDue.name' },
+  ],
+  exposure: [
+    { label: 'Active positions', path: 'activePositions', format: 'number' },
+    { label: 'Sectors', path: 'sectors', format: 'number' },
+    { label: 'Floating rate', path: 'floatingRatePct', format: 'percent' },
+    { label: 'Weighted leverage', path: 'weightedLeverage', format: 'multiple' },
+    { label: 'Weighted mark', path: 'weightedMark', format: 'number' },
+    { label: 'Marks below 97', path: 'marksBelow97', format: 'number' },
+  ],
+};
+
 export function fundTabs(fund: FundTabSource, open: ReadonlySet<string>): Record<string, SurfaceTab> {
   const navPer100 = fund.commitments ? (fund.nav / fund.commitments) * 100 : null;
   const line = (row: TabLine) => ({ label: row.label, administrator: row.administrator, shadow: row.shadow ?? null, variance: row.variance ?? null, variancePct: row.variancePct ?? null, status: row.status ?? null });

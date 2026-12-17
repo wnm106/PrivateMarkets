@@ -2,9 +2,10 @@ import { browserStore, ExcelAuth, SESSION_KEY, SignedOutError } from '../../exce
 import { GraphQLClient } from '../../excel-addin/src/lib/graphql';
 import { signInWithDialog } from '../../excel-addin/src/office/sign-in';
 import {
-  cardActivity, cardFacts, day, STALE_LABEL, STALE_TONE, tabFacts,
+  cardActivity, cardFacts, day, paneSections, STALE_LABEL, STALE_TONE, tabFacts,
   type EmailContext, type EmailRecord, type Fact,
 } from './lib/insight';
+import type { PaneTab } from '@tapestrai/graphql/src/lib/pane-summary';
 import {
   addressesOf, addressOutcome, defaultAttachments, displayName, MAX_ATTACHMENT_BYTES, publishInput,
   type MessageRead, type PublishChoices, type TaggedRecord,
@@ -207,10 +208,14 @@ async function readRecord(record: EmailRecord): Promise<void> {
   state.reads.set(record.id, { loading: true });
   render();
   try {
-    const read = await post<{ found?: boolean; surface?: string; note?: string; tabs?: Record<string, { label: string; data: unknown }> }>('/api/outlook/record', {
+    const read = await post<{ found?: boolean; surface?: string; note?: string; tabs?: Record<string, { label: string; data: unknown }>; pane?: PaneTab[] }>('/api/outlook/record', {
       entityId: record.id, asOfDate: state.context?.asOf,
     });
-    const tabs = Object.values(read.tabs || {}).map((tab) => ({ label: tab.label, facts: tabFacts(tab.data, 8) })).filter((tab) => tab.facts.length);
+    // The surface's pane summary: its important tabs first, each with the figures picked for it. A
+    // server without one sends only the tabs, read at their first figures as before.
+    const tabs = read.pane
+      ? paneSections(read.pane, 4)
+      : Object.values(read.tabs || {}).map((tab) => ({ label: tab.label, facts: tabFacts(tab.data, 8) })).filter((tab) => tab.facts.length);
     // read_surface's note is written for the assistant; the pane says it plainly.
     state.reads.set(record.id, { loading: false, surface: read.surface, note: read.found === false ? `Tapestrai has no page summary for a ${record.domainName.toLowerCase()} record yet. Open it in Tapestrai to see its values and links.` : undefined, tabs });
   } catch (error) {

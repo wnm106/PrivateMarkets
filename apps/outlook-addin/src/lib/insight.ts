@@ -2,6 +2,7 @@
  * What the pane shows for each record beside an email (docs/CRM.md, "Outlook add-in").
  * Free of Office and the DOM so it can be tested on its own.
  */
+import type { PaneFormat, PaneTab } from '@tapestrai/graphql/src/lib/pane-summary';
 import type { AddressMatch } from './message';
 
 export interface EmailRecord {
@@ -142,4 +143,46 @@ export function tabFacts(data: unknown, limit = 10): Fact[] {
     }
   }
   return out;
+}
+
+/** 250000000 as 250.0m, 1500 as 1.5k; negatives in parentheses. */
+export function shortAmount(value: number): string {
+  const size = Math.abs(value);
+  const text = size >= 1e9 ? `${(size / 1e9).toFixed(2)}bn` : size >= 1e6 ? `${(size / 1e6).toFixed(1)}m` : size >= 1e3 ? `${(size / 1e3).toFixed(1)}k` : size.toLocaleString('en-US', { maximumFractionDigits: 0 });
+  return value < 0 ? `(${text})` : text;
+}
+
+/** DIRECT_LENDING as "Direct lending". */
+export function codeWords(value: string): string {
+  if (!/^[A-Z0-9_]+$/.test(value)) return value;
+  const words = value.replace(/_/g, ' ').toLowerCase();
+  return words[0].toUpperCase() + words.slice(1);
+}
+
+const fixed = (value: number, digits: number) => value.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+
+/** One pane-summary value, written as its format says. */
+export function paneValue(value: string | number | boolean, format?: PaneFormat): string {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') {
+    switch (format) {
+      case 'amount': return shortAmount(value);
+      case 'percent': return `${fixed(value, 1)}%`;
+      case 'fraction': return `${fixed(value * 100, 1)}%`;
+      case 'multiple': return `${fixed(value, 2)}x`;
+      case 'bps': return `${fixed(value, 0)} bps`;
+      case 'points': return `${fixed(value, 1)} pts`;
+      default: return shown(value) ?? String(value);
+    }
+  }
+  if (format === 'label') return codeWords(value);
+  return shown(value) ?? value;
+}
+
+/** The tabs the pane shows for a record, from the read's pane summary: the first `limit` tabs, each fact written out. */
+export function paneSections(pane: PaneTab[], limit = 4): Array<{ label: string; facts: Fact[] }> {
+  return pane.slice(0, limit).map((tab) => ({
+    label: tab.label,
+    facts: tab.facts.map((fact) => ({ label: fact.label, value: paneValue(fact.value, fact.format) })),
+  })).filter((tab) => tab.facts.length);
 }

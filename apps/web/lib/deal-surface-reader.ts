@@ -29,6 +29,7 @@ import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
 import type { Loaded } from './deal-tabs/common';
 import { loadNarrativeBook, NARRATIVE_TAB, narrativeTab } from './narrative-tab';
+import { DEAL_PANE } from './deal-tabs/pane';
 import type { ReBook } from './re-credit';
 
 /**
@@ -257,4 +258,6 @@ registerReadableSurface('DEAL_PIPELINE', {
   tabs: DEAL_TAB_INFO,
   // The caller's own client, with the service role the GraphQL route also has.
   read: async (supabase, dealId, request) => readDealTabs(queryRunnerFor(supabase, routeServiceClient()), dealId, request),
+  // What the Outlook pane shows for a deal: Allocation, Capital structure, IC memo, Compliance first.
+  pane: DEAL_PANE,
 });

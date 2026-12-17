@@ -3,7 +3,7 @@
  * from the same book the tab draws, with the user's dates applied. No React: the assistant's
  * reader (read_surface) builds the same tabs on the server from the same load.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { AssetClass, DebtValuation, FlagArea, FundValuation, SecurityBook, Slice, Valuation } from './data';
 
 export type TabKey = FlagArea | 'valuation';
@@ -299,3 +299,96 @@ export function valuationData(v: Valuation): Record<string, unknown> {
     assumptions: f.assumptions,
   };
 }
+
+const DEBT_PANE: SurfacePaneSummary = {
+  overview: [
+    { label: 'Issuer', path: 'issuer.name' },
+    { label: 'Held par', path: 'heldPar', format: 'amount' },
+    { label: 'Held fair value', path: 'heldFairValue', format: 'amount' },
+    { label: 'Coupon', path: 'couponPct', format: 'percent' },
+    { label: 'Spread', path: 'spreadBps', format: 'bps' },
+    { label: 'Maturity', path: 'maturity', format: 'date' },
+    { label: 'Price', path: 'price', format: 'number' },
+    { label: 'Yield to maturity', path: 'yieldToMaturityPct.value', format: 'percent' },
+  ],
+  positions: [
+    { label: 'Funds holding', path: 'totals.funds', format: 'number' },
+    { label: 'Par', path: 'totals.par', format: 'amount' },
+    { label: 'Fair value', path: 'totals.fairValue', format: 'amount' },
+    { label: 'Cost', path: 'totals.cost', format: 'amount' },
+    { label: 'Unrealized', path: 'totals.unrealized', format: 'amount' },
+    { label: 'Unfunded', path: 'totals.unfunded', format: 'amount' },
+  ],
+  performance: [
+    { label: 'IRR', path: 'total.irr', format: 'fraction' },
+    { label: 'MOIC', path: 'total.moic', format: 'multiple' },
+    { label: 'Paid in', path: 'total.paidIn', format: 'amount' },
+    { label: 'Returned', path: 'total.returned', format: 'amount' },
+    { label: 'Fair value now', path: 'total.fairValueNow', format: 'amount' },
+    { label: 'Gain', path: 'total.gain', format: 'amount' },
+  ],
+  risk: [
+    { label: 'Lien', path: 'lien' },
+    { label: 'Ratings', value: (data) => (Array.isArray(data.ratings) && data.ratings.length ? data.ratings.map((x) => `${(x as { agency: string }).agency} ${(x as { rating: string }).rating}`).join(', ') : null) },
+    { label: 'Modified duration', path: 'modifiedDuration.value', format: 'number' },
+    { label: 'Issuer leverage', path: 'issuerLeverage', format: 'multiple' },
+    { label: 'Non-accrual positions', path: 'nonAccrualPositions', format: 'number' },
+    { label: 'Defaulted', path: 'defaulted', format: 'yesNo' },
+    { label: 'PIK', path: 'pik', format: 'yesNo' },
+  ],
+};
+
+/**
+ * What the Outlook pane shows for a security on each asset class's surface (pane summary,
+ * docs/SURFACE_TABS.md), by tab, from the data buildTabs publishes, tabs in the order shown.
+ * IRRs are fractions here; coupons and yields are in percent.
+ */
+export const PANE_BY_CLASS: Record<AssetClass, SurfacePaneSummary> = {
+  LOAN: DEBT_PANE,
+  BOND: DEBT_PANE,
+  EQUITY: {
+    overview: [
+      { label: 'Issuer', path: 'issuer.name' },
+      { label: 'Shares held', path: 'sharesHeld', format: 'number' },
+      { label: 'Price', path: 'price', format: 'number' },
+      { label: 'Held fair value', path: 'heldFairValue', format: 'amount' },
+      { label: 'Held cost', path: 'heldCost', format: 'amount' },
+      { label: 'Return on cost', path: 'returnOnCostPct', format: 'percent' },
+      { label: 'Ownership', path: 'ownershipPct', format: 'percent' },
+      { label: 'IRR', path: 'returns.irr', format: 'fraction' },
+    ],
+    positions: DEBT_PANE.positions.filter((field) => field.label !== 'Par' && field.label !== 'Unfunded'),
+    performance: DEBT_PANE.performance,
+    risk: [
+      { label: 'Volatility', path: 'volatilityPct.value', format: 'percent' },
+      { label: 'Max drawdown', path: 'maxDrawdownPct.value', format: 'percent' },
+      { label: 'Shares outstanding', path: 'sharesOutstanding', format: 'number' },
+    ],
+  },
+  FUND: {
+    overview: [
+      { label: 'Manager', path: 'issuer.name' },
+      { label: 'Adjusted NAV', path: 'adjustedNav', format: 'amount' },
+      { label: 'NAV date', path: 'navDate', format: 'date' },
+      { label: 'Commitment', path: 'commitment', format: 'amount' },
+      { label: 'Unfunded', path: 'unfunded', format: 'amount' },
+      { label: 'TVPI', path: 'tvpi', format: 'multiple' },
+      { label: 'DPI', path: 'dpi', format: 'multiple' },
+      { label: 'IRR', path: 'irr', format: 'fraction' },
+    ],
+    capital: [
+      { label: 'Commitment', path: 'commitment', format: 'amount' },
+      { label: 'Called', path: 'called', format: 'amount' },
+      { label: 'Unfunded', path: 'unfunded', format: 'amount' },
+      { label: 'Distributed', path: 'distributed', format: 'amount' },
+      { label: 'Calls since NAV', path: 'callsSinceNav', format: 'amount' },
+      { label: 'Distributions since NAV', path: 'distributionsSinceNav', format: 'amount' },
+    ],
+    performance: DEBT_PANE.performance,
+    statements: [
+      { label: 'Latest NAV date', path: 'navDate', format: 'date' },
+      { label: 'NAV age', value: (data) => (data.navAgeDays == null ? null : `${data.navAgeDays} days`) },
+      { label: 'Statements on file', value: (data) => (Array.isArray(data.statements) ? data.statements.length : null), format: 'number' },
+    ],
+  },
+};

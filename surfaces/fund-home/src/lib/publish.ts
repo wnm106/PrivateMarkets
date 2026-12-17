@@ -4,7 +4,7 @@
  * applied. No React: the assistant's reader (read_surface) builds the same tabs on the server from
  * the same load.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { FigureValue, Home, Position, Rollup } from './data';
 import { select, type Selection } from './tree';
 
@@ -106,3 +106,26 @@ export function buildTabs(input: {
     },
   };
 }
+
+/**
+ * What the Outlook pane shows for a fund on this surface (pane summary, docs/SURFACE_TABS.md), by tab,
+ * from the fund-level data buildTabs publishes. The server reader adds Compliance after these.
+ */
+export const PANE: SurfacePaneSummary = {
+  overview: [
+    { label: 'NAV', path: 'nav', format: 'amount' },
+    { label: 'Market value', path: 'marketValue', format: 'amount' },
+    { label: 'Cost', path: 'cost', format: 'amount' },
+    { label: 'Unrealized', path: 'unrealized', format: 'amount' },
+    { label: 'Income', path: 'income', format: 'amount' },
+    { label: 'Gross IRR', path: 'grossIrrPct', format: 'percent' },
+    { label: 'Deals', path: 'deals', format: 'number' },
+    { label: 'Positions', path: 'positions', format: 'number' },
+  ],
+  holdings: [
+    { label: 'Positions', path: 'positions', format: 'number' },
+    { label: 'Largest position', path: 'rows.0.position' },
+    { label: 'Its market value', path: 'rows.0.marketValue', format: 'amount' },
+    { label: 'Its share of NAV', path: 'rows.0.navSharePct', format: 'percent' },
+  ],
+};

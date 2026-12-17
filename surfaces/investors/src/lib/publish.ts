@@ -3,7 +3,7 @@
  * built from the same records the screens draw, with the user's dates already applied, and
  * carries no ids that only the screen uses. Amounts are dollars.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { InvestorKyc, KycCase, KycParty, KycQueue, KycRegister } from './kyc-types';
 import { hitRows, queueLine } from './kyc-rows';
 import type { DocumentRow, Investor, Pipeline, PipelineRow, TabKey } from './types';
@@ -300,3 +300,41 @@ function queueStory(queue: KycQueue) {
     itemsNotListed: Math.max(0, queue.items.length - 80),
   };
 }
+
+/**
+ * What the Outlook pane shows for an investor (pane summary, docs/SURFACE_TABS.md), by tab, from the
+ * data buildTabs publishes for the open investor. KYC tabs show only to a user who may read KYC.
+ */
+export const PANE: SurfacePaneSummary = {
+  investments: [
+    { label: 'Commitment', path: 'totals.commitment', format: 'amount' },
+    { label: 'Called', path: 'totals.called', format: 'amount' },
+    { label: 'Unfunded', path: 'totals.unfunded', format: 'amount' },
+    { label: 'Distributed', path: 'totals.distributed', format: 'amount' },
+    { label: 'NAV', path: 'totals.nav', format: 'amount' },
+    { label: 'Net IRR', path: 'totals.netIrrPct', format: 'percent' },
+    { label: 'TVPI', path: 'totals.tvpi', format: 'multiple' },
+    { label: 'Investments', path: 'totals.investments', format: 'number' },
+  ],
+  structure: [
+    { label: 'Type', path: 'profile.type' },
+    { label: 'Domicile', path: 'profile.domicile' },
+    { label: 'Tax status', path: 'profile.taxStatus' },
+    { label: 'Assets', path: 'profile.assets', format: 'amount' },
+    { label: 'Investor since', path: 'profile.investorSince', format: 'date' },
+    { label: 'Consultant', path: 'profile.consultant' },
+  ],
+  kyc: [
+    { label: 'Standing', path: 'standing' },
+    { label: 'Rating', path: 'rating' },
+    { label: 'Next review', path: 'nextReview', format: 'date' },
+    { label: 'Risk score', path: 'riskScore', format: 'number' },
+    { label: 'Open hits', path: 'openItems.hits', format: 'number' },
+    { label: 'Open requirements', path: 'openItems.requirements', format: 'number' },
+  ],
+  statements: [
+    { label: 'Latest statement', path: 'latest', format: 'date' },
+    { label: 'Statements on file', path: 'onFile', format: 'number' },
+    { label: 'Not rolling', path: 'notRolling', format: 'number' },
+  ],
+};

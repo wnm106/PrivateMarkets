@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SurfaceTab } from './fund-surface-tabs';
 import type { RunQuery } from './run-as-caller';
+import { sumOf, type PaneField } from './pane-summary';
 import {
   CATEGORY_LABEL,
   STATUS_ORDER,
@@ -742,6 +743,33 @@ export const ENTITY_COMPLIANCE_TAB_INFO: Omit<SurfaceTab, 'data'> = {
   purpose: 'The Compliance page\'s Results for the records this page is about (a fund and its sleeves, the funds a deal is offered to, a client\'s sleeves): every rule each is scored for, with the numerator, denominator, warning, limit, result, status and capacity.',
   howToRead: `${COMPLIANCE_TAB_INFO.results.howToRead} scope names the records shown. When proForma is set the results are the deal's pre-trade score: each fund's book with the deal's saved allocation in (nothingSaved: the funds it is offered to, on their books as they stand, without the deal).`,
 };
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/**
+ * The Compliance tab's pane summary (pane-summary.ts), from entityComplianceTab's data: the
+ * standing in one line, the breaches and warnings across every record tested, and the dates.
+ * Totals come from entities, which counts every test, not the first 120 listed.
+ */
+export const ENTITY_COMPLIANCE_PANE: readonly PaneField[] = [
+  {
+    label: 'Status',
+    value: (data) => {
+      const hard = sumOf(data.entities, 'hardBreaches') ?? 0;
+      const soft = sumOf(data.entities, 'warnings') ?? 0;
+      if (hard) return plural(hard, 'hard breach', 'hard breaches');
+      if (soft) return plural(soft, 'warning', 'warnings');
+      return Number(data.testsTotal) > 0 ? 'Within every limit' : null;
+    },
+  },
+  { label: 'Hard breaches', value: (data) => sumOf(data.entities, 'hardBreaches'), format: 'number' },
+  { label: 'Warnings', value: (data) => sumOf(data.entities, 'warnings'), format: 'number' },
+  { label: 'Not scored', value: (data) => sumOf(data.entities, 'notScored') || null, format: 'number' },
+  { label: 'Tests', path: 'testsTotal', format: 'number' },
+  { label: 'Funds tested', value: (data) => (Array.isArray(data.entities) ? data.entities.length : null), format: 'number' },
+  { label: 'With this deal', value: (data) => (data.proForma ? (data.nothingSaved ? 'No, nothing saved yet' : 'Yes, the saved allocation') : null) },
+  { label: 'Results as of', path: 'asOfDate', format: 'date' },
+];
 
 /**
  * A scored result set someone else supplied (the deal's pre-trade score): the board's rules plus any
