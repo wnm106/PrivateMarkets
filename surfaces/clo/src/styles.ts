@@ -147,6 +147,10 @@ export const CLO_CSS = `
 
 /* ---- model portfolio: views, targets with the reshape panel, drift bars ---- */
 .clo .x-band > h2 { margin: 0 0 8px; padding: 6px 10px; background: #e7f1f4; border-left: 4px solid #0b5d73; border-radius: 4px; font-size: 16px; font-weight: 700; color: #0b5d73; }
+.clo .x-hypobar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.clo .x-hypopick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.clo .x-hypopick select, .clo .x-hypoName { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.clo .x-savestate { font-size: 12px; color: var(--ink-3); }
 .clo .x-chat { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 10px; }
 .clo .x-chatlog { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; font-size: 13px; }
 .clo .x-chatlog code { font-size: 12px; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }

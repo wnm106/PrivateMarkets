@@ -2,7 +2,7 @@
  * What the Hypo tab says about a pro forma, worked out once so the screen, the chat reply and what
  * the assistant is told agree. Pure: no React. Every figure is the engine's or a sum of its legs.
  */
-import type { Hypo, HypoLeg, HypoTrade } from './hypo';
+import type { Hypo, HypoLeg, HypoTrade, SavedHypo } from './hypo';
 import { fmtMeasure, fmtMeasureChange } from './format';
 import { fmtPar } from './hypo-parse';
 
@@ -35,10 +35,23 @@ export function summaryText(h: Hypo): string {
 }
 
 /** The Hypo tab's story for the assistant: the trades, the verdict and what moved, the failing tests first. */
-export function hypoStory(trades: readonly HypoTrade[], h: Hypo | null): Record<string, unknown> | null {
-  if (!trades.length) return { trades: [], note: 'No trades have been entered. Trades are typed in the Hypo chat (@Name $5M buys, @Name -3M sells, @Name max buys the most the tests allow) or added from an idea on the Opportunities tab. Nothing is saved.' };
+export interface HypoInput {
+  trades: readonly HypoTrade[]; result: Hypo | null;
+  /** Every hypo kept for the CLO, and the open one (null for one not yet kept). */
+  saved: readonly SavedHypo[]; activeId: string | null;
+  /** True when the trades were not scored for this read (the page is not open). */
+  notScored?: boolean;
+}
+
+export function hypoStory(i: HypoInput): Record<string, unknown> | null {
+  const { trades, result: h, saved, activeId } = i;
+  const hypos = saved.map((x) => ({ hypo: x.name, open: x.id === activeId, trades: x.trades.length, changedAt: x.updatedAt, changedBy: x.updatedBy, tradesTyped: x.trades.map((t) => ({ security: t.query, par: t.max ? 'max' : t.par, price: t.price })) }));
+  const open = saved.find((x) => x.id === activeId)?.name ?? null;
+  if (i.notScored) return { hypos, open, note: 'These are the hypos kept for this CLO. Each is scored again when it is opened; read the Hypo tab by name to have the open one scored.' };
+  if (!trades.length) return { hypos, open, trades: [], note: 'No trades are in the open hypo. Trades are typed in the Hypo chat (@Name $5M buys, @Name -3M sells, @Name max buys the most the tests allow) or added from an idea on the Opportunities tab. A hypo is kept automatically once it has a trade.' };
   if (!h) return null;
   return {
+    hypos, open,
     asOf: h.asOfDate,
     trades: h.legs.map((l) => ({
       trade: l.name || l.query, obligor: l.issuer, side: l.side, par: l.par == null ? null : Math.round(l.par), max: l.max, boundBy: l.binding, price: l.price, priceFrom: l.priceSource,

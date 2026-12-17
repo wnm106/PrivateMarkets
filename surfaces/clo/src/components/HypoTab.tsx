@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MetricChange, Vehicle } from '../lib/data';
 import { ATTR } from '../lib/data';
-import type { Hypo, HypoCandidate, HypoLeg, HypoTest, HypoTrade, SplitRow } from '../lib/hypo';
+import type { Hypo, HypoCandidate, HypoLeg, HypoTest, HypoTrade, SavedHypo, SplitRow } from '../lib/hypo';
 import { countHow } from '../lib/how';
 import { fmtBps, fmtDay, fmtMeasure, fmtMeasureChange, fmtNum, fmtPct, fmtUsd } from '../lib/format';
 import { fmtPar, parseAmount } from '../lib/hypo-parse';
@@ -11,6 +11,37 @@ import { onIssuer, onSecurity, recordPath } from '../lib/binds';
 import { BoundOr, Derived, ErrorPanel, RecordLink } from './common';
 
 export interface ChatMessage { id: number; from: 'you' | 'hypo'; text: string }
+
+/** Which hypo is open: a CLO can keep several, each reopened as it was left. */
+function HypoBar({ hypos, activeId, save, onSwitch, onNew, onRename, onDelete }: {
+  hypos: SavedHypo[]; activeId: string | null; save: { state: string; error: string | null };
+  onSwitch: (id: string) => void; onNew: () => void; onRename: (name: string) => void; onDelete: () => void;
+}) {
+  const active = hypos.find((h) => h.id === activeId) ?? null;
+  const [name, setName] = useState(active?.name ?? '');
+  useEffect(() => setName(active?.name ?? ''), [active?.id, active?.name]);
+  const commit = () => { const n = name.trim(); if (n && n !== (active?.name ?? '')) onRename(n); else setName(active?.name ?? ''); };
+  return (
+    <div className="x-hypobar">
+      <label className="x-hypopick">
+        <span>Hypo</span>
+        <select value={activeId ?? ''} aria-label="Choose a hypo" onChange={(e) => e.target.value && onSwitch(e.target.value)}>
+          {!active && <option value="">New hypo (kept when you add a trade)</option>}
+          {hypos.map((h) => <option key={h.id} value={h.id}>{h.name} · {h.trades.length} trade{h.trades.length === 1 ? '' : 's'}</option>)}
+        </select>
+      </label>
+      <Derived name="Hypo name" how={() => countHow(active?.name ?? 'New hypo', `${hypos.length} kept`, 'Each hypo is kept by name for this CLO and reopened as you left it. Names are unique within a CLO. The trades are kept as typed; the pro forma is scored again each time it is opened, at the dates then in force.',
+        active ? [{ label: 'Started by', value: active.createdBy || '—' }, { label: 'Started', value: fmtDay(active.createdAt) }, { label: 'Last changed by', value: active.updatedBy || '—' }, { label: 'Last changed', value: fmtDay(active.updatedAt) }] : undefined)}>
+        <input className="x-hypoName" value={name} aria-label="Hypo name" placeholder="Name this hypo" size={22} onChange={(e) => setName(e.target.value)} onBlur={commit} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+      </Derived>
+      <button className="btn btn-sm" onClick={onNew} title="Start another hypo for this CLO">New hypo</button>
+      <button className="btn btn-sm" onClick={onDelete} title="Delete this hypo and its trades">Delete</button>
+      <span className={`x-savestate${save.state === 'error' ? ' x-dn' : ''}`} role="status">
+        {save.state === 'saving' ? 'Saving…' : save.state === 'saved' ? 'Saved' : save.state === 'error' ? save.error : active ? `Changed ${fmtDay(active.updatedAt)}${active.updatedBy ? ` by ${active.updatedBy}` : ''}` : ''}
+      </span>
+    </div>
+  );
+}
 
 const EXAMPLE = '@BrightwaterTLB $5M, @CedarHealthTLA -3M, @NorthgateTLB max';
 
@@ -172,7 +203,9 @@ function Split({ title, rows, v }: { title: string; rows: SplitRow[]; v: Vehicle
  * compliance engine. The list of trades and the chat live with the page (index.tsx), so they stay
  * while another tab is open; the figures are the platform's (`cloHypo`).
  */
-export function HypoTab({ v, trades, hypo, loading, error, messages, onSend, onSet, onRemove, onPick, onClear, onRetry }: {
+export function HypoTab({ v, trades, hypo, loading, error, messages, onSend, onSet, onRemove, onPick, onClear, onRetry, hypos, activeId, save, onSwitch, onNew, onRename, onDelete }: {
+  hypos: SavedHypo[]; activeId: string | null; save: { state: string; error: string | null };
+  onSwitch: (id: string) => void; onNew: () => void; onRename: (name: string) => void; onDelete: () => void;
   v: Vehicle; trades: HypoTrade[]; hypo: Hypo | null; loading: boolean; error: string | null; messages: ChatMessage[];
   onSend: (text: string) => void; onSet: (key: string, par: number | null, max: boolean) => void; onRemove: (key: string) => void; onPick: (key: string, securityId: string) => void;
   onClear: () => void; onRetry: () => void;
@@ -183,7 +216,8 @@ export function HypoTab({ v, trades, hypo, loading, error, messages, onSend, onS
     <>
       <div className="x-section x-band">
         <h2>Trades</h2>
-        <p>Type the trades you are weighing. Each is a buy or a sale of one security; all of them are scored together against the CLO as booked on the As Of date.</p>
+        <HypoBar hypos={hypos} activeId={activeId} save={save} onSwitch={onSwitch} onNew={onNew} onRename={onRename} onDelete={onDelete} />
+        <p>Type the trades you are weighing. Each is a buy or a sale of one security; all of them are scored together against the CLO as booked on the As Of date. The hypo is kept as you go, and its pro forma is scored again whenever you open it.</p>
         <Chat messages={messages} onSend={onSend} busy={loading} />
         {trades.length > 0 && (
           <div className="x-frame x-short">

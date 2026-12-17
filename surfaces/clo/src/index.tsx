@@ -22,7 +22,7 @@ import { MatrixTab } from './components/MatrixTab';
 import { MODEL_VIEWS, ModelTab, type ModelView } from './components/ModelTab';
 import { loadModel, type CloModel } from './lib/model';
 import { HypoTab, type ChatMessage } from './components/HypoTab';
-import { loadHypo, type Hypo, type HypoTrade } from './lib/hypo';
+import { deleteHypo, loadHypo, loadHypos, saveHypo, tradesSig, type Hypo, type HypoTrade, type SavedHypo } from './lib/hypo';
 import { fmtPar, parseChat, tradeKey } from './lib/hypo-parse';
 import { summaryText } from './lib/hypo-view';
 
@@ -65,6 +65,16 @@ function CloManager() {
   const [trades, setTrades] = useState<HypoTrade[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [hypo, setHypo] = useState<{ data: Hypo | null; loading: boolean; error: string | null }>({ data: null, loading: false, error: null });
+  // The hypos kept for this CLO, and the open one. The open one's trades are kept as they change.
+  const [hypos, setHypos] = useState<SavedHypo[]>([]);
+  const [activeHypo, setActiveHypo] = useState<string | null>(null);
+  const [hypoParam, setHypoParam] = useUrlState('hypo');
+  const [save, setSave] = useState<{ state: 'idle' | 'saving' | 'saved' | 'error'; error: string | null }>({ state: 'idle', error: null });
+  const activeRef = useRef<string | null>(null);
+  const savedSig = useRef(tradesSig([]));
+  const hypoLoaded = useRef(false);
+  const initialHypo = useRef(hypoParam);
+  const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const resolved = useRef<Record<string, string>>({});
   const hypoRun = useRef(0);
   const replyNext = useRef(false);
@@ -87,7 +97,24 @@ function CloManager() {
   }, [host, fundId]);
 
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate, fundId]);
-  useEffect(() => { setTrades([]); setMessages([]); setHypo({ data: null, loading: false, error: null }); resolved.current = {}; }, [fundId]);
+  // Opening a CLO opens the hypo it was left on: the one in the link, else the one changed last.
+  useEffect(() => {
+    setTrades([]); setMessages([]); setHypo({ data: null, loading: false, error: null }); resolved.current = {};
+    setHypos([]); setActiveHypo(null); activeRef.current = null; hypoLoaded.current = false; savedSig.current = tradesSig([]); setSave({ state: 'idle', error: null });
+    if (!fundId) return;
+    let live = true;
+    void loadHypos(host, fundId).then((r) => {
+      if (!live) return;
+      hypoLoaded.current = true;
+      if (r.error) { setSave({ state: 'error', error: `Could not read the kept hypos: ${r.error}` }); return; }
+      setHypos(r.hypos);
+      const pick = r.hypos.find((h) => h.id === initialHypo.current) ?? r.hypos[0] ?? null;
+      if (!pick) return;
+      activeRef.current = pick.id; setActiveHypo(pick.id); savedSig.current = tradesSig(pick.trades); setTrades(pick.trades);
+    });
+    return () => { live = false; };
+  }, [fundId, host]);
+  useEffect(() => { if (hypoLoaded.current) setHypoParam(activeHypo); }, [activeHypo, setHypoParam]);
 
   const vehicle = useMemo(() => book?.vehicles.find((x) => x.id === fundId) ?? null, [book, fundId]);
   // The Model tab shows only for a CLO with a model portfolio, and opens first while it warehouses or ramps up.
@@ -129,6 +156,57 @@ function CloManager() {
   }, [tab]);
   useEffect(() => { if (vehicle && oppsOpened && opps.key !== vehicle.id) void fetchOpps(vehicle.id); }, [vehicle, oppsOpened, opps.key, fetchOpps]);
   useEffect(() => { if (vehicle && kpisOpened && peers.key !== vehicle.id) void fetchPeers(vehicle.id); }, [vehicle, kpisOpened, peers.key, fetchPeers]);
+
+  // Keep the open hypo as its trades change, a moment after the last change. A first trade starts a new hypo.
+  const tradesRef = useRef(trades);
+  tradesRef.current = trades;
+  const persist = useCallback(async () => {
+    const cur = tradesRef.current;
+    const sig = tradesSig(cur);
+    if (!fundId || !hypoLoaded.current || sig === savedSig.current || (!activeRef.current && !cur.length)) return;
+    setSave({ state: 'saving', error: null });
+    const r = await saveHypo(host, { fundId, hypoId: activeRef.current, trades: cur });
+    if (!r.hypo) { setSave({ state: 'error', error: `Could not keep the hypo: ${r.error}` }); return; }
+    savedSig.current = sig; activeRef.current = r.hypo.id; setActiveHypo(r.hypo.id);
+    setHypos((list) => [r.hypo!, ...list.filter((h) => h.id !== r.hypo!.id)]);
+    setSave({ state: 'saved', error: null });
+  }, [fundId, host]);
+  const persistNow = useCallback(() => (saveChain.current = saveChain.current.then(persist, persist)), [persist]);
+  useEffect(() => {
+    if (!fundId || !hypoLoaded.current || tradesSig(trades) === savedSig.current || (!activeRef.current && !trades.length)) return;
+    setSave({ state: 'saving', error: null });
+    const timer = setTimeout(() => { void persistNow(); }, 700);
+    return () => clearTimeout(timer);
+  }, [trades, fundId, persistNow]);
+  const openHypo = useCallback((h: SavedHypo | null) => {
+    activeRef.current = h?.id ?? null; setActiveHypo(h?.id ?? null);
+    const next = h?.trades ?? [];
+    savedSig.current = tradesSig(next); resolved.current = {}; replyNext.current = false;
+    setTrades(next); setMessages([]);
+  }, []);
+  const switchHypo = useCallback(async (id: string) => { await persistNow(); const h = hypos.find((x) => x.id === id); if (h) openHypo(h); }, [persistNow, hypos, openHypo]);
+  const newHypo = useCallback(async () => { await persistNow(); openHypo(null); }, [persistNow, openHypo]);
+  const renameHypo = useCallback(async (name: string) => {
+    if (!fundId || !name.trim()) return;
+    setSave({ state: 'saving', error: null });
+    const r = await saveHypo(host, activeRef.current ? { fundId, hypoId: activeRef.current, name } : { fundId, name, trades: tradesRef.current });
+    if (!r.hypo) { setSave({ state: 'error', error: r.error }); return; }
+    if (!activeRef.current) savedSig.current = tradesSig(tradesRef.current);
+    activeRef.current = r.hypo.id; setActiveHypo(r.hypo.id);
+    setHypos((list) => [r.hypo!, ...list.filter((h) => h.id !== r.hypo!.id)]);
+    setSave({ state: 'saved', error: null });
+  }, [fundId, host]);
+  const removeHypo = useCallback(async () => {
+    const id = activeRef.current;
+    if (!id) { openHypo(null); return; }
+    const gone = hypos.find((h) => h.id === id);
+    if (!window.confirm(`Delete ${gone ? `“${gone.name}”` : 'this hypo'} and its ${gone?.trades.length ?? 0} trade${gone?.trades.length === 1 ? '' : 's'}? This cannot be undone.`)) return;
+    await saveChain.current;
+    const r = await deleteHypo(host, id);
+    if (r.error) { setSave({ state: 'error', error: `Could not delete the hypo: ${r.error}` }); return; }
+    const rest = hypos.filter((h) => h.id !== id);
+    setHypos(rest); openHypo(rest[0] ?? null); setSave({ state: 'idle', error: null });
+  }, [hypos, host, openHypo]);
 
   // The pro forma is scored again whenever a trade changes (or the dates do), a moment after the last change.
   const hypoFund = vehicle?.id ?? null;
@@ -204,8 +282,8 @@ function CloManager() {
     },
   } : null);
   const tabs = useMemo(
-    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened, model: modelData, hypo: { trades, result: hypo.data } }),
-    [book, vehicle, peersData, driftData, oppsData, oppsOpened, modelData, trades, hypo.data],
+    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened, model: modelData, hypo: { trades, result: hypo.data, saved: hypos, activeId: activeHypo } }),
+    [book, vehicle, peersData, driftData, oppsData, oppsOpened, modelData, trades, hypo.data, hypos, activeHypo],
   );
   host.usePublishTabs(tabs);
 
@@ -259,6 +337,7 @@ function CloManager() {
         {tab === 'hypo' && (
           <HypoTab
             v={vehicle} trades={trades} hypo={hypo.data} loading={hypo.loading} error={hypo.error} messages={messages}
+            hypos={hypos} activeId={activeHypo} save={save} onSwitch={(id) => void switchHypo(id)} onNew={() => void newHypo()} onRename={(n) => void renameHypo(n)} onDelete={() => void removeHypo()}
             onSend={onHypoSend} onSet={setTradeSize} onRemove={removeTrade} onPick={pickSecurity}
             onClear={() => { setTrades([]); say('hypo', 'Cleared every trade.'); }}
             onRetry={() => setTrades((cur) => [...cur])}

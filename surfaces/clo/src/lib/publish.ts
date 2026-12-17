@@ -9,8 +9,7 @@ import { orderOpenFirst } from './view';
 import { COMPARE_VIEW_LABEL, compareRows, type CompositionView } from './compare';
 import { driftSeries, improvement, opportunityColumns } from './series';
 import { COLLATERAL_TAB, DRIFT_TAB, HYPO_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
-import type { Hypo, HypoTrade } from './hypo';
-import { hypoStory } from './hypo-view';
+import { hypoStory, type HypoInput } from './hypo-view';
 import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
 
 export const TABS = ['model', 'indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities', 'hypo'] as const;
@@ -91,8 +90,8 @@ export function buildTabs(input: {
   drift: Drift | null; opportunities: Opportunities | null; opportunitiesOpened: boolean;
   /** The CLO's model portfolio (cloModel), read with the book when the CLO has one. */
   model?: CloModel | null;
-  /** The Hypo tab's trades and the pro forma scored for them. Absent when the tab is read off the page: the trades live only on the page. */
-  hypo?: { trades: HypoTrade[]; result: Hypo | null };
+  /** The Hypo tab: the CLO's kept hypos, the open one's trades and the pro forma scored for them. */
+  hypo?: HypoInput;
 }): Record<TabKey, SurfaceTabPayload> {
   const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened, model, hypo } = input;
   const ready = Boolean(book && v);
@@ -176,7 +175,7 @@ export function buildTabs(input: {
       })),
     }, 'Ranked: buys the compliance engine approves first (no test pushed into breach or made worse while failing), then the most failing tests cured, then the composition score: each measure’s gain as a share of its cushion, each held to ±100, added up. A ranking is a proposal; buying goes through the allocation and pre-trade flow.'),
 
-    hypo: base('hypo', !ready ? null : !hypo ? { ...openClo, note: 'The hypo is built on the page from trades the user types or promotes from an idea; none is saved, so it cannot be read off the page.' } : hypoStory(hypo.trades, hypo.result),
-      'Trades are typed as @Name and a signed par: positive buys, negative sells; max buys the most the compliance engine allows with the other trades in the package. Price is the quote typed, else the CLO’s own price, else the offer, else 100 (priceFrom). Cash is par at price: positive pays out for a buy, negative comes in from a sale. verdict is the engine’s: approved when no test is pushed into breach or made worse while failing; blocked otherwise. measures are the tracked tests before and after; gainBetterIsPositive is signed so positive is better. tests lists every test that moves or is not passing, then the ungrouped tests (testsTotal is how many the engine scored); verdict per test is NEW_BREACH, DETERIORATES, CURED, IMPROVES or unchanged. industryAfter and ratingAfter are the biggest movers in share of collateral par. A trade with a problem is left out of the pro forma and says why. It is a what-if: nothing is booked.'),
+    hypo: base('hypo', !ready ? null : !hypo ? { ...openClo, note: 'The hypos are not loaded.' } : hypoStory(hypo),
+      'A CLO can have several hypos, each kept by name and reopened as it was left (hypos lists them; open is the one on screen). Trades are typed as @Name and a signed par: positive buys, negative sells; max buys the most the compliance engine allows with the other trades in the package. Price is the quote typed, else the CLO’s own price, else the offer, else 100 (priceFrom). Cash is par at price: positive pays out for a buy, negative comes in from a sale. verdict is the engine’s: approved when no test is pushed into breach or made worse while failing; blocked otherwise. measures are the tracked tests before and after; gainBetterIsPositive is signed so positive is better. tests lists every test that moves or is not passing, then the ungrouped tests (testsTotal is how many the engine scored); verdict per test is NEW_BREACH, DETERIORATES, CURED, IMPROVES or unchanged. industryAfter and ratingAfter are the biggest movers in share of collateral par. A trade with a problem is left out of the pro forma and says why. It is a what-if: nothing is booked. A kept hypo holds the trades as typed; its pro forma is scored again each time it is opened, at the dates then in force.'),
   };
 }

@@ -5571,6 +5571,8 @@ type Query {
   cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """A hypothetical set of trades for one CLO, scored together by the compliance engine's pro forma. Each trade is {key, securityId or query (a name as typed after an @), par (signed: positive buys, negative sells) or max (the most the tests allow given the other trades), price}. Returns the legs resolved to securities, the tracked measures before and after, every test that moves or is not passing, cash, collateral and the industry and rating split before and after. Writes nothing."""
   cloHypo(fundId: ID!, trades: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The hypos kept for one CLO, most recently changed first: each a name and its trades as typed ({key, query, securityId, par, max, price, from}). The pro forma is not kept; cloHypo scores the trades again."""
+  cloHypos(fundId: ID!): JSON!
   """One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline."""
   cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""
@@ -6240,6 +6242,10 @@ type Mutation {
   cloReshapeModel(fundId: ID!, changes: JSON!, effectiveDate: Date!, reason: String!, reasonCode: String): JSON!
   """Labels a CLO's model portfolio as known now (a baseline), so the Model tab can later compare against the targets as they stand today."""
   cloSaveModelBaseline(fundId: ID!, label: String!, asOfDate: Date!): JSON!
+  """Keeps a CLO hypo: a new one when hypoId is omitted (named Hypo N unless a name is given), else the name and trades of the one given. Nothing is booked. Returns the kept hypo."""
+  cloSaveHypo(fundId: ID!, hypoId: ID, name: String, trades: JSON): JSON!
+  """Deletes a CLO hypo. Returns whether one was deleted."""
+  cloDeleteHypo(hypoId: ID!): Boolean!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""
