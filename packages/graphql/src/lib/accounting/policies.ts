@@ -13,6 +13,7 @@ export const POLICY_KEYS = {
   paydownRelief: 'PAYDOWN_RELIEF',
   amortization: 'AMORTIZATION_METHOD',
   amortizationRecast: 'AMORTIZATION_RECAST',
+  valuation: 'VALUATION',
 } as const;
 
 function scopeRank(row: PolicyRow): number {
@@ -50,3 +51,11 @@ export function policyValue(
 ): string {
   return policyRow(rows, basis, key, at)?.value ?? fallback;
 }
+
+/** How a basis carries an investment against its value: at value, at cost written down to a lower value, or at cost. */
+export type ValuationChoice = 'FAIR_VALUE' | 'LOWER_OF_COST' | 'NONE';
+export const VALUATION_CHOICES: readonly ValuationChoice[] = ['FAIR_VALUE', 'LOWER_OF_COST', 'NONE'];
+export const valuationChoice = (value: string | null | undefined): ValuationChoice => {
+  const key = String(value || '').trim().toUpperCase() as ValuationChoice;
+  return VALUATION_CHOICES.includes(key) ? key : 'FAIR_VALUE';
+};

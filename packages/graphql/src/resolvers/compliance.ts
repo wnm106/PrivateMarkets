@@ -1,6 +1,6 @@
 import { Context } from '../context';
 import { ComplianceEngine } from '../lib/compliance-engine';
-import { assertAllocationInputsOnDeal, loadAllocationDraft, loadDealScoreAnchors, stageAllocationWhatIf } from '../lib/allocation-store';
+import { assertAllocationInputsOnDeal, loadAllocationDraft, loadDealScoreAnchors, previewFromDraft, stageAllocationWhatIf } from '../lib/allocation-store';
 import { adjustments as allocationAdjustments, holds as allocationHolds } from './allocation';
 import { assertMayScoreDeal, runDealHypo, type DealScoreArgs } from '../lib/deal-hypo';
 import { assertWhatIfKnowledge, dealSurfaceResults, loadDealScorePlans, ownRulesFilter, ruleVersionsAt, scoreDealFunds } from '../lib/deal-compliance';
@@ -128,12 +128,12 @@ export const complianceResolvers = {
       return previewPopulation(context, args.input);
     },
 
-    complianceTargetBoard: async (_: any, args: { domainCode?: string | null }, context: Context) => {
-      return loadTargetBoard(context, args.domainCode || null);
+    complianceTargetBoard: async (_: any, args: { domainCode?: string | null; entityIds?: string[] | null; includeDescendants?: boolean | null }, context: Context) => {
+      return loadTargetBoard(context, args.domainCode || null, scopeOf(args.entityIds), Boolean(args.includeDescendants));
     },
 
-    complianceDashboard: async (_: any, args: { asOfDate?: string | null; knowledgeDate?: string | null; domainCode?: string | null }, context: Context) => {
-      return loadComplianceDashboard(context, args.asOfDate || null, args.knowledgeDate || null, args.domainCode || null);
+    complianceDashboard: async (_: any, args: { asOfDate?: string | null; knowledgeDate?: string | null; domainCode?: string | null; entityIds?: string[] | null }, context: Context) => {
+      return loadComplianceDashboard(context, args.asOfDate || null, args.knowledgeDate || null, args.domainCode || null, scopeOf(args.entityIds));
     },
 
     evaluateComplianceProforma: async (_: any, args: {
@@ -581,6 +581,7 @@ export const complianceResolvers = {
         let clientId: string | null;
         let fundIds: Set<string>;
         let knowledgeDate: string;
+        let nothingSaved = false;
         const savedBook = holds == null && adjustments == null;
         if (savedBook) {
           // The open page scores the book already saved on the deal. Nothing is
@@ -592,6 +593,16 @@ export const complianceResolvers = {
           clientId = anchors.clientId;
           fundIds = new Set(anchors.fundIds);
           knowledgeDate = anchors.knowledge;
+          if (!fundIds.size) {
+            // Nothing is saved on the deal yet, so no fund holds it. Score the funds the
+            // allocation grid offers it to, on their books as they stand: the deal adds
+            // nothing until it is saved, and a Hypo run tests the amounts shown.
+            const draft = await loadAllocationDraft(
+              context.supabase, args.dealId, args.asOfDate, null, null, args.knowledgeDate, context.user?.id ?? null,
+            );
+            fundIds = new Set(previewFromDraft(draft).rows.map((row) => row.fundId));
+            nothingSaved = true;
+          }
         } else {
           // An edit is staged as a what-if the rules read at one knowledge instant.
           // The draft is read as the caller, so it holds only the tranches and funds
@@ -687,11 +698,12 @@ export const complianceResolvers = {
           }),
           results: impacted,
           dealResultIds,
+          nothingSaved,
           errors: failures.map((message) => ({ field: 'general', message, code: 'EVALUATE_FAILED' })),
         };
       } catch (error: any) {
         console.error('Error scoring deal compliance:', error);
-        return { rules: [], results: [], dealResultIds: [], errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
+        return { rules: [], results: [], dealResultIds: [], nothingSaved: false, errors: [{ field: 'general', message: error.message, code: 'EVALUATE_FAILED' }] };
       }
     },
 
@@ -1308,6 +1320,15 @@ async function loadSecurityCapacity(context: Context, args: {
 /** How many entities of one type the Compliance board lists. */
 const TARGET_ENTITY_CAP = 1000;
 
+/** How deep a scope's sub-entities are followed (a fund, its sleeves, theirs). */
+const SCOPE_DEPTH = 6;
+
+/** The records a board or its results are limited to; null when the whole type is read. */
+function scopeOf(ids: Array<string | null> | null | undefined): string[] | null {
+  if (ids == null) return null;
+  return [...new Set(ids.map((id) => String(id ?? '').trim()).filter(Boolean))];
+}
+
 /**
  * The Compliance board: every entity type an active rule is anchored on, and for the
  * chosen type its entities (nested by the relationship types that link that
@@ -1317,7 +1338,7 @@ const TARGET_ENTITY_CAP = 1000;
  * Only entity types active for the caller's client are offered, so a shared rule
  * anchored on a type the client does not run is never shown.
  */
-async function loadTargetBoard(context: Context, domainCode: string | null) {
+async function loadTargetBoard(context: Context, domainCode: string | null, scope: string[] | null = null, includeDescendants = false) {
   const ruleResult = await cx(context)
     .from('rules')
     .select('id, rule_code, rule_name, rule_category, anchor_domain_code, is_active, metadata')
@@ -1365,29 +1386,53 @@ async function loadTargetBoard(context: Context, domainCode: string | null) {
 
   const rules = scopedRules.filter((row) => row.anchor_domain_code === chosen);
   const ruleIds = rules.map((row) => row.id);
-  const [entityResult, linkTypeResult] = await Promise.all([
-    context.supabase
-      .schema('entity_instances')
-      .from('master_entities')
-      .select('id, entity_code, entity_name, metadata')
-      .eq('domain_code', chosen)
-      .eq('is_active', true)
-      .order('entity_name')
-      .range(0, TARGET_ENTITY_CAP),
-    context.supabase.from('relationship_types').select('relationship_code').eq('parent_domain_code', chosen).eq('child_domain_code', chosen),
-  ]);
-  if (entityResult.error) throw new Error(entityResult.error.message);
+  const linkTypeResult = await context.supabase.from('relationship_types').select('relationship_code').eq('parent_domain_code', chosen).eq('child_domain_code', chosen);
   if (linkTypeResult.error) throw new Error(linkTypeResult.error.message);
+  const linkCodes = (linkTypeResult.data || []).map((row: any) => row.relationship_code as string);
+  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date().toISOString();
+  // A board for some records (a surface's fund, its sleeves) reads those, and with
+  // includeDescendants the records under them by the type's own links, to SCOPE_DEPTH.
+  let scopeIds = scope;
+  if (scopeIds && includeDescendants && linkCodes.length) {
+    const seen = new Set(scopeIds);
+    let frontier = [...scopeIds];
+    for (let depth = 0; depth < SCOPE_DEPTH && frontier.length; depth += 1) {
+      const { data, error } = await context.supabase
+        .schema('entity_instances')
+        .from('entity_relationships')
+        .select('child_entity_id')
+        .in('relationship_code', linkCodes)
+        .in('parent_entity_id', frontier)
+        .lte('valid_from', today)
+        .gte('valid_to', today)
+        .gt('system_to', now);
+      if (error) throw new Error(error.message);
+      frontier = [];
+      for (const row of (data || []) as Array<{ child_entity_id: string }>) {
+        if (!seen.has(row.child_entity_id)) {
+          seen.add(row.child_entity_id);
+          frontier.push(row.child_entity_id);
+        }
+      }
+    }
+    scopeIds = [...seen];
+  }
+  let entityRead = context.supabase
+    .schema('entity_instances')
+    .from('master_entities')
+    .select('id, entity_code, entity_name, metadata')
+    .eq('domain_code', chosen)
+    .eq('is_active', true);
+  if (scopeIds) entityRead = entityRead.in('id', scopeIds.length ? scopeIds : ['00000000-0000-0000-0000-000000000000']);
+  const entityResult = await entityRead.order('entity_name').range(0, TARGET_ENTITY_CAP);
+  if (entityResult.error) throw new Error(entityResult.error.message);
   // Benchmark records carry metadata.bench. Decided from that flag, not the code.
   const listed = (entityResult.data || []).filter((row: any) => (row.metadata as { bench?: unknown } | null)?.bench !== true);
   const entitiesCapped = listed.length > TARGET_ENTITY_CAP;
   const entities = listed.slice(0, TARGET_ENTITY_CAP);
   const entityIds = entities.map((row: any) => row.id as string);
   const entityById = new Map(entities.map((row: any) => [row.id as string, row]));
-  const linkCodes = (linkTypeResult.data || []).map((row: any) => row.relationship_code as string);
-
-  const today = new Date().toISOString().slice(0, 10);
-  const now = new Date().toISOString();
   const [linkResult, versionResult, thresholdResult, planResult] = await Promise.all([
     linkCodes.length
       ? context.supabase
@@ -1535,7 +1580,7 @@ function complianceScopeSignature(ruleCodes: string[], targets: ComplianceRunTar
  * and the newest result per rule, entity, group and rank at the given dates.
  * Nothing here names an entity type: the types come from the rules' anchors.
  */
-async function loadComplianceDashboard(context: Context, asOfDate: string | null, knowledgeDate: string | null, domainCode: string | null = null) {
+async function loadComplianceDashboard(context: Context, asOfDate: string | null, knowledgeDate: string | null, domainCode: string | null = null, scope: string[] | null = null) {
   let ruleRead = cx(context)
     .from('rules')
     .select('id, rule_code, rule_name, rule_category, anchor_domain_code, is_active')
@@ -1591,8 +1636,10 @@ async function loadComplianceDashboard(context: Context, asOfDate: string | null
   const domainCodes = [...new Set(scopedRules.map((row) => row.anchor_domain_code as string))];
   const scopedRuleIds = new Set(scopedRules.map((row) => row.id));
   const ruleById = new Map(scopedRules.map((row) => [row.id, row]));
+  // A surface's panel reads its own records' results only.
+  const inScope = scope ? new Set(scope) : null;
   const latest = (selectLatestFundResults(parseFundBoardResultPayload(latestResult.data)) as Array<any>)
-    .filter((row) => scopedRuleIds.has(row.rule_id));
+    .filter((row) => scopedRuleIds.has(row.rule_id) && (!inScope || inScope.has(row.anchor_entity_id)));
 
   // The latest write of each rule's referenced attributes, to flag a result stale when
   // the data changed after the run that produced it. Best-effort: no client, no flag.

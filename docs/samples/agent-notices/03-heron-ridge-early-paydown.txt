@@ -1,0 +1,22 @@
+CRESTMARK LOAN SERVICES | AGENCY NOTICE | PREPAYMENT
+==================================================================
+Notice date | 2026-12-11
+Notice type | Voluntary prepayment (early payment of next installment)
+Agent | Crestmark Loan Services LLC
+Borrower | Heron Ridge Veterinary Partners
+Facility | Unitranche Term Loan - B Note
+LoanX ID | LX241887
+------------------------------------------------------------------
+Prepayment date | 2026-12-14
+Installment prepaid | Amortization installment due 2027-01-15
+Prepayment amount | 625,000.00 USD
+Prepayment premium | 0.00 USD
+Facility balance before | 50,000,000.00 USD
+Facility balance after | 49,375,000.00 USD
+------------------------------------------------------------------
+The Borrower has elected to pay the installment scheduled for
+January 15, 2027 ahead of its due date. Interest on the amount
+prepaid stops accruing on the prepayment date. The January 15, 2027
+installment will not be collected again.
+------------------------------------------------------------------
+Questions: agency@crestmark-services.example

@@ -21,7 +21,7 @@ export const SESSION_KEY = 'tapestry.excel.session';
 const REFRESH_EARLY_MS = 60_000;
 
 export class SignedOutError extends Error {
-  constructor(message = 'Sign in to Tapestry: open the Tapestry pane and choose Sign in.') {
+  constructor(message = 'Sign in to Tapestrai: open the Tapestrai pane and choose Sign in.') {
     super(message);
     this.name = 'SignedOutError';
   }
@@ -144,7 +144,7 @@ export class ExcelAuth {
     } catch {
       // Offline: keep the session. A token that has not expired yet still works.
       if (!forced && current.expiresAt * 1000 > this.now()) return current.accessToken;
-      throw new Error('Tapestry could not be reached.');
+      throw new Error('Tapestrai could not be reached.');
     }
     if (response.status === 400 || response.status === 401 || response.status === 403) {
       // The refresh token was revoked or has expired, or the organization's rules refuse it.
@@ -153,7 +153,7 @@ export class ExcelAuth {
     }
     if (!response.ok) {
       if (!forced && current.expiresAt * 1000 > this.now()) return current.accessToken;
-      throw new Error(`Tapestry sign-in could not be refreshed (${response.status}).`);
+      throw new Error(`Tapestrai sign-in could not be refreshed (${response.status}).`);
     }
     const body = await response.json() as {
       access_token?: string;
@@ -188,7 +188,7 @@ export class ExcelAuth {
           credentials: 'omit',
         });
       } catch {
-        /* Forget it here even if Tapestry cannot be reached. */
+        /* Forget it here even if Tapestrai cannot be reached. */
       }
     }
     this.clear();

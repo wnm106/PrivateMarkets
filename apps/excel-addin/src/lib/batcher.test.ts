@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Batcher } from './batcher';
+import { Batcher, sendByKnown } from './batcher';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -50,5 +50,21 @@ describe('Batcher', () => {
     }, { key: String, delayMs: 1 });
     await expect(Promise.all([batcher.request('a'), batcher.request('b')])).rejects.toThrow('offline');
     expect(await batcher.request('a')).toBe('a');
+  });
+});
+
+describe('sendByKnown', () => {
+  it('sends one call per Known date and answers in the order asked', async () => {
+    const calls: Array<[string[], string | null]> = [];
+    const out = await sendByKnown(
+      [{ id: 'a' }, { id: 'b', knowledgeDate: '2026-10-01' }, { id: 'c', knowledgeDate: null }, { id: 'd', knowledgeDate: '2026-10-01' }],
+      async (group, known) => {
+        calls.push([group.map((r) => r.id), known]);
+        expect(group.every((r) => !('knowledgeDate' in r))).toBe(true);
+        return group.map((r) => `${r.id}@${known ?? 'now'}`);
+      },
+    );
+    expect(out).toEqual(['a@now', 'b@2026-10-01', 'c@now', 'd@2026-10-01']);
+    expect(calls).toEqual([[['a', 'c'], null], [['b', 'd'], '2026-10-01']]);
   });
 });

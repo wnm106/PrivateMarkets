@@ -61,3 +61,23 @@ describe('deal tab stories', () => {
     assert.deepEqual(scheduleWindow({ closeDate: '2027-01-14', asOfDate: '2026-12-11', live: false }), {});
   });
 });
+
+describe('compliance tab with nothing saved on the deal', () => {
+  it('tells the assistant the funds are scored as they stand, without the deal', async () => {
+    const { complianceTab, complianceView, NOTHING_SAVED_NOTE } = await import('./compliance');
+    const funds = [{ fundId: 'f1', fundName: 'Harbor Senior Income', parentFundId: null, level: 'PORTFOLIO' }];
+    const board = {
+      rules: [{ id: 'r1', ruleCode: 'ISSUER', ruleName: 'Issuer cap', ruleCategory: 'CONCENTRATION', resultUnit: 'PERCENT', limitDirection: 'MAX', groupByAttributeCode: null }],
+      results: [{ id: 'x1', ruleId: 'r1', anchorEntityId: 'f1', groupByValue: null, computedValue: 0.04, hardLimitValue: 0.05, softLimitValue: null, status: 'PASS' }],
+      dealResultIds: [],
+      nothingSaved: true,
+    } as any;
+    const view = complianceView({ board, funds, selectedId: 'f1', query: '', category: 'ALL', bucket: 'all', sort: 'utilisation' });
+    const tab = complianceTab({ view });
+    assert.equal((tab.data as any).nothingSaved, true);
+    assert.equal((tab.data as any).note, NOTHING_SAVED_NOTE);
+    assert.equal((tab.data as any).tally.total, 1);
+    const saved = complianceTab({ view: complianceView({ board: { ...board, nothingSaved: false }, funds, selectedId: 'f1', query: '', category: 'ALL', bucket: 'all', sort: 'utilisation' }) });
+    assert.equal((saved.data as any).note, null);
+  });
+});

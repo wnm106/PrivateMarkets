@@ -17,7 +17,11 @@
  * contributions (money in) and distributions (money back) are dated at its
  * period end, and the latest statement's closing balance is the value. A
  * window opens with the closing balance of the last statement on or before
- * the start.
+ * the start. When the earliest statement on file carries an opening balance
+ * (the account's history before it is not on file), the account opens with
+ * that balance at the start of that statement's quarter, counted as money put
+ * in that day, so its figures run from the first statement on file rather than
+ * reading the whole NAV as profit on one quarter's contributions.
  *
  * Amounts are dollars. Rates and multiples are decimals (0.12 is 12 percent).
  */
@@ -175,6 +179,8 @@ export interface Statement {
   contributions: number;
   distributions: number;
   closing: number;
+  /** The balance the statement opens with. On the earliest statement on file it stands in for the history before it. */
+  opening?: number | null;
   commitment?: number | null;
   contributedItd?: number | null;
   distributedItd?: number | null;
@@ -189,16 +195,34 @@ export function accountLeg(statements: Statement[], window: Pick<Window, 'start'
   // No statement inside the window: the account had no activity to measure in it.
   if (!inside.length) return { flows: [] };
   const last = inside[inside.length - 1];
+  // The earliest statement on file opens with a balance: what came before it is not on file, so the account opens there.
+  const first = sorted[0];
+  const unopened = !before && first === inside[0] && first.opening ? { date: [quarterBefore(first.periodEnd), window.start ?? ''].sort()[1], value: first.opening, recordId: first.recordId } : null;
   const flows: Flow[] = [];
   for (const s of inside) {
     if (s.contributions) flows.push({ date: s.periodEnd, amount: -Math.abs(s.contributions), recordId: s.recordId });
     if (s.distributions) flows.push({ date: s.periodEnd, amount: Math.abs(s.distributions), recordId: s.recordId });
   }
   return {
-    open: before && before.closing ? { date: before.periodEnd, value: before.closing, recordId: before.recordId } : null,
+    open: before && before.closing ? { date: before.periodEnd, value: before.closing, recordId: before.recordId } : unopened,
     close: last.closing ? { date: last.periodEnd, value: last.closing, recordId: last.recordId } : null,
     flows,
   };
+}
+
+/** The last day of the quarter before the one a statement's period end falls in: the day its opening balance is read. */
+export function quarterBefore(periodEnd: string): string {
+  const [y, m] = periodEnd.slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(y, Math.floor((m - 1) / 3) * 3, 0)).toISOString().slice(0, 10);
+}
+
+/** The last statement date inside the window across the accounts: the day their net runs to. */
+export function netEndDate(accounts: Array<Pick<BookAccount, 'statements'>>, window: Pick<Window, 'start' | 'end'>): string | null {
+  let last: string | null = null;
+  for (const a of accounts) for (const s of a.statements) {
+    if (s.periodEnd <= window.end && (window.start == null || s.periodEnd > window.start) && (!last || s.periodEnd > last)) last = s.periodEnd;
+  }
+  return last;
 }
 
 /** The last day of the prior period, as golden_master.performance_window_start reads it. */
@@ -254,7 +278,7 @@ export interface BookFilter {
   excludeSectors?: string[] | null;
 }
 
-export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
+export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'SECTOR_DEAL' | 'SECTOR_TRANCHE' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
 
 export interface Group {
   dimension: Dimension;
@@ -264,6 +288,17 @@ export interface Group {
   parentKey: string | null;
   gross: Metrics | null;
   net: Metrics | null;
+  /**
+   * The last capital account statement date the group's net runs to, when it is before the
+   * window's end. Null when net runs to the window's end, or there is no net.
+   */
+  netEndDate?: string | null;
+  /**
+   * Gross over the same dates as net: the window's start to netEndDate. Gross to net compares
+   * net with this, so fees, expenses and carry are not mixed up with months net has not reached.
+   * Null when netEndDate is null, or a position's value on that day was not read.
+   */
+  grossAtNetEnd?: Metrics | null;
   positionIds: string[];
   accountIds: string[];
 }
@@ -318,7 +353,8 @@ function legOf(p: BookPosition, window: Window): Leg {
 
 /**
  * Every grouping of the book for one window: the total, fund families and their
- * vehicles, deals and each deal's funds, deal tranches and each tranche's funds, sectors, positions, investors and each
+ * vehicles, deals and each deal's funds, deal tranches and each tranche's funds, sectors with their deals and
+ * tranches, positions, investors and each
  * investor's funds. Each group pools its own legs; nothing is averaged.
  */
 export function groupBook(input: {
@@ -357,7 +393,13 @@ export function groupBook(input: {
         add('TRANCHE_FUND', `${p.trancheId}|${p.fundId}`, p.fundId, `TRANCHE|${p.trancheId}`, p.id);
       }
     }
-    add('SECTOR', p.sector || NO_SECTOR, null, null, p.id);
+    const sector = p.sector || NO_SECTOR;
+    add('SECTOR', sector, null, null, p.id);
+    if (p.dealId) {
+      // A deal's positions in one sector, and each tranche's, so a sector opens on its deals and their securities.
+      add('SECTOR_DEAL', `${sector}|${p.dealId}`, p.dealId, `SECTOR|${sector}`, p.id);
+      if (p.trancheId) add('SECTOR_TRANCHE', `${sector}|${p.trancheId}`, p.trancheId, `SECTOR_DEAL|${sector}|${p.dealId}`, p.id);
+    }
     add('POSITION', p.id, p.id, `FUND|${p.fundId}`, p.id);
   }
   for (const a of accounts) {
@@ -370,14 +412,36 @@ export function groupBook(input: {
 
   const grossOf = (ids: string[]) => (ids.length ? pool(ids.map((id) => legs.get(id)!)) : null);
   const netOf = (ids: string[]) => (ids.length ? pool(ids.map((id) => accountLegs.get(id)!)) : null);
-  const groups: Group[] = [...buckets.values()].map((b) => ({ ...b, gross: grossOf(b.positionIds), net: netOf(b.accountIds) }));
+  const positionById = new Map(positions.map((p) => [p.id, p]));
+  const accountById = new Map(accounts.map((a) => [a.id, a]));
+  const matchedLegs = new Map<string, Map<string, Leg>>();
+  /** Net's last statement date and gross over the same dates, when net stops before the window's end. */
+  const matched = (positionIds: string[], accountIds: string[], net: Metrics | null): Pick<Group, 'netEndDate' | 'grossAtNetEnd'> => {
+    const end = net?.legs ? netEndDate(accountIds.map((id) => accountById.get(id)!), window) : null;
+    if (!end || end >= window.end) return { netEndDate: null, grossAtNetEnd: null };
+    if (!positionIds.length || positionIds.some((id) => !(end in positionById.get(id)!.values))) return { netEndDate: end, grossAtNetEnd: null };
+    let byId = matchedLegs.get(end);
+    if (!byId) { byId = new Map(); matchedLegs.set(end, byId); }
+    const at = { ...window, end };
+    const legsAt = positionIds.map((id) => {
+      if (!byId!.has(id)) byId!.set(id, legOf(positionById.get(id)!, at));
+      return byId!.get(id)!;
+    });
+    return { netEndDate: end, grossAtNetEnd: pool(legsAt) };
+  };
+  const groups: Group[] = [...buckets.values()].map((b) => {
+    const net = netOf(b.accountIds);
+    return { ...b, gross: grossOf(b.positionIds), net, ...matched(b.positionIds, b.accountIds, net) };
+  });
+  const totalNet = netOf(accounts.map((a) => a.id));
   const total: Group = {
     dimension: 'TOTAL',
     key: 'TOTAL',
     entityId: null,
     parentKey: null,
     gross: grossOf(positions.map((p) => p.id)),
-    net: netOf(accounts.map((a) => a.id)),
+    net: totalNet,
+    ...matched(positions.map((p) => p.id), accounts.map((a) => a.id), totalNet),
     positionIds: positions.map((p) => p.id),
     accountIds: accounts.map((a) => a.id),
   };

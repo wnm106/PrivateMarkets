@@ -307,10 +307,11 @@ export const workflowResolvers = {
       }));
     },
 
-    workflowPortalForm: async (_: unknown, args: { token: string }, context: Context) => {
+    workflowPortalForm: async (_: unknown, args: { token: string; session?: string | null }, context: Context) => {
       // Only a well-formed token is looked up; anything else is simply not found.
       if (!/^[0-9a-f]{48}$/.test(String(args.token || ''))) return null;
-      const { data, error } = await context.supabase.rpc('workflow_portal_get', { p_token: args.token });
+      const session = /^[0-9a-f]{48}$/.test(String(args.session || '')) ? String(args.session) : null;
+      const { data, error } = await context.supabase.rpc('workflow_portal_open', { p_token: args.token, p_session: session });
       if (error) throw error;
       return data ?? null;
     },
@@ -566,16 +567,32 @@ export const workflowResolvers = {
       }
     },
 
-    submitWorkflowPortalForm: async (_: unknown, args: { token: string; outcome: string; answers?: unknown; note?: string | null }, context: Context) => {
+    submitWorkflowPortalForm: async (_: unknown, args: { token: string; outcome: string; answers?: unknown; note?: string | null; session?: string | null }, context: Context) => {
       if (!/^[0-9a-f]{48}$/.test(String(args.token || ''))) return { success: false, errors: [{ field: 'token', message: 'This link is not valid.', code: 'NOT_FOUND' }] };
-      const { error } = await context.supabase.rpc('workflow_portal_submit', {
+      const { error } = await context.supabase.rpc('workflow_portal_answer', {
         p_token: args.token,
+        p_session: /^[0-9a-f]{48}$/.test(String(args.session || '')) ? String(args.session) : null,
         p_outcome: String(args.outcome || '').toUpperCase(),
         p_answers: args.answers && typeof args.answers === 'object' && !Array.isArray(args.answers) ? args.answers : {},
         p_note: args.note ?? null,
       });
       if (error) return { success: false, errors: [failure(error, 'FORM_SUBMIT_FAILED')] };
       return { success: true, errors: [] };
+    },
+
+    requestWorkflowPortalCode: async (_: unknown, args: { token: string }, context: Context) => {
+      if (!/^[0-9a-f]{48}$/.test(String(args.token || ''))) return { codeTo: null, errors: [{ field: 'token', message: 'This link is not valid.', code: 'NOT_FOUND' }] };
+      const { data, error } = await context.supabase.rpc('workflow_portal_request_code', { p_token: args.token });
+      if (error) return { codeTo: null, errors: [failure(error, 'CODE_NOT_SENT')] };
+      return { codeTo: ((data as Row | null)?.codeTo as string | undefined) || null, errors: [] };
+    },
+
+    verifyWorkflowPortalCode: async (_: unknown, args: { token: string; code: string }, context: Context) => {
+      if (!/^[0-9a-f]{48}$/.test(String(args.token || ''))) return { signedIn: false, session: null, problem: null, errors: [{ field: 'token', message: 'This link is not valid.', code: 'NOT_FOUND' }] };
+      const { data, error } = await context.supabase.rpc('workflow_portal_verify_code', { p_token: args.token, p_code: String(args.code || '').slice(0, 20) });
+      if (error) return { signedIn: false, session: null, problem: null, errors: [failure(error, 'CODE_NOT_TAKEN')] };
+      const row = (data as Row | null) || {};
+      return { signedIn: row.signedIn === true, session: typeof row.session === 'string' ? row.session : null, problem: typeof row.problem === 'string' ? row.problem : null, errors: [] };
     },
 
     saveNotificationSettings: async (_: unknown, args: { emailEnabled: boolean; slackWebhookUrl?: string | null }, context: Context) => {

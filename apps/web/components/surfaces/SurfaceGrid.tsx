@@ -21,7 +21,18 @@ interface CellParams<T, TTotal> extends ICellRendererParams<T> {
   totalLabel?: (rows: readonly T[]) => ReactNode;
   /** How deep a nested row is drawn: 0 at the top level. */
   depthOf?: (row: T) => number;
+  /** With collapsible nesting: how a row's children are drawn now. */
+  nestOf?: (row: T) => Nest;
+  /** Opens or closes one row's children. */
+  toggleNest?: (id: string) => void;
+  rowIdOf?: (row: T) => string;
 }
+
+/**
+ * A row's place in collapsible nesting. `kids` counts the rows directly under it. `open` is null
+ * when there is no toggle to draw (no children, or a search or filter is showing every match).
+ */
+interface Nest { kids: number; open: boolean | null; toggles: boolean }
 
 function aggOf<T, TTotal>(node: IRowNode<T>): Agg<T, TTotal> | null {
   const own = node.aggData as Agg<T, TTotal> | undefined;
@@ -43,6 +54,27 @@ function GroupToggle({ node }: { node: IRowNode }) {
   );
 }
 
+/** Opens or closes the rows nested under one row. A fixed width, so names line up with or without it. */
+function NestToggle({ nest, id, toggle }: { nest: Nest; id: string; toggle?: (id: string) => void }) {
+  if (!nest.toggles) return null;
+  if (nest.open == null || !toggle) return <span className="sg-nest-toggle" aria-hidden="true" />;
+  const what = `${nest.kids} nested ${nest.kids === 1 ? 'row' : 'rows'}`;
+  return (
+    <button
+      type="button"
+      className="sg-nest-toggle"
+      aria-expanded={nest.open}
+      aria-label={nest.open ? `Hide ${what}` : `Show ${what}`}
+      title={nest.open ? `Hide ${what}` : `Show ${what}`}
+      onClick={() => toggle(id)}
+    >
+      <span aria-hidden="true">{nest.open ? '▾' : '▸'}</span>
+      {/* The count is drawn by CSS: it is a label, not a figure that opens sources. */}
+      <small data-kids={nest.kids} aria-hidden="true" />
+    </button>
+  );
+}
+
 function SurfaceCell<T, TTotal>(params: CellParams<T, TTotal>) {
   const { node, surfaceColumn: column, first } = params;
   const summary = node.group || node.footer || node.rowPinned;
@@ -51,10 +83,14 @@ function SurfaceCell<T, TTotal>(params: CellParams<T, TTotal>) {
     const value = column.value(params.data);
     const content = column.cell ? column.cell(params.data) : value == null ? '' : String(value);
     const depth = first ? params.depthOf?.(params.data) ?? 0 : 0;
-    if (!depth) return <>{content}</>;
+    const nest = first ? params.nestOf?.(params.data) : undefined;
+    const toggle = nest && params.rowIdOf ? <NestToggle nest={nest} id={params.rowIdOf(params.data)} toggle={params.toggleNest} /> : null;
+    if (!depth && !toggle) return <>{content}</>;
+    if (!depth) return <span className="sg-nest">{toggle}<span className="sg-nest-body">{content}</span></span>;
     return (
-      <span className="sg-nest" style={{ paddingLeft: (depth - 1) * 20 }}>
+      <span className={`sg-nest${nest?.toggles ? ' sg-nest-collapsible' : ''}`} style={{ paddingLeft: nest?.toggles ? (depth - 1) * 34 + 16 : (depth - 1) * 20 }}>
         <span className="sg-elbow" aria-hidden="true">└</span>
+        {nest?.open != null && toggle}
         <span className="sg-nest-body">{content}</span>
       </span>
     );
@@ -85,6 +121,21 @@ function leavesOf<T>(nodes: readonly IRowNode<T>[]): T[] {
   return out;
 }
 
+/** The rows shown, with every row folded away under them. Each row once. */
+function withFolded<T>(shown: readonly T[], kidsOf: ReadonlyMap<string, readonly T[]>, rowId: (row: T) => string): T[] {
+  const out: T[] = [];
+  const seen = new Set<string>();
+  const add = (row: T) => {
+    const id = rowId(row);
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(row);
+    for (const kid of kidsOf.get(id) ?? []) add(kid);
+  };
+  shown.forEach(add);
+  return out;
+}
+
 const compareValues = (a: unknown, b: unknown) => {
   if (a == null && b == null) return 0;
   if (a == null) return -1;
@@ -104,6 +155,7 @@ export function SurfaceGrid<T, TTotal = never>({
   totals,
   groupBy,
   parentId,
+  collapseChildren = false,
   totalLabel,
   search,
   sort,
@@ -140,11 +192,56 @@ export function SurfaceGrid<T, TTotal = never>({
       }
       return top;
     };
-    return { parentOf, topOf };
+    const kidsOf = new Map<string, T[]>();
+    for (const [id, parent] of parentOf) kidsOf.set(parent, [...(kidsOf.get(parent) ?? []), byId.get(id)!]);
+    return { parentOf, topOf, kidsOf };
   }, [rows, rowId, parentId]);
   const groupKeyOf = useCallback((row: T) => (groupBy ? groupBy.key(family ? family.topOf(row) : row) : ''), [groupBy, family]);
   const depths = useRef(new Map<string, number>());
   const depthOf = useCallback((row: T) => depths.current.get(rowId(row)) ?? 0, [rowId]);
+
+  // Collapsible nesting: children start hidden. Only the rows a person opened are kept.
+  const collapsible = Boolean(collapseChildren && family && family.parentOf.size);
+  const kidCount = useMemo(() => {
+    const out = new Map<string, number>();
+    for (const parent of family?.parentOf.values() ?? []) out.set(parent, (out.get(parent) ?? 0) + 1);
+    return out;
+  }, [family]);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set());
+  const openedRef = useRef(opened);
+  openedRef.current = opened;
+  // A search or a column filter shows every match, nested or not, whatever is collapsed.
+  const textRef = useRef(text);
+  textRef.current = text;
+  const searching = useCallback(() => Boolean(textRef.current) || Boolean(apiRef.current?.isColumnFilterPresent()), []);
+  // Folding starts once the grid has its rows: a filter on an empty grid announces "no matching rows".
+  const readyRef = useRef(false);
+  const collapsing = useCallback(() => collapsible && readyRef.current && !searching(), [collapsible, searching]);
+  const nestOf = useCallback((row: T): Nest => {
+    const kids = kidCount.get(rowId(row)) ?? 0;
+    return { kids, toggles: true, open: kids && !searching() ? openedRef.current.has(rowId(row)) : null };
+  }, [kidCount, rowId, searching]);
+  const toggleNest = useCallback((id: string) => {
+    setOpened((now) => {
+      const next = new Set(now);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }, []);
+  const parents = useMemo(() => [...kidCount.keys()], [kidCount]);
+  const allOpen = parents.length > 0 && parents.every((id) => opened.has(id));
+  // A row is hidden while any row above it is closed.
+  const doesExternalFilterPass = useCallback((node: IRowNode<T>) => {
+    if (!node.data || !family) return true;
+    const seen = new Set<string>();
+    for (let up = family.parentOf.get(rowId(node.data)); up != null && !seen.has(up); up = family.parentOf.get(up)) {
+      seen.add(up);
+      if (!openedRef.current.has(up)) return false;
+    }
+    return true;
+  }, [family, rowId]);
+  useEffect(() => { apiRef.current?.onFilterChanged(); }, [opened]);
 
   const orderOf = useMemo(() => {
     const order = new Map((groupBy?.order ?? []).map((key, index) => [key, index]));
@@ -180,7 +277,14 @@ export function SurfaceGrid<T, TTotal = never>({
       headerName: column.header,
       valueGetter: (p) => (p.data ? column.value(p.data) : null),
       cellRenderer: SurfaceCell,
-      cellRendererParams: { surfaceColumn: column, first, groupLabel: groupBy?.label, totalLabel, depthOf: family ? depthOf : undefined },
+      cellRendererParams: {
+        surfaceColumn: column,
+        first,
+        groupLabel: groupBy?.label,
+        totalLabel,
+        depthOf: family ? depthOf : undefined,
+        ...(collapsible ? { nestOf, toggleNest, rowIdOf: rowId } : {}),
+      },
       cellClass: number ? 'sg-num' : first ? 'sg-first' : undefined,
       headerClass: number ? 'ag-right-aligned-header' : undefined,
       filter: number ? 'agNumberColumnFilter' : 'agTextColumnFilter',
@@ -203,7 +307,7 @@ export function SurfaceGrid<T, TTotal = never>({
           : compareValues(a, b))
         : compareValues,
     };
-  }, [grouped, groupBy?.label, totalLabel, sortFor, orderOf, family, depthOf]);
+  }, [grouped, groupBy?.label, totalLabel, sortFor, orderOf, family, depthOf, collapsible, nestOf, toggleNest, rowId]);
 
   const columnDefs = useMemo<ColDef<T>[]>(() => {
     const hidden: ColDef<T>[] = [{
@@ -229,9 +333,11 @@ export function SurfaceGrid<T, TTotal = never>({
   const autoGroupColumnDef = useMemo(() => (grouped && firstColumn ? columnDef(firstColumn, true) : undefined), [grouped, firstColumn, columnDef]);
 
   const getGroupRowAgg = useCallback((params: GetGroupRowAggParams<T>): Agg<T, TTotal> => {
-    const leaves = leavesOf(params.nodes);
+    // Collapsed rows are only folded away, not filtered out: totals still count them.
+    const shownLeaves = leavesOf(params.nodes);
+    const leaves = collapsing() && family ? withFolded(shownLeaves, family.kidsOf, rowId) : shownLeaves;
     return { rows: leaves, total: totals ? totals(leaves) : undefined };
-  }, [totals]);
+  }, [totals, collapsing, family, rowId]);
 
   const report = useCallback((api: GridApi<T>) => {
     const out: T[] = [];
@@ -278,8 +384,20 @@ export function SurfaceGrid<T, TTotal = never>({
   const getRowHeight = useCallback((p: RowHeightParams<T>) => (p.node.group || p.node.footer ? 40 : rowHeight), [rowHeight]);
 
   const [one, many] = search?.noun ?? ['row', 'rows'];
+  const nestButton = collapsible && (
+    <button
+      type="button"
+      className="btn btn-sm sg-nest-all"
+      disabled={filtered}
+      title={filtered ? 'Every match shows while you search or filter.' : undefined}
+      onClick={() => setOpened(allOpen ? new Set() : new Set(parents))}
+    >
+      {allOpen ? 'Collapse all' : 'Expand all'}
+    </button>
+  );
   return (
     <div className="sg">
+      {!search && nestButton && <div className="sg-bar">{nestButton}</div>}
       {search && (
         <div className="sg-bar">
           <input
@@ -294,6 +412,7 @@ export function SurfaceGrid<T, TTotal = never>({
             {shown == null ? '' : filtered ? `${shown.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')} ${rows.length === 1 ? one : many}` : `${rows.length.toLocaleString('en-US')} ${rows.length === 1 ? one : many}`}
           </span>
           {filtered && <button type="button" className="btn btn-sm" onClick={clear}>Clear search and filters</button>}
+          {nestButton}
         </div>
       )}
       <AppGrid<T>
@@ -316,8 +435,14 @@ export function SurfaceGrid<T, TTotal = never>({
         suppressContextMenu
         getRowClass={getRowClass}
         getRowHeight={getRowHeight}
-        onGridReady={(api) => { apiRef.current = api; }}
+        onGridReady={(api) => {
+          apiRef.current = api;
+          readyRef.current = true;
+          if (collapsible) api.onFilterChanged();
+        }}
         onModelUpdated={report}
+        isExternalFilterPresent={collapsible ? collapsing : undefined}
+        doesExternalFilterPass={collapsible ? doesExternalFilterPass : undefined}
         onSortChanged={onSortChanged}
       />
     </div>

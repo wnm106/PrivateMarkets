@@ -14,7 +14,7 @@ import { createClient } from '@supabase/supabase-js';
 import { registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { queryRunnerFor } from '@tapestrai/graphql/src/lib/run-as-caller';
 import type { DealDates, Run, SurfaceTab } from './deal-tabs/common';
-import { ALLOCATION_TAB, allocationTab, loadPreview, type Preview } from './deal-tabs/allocation';
+import { ALLOCATION_TAB, allocationTab, loadAllocationControl, loadPreview, type Preview } from './deal-tabs/allocation';
 import { loadSyndicate, SYNDICATE_TAB, syndicateBook, syndicateTab } from './deal-tabs/syndicate';
 import { CLOSING_TAB, closingFigures, closingTab, loadClosing } from './deal-tabs/closing';
 import { FUNDING_TAB, fundingTab, loadFunding } from './deal-tabs/funding';
@@ -24,7 +24,7 @@ import { CAP_STRUCTURE_TAB, capStructureTab, capStructureView, loadCapitalStruct
 import { FINANCIALS_TAB, financialsTab, financialsView, loadFinancials } from './deal-tabs/financials';
 import { COLLATERAL_TAB, collateralTab, collateralView, loadCollateral } from './deal-tabs/collateral';
 import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingBase } from './deal-tabs/borrowing-base';
-import { COMPLIANCE_TAB, complianceTab, complianceView, loadComplianceScore } from './deal-tabs/compliance';
+import { COMPLIANCE_TAB, dealComplianceTab, loadComplianceScore } from './deal-tabs/compliance';
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
 import type { Loaded } from './deal-tabs/common';
@@ -76,12 +76,12 @@ const READERS: Record<string, DealTabReader> = {
   },
   capital: {
     info: ALLOCATION_TAB,
-    read: async ({ preview, score }) => {
-      const scored = await score();
+    read: async ({ run, dealId, preview, score }) => {
+      const [scored, control] = await Promise.all([score(), loadAllocationControl(run, dealId)]);
       const funds = preview.rows.map((row) => ({ fundId: row.fundId, fundName: row.fundName, parentFundId: row.parentFundId, level: row.level }));
       // The saved allocation and current data. A certified allocation is shown on the page under its
       // certification; that is not read here, and the tab says so through certification: null.
-      return allocationTab({ preview, holds: {}, board: 'value' in scored ? scored.value : null, funds, certification: null, pinned: false });
+      return allocationTab({ preview, holds: {}, board: 'value' in scored ? scored.value : null, funds, certification: null, pinned: false, control });
     },
   },
   syndicate: {
@@ -159,8 +159,8 @@ const READERS: Record<string, DealTabReader> = {
     read: async ({ run, dates, preview }) => {
       const loaded = await loadFinancials(run, { borrowerId: preview.borrowerId, ...dates });
       if (loaded == null || !('value' in loaded)) return failed(FINANCIALS_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
-      // Quarters and every section, as the tab opens.
-      const view = financialsView({ ...loaded.value, asOfDate: asOfOf(dates), grain: 'quarter', section: 'all' });
+      // Quarters and every section, as the tab opens; the data holds the underwritten case and the comparison too.
+      const view = financialsView({ ...loaded.value, asOfDate: asOfOf(dates), grain: 'quarter', section: 'all', show: 'reported' });
       return financialsTab({ view, loading: false, borrowerName: preview.borrower, grain: 'quarter', layoutName: loaded.value.layoutName });
     },
   },
@@ -175,15 +175,12 @@ const READERS: Record<string, DealTabReader> = {
   },
   compliance: {
     info: COMPLIANCE_TAB,
-    read: async ({ preview, score }) => {
+    read: async ({ run, preview, score, dates }) => {
       // The saved allocation, scored as the board scores it. Nothing is staged or written.
       const loaded = await score();
       if (!('value' in loaded)) return failed(COMPLIANCE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
-      const funds = preview.rows.map((row) => ({ fundId: row.fundId, fundName: row.fundName, parentFundId: row.parentFundId, level: row.level }));
-      // The first portfolio, with no filter, sorted by utilisation, as the tab opens.
-      const selectedId = funds.find((fund) => fund.level === 'PORTFOLIO')?.fundId || funds[0]?.fundId || null;
-      const view = complianceView({ board: loaded.value, funds, selectedId, query: '', category: 'ALL', bucket: 'all', sort: 'utilisation' });
-      return complianceTab({ view });
+      // The Compliance page's Results for the deal's funds, as the tab draws them.
+      return dealComplianceTab(run, { board: loaded.value, fundIds: preview.rows.map((row) => row.fundId), ...dates });
     },
   },
   borrowingBase: {

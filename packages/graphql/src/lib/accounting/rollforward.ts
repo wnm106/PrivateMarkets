@@ -7,6 +7,7 @@
  * Accounts are found by their roles through the account map, never by code.
  */
 
+import type { StatementLineDef } from './statement-lines';
 import { cents, money } from './money';
 import { AccountResolver } from './posting';
 import type { Account, AccountMapRow, Basis, PolicyRow } from './types';
@@ -21,7 +22,7 @@ export interface RollforwardData {
   faceMoves: Array<{ bookId: string; positionId: string; cause: string; face: number }>;
   books: Array<{ bookId: string; bookName: string; lockedThrough: string | null; canManage?: boolean }>;
   /** The setup the books run on (accounting.setup_for): the chart and map, and the policies and bases the views name. */
-  setup?: { accounts: Account[]; accountMap: AccountMapRow[]; policies?: PolicyRow[]; bases?: Array<Basis & { engineReady: boolean }> } | null;
+  setup?: { accounts: Account[]; accountMap: AccountMapRow[]; policies?: PolicyRow[]; bases?: Array<Basis & { engineReady: boolean }>; statementLines?: StatementLineDef[] } | null;
 }
 
 export type BalanceKey = 'par' | 'cost' | 'amortization' | 'amortizedCost' | 'interestReceivable' | 'interestReserve' | 'pikReceivable' | 'feeReceivable' | 'deferredFee' | 'unrealized' | 'fairValue'
@@ -104,7 +105,9 @@ const COLUMN_OF: Record<string, MoveColumn> = {
   FX_UNREALIZED_REVERSED: 'relieved',
   AMORTIZATION: 'amortized',
   UPFRONT_FEE: 'received',
+  OID: 'received',
   BORROWED: 'added',
+  RETURN_OF_CAPITAL: 'relieved',
   BORROWING_REPAID: 'relieved',
   INTEREST_EXPENSE: 'accrued',
   UNUSED_FEE_EXPENSE: 'accrued',
@@ -243,7 +246,7 @@ export function positionRolls(data: RollforwardData, accounts: readonly Account[
   }
   for (const face of data.faceMoves) {
     const target = row(rollOf(face.bookId, face.positionId), 'par');
-    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' ? 'added' : 'relieved';
+    const column: MoveColumn = face.cause === 'OPENING' || CARRY_CAUSES.has(face.cause) ? 'broughtIn' : face.cause === 'PURCHASE' || face.cause === 'PIK' || (face.cause === 'UNITS' && Number(face.face) > 0) ? 'added' : 'relieved';
     target.moves[column] = money(target.moves[column] + Number(face.face));
   }
 

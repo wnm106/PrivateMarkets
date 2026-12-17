@@ -28,6 +28,17 @@ npm run tick --workspace @tapestrai/worker
 
 Several workers can run at once. A schedule fires once and a run is claimed once.
 
+### Running the worker in production
+
+In production the worker runs on Cloudflare, in `apps/job-worker`: a Worker named `tapestrai-jobs` whose cron trigger runs every minute and starts a container running `packages/worker` when it is not already running. The container is never put to sleep for lack of requests, so it keeps polling the queue. A deploy replaces it; the cron starts the new one within a minute, and a run cut off is claimed again when its lease expires.
+
+- It is deployed with the web app, by the last step of `.github/workflows/deploy-web-cloudflare.yml`. The image is built from the repository root (`apps/job-worker/Dockerfile`, with the root `.dockerignore` deciding what is copied; a `Dockerfile.dockerignore` beside it is not read, because Wrangler sends the Dockerfile on its own).
+- Containers need the Workers Paid plan.
+- Its settings are Worker secrets, set once (Cloudflare dashboard > Workers > `tapestrai-jobs` > Settings > Variables and Secrets, or `npx wrangler secret put <NAME>` in `apps/job-worker`). `SUPABASE_SERVICE_ROLE_KEY` is required; until it is set the cron logs "settings missing" and starts nothing. The others the worker reads (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `RESEND_API_KEY`, `NOTIFY_EMAIL_FROM`, `APP_URL` and the rest in `apps/job-worker/src/env.ts`) are passed through when set. `SUPABASE_URL` is a var in `wrangler.jsonc`.
+- A file the worker imports from outside `packages/` (today `apps/web/lib` and the surfaces' `src`) must be let through the root `.dockerignore`, and a package it imports must be declared by the workspace that imports it, or the container fails to start with "Cannot find module".
+
+To see whether it is working, look at the newest `started_at` in `ops.job_runs` and at `next_run_at` in `ops.job_schedules`: a `next_run_at` more than a few minutes in the past means no worker is running.
+
 Optional settings: `WORKER_CONCURRENCY` (runs side by side, default 5), `WORKER_LEASE_SECONDS` (how long a claim holds, default 300), `WORKER_POLL_MS` (wait when the queue is empty, default 5000), `WORKER_NAME`.
 
 ## Job types
@@ -37,6 +48,7 @@ Optional settings: `WORKER_CONCURRENCY` (runs side by side, default 5), `WORKER_
 | `calc.process` | Platform | `limit` (batch size, default 500), `maxRounds` (default 20) | Processed, failed, still pending |
 | `compliance.evaluate` | Platform | `ruleCodes` (leave out for every active rule), `asOfDate` (default today) | Results and breaches per rule |
 | `compliance.watch` | Platform | none (runs every minute from a platform schedule) | Rules changed, changes read, results marked stale, runs queued. See [COMPLIANCE_WATCH.md](COMPLIANCE_WATCH.md) |
+| `accounting.process`, `accounting.watch` | One client; the watch is platform | See [INVESTMENT_ACCOUNTING.md](INVESTMENT_ACCOUNTING.md) | Books run. Nothing runs for a client whose accounting engine is off: the watch leaves it out and a run returns *skipped* ([CASH_POSTING.md](CASH_POSTING.md)) |
 | `dq.scan` | One client | `domainCode` (optional) | The data quality dashboard's headline figures, and how many records began failing since the day before. Those are also recorded as a `DQ_NEW_FAILURES` event, which workflow triggers can start from |
 | `stale.scan` | One client | `olderThanDays` (default 30), `domainCode` (optional) | Count of stale values and the 25 oldest |
 | `feed.poll` | One client | `feedId` | Files seen, loaded, duplicates, needing review, failed. See [FEEDS.md](FEEDS.md) |

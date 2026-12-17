@@ -546,6 +546,53 @@ describe('close health', () => {
     expect(pack).toMatchObject({ required: false, ok: false });
     expect(pack.detail).toMatch(/Missing: Trial balance, Capital account summary \(PCAP\)/);
   });
+
+  it('lists each missing mark as a value a person may fill in by hand', () => {
+    const list = positions();
+    list[0].mark = null;
+    list[1].agentMark = null;
+    const review = buildReview(input({ positions: list, fund: { ...input().fund, carryPct: null } }));
+    const marks = review.readiness.find((item) => item.key === 'marks')!;
+    expect(marks.ok).toBe(false);
+    expect(marks.gaps).toEqual([
+      expect.objectContaining({ entityId: 'P0', code: 'POSITION_MARK', label: 'Administrator mark' }),
+      expect.objectContaining({ entityId: 'P1', code: 'POSITION_AGENT_MARK', label: 'Agent mark' }),
+    ]);
+    const terms = review.readiness.find((item) => item.key === 'terms')!;
+    expect(terms.gaps).toEqual([expect.objectContaining({ entityId: 'F1', code: 'FUND_CARRY_PCT' })]);
+  });
+
+  it('counts a mark entered by hand as on file, and says so', () => {
+    const list = positions();
+    const fill = {
+      valueId: 'V1', entityId: 'P0', entityName: list[0].name, code: 'POSITION_MARK', label: 'Administrator mark', value: 99.25,
+      validFrom: '2026-09-30', enteredBy: 'Bill', enteredAt: '2026-12-14T14:00:00Z', reason: 'Agent email', replacedBy: null,
+    };
+    list[0] = { ...list[0], mark: 99.25, markFill: fill };
+    const review = buildReview(input({ positions: list }));
+    const marks = review.readiness.find((item) => item.key === 'marks')!;
+    expect(marks.ok).toBe(true);
+    expect(marks.detail).toMatch(/1 entered by hand/);
+    expect(marks.fills).toHaveLength(1);
+    const row = review.marks.find((mark) => mark.id === 'P0')!;
+    expect(row.adminByHand).toBe(true);
+    expect(row.adminSources[0]).toMatchObject({ sourceCode: 'MANUAL' });
+  });
+
+  it('uses the file\'s mark once it arrives and raises a difference from the hand entry', () => {
+    const list = positions();
+    const fill = {
+      valueId: 'V1', entityId: 'P0', entityName: list[0].name, code: 'POSITION_MARK', label: 'Administrator mark', value: 99.25,
+      validFrom: '2026-09-30', enteredBy: 'Bill', enteredAt: '2026-12-14T14:00:00Z', reason: 'Agent email', replacedBy: 98,
+    };
+    list[0] = { ...list[0], mark: 98, markFill: fill };
+    const review = buildReview(input({ positions: list }));
+    expect(review.marks.find((mark) => mark.id === 'P0')!.adminByHand).toBe(false);
+    expect(review.readiness.find((item) => item.key === 'marks')!.detail).not.toMatch(/by hand/);
+    const item = review.items.find((entry) => entry.id === 'fill:P0:POSITION_MARK')!;
+    expect(item).toMatchObject({ admin: 98, ours: 99.25, tab: 'val' });
+    expect(item.why).toMatch(/Bill entered 99.25 by hand/);
+  });
 });
 
 describe('attribute sources', () => {
@@ -947,6 +994,32 @@ describe('roll-forward from transactions against the administrator\'s', () => {
     expect(result.rows[0].unmapped).toBe(1);
     expect(result.rows[0].transactions.find((item) => item.id === 't9')?.column).toBeNull();
     expect(result.rows[0].state).toBe('Ties');
+  });
+
+  it('reads our closing accrued from the roll-forward when our book has none at period end', () => {
+    const result = compareRollForward([position({ ourEndAccrued: null, rollId: 'r1', roll: roll({ ourAccrued: 120_000 }) })], '2026-06-30', null);
+    const row = result.rows[0];
+    expect(row.state).toBe('Ties');
+    expect(row.ours[11]).toBe(11_270_000);
+    expect(row.oursParts.endAccrued?.value).toBe(120_000);
+    expect(row.oursSources[11].some((bind) => bind.code === 'ROLL_OUR_ACCRUED')).toBe(true);
+  });
+
+  it('never calls a position a tie when our ending value cannot be built', () => {
+    const result = compareRollForward([position({ ourEndAccrued: null })], '2026-06-30', null);
+    const row = result.rows[0];
+    expect(row.ours[11]).toBeNull();
+    expect(row.state).toBe('Ending not built');
+    expect(row.missing).toMatch(/accrued interest at period end/);
+    expect(result.counts.ties).toBe(0);
+    expect(result.counts.notBuilt).toBe(1);
+  });
+
+  it('carries the parts each side is worked out from, with the transactions behind a flow', () => {
+    const row = compareRollForward([position()], '2026-06-30', null).rows[0];
+    expect(row.oursParts.repayments).toMatchObject({ value: 1_000_000, items: [{ value: 1_000_000 }] });
+    expect(row.oursParts.begin?.value).toBe(10_000_000);
+    expect(row.adminParts.endFv?.value).toBe(11_150_000);
   });
 
   it('has no administrator side when no roll-forward was sent', () => {

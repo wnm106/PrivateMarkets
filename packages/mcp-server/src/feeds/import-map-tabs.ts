@@ -1,4 +1,5 @@
 import type { ImportMapDetail } from './import-maps';
+import type { AbsencePolicy } from './absence';
 import type { ColumnState } from './map-compare';
 import { targetKey, type ColumnAssignment, type MappingTarget } from './suggest';
 
@@ -8,7 +9,7 @@ import { targetKey, type ColumnAssignment, type MappingTarget } from './suggest'
  * get_import_map returns the same, so the two never disagree. No React here.
  */
 
-export const IMPORT_MAP_TABS = ['columns', 'values', 'files', 'history'] as const;
+export const IMPORT_MAP_TABS = ['columns', 'values', 'completeness', 'files', 'history'] as const;
 export type ImportMapTab = (typeof IMPORT_MAP_TABS)[number];
 
 export const IMPORT_MAP_TAB_INFO: Record<ImportMapTab, { label: string; purpose: string; howToRead?: string }> = {
@@ -21,6 +22,11 @@ export const IMPORT_MAP_TAB_INFO: Record<ImportMapTab, { label: string; purpose:
     label: 'Values',
     purpose: 'How the values in each list field are read: the map\'s own translations, and the values in the latest file that matched nothing.',
     howToRead: 'A translation turns a value as the file writes it into a list value before it is stored. A value with no translation is matched to the list by its code, label or other spellings; a value that matches none of them is stored as typed.',
+  },
+  completeness: {
+    label: 'Completeness',
+    purpose: 'What a file read with this map is complete for, what a record left out of it means, and what the latest loads closed or held.',
+    howToRead: '"Complete for each fund in the file" means a record of that type under a fund the file names, holding a value from this map\'s source, that the file leaves out is closed as of the file\'s As Of: its amounts set to zero or its link to the parent ended, as the record type\'s absence rule says. A fund the file does not name is left alone. Closures are known from the load, so a report as known before it is unchanged, and reverting the load takes them back. Held means a check (too many closures, a much shorter file, an older file) kept them for a person; the rows in the file still loaded.',
   },
   files: {
     label: 'Files',
@@ -83,7 +89,7 @@ export function valueRows(map: ImportMapDetail, column: ColumnAssignment, list: 
 export function importMapTabs(map: ImportMapDetail | null, targets: MappingTarget[] | null, lists: ListCatalog | null): Record<ImportMapTab, TabStory> {
   const story = (key: ImportMapTab, data: Record<string, unknown> | null): TabStory => ({ ...IMPORT_MAP_TAB_INFO[key], data });
   if (!map || !targets || !lists) {
-    return { columns: story('columns', null), values: story('values', null), files: story('files', null), history: story('history', null) };
+    return { columns: story('columns', null), values: story('values', null), completeness: story('completeness', null), files: story('files', null), history: story('history', null) };
   }
   const placed = map.columns.filter((column) => column.role !== 'ignore');
   const listColumns = map.columns.filter((column) => column.role !== 'ignore' && listOf(column, targets, lists));
@@ -122,6 +128,7 @@ export function importMapTabs(map: ImportMapDetail | null, targets: MappingTarge
         };
       }),
     }),
+    completeness: story('completeness', completenessStory(map)),
     files: story('files', {
       files: loads.length,
       loadedWithAnEarlierVersion: loads.filter((file) => file.mapVersion !== null && file.mapVersion < map.version).length,
@@ -155,5 +162,42 @@ export function importMapTabs(map: ImportMapDetail | null, targets: MappingTarge
         })),
       })),
     }),
+  };
+}
+
+/** What absence does for a record type, in the words the screen uses. */
+export function policyWords(policy: AbsencePolicy | null): string {
+  if (!policy) return 'No absence rule: a record left out changes nothing.';
+  const parts = [
+    policy.zeroAttributes.length ? `${policy.zeroAttributes.join(', ')} set to zero` : '',
+    policy.endAttributes.length ? `${policy.endAttributes.join(', ')} ended` : '',
+    policy.endLinks.length ? `${policy.endLinks.join(', ')} link ended` : '',
+    policy.status ? `${policy.status.attributeCode} set to ${policy.status.closedValue}` : '',
+  ].filter(Boolean);
+  if (parts.length === 0) return 'The absence rule changes nothing.';
+  return `${parts.join('; ')}${policy.clientId ? ' (this client\'s rule)' : ' (shared rule)'}.`;
+}
+
+export function completenessStory(map: ImportMapDetail): Record<string, unknown> {
+  const { scope, limits, recordTypes, loads } = map.completeness;
+  return {
+    completeFor: scope ? scope.domains.map((item) => `${item.domainCode}, for each ${item.partitionDomain} in the file`) : 'Nothing: a record left out of a file changes nothing.',
+    limits: scope ? { holdAboveShareOfAPartition: limits.maxShare, holdAboveRecordsInAPartition: limits.maxCount, holdWhenRowsDropBy: limits.maxRowDrop } : null,
+    recordTypes: recordTypes.map((type) => ({
+      recordType: type.domainCode,
+      canBePartitionedBy: type.parentTypes,
+      whenLeftOut: policyWords(type.policy),
+    })),
+    latestLoads: loads.slice(0, 12).map((load) => ({
+      file: load.fileName,
+      asOf: load.asOfDate,
+      status: load.status,
+      leftOut: load.absent,
+      closed: load.closed,
+      keptOpen: load.kept,
+      held: load.held,
+      reverted: load.reverted,
+      ...(load.guardrails.length ? { heldBecause: load.guardrails } : {}),
+    })),
   };
 }

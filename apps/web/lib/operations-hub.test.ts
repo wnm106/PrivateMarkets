@@ -456,3 +456,143 @@ describe('industry names', () => {
     assert.deepEqual(told.largestIndustries.map((r) => r.limit), ['FIRE: Finance', 'Space Tourism']);
   });
 });
+
+// ---------- Fundings by deal, capital calls, due items ----------
+
+import type { OpsAllocation, OpsCommitment } from '@tapestrai-surfaces/operations/src/lib/data';
+import { dealFundingDesk, proposeSplit } from '@tapestrai-surfaces/operations/src/lib/deal-funding';
+import { callPlan, callsDesk } from '@tapestrai-surfaces/operations/src/lib/calls';
+import { callersOf, callCovering, flows as ladderFlows } from '@tapestrai-surfaces/operations/src/lib/view';
+import { dueToday as dueWithDesks } from '@tapestrai-surfaces/operations/src/lib/due';
+
+const alloc = (over: Partial<OpsAllocation>): OpsAllocation => ({
+  dealId: 'd9', dealName: 'Deal Nine', dealStage: 'CLOSING', closeDate: '2026-12-04', confirmed: true, fundId: 'spv', atClose: 4e6, unfunded: 0, proposals: ['p'], ...over,
+});
+const commit = (id: string, fundId: string, investor: string, amount: number, over: Partial<OpsCommitment> = {}): OpsCommitment => ({
+  id, name: id, fundId, investorId: `inv-${id}`, investor, amount, status: 'ACTIVE', pastDue: 0, date: '2025-01-01', ...over,
+});
+
+describe('operations hub: fundings by deal', () => {
+  it('lists a confirmed allocation with no plan as to set up, with a proposed split from cash first', () => {
+    const ctx = new Ctx(book({ allocations: [alloc({ fundId: 'main' })] }));
+    const desk = dealFundingDesk(ctx, { kind: 'firm' });
+    const deal = desk.deals.find((d) => d.dealId === 'd9');
+    assert.ok(deal);
+    assert.equal(deal.lines[0].state, 'NO_PLAN');
+    assert.equal(deal.toSetUp, 1);
+    assert.ok(desk.toSetUp >= 1);
+    // Closes in two business days, so it is blocking.
+    assert.ok(desk.toSetUpBlocking >= 1);
+    const split = deal.lines[0].proposal;
+    assert.ok(split);
+    assert.equal(split.cash + split.line + split.call, 4e6);
+    assert.ok(split.cash > 0, 'free cash is used first');
+    // Closes on the 4th, within 7 days of the 2nd: counted at its allocation, with no plan.
+    assert.ok(desk.closing7 >= 4e6);
+  });
+
+  it('pays a vehicle share from its parent fund plan and flags a plan short of the allocation', () => {
+    const ctx = new Ctx(book({
+      allocations: [alloc({ dealId: 'd2', dealName: 'Deal Two', closeDate: '2026-12-10', atClose: 5e6 })],
+      fundings: [{ id: 'f2', name: 'f2', fundId: 'main', dealId: 'd2', dealName: 'Deal Two', dealStage: 'CLOSING', closeDate: '2026-12-10', status: 'DRAFT', cash: 3e6, line: 0, call: 0, callNotice: '', lineNotice: '' }],
+    }));
+    const deal = dealFundingDesk(ctx, { kind: 'firm' }).deals.find((d) => d.dealId === 'd2');
+    assert.ok(deal);
+    assert.equal(deal.lines.length, 1);
+    assert.equal(deal.lines[0].fundId, 'main');
+    assert.equal(deal.lines[0].holders[0].fundId, 'spv');
+    assert.equal(deal.lines[0].state, 'MISMATCH');
+    assert.equal(deal.lines[0].gap, 2e6);
+    assert.equal(deal.lines[0].proposal?.cash, 2e6);
+  });
+
+  it('keeps a deal that is not confirmed as pipeline, not to set up', () => {
+    const ctx = new Ctx(book({ fundings: [], allocations: [alloc({ confirmed: false, dealStage: 'DILIGENCE', closeDate: '2027-01-20' })] }));
+    const desk = dealFundingDesk(ctx, { kind: 'firm' });
+    assert.equal(desk.deals[0].lines[0].state, 'PIPELINE');
+    assert.equal(desk.toSetUp, 0);
+    assert.equal(desk.pipeline, 4e6);
+    assert.equal(desk.pipelineDeals, 1);
+  });
+
+  it('splits past free cash into the line and then a call', () => {
+    const ctx = new Ctx(book({ fundings: [] }));
+    const split = proposeSplit(ctx, 'spv', 1e9, '2026-12-10');
+    assert.equal(Math.round(split.cash + split.line + split.call), 1e9);
+    assert.ok(split.call > 0);
+    assert.ok(split.line <= split.lineAvailable + 0.01);
+  });
+});
+
+describe('operations hub: capital calls', () => {
+  const callBook = (over: Partial<OperationsBook> = {}) => book({
+    fundings: [{ id: 'f3', name: 'f3', fundId: 'main', dealId: 'd3', dealName: 'Deal Three', dealStage: 'CLOSING', closeDate: '2026-12-21', status: 'APPROVED', cash: 0, line: 0, call: 60e6, callNotice: '', lineNotice: '' }],
+    commitments: [commit('c1', 'main', 'Pension A', 300e6), commit('c2', 'main', 'Endowment B', 100e6, { pastDue: 1 })],
+    ...over,
+  });
+
+  it('works out who calls: the fund itself, else its vehicles pro rata, else the fund above', () => {
+    const ctx = new Ctx(callBook());
+    assert.deepEqual(callersOf(ctx, 'main'), [{ fundId: 'main', share: 1 }]);
+    assert.deepEqual(callersOf(ctx, 'spv'), [{ fundId: 'main', share: 1 }]);
+    const split = new Ctx(callBook({ commitments: [commit('c1', 'spv', 'A', 100e6)] }));
+    assert.deepEqual(callersOf(split, 'main'), [{ fundId: 'spv', share: 1 }]);
+  });
+
+  it('builds the call from the funding, nets nothing when cash is off, and splits it by commitment', () => {
+    const ctx = new Ctx(callBook());
+    const plan = callPlan(ctx, 'main', { netCash: false, leaveOut: ['MANAGEMENT_FEE', 'FUND_EXPENSES', 'LINE_PAYDOWN', 'LINE_COST'] });
+    assert.equal(plan.callDate, '2026-12-21');
+    assert.equal(plan.amount, 60e6);
+    assert.equal(plan.state, 'TO_SCHEDULE');
+    assert.equal(plan.investors.length, 2);
+    assert.equal(plan.investors[0].amount, 45e6);
+    assert.equal(plan.investors[1].amount, 15e6);
+    assert.equal(plan.pastDueInvestors, 1);
+    assert.deepEqual(plan.plansCovered, ['f3']);
+    // Ten business days of notice before the 21st.
+    assert.equal(plan.noticeDate, '2026-12-07');
+  });
+
+  it('puts free cash toward the call and lists it on the desk', () => {
+    const ctx = new Ctx(callBook());
+    const plan = callPlan(ctx, 'main', { leaveOut: ['MANAGEMENT_FEE', 'FUND_EXPENSES', 'LINE_PAYDOWN', 'LINE_COST'] });
+    assert.ok(plan.cashApplied > 0);
+    assert.equal(plan.amount, 60e6 - plan.cashApplied);
+    const desk = callsDesk(ctx, { kind: 'firm' });
+    assert.deepEqual(desk.plans.map((p) => p.fundId), ['main']);
+  });
+
+  it('does not count a funding twice once a call covering it is scheduled', () => {
+    const covered = callBook({
+      fundings: [{ id: 'f3', name: 'f3', fundId: 'main', dealId: 'd3', dealName: 'Deal Three', dealStage: 'CLOSING', closeDate: '2026-12-21', status: 'APPROVED', cash: 0, line: 0, call: 6e6, callNotice: '2026-12-07', lineNotice: '' }],
+      activities: [{ id: 'a1', name: 'Call 4', fundId: 'main', kind: 'CAPITAL_CALL', status: 'SCHEDULED', date: '2026-12-18', amount: 6e6, outstanding: null }],
+    });
+    const ctx = new Ctx(covered);
+    assert.equal(callCovering(ctx, covered.fundings[0])?.id, 'a1');
+    const labels = ladderFlows(ctx, { kind: 'firm' }).map((f) => f.kind);
+    assert.ok(!labels.includes('Funding from call'));
+    const plan = callPlan(ctx, 'main', { callDate: '2026-12-21', netCash: false, leaveOut: ['MANAGEMENT_FEE', 'FUND_EXPENSES', 'LINE_PAYDOWN', 'LINE_COST'] });
+    assert.equal(plan.amount, 0);
+    assert.equal(plan.state, 'SCHEDULED');
+  });
+
+  it('puts confirmed shares with no plan and calls with notice due on Due today', () => {
+    const ctx = new Ctx(callBook({ allocations: [alloc({})] }));
+    const items = dueWithDesks(ctx, { kind: 'firm' });
+    assert.ok(items.some((i) => i.tab === 'funding' && i.tone === 'breach' && /Deal Nine/.test(i.text)));
+    // Notice for the 21st was due on the 7th, after the As Of date of the 2nd: within five business days.
+    assert.ok(items.some((i) => i.tab === 'calls' && /Main Fund/.test(i.text)));
+  });
+
+  it('publishes the Fundings and Capital calls tabs', () => {
+    const b = callBook({ allocations: [alloc({})] });
+    const tabs = buildTabs({ book: b, scope: { kind: 'firm' } });
+    assert.equal(tabs.funding.label, 'Fundings');
+    assert.equal(tabs.calls.label, 'Capital calls');
+    assert.ok(tabs.calls.purpose && tabs.calls.data);
+    const fundings = tabs.funding.data as { deals: Array<{ deal: string }> };
+    assert.ok(fundings.deals.some((d) => d.deal === 'Deal Nine'));
+    assert.equal(tabs.investors, undefined);
+  });
+});

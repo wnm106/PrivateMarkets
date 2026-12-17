@@ -85,3 +85,29 @@ export function useStickHeight(scroller: RefObject<HTMLElement | null>, mounted:
     };
   }, [scroller, mounted]);
 }
+
+/**
+ * Scrolls `target` to the top of the page, just under the pinned ribbon and tab menu.
+ *
+ * The target's scroll-margin-top reads `--da-stick-h`, but the ribbon goes compact once the
+ * page starts to scroll, so a jump from the top of the page is aimed with the full ribbon's
+ * height. When the scroll ends, this aims once more with the compact height. A jump made while
+ * the ribbon is already compact lands right the first time and the second aim does nothing.
+ */
+export function scrollUnderStick(target: Element | null | undefined) {
+  if (!target) return;
+  target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const scroller = target.closest('.main');
+  if (!scroller) return;
+  let done = false;
+  const settle = () => {
+    if (done) return;
+    done = true;
+    scroller.removeEventListener('scrollend', settle);
+    window.clearTimeout(timer);
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  scroller.addEventListener('scrollend', settle, { once: true });
+  // Browsers without scrollend still get the second aim.
+  const timer = window.setTimeout(settle, 1200);
+}

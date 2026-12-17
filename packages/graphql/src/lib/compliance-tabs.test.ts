@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { capGroupRows, GROUP_CAP, limitSourceOf, testCapacity, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
+import { boardForRules, boardWithScore, capGroupRows, complianceAssist, entityComplianceTab, readEntityComplianceTab, resultsForRules, GROUP_CAP, limitSourceOf, testCapacity, testLines, testRows, resultsTabData, type TargetBoard, type TestResult } from './compliance-tabs';
 
 const board: TargetBoard = {
   types: [{ domainCode: 'FUND', domainName: 'Fund', ruleCount: 2, targetedCount: 1 }],
@@ -47,6 +47,13 @@ describe('testRows', () => {
     const story = resultsTabData(board, { asOfDate: '2026-12-04', results });
     expect(story.entityType).toBe('Fund');
     expect(story.tests[0]).toMatchObject({ entity: 'Fund One', rule: 'Issuer cap', status: 'Warning', group: 'Issuer: Birch', target: 5, capacity: 500_000 });
+  });
+
+  it('opens the assistant with the same counts and asks about the first warning', () => {
+    const assist = complianceAssist(resultsTabData(board, { asOfDate: '2026-12-04', results }));
+    expect(assist?.summary).toBe('I can see the results on this page: 1 entity, 0 breaches and 1 warning as of 12/4/2026.');
+    expect(assist?.suggestions).toEqual(['Which tests are closest to their limit?', 'Why is Fund One in warning on issuer cap?', 'What changed since the last run?']);
+    expect(complianceAssist(null)).toBeNull();
   });
 });
 
@@ -124,6 +131,43 @@ describe('a grouped rule', () => {
   });
 });
 
+describe('testLines', () => {
+  it('shows a rule scored for several groups once, on its tightest group, with its other groups under it', () => {
+    const lines = testLines(testRows(board, results, 'active'));
+    expect(lines.map((line) => line.tier)).toEqual(['rule', 'group']);
+    const [head, ...groups] = lines;
+    expect(head).toMatchObject({ key: 'f1|r1', ruleName: 'Issuer cap', group: 'Birch', rank: 1, status: 'SOFT_BREACH', value: 4.5, denominator: 100_000_000, parentKey: null });
+    expect(head.rollup).toEqual({ groups: 2, shown: 2, hardBreaches: 0, warnings: 1, tightestGroup: 'Birch' });
+    expect(groups.map((line) => [line.group, line.rank, line.parentKey])).toEqual([['Apex', 2, 'f1|r1']]);
+  });
+
+  it('leaves a rule with one result, or one group, as a single line', () => {
+    const one = testLines(testRows(board, [results[0]], 'active'));
+    expect(one.map((line) => [line.tier, line.group])).toEqual([['test', 'Apex']]);
+  });
+
+  it('orders an entity\'s rules by their worst group, not each group on its own', () => {
+    const two: TargetBoard = {
+      ...board,
+      enrollments: [{ ruleId: 'r1', entityIds: ['f1'] }, { ruleId: 'r2', entityIds: ['f1'] }],
+      thresholds: [...board.thresholds, { id: 't2', ruleId: 'r2', entityId: 'f1', limitDirection: 'MIN', softLimitValue: null, hardLimitValue: 3, applies: true }],
+    };
+    const mixed = [
+      ...results,
+      result({ id: 'c', groupByValue: 'Cedar', rankPosition: 3, computedValue: 6, status: 'HARD_BREACH' }),
+      result({ id: 'm', ruleId: 'r2', computedValue: 1, status: 'HARD_BREACH', limitDirection: 'MIN' }),
+    ];
+    const lines = testLines(testRows(two, mixed, 'active'));
+    expect(lines.map((line) => `${line.tier}:${line.ruleName}:${line.group ?? ''}`)).toEqual([
+      'rule:Issuer cap:Cedar',
+      'group:Issuer cap:Birch',
+      'group:Issuer cap:Apex',
+      'test:Minimum positions:',
+    ]);
+    expect(lines[0].rollup).toMatchObject({ groups: 3, hardBreaches: 1, warnings: 1, tightestGroup: 'Cedar' });
+  });
+});
+
 describe('testCapacity', () => {
   it('is 0 past a maximum and empty for a minimum', () => {
     const past = { direction: 'MAX' as const, resultUnit: 'PERCENTAGE', numerator: 6, denominator: 100, value: 6, status: 'HARD_BREACH' as const };
@@ -139,5 +183,66 @@ describe('limitSourceOf', () => {
     expect(limitSourceOf({ soft: null, hard: null }, { soft: 51, hard: 60 }, 'Fund One', 'SENIOR_SECURED').limitSource).toBe('GROUP');
     expect(limitSourceOf({ soft: null, hard: null }, { soft: 4, hard: 5 }, 'Fund One', null).limitSource).toBe('EARLIER');
     expect(limitSourceOf({ soft: null, hard: null }, { soft: null, hard: null }, 'Fund One', null).limitSource).toBeNull();
+  });
+});
+
+describe('a surface\'s Compliance tab', () => {
+  it('counts a supplied score\'s funds as scored, and adds a rule the board lacks', () => {
+    const scored: TestResult[] = [
+      result({ id: 'p1', ruleId: 'r2', anchorEntityId: 'f2', limitDirection: 'MIN', computedValue: 3, status: 'HARD_BREACH', hardLimitValue: 5 }),
+      result({ id: 'p2', ruleId: 'r9', anchorEntityId: 'f3', anchorEntityName: 'Fund Three', computedValue: 1 }),
+    ];
+    const merged = boardWithScore(board, scored, [{ id: 'r9', ruleCode: 'NEW', ruleName: 'New rule', ruleCategory: 'OTHER', resultUnit: 'PERCENTAGE' }]);
+    expect(merged.rules.map((rule) => rule.id)).toEqual(['r1', 'r2', 'r9']);
+    expect(merged.entities.map((item) => item.entityId)).toEqual(['f1', 'f2', 'f3']);
+    const rows = testRows(merged, scored, 'active');
+    expect(rows.map((row) => `${row.entityName}:${row.ruleName}:${row.status}`)).toEqual(['Fund One:Issuer cap:NOT_SCORED', 'Fund Three:New rule:PASS', 'Fund Two:Minimum positions:HARD_BREACH']);
+  });
+
+  it('tells the assistant the Results data, its scope and whether it is a pre-trade score', () => {
+    expect(entityComplianceTab({ board: null, results: null }).data).toBeNull();
+    const tab = entityComplianceTab({ board, results: { asOfDate: '2026-12-04', results }, entityId: 'f1', proForma: { nothingSaved: true, note: 'n' } });
+    expect(tab.label).toBe('Compliance');
+    expect(tab.data).toMatchObject({ scope: ['Fund One', 'Fund Two'], proForma: true, nothingSaved: true, note: 'n', record: 'Fund One' });
+    expect((tab.data as { tests: unknown[] }).tests).toHaveLength(2);
+  });
+
+  it('reads off the page with the records under the fund, then their results', async () => {
+    const calls: Array<Record<string, unknown> | undefined> = [];
+    const run = (async (_query: string, variables?: Record<string, unknown>) => {
+      calls.push(variables);
+      return calls.length === 1 ? { data: { complianceTargetBoard: board } } : { data: { complianceDashboard: { asOfDate: '2026-12-04', results } } };
+    }) as Parameters<typeof readEntityComplianceTab>[0];
+    const tab = await readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: ['f1'], includeDescendants: true, entityId: 'f1', asOfDate: '2026-12-04' });
+    expect(calls[0]).toMatchObject({ domainCode: 'FUND', entityIds: ['f1'], includeDescendants: true });
+    expect(calls[1]).toMatchObject({ entityIds: ['f1', 'f2'], asOfDate: '2026-12-04' });
+    expect((tab.data as { record: string }).record).toBe('Fund One');
+  });
+
+  it('narrows the board and the results to the rules a tab asks for', async () => {
+    const narrowed = boardForRules(board, ['r2']);
+    expect(narrowed.rules.map((rule) => rule.id)).toEqual(['r2']);
+    expect(narrowed.thresholds).toEqual([]);
+    expect(narrowed.enrollments).toEqual([]);
+    expect(narrowed.entities).toBe(board.entities);
+    expect(boardForRules(board, null)).toBe(board);
+    expect(resultsForRules({ results }, ['r2']).results).toEqual([]);
+    expect(resultsForRules({ results }, ['r1']).results).toHaveLength(2);
+
+    // Fund One is scored for both rules.
+    const both: TargetBoard = {
+      ...board,
+      thresholds: [...board.thresholds, { id: 't2', ruleId: 'r2', entityId: 'f1', limitDirection: 'MIN', softLimitValue: 25, hardLimitValue: 20, applies: true }],
+      enrollments: [...board.enrollments, { ruleId: 'r2', entityIds: ['f1'] }],
+    };
+    const run = (async (query: string) => (query.includes('complianceTargetBoard')
+      ? { data: { complianceTargetBoard: both } }
+      : { data: { complianceDashboard: { asOfDate: '2026-12-04', results: [...results, result({ id: 'c', ruleId: 'r2', computedValue: 30 })] } } }
+    )) as Parameters<typeof readEntityComplianceTab>[0];
+    const all = JSON.stringify((await readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: ['f1'], entityId: 'f1' })).data);
+    const one = JSON.stringify((await readEntityComplianceTab(run, { domainCode: 'FUND', entityIds: ['f1'], entityId: 'f1', ruleIds: ['r1'] })).data);
+    expect(all).toContain('Minimum positions');
+    expect(one).toContain('Issuer cap');
+    expect(one).not.toContain('Minimum positions');
   });
 });

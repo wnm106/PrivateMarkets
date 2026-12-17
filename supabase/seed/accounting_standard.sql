@@ -1,5 +1,5 @@
 -- The shared accounting setup every client starts from (docs/INVESTMENT_ACCOUNTING.md):
--- the Cash and GAAP bases, the event types, account roles, a starting chart, the
+-- the Cash, GAAP, IFRS and Luxembourg tax bases, the event types, account roles, a starting chart, the
 -- account map and the posting rules. client_id NULL is shared. A client's own rows
 -- replace these code for code, so this file never touches a client's rows.
 --
@@ -10,12 +10,15 @@
 -- 20261206100000_accounting_ledger, 20261207100000_accounting_commitments,
 -- 20261208100000_accounting_currency_fees, 20261209100000_accounting_borrowings,
 -- 20261212100000_accounting_bond_coupons, 20261213120000_accounting_position_figures,
--- 20261213130000_accounting_watch, 20261213140000_accounting_elections and 20261215100000_accounting_workflows.
+-- 20261213130000_accounting_watch, 20261213140000_accounting_elections, 20261215100000_accounting_workflows
+-- and 20270240100000_accounting_engine_switch (CASH_SETTLED, the cash rec pair).
 -- Safe to run again.
 
 INSERT INTO accounting.bases (client_id, code, label, kind, engine_ready) VALUES
     (NULL, 'CASH', 'Cash', 'CASH', TRUE),
-    (NULL, 'GAAP', 'GAAP', 'GAAP', TRUE)
+    (NULL, 'GAAP', 'GAAP', 'GAAP', TRUE),
+    (NULL, 'IFRS', 'IFRS', 'STAT', TRUE),
+    (NULL, 'LUX_TAX', 'Luxembourg tax', 'TAX', TRUE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, engine_ready = EXCLUDED.engine_ready;
 
@@ -30,7 +33,10 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'FEE', 'Fee received', 'POSITION', 'INCOME', '{FEE}', FALSE),
     (NULL, 'COMMITMENT_FEE', 'Commitment fee received', 'POSITION', 'INCOME', '{COMMITMENT_FEE,UNUSED_FEE,UNDRAWN_FEE,UNFUNDED_FEE}', FALSE),
     (NULL, 'DIVIDEND', 'Dividend received', 'POSITION', 'INCOME', '{DIVIDEND}', FALSE),
-    (NULL, 'UPFRONT_FEE', 'Up-front fee received', 'POSITION', 'UPFRONT_FEE', '{UPFRONT_FEE,OID,ORIGINATION_FEE,CLOSING_FEE,ARRANGEMENT_FEE,UNDERWRITING_FEE}', FALSE),
+    (NULL, 'RETURN_OF_CAPITAL', 'Return of capital', 'POSITION', 'RETURN_OF_CAPITAL', '{RETURN_OF_CAPITAL}', FALSE),
+    (NULL, 'UNITS_CHANGE', 'Split or stock dividend', 'POSITION', 'UNITS', '{STOCK_SPLIT,REVERSE_SPLIT,STOCK_DIVIDEND}', FALSE),
+    (NULL, 'UPFRONT_FEE', 'Up-front fee received', 'POSITION', 'UPFRONT_FEE', '{UPFRONT_FEE,CLOSING_FEE,ARRANGEMENT_FEE,UNDERWRITING_FEE}', FALSE),
+    (NULL, 'OID', 'OID received', 'POSITION', 'UPFRONT_FEE', '{OID,ORIGINATION_FEE}', FALSE),
     (NULL, 'EXIT_FEE', 'Exit fee received', 'POSITION', 'EXIT_FEE', '{EXIT_FEE,BACK_END_FEE,BACKEND_FEE,END_OF_TERM_FEE}', FALSE),
     (NULL, 'PIK', 'PIK capitalized', 'POSITION', 'PIK', '{PIK,PIK_INTEREST}', FALSE),
     (NULL, 'LOAN_FUNDED_INTEREST', 'Loan-funded interest', 'POSITION', 'BUY', '{LOAN_FUNDED_INTEREST,LFI}', FALSE),
@@ -64,7 +70,8 @@ INSERT INTO accounting.event_types (client_id, code, label, level, effect, cashf
     (NULL, 'INTEREST_RESERVE_RELEASE', 'Interest reserve released', 'POSITION', 'INCOME', '{INTEREST_RESERVE_RELEASE}', FALSE),
     (NULL, 'NON_ACCRUAL_REVERSAL', 'Accrued interest reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
     (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'Accrued PIK reversed on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
-    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'Interest received on non-accrual', 'POSITION', 'INCOME', '{}', FALSE)
+    (NULL, 'INTEREST_ON_NON_ACCRUAL', 'Interest received on non-accrual', 'POSITION', 'INCOME', '{}', FALSE),
+    (NULL, 'CASH_SETTLED', 'Cash confirmed by the bank', 'GLOBAL', 'CASH_SETTLED', '{}', FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET label = EXCLUDED.label, level = EXCLUDED.level, effect = EXCLUDED.effect, cashflow_types = EXCLUDED.cashflow_types,
               accrued_interest = EXCLUDED.accrued_interest;
@@ -94,13 +101,16 @@ INSERT INTO accounting.account_roles (code, label, description) VALUES
     ('INTEREST_EXPENSE', 'Interest expense', 'Interest charged on what is drawn, or on the minimum use once the ramp ends.'),
     ('UNUSED_FEE_EXPENSE', 'Unused fee expense', 'The fee a facility charges on what is not drawn.'),
     ('TRANSFER_CLEARING', 'Transfers and exchanges clearing', 'The other side of a transfer between books or a restructuring: a carry at carrying value goes out of one holding and into another through it, and an exchange at fair value settles through it rather than cash. It clears to nothing across the books.'),
-    ('INTEREST_RESERVE', 'Reserve for uncollectible interest', 'Interest owed and not received, held against the receivable out of income until it is collected, written off or released. A control account: only the Write off interest workflow posts here.')
+    ('INTEREST_RESERVE', 'Reserve for uncollectible interest', 'Interest owed and not received, held against the receivable out of income until it is collected, written off or released. A control account: only the Write off interest workflow posts here.'),
+    ('CASH_AWAITING_BANK', 'Cash awaiting bank', 'Cash a position cash flow moved that the bank has not yet confirmed: where a cash flow''s cash posts from the day the client''s cash waits for the bank. An approved cash rec pair moves it to Cash. A control account: only cash flows and pairs post here.'),
+    ('CASH_DIFFERENCE', 'Bank and cash differences', 'What the bank paid less what the cash flows in an approved cash rec pair expected.')
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description;
 
 INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_code, is_control, is_header) VALUES
     (NULL, '1', 'Assets', 'ASSET', NULL, FALSE, TRUE),
     (NULL, '10', 'Cash and cash equivalents', 'ASSET', '1', FALSE, TRUE),
     (NULL, '1000', 'Cash', 'ASSET', '10', FALSE, FALSE),
+    (NULL, '1010', 'Cash awaiting bank confirmation', 'ASSET', '10', TRUE, FALSE),
     (NULL, '11', 'Receivables', 'ASSET', '1', FALSE, TRUE),
     (NULL, '1100', 'Interest receivable', 'ASSET', '11', TRUE, FALSE),
     (NULL, '1105', 'Reserve for uncollectible interest', 'ASSET', '11', TRUE, FALSE),
@@ -136,7 +146,8 @@ INSERT INTO accounting.accounts (client_id, code, name, account_type, parent_cod
     (NULL, '5', 'Expenses', 'EXPENSE', NULL, FALSE, TRUE),
     (NULL, '5000', 'Fund expenses', 'EXPENSE', '5', FALSE, FALSE),
     (NULL, '5100', 'Interest expense on borrowings', 'EXPENSE', '5', FALSE, FALSE),
-    (NULL, '5110', 'Unused fees on credit facilities', 'EXPENSE', '5', FALSE, FALSE)
+    (NULL, '5110', 'Unused fees on credit facilities', 'EXPENSE', '5', FALSE, FALSE),
+    (NULL, '5600', 'Bank and cash differences', 'EXPENSE', '5', FALSE, FALSE)
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), code)
 DO UPDATE SET name = EXCLUDED.name, account_type = EXCLUDED.account_type, parent_code = EXCLUDED.parent_code, is_control = EXCLUDED.is_control, is_header = EXCLUDED.is_header;
 
@@ -165,7 +176,9 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'INTEREST_EXPENSE', '5100'),
     (NULL, NULL, NULL, 'UNUSED_FEE_EXPENSE', '5110'),
     (NULL, NULL, NULL, 'TRANSFER_CLEARING', '1190'),
-    (NULL, NULL, NULL, 'INTEREST_RESERVE', '1105')
+    (NULL, NULL, NULL, 'INTEREST_RESERVE', '1105'),
+    (NULL, NULL, NULL, 'CASH_AWAITING_BANK', '1010'),
+    (NULL, NULL, NULL, 'CASH_DIFFERENCE', '5600')
 ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), (COALESCE(basis_code, '')),
              (COALESCE(book_id, '00000000-0000-0000-0000-000000000000'::UUID)), role_code)
 DO UPDATE SET account_code = EXCLUDED.account_code;
@@ -190,10 +203,15 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'FEE', NULL, 2, 'FEE_INCOME', 'CREDIT', 'INCOME', 'FEE_INCOME'),
     (NULL, 'DIVIDEND', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'DIVIDEND_INCOME'),
     (NULL, 'DIVIDEND', NULL, 2, 'DIVIDEND_INCOME', 'CREDIT', 'INCOME', 'DIVIDEND_INCOME'),
+    (NULL, 'RETURN_OF_CAPITAL', NULL, 1, 'CASH', 'DEBIT', 'PROCEEDS', 'RETURN_OF_CAPITAL'),
+    (NULL, 'RETURN_OF_CAPITAL', NULL, 2, 'INVESTMENT_COST', 'CREDIT', 'COST_RELIEVED', 'RETURN_OF_CAPITAL'),
+    (NULL, 'RETURN_OF_CAPITAL', NULL, 3, 'REALIZED_GAIN', 'CREDIT', 'GAIN', 'REALIZED_GAIN'),
     (NULL, 'COMMITMENT_FEE', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'COMMITMENT_FEE_INCOME'),
     (NULL, 'COMMITMENT_FEE', NULL, 2, 'COMMITMENT_FEE_INCOME', 'CREDIT', 'INCOME', 'COMMITMENT_FEE_INCOME'),
     (NULL, 'UPFRONT_FEE', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'UPFRONT_FEE'),
     (NULL, 'UPFRONT_FEE', NULL, 2, 'FEE_INCOME', 'CREDIT', 'INCOME', 'UPFRONT_FEE'),
+    (NULL, 'OID', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'OID'),
+    (NULL, 'OID', NULL, 2, 'DEFERRED_FEE_INCOME', 'CREDIT', 'INCOME', 'OID'),
     (NULL, 'EXIT_FEE', NULL, 1, 'CASH', 'DEBIT', 'INCOME', 'EXIT_FEE'),
     (NULL, 'EXIT_FEE', NULL, 2, 'FEE_INCOME', 'CREDIT', 'INCOME', 'EXIT_FEE'),
     (NULL, 'LOAN_FUNDED_INTEREST', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'LOAN_FUNDED_INTEREST'),
@@ -288,6 +306,9 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'NON_ACCRUAL_PIK_REVERSAL', 'GAAP', 2, 'PIK_RECEIVABLE', 'CREDIT', 'INCOME', 'PIK_NON_ACCRUAL_REVERSED'),
     (NULL, 'INTEREST_ON_NON_ACCRUAL', 'GAAP', 1, 'CASH', 'DEBIT', 'INCOME', 'INTEREST_ON_NON_ACCRUAL'),
     (NULL, 'INTEREST_ON_NON_ACCRUAL', 'GAAP', 2, 'INTEREST_INCOME', 'CREDIT', 'INCOME', 'INTEREST_ON_NON_ACCRUAL'),
+    (NULL, 'CASH_SETTLED', NULL, 1, 'CASH', 'DEBIT', 'BANK', 'BANK_CONFIRMED'),
+    (NULL, 'CASH_SETTLED', NULL, 2, 'CASH_AWAITING_BANK', 'CREDIT', 'EXPECTED', 'BANK_CONFIRMED'),
+    (NULL, 'CASH_SETTLED', NULL, 3, 'CASH_DIFFERENCE', 'DEBIT', 'DIFFERENCE', 'BANK_DIFFERENCE'),
     (NULL, 'TRANSFER_INTEREST_OUT', NULL, 1, 'TRANSFER_CLEARING', 'DEBIT', 'AMOUNT', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_INTEREST_OUT', NULL, 2, 'INTEREST_RECEIVABLE', 'CREDIT', 'AMOUNT', 'TRANSFER_OUT'),
     (NULL, 'TRANSFER_INTEREST_IN', NULL, 1, 'INTEREST_RECEIVABLE', 'DEBIT', 'AMOUNT', 'TRANSFER_IN'),
@@ -304,6 +325,28 @@ INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no
     (NULL, 'EXCHANGE_PURCHASE', NULL, 1, 'INVESTMENT_COST', 'DEBIT', 'COST', 'PURCHASE'),
     (NULL, 'EXCHANGE_PURCHASE', NULL, 2, 'TRANSFER_CLEARING', 'CREDIT', 'COST', 'PURCHASE');
 
+-- IFRS and the Luxembourg tax ledger start from GAAP's rules, row for row (STANDARD_BASIS_COPIES in
+-- standard-setup.ts). Each is then a basis of its own: a client's rows for it replace these, and its
+-- policies (below) are set apart from GAAP's. Run again, a changed GAAP row is copied again.
+INSERT INTO accounting.posting_rules (client_id, event_type, basis_code, line_no, role_code, side, amount_key, cause)
+SELECT NULL, r.event_type, c.basis, r.line_no, r.role_code, r.side, r.amount_key, r.cause
+FROM accounting.posting_rules r
+JOIN (VALUES ('IFRS', 'GAAP'), ('LUX_TAX', 'GAAP')) AS c(basis, source) ON r.basis_code = c.source
+WHERE r.client_id IS NULL
+ON CONFLICT ((COALESCE(client_id, '00000000-0000-0000-0000-000000000000'::UUID)), event_type, (COALESCE(basis_code, '')), line_no)
+DO UPDATE SET role_code = EXCLUDED.role_code, side = EXCLUDED.side, amount_key = EXCLUDED.amount_key, cause = EXCLUDED.cause;
+
+-- Where a basis starts away from the engine's defaults (STANDARD_POLICIES): the Luxembourg tax ledger
+-- carries investments at cost less write-downs. Shared rows; a client's own policy replaces them.
+INSERT INTO accounting.policies (client_id, basis_code, policy_key, value, valid_from)
+SELECT NULL, s.basis, s.key, s.value, DATE '1900-01-01'
+FROM (VALUES ('LUX_TAX', 'VALUATION', 'LOWER_OF_COST')) AS s(basis, key, value)
+WHERE NOT EXISTS (
+    SELECT 1 FROM accounting.policies p
+    WHERE p.client_id IS NULL AND p.basis_code = s.basis AND p.policy_key = s.key
+      AND p.book_id IS NULL AND p.position_id IS NULL AND p.security_id IS NULL
+);
+
 -- The cash flow types the event types above take that the CASHFLOW_TYPE list did not have: a
 -- commitment fee received, interest paid by a draw (loan-funded interest), and a commitment raised or
 -- cut (memo, no cash), and the fees that adjust a loan's yield: one paid up front and one paid on
@@ -317,7 +360,7 @@ JOIN (VALUES
     ('LOAN_FUNDED_INTEREST', 'Loan-funded interest', 12, '["LFI", "Interest funded by a draw", "Capitalized interest draw"]'),
     ('COMMITMENT_INCREASE', 'Commitment increase', 13, '["Upsize", "Incremental commitment"]'),
     ('COMMITMENT_DECREASE', 'Commitment decrease', 14, '["Commitment reduction", "Commitment termination", "Downsize"]'),
-    ('UPFRONT_FEE', 'Up-front fee', 15, '["OID", "Original issue discount", "Origination fee", "Closing fee", "Arrangement fee", "Underwriting fee"]'),
+    ('UPFRONT_FEE', 'Up-front fee', 15, '["Closing fee", "Arrangement fee", "Underwriting fee"]'),
     ('EXIT_FEE', 'Exit fee', 16, '["Back-end fee", "Backend fee", "End of term fee"]'),
     ('PURCHASED_INTEREST', 'Accrued interest bought', 17, '["Purchased interest", "Accrued interest purchased", "Interest paid on purchase"]'),
     ('SOLD_INTEREST', 'Accrued interest sold', 18, '["Sold interest", "Accrued interest sold", "Interest received on sale"]'),
@@ -329,7 +372,10 @@ JOIN (VALUES
     ('EXCHANGE_PURCHASE', 'Exchange into at fair value', 24, '["Exchange purchase", "New tranche at fair value"]'),
     ('INTEREST_WRITE_OFF', 'Interest written off', 25, '["Write-off of accrued interest", "Interest write-off", "Uncollectible interest"]'),
     ('INTEREST_RESERVE', 'Interest reserved', 26, '["Interest reserve", "Reserve against accrued interest"]'),
-    ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]')
+    ('INTEREST_RESERVE_RELEASE', 'Interest reserve released', 27, '["Reserve release", "Release of interest reserve"]'),
+    -- OID and an origination fee are a discount to the price, kept apart from other up-front fees (event type OID).
+    ('OID', 'OID', 28, '["Original issue discount", "Original issue discount fee"]'),
+    ('ORIGINATION_FEE', 'Origination fee', 29, '["Origination fees", "Loan origination fee"]')
 ) AS v(code, label, ord, syn) ON TRUE
 WHERE rl.list_code = 'CASHFLOW_TYPE'
 ON CONFLICT (list_id, value_code) DO UPDATE
@@ -386,7 +432,9 @@ INSERT INTO accounting.watch_paths (domain_code, path, note) VALUES
      'A security (its terms and prices), to each position in it, to their funds.'),
     ('CREDIT_FACILITY', '[{"relationship_code": "FACILITY_FUND", "direction": "UP"}]', 'A credit facility, to the fund that borrows on it.'),
     ('FACILITY_DRAW', '[{"relationship_code": "FACDRAW_FACILITY", "direction": "UP"}, {"relationship_code": "FACILITY_FUND", "direction": "UP"}]',
-     'A draw or repayment, to its facility, to the fund.')
+     'A draw or repayment, to its facility, to the fund.'),
+    ('CASH_MATCH', '[{"relationship_code": "MATCH_CASHFLOW", "direction": "DOWN"}, {"relationship_code": "POSITION_CASHFLOW", "direction": "UP"}, {"relationship_code": "POSITION_FUND", "direction": "UP"}]',
+     'A cash rec pair, to its cash flows, to their positions, to the fund (20270240100000).')
 ON CONFLICT (domain_code) DO UPDATE SET path = EXCLUDED.path, note = EXCLUDED.note;
 
 INSERT INTO ops.job_schedules (client_id, schedule_code, schedule_name, job_type, payload, cron_expression, timezone, is_active, max_attempts, next_run_at, created_by)
@@ -399,7 +447,8 @@ INSERT INTO accounting.policy_keys (code, label, description, display_order) VAL
     ('LOT_RELIEF', 'Lot Relief', 'Which lots a sale relieves first (FIFO, LIFO, highest cost and so on).', 2),
     ('PAYDOWN_RELIEF', 'Paydown Relief', 'Which lots a paydown relieves (pro rata, FIFO and so on).', 3),
     ('AMORTIZATION_METHOD', 'Amortization Method', 'How a discount or premium is amortized: effective interest, straight line, or not at all.', 4),
-    ('AMORTIZATION_RECAST', 'Amortization Recast', 'Whether a change to the cash flows recasts the yield from now on (prospective) or from the start (retrospective).', 5)
+    ('AMORTIZATION_RECAST', 'Amortization Recast', 'Whether a change to the cash flows recasts the yield from now on (prospective) or from the start (retrospective).', 5),
+    ('VALUATION', 'Valuation', 'Whether a mark carries the investment at its value, writes it down only when value is below cost, or posts nothing.', 6)
 ON CONFLICT (code) DO UPDATE SET label = EXCLUDED.label, description = EXCLUDED.description, display_order = EXCLUDED.display_order;
 
 SELECT accounting.register_basis_elections(code) FROM (SELECT DISTINCT code FROM accounting.bases) b;
@@ -501,3 +550,69 @@ INSERT INTO accounting.account_map (client_id, basis_code, book_id, role_code, a
     (NULL, NULL, NULL, 'CARRY_EXPENSE', '5400'),
     (NULL, NULL, NULL, 'CARRY_PAYABLE', '2350')
 ON CONFLICT DO NOTHING;
+
+-- The NAV chart line each shared account reports on in the fund's statements (migration
+-- 20270250100000_statement_lines). A client's own account row carries its own.
+-- standard-setup.ts STANDARD_STATEMENT_LINES holds the same pairs.
+UPDATE accounting.accounts a
+SET statement_line = s.line
+FROM (VALUES
+    ('1000', 'NAV_BS_CASH'),
+    ('1010', 'NAV_BS_CASH'),
+    ('1100', 'NAV_BS_RECEIVABLE'),
+    ('1105', 'NAV_BS_RECEIVABLE'),
+    ('1120', 'NAV_BS_RECEIVABLE'),
+    ('1150', 'NAV_BS_RECEIVABLE'),
+    ('1190', 'NAV_BS_OTHER_ASSETS'),
+    ('1195', 'NAV_BS_OTHER_ASSETS'),
+    ('1200', 'NAV_BS_INVESTMENTS'),
+    ('1210', 'NAV_BS_INVESTMENTS'),
+    ('1250', 'NAV_BS_INVESTMENTS'),
+    ('1260', 'NAV_BS_INVESTMENTS'),
+    ('1300', 'NAV_BS_INVESTMENTS'),
+    ('1400', 'NAV_BS_SUBSCRIPTIONS_RECEIVABLE'),
+    ('1450', 'NAV_BS_OTHER_ASSETS'),
+    ('2000', 'NAV_BS_PAYABLE_PURCHASED'),
+    ('2100', 'NAV_BS_ACCRUED_EXPENSES'),
+    ('2150', 'NAV_BS_OTHER_LIABILITIES'),
+    ('2200', 'NAV_BS_FACILITY'),
+    ('2210', 'NAV_BS_INTEREST_PAYABLE'),
+    ('2300', 'NAV_BS_ACCRUED_FEE'),
+    ('2350', 'NAV_BS_ACCRUED_PERF'),
+    ('2400', 'NAV_BS_DISTRIBUTION_PAYABLE'),
+    ('2450', 'NAV_BS_OTHER_LIABILITIES'),
+    ('3000', 'NAV_BS_CONTRIBUTIONS'),
+    ('3100', 'NAV_BS_CONTRIBUTIONS'),
+    ('3200', 'NAV_BS_DISTRIBUTIONS'),
+    ('3300', 'NAV_BS_ACCUMULATED'),
+    ('3400', 'NAV_BS_CONTRIBUTIONS'),
+    ('4000', 'NAV_OP_CASH_INTEREST'),
+    ('4050', 'NAV_OP_CASH_INTEREST'),
+    ('4100', 'NAV_OP_FEE_INCOME'),
+    ('4110', 'NAV_OP_FEE_INCOME'),
+    ('4200', 'NAV_OP_CASH_INTEREST'),
+    ('4300', 'NAV_OP_PIK'),
+    ('4400', 'NAV_OP_FEE_INCOME'),
+    ('4500', 'NAV_OP_REALIZED'),
+    ('4510', 'NAV_OP_REALIZED_OTHER'),
+    ('4600', 'NAV_OP_UNREALIZED'),
+    ('4610', 'NAV_OP_UNREALIZED_OTHER'),
+    ('4650', 'NAV_OP_UNREALIZED'),
+    ('4700', 'NAV_OP_FEE_INCOME'),
+    ('5000', 'NAV_OP_OTHER'),
+    ('5100', 'NAV_OP_FACILITY_INTEREST'),
+    ('5110', 'NAV_OP_FACILITY_INTEREST'),
+    ('5200', 'NAV_OP_MGMT_FEE'),
+    ('5300', 'NAV_OP_PROFESSIONAL'),
+    ('5310', 'NAV_OP_PROFESSIONAL'),
+    ('5400', 'NAV_OP_INCENTIVE_FEE'),
+    ('5500', 'NAV_OP_OTHER'),
+    ('5600', 'NAV_OP_OTHER')
+) AS s(code, line)
+WHERE a.client_id IS NULL AND a.code = s.code;
+
+-- Position adjustments (Accounting > Journals > Adjust a position): the control accounts kept line by
+-- line, which a person may move for one position at a time with a reason. Cost, amortization and
+-- unrealized are worked out from lots and marks and stay closed to them.
+UPDATE accounting.accounts SET adjustable = TRUE
+WHERE client_id IS NULL AND code IN ('1100', '1105', '1120', '1150');

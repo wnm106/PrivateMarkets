@@ -14,7 +14,7 @@ Redesigned 2026-12-08 from Bill's mock set ("Performance redesign"), drawn in th
 
 The period control (Inception, LTM, YTD, QTD) applies to the first four tabs. Every figure uses the user's As Of and Knowledge dates. URL keys: `tab`, `period`, `deal`, `layout` (tranche, fund, matrix), `fund`, `group` (deal, fund, sector), `show` (a Funds flag or attention), `lp=ex`. Old keys `positions`, `deals` and `adhoc` open Portfolio and Explore.
 
-A family whose net TVPI reads above 3x (`IMPLAUSIBLE_TVPI`, `lib/signals.ts`) is held out of pooled net: the page measures the book a second time without its funds (`excludeFundIds`) for the firm's net figures and the Investors "Excluding" view.
+Every fund is counted in pooled net; none is held out. A fund whose net TVPI reads above 3x (`IMPLAUSIBLE_TVPI`, `lib/signals.ts`) carries the Implausible TVPI flag on its own row. When an investor's earliest statement on file opens with a balance (`CAPACCT_OPENING`), the statements before it are not on file, so `accountLeg` opens the account with that balance at the start of the statement's quarter; the right-click panel says so.
 
 ## Where the figures are worked out
 
@@ -40,7 +40,7 @@ From the 2026-12-08 mocks:
 - **Total / Core and With FX / Ex FX**: left out. Nothing marks a core position or splits returns by currency.
 - **Credit signals**: Marks down QTD is counted from position marks. Non-accruals and covenant headroom under 10% are not recorded, so the card says so. The deal page's credit terms (spread, net leverage, covenant headroom, undrawn DDTL, last mark) are not in the performance book; it links to the deal page.
 - **Portfolio's selected-deal rail**: its content (tiles, value by vehicle) is the deal's own view, opened by selecting the deal.
-- **Funds**: Show test funds, Columns, Rows per page and grouping by vintage or strategy are left out; Vintage and Strategy filter instead. The firm total's net leaves out held-out families.
+- **Funds**: Show test funds, Columns, Rows per page and grouping by vintage or strategy are left out; Vintage and Strategy filter instead.
 - **Vehicle page**: By sector and Flat positions layouts are left out (Portfolio's Sector grouping lists positions). Fees and expenses in the gross-to-net bridge are not recorded by fund.
 - **Investors**: the reason one investor's net differs (fee class, timing) is not recorded.
 - **Explore**: Saved views, Schedule as report and Save view are left out; Export downloads CSV.

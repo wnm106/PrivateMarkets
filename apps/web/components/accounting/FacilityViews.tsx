@@ -11,12 +11,13 @@ import { contractsForList, contractWindow, FACILITY_LEDGER_PART_KEYS, FACILITY_L
 import { Bars, bridgeFloor, bridgeRows, More, signed, Tile, type BarRow } from './OverviewViews';
 import { Col, ContractForm, CouponSchedule, Fig, IssueList, Line, UnitrancheSplit, OnFile, Pct, PrincipalAndDiscount, Section, Tabs, Text, LIST_OPTIONS } from './PositionViews';
 import { JournalTab, TaxLotsTab, TrialBalanceTab } from './LedgerViews';
+import { ScheduleTab, type TriedPrepayment } from './ScheduleViews';
 import { bRow, diffRows, entryRows, mRow, pRow, ratioRows, rollWork, sumRows, TIE_WORK, toDerivation, tRow, useFacilitySource, useWorkings, WorkingProvider, wRow } from './working';
 import type { ScopedKey } from '@tapestrai/graphql/src/lib/accounting/working';
 
 /**
- * One facility across the books that hold it, told as seven stories (docs/INVESTMENT_ACCOUNTING.md, "A
- * facility's tabs"): Overview, Global, Accruals, Positions, Activity, P&L and Ledger. What each tab says
+ * One facility across the books that hold it, told as eight stories (docs/INVESTMENT_ACCOUNTING.md, "A
+ * facility's tabs"): Overview, Global, Accruals, Schedule, Positions, Activity, P&L and Ledger. What each tab says
  * is built in packages/graphql/src/lib/accounting/facility-stories.ts and, for Global, facility-global.ts;
  * this file only draws it.
  */
@@ -43,6 +44,9 @@ export interface FacilityPanelProps {
   onAccount: (code: string | null) => void;
   /** Roll a contract in place: opens the roll on this facility with the contract ticked. */
   onRoll?: (contractId: string) => void;
+  /** A prepayment tried on the Schedule tab (kept in the URL), and how to set or clear it. */
+  tried: TriedPrepayment | null;
+  onTry: (next: TriedPrepayment | null) => void;
 }
 
 export function FacilityPanel(props: FacilityPanelProps) {
@@ -56,6 +60,7 @@ export function FacilityPanel(props: FacilityPanelProps) {
       <div className="acct-facility-tab" hidden={tab !== 'overview'}>{tabs.overview.data ? <OverviewTab {...props} data={tabs.overview.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'global'}>{tabs.global.data ? <GlobalTab {...props} data={tabs.global.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'accruals'}>{tabs.accruals.data ? <AccrualsTab {...props} data={tabs.accruals.data} /> : <Loading />}</div>
+      <div className="acct-facility-tab" hidden={tab !== 'schedule'}>{tabs.schedule.data ? <ScheduleTab data={tabs.schedule.data} tried={props.tried} onTry={props.onTry} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'positions'}>{tabs.positions.data ? <PositionsTab {...props} data={tabs.positions.data} /> : <Loading />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'activity'}>{tabs.activity.data ? <ActivityTab {...props} data={tabs.activity.data} /> : <Loading what="The transactions are not read yet." />}</div>
       <div className="acct-facility-tab" hidden={tab !== 'pnl'}>{tabs.pnl.data ? <PnlTab {...props} data={tabs.pnl.data} /> : <Loading what="The holders' ledger lines are not read yet." />}</div>
@@ -780,7 +785,7 @@ const COLUMN_FORMULAS: Record<string, string> = {
   pnl: 'Income and gains: ties to the P&L tab.',
 };
 
-function PositionsTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data<'positions'> }) {
+function PositionsTab({ view, data, onTab, onOpen }: FacilityPanelProps & { data: Data<'positions'> }) {
   const name = data.facility;
   const m = data.measures;
   const cols = data.columns as readonly string[];
@@ -795,17 +800,12 @@ function PositionsTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data
     ...data.roll.slice(1, last - 1).map((row) => mRow(`Less ${row.movement}`, -cell(row, col))),
     mRow('= Check', cell(data.roll[last], col)),
   ];
+  const from = data.roll[0].movement.replace('Opening · ', '');
   return (
     <div className="acct-tab">
-      <div className="acct-tiles">
-        <Tile label="Par" sub={m.parOnFile != null && Math.abs(m.parOnFile - m.par) >= 0.01 ? <span className="acct-warn">On file <Fig name={`Par on file, ${name}`} value={m.parOnFile} formula="Funded Par Amount on file at the end day, every holder." rows={[...onFileRows('par', 'FUNDED_PAR_AMOUNT', 'Funded Par Amount'), mRow('= Par on file', m.parOnFile)]} /></span> : 'Ties to the par on file'}><Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.par} formula="Face held at the end day." /></Tile>
-        <Tile label="Amortized cost" sub="From the lots"><Fig name={`Amortized cost, ${name}`} work={{ kind: 'balance', balance: 'amortizedCost', at: 'closing' }} value={m.amortizedCost} formula="Cost plus accretion at the end day." /></Tile>
-        <Tile label="Fair value" sub={m.price != null ? `Price ${m.price.toFixed(2)}` : undefined}><Fig name={`Fair value, ${name}`} work={{ kind: 'balance', balance: 'fairValue', at: 'closing' }} value={m.fairValue} formula="Amortized cost plus unrealized." /></Tile>
-        <Tile label="Receivables" sub={<>PIK <Fig name={`PIK receivable, ${name}`} work={{ kind: 'balance', balance: 'pikReceivable', at: 'closing' }} value={m.pikReceivable} formula="PIK accrued, not yet capitalized." /></>}><Fig name={`Receivables, ${name}`} work={{ kind: 'balance', balance: 'receivables', at: 'closing' }} value={m.receivables} formula="Interest, PIK and fee receivable at the end day." /></Tile>
-        <Tile label="GAV" sub="Fair value + receivables"><Fig name={`GAV, ${name}`} work={{ kind: 'balance', balance: 'gav', at: 'closing' }} value={m.gav} formula="Fair value plus interest, PIK and fee receivable." /></Tile>
-        <Tile label="Liabilities" sub={data.openItems.length ? `${data.openItems.length} open items` : 'Nothing open'}><Fig name={`Unfunded, ${name}`} value={m.unfunded} formula="Unfunded commitment on file, every holder." rows={unfundedRows} /></Tile>
-      </div>
-      <Section title={`Roll-forward · ${data.roll[0].movement.replace('Opening · ', '')} to ${data.asOf}`} aside={data.holds ? <span className="acct-pos">Every column rolls</span> : <span className="acct-neg">A column does not roll</span>}>
+      <Allocation view={view} data={data} onTab={onTab} onOpen={onOpen} />
+      <ParByHolder view={view} data={data} onOpen={onOpen} />
+      <Section title={`Our balances · ${from} to ${data.asOf}`} aside={<>{m.price != null ? <>Price <Text name={`Price, ${name}`} value={m.price.toFixed(2)} formula="Fair value over par, times 100." rows={[...ratioRows('Fair value', m.fairValue, 'Par', m.par, wRow(workings, { kind: 'balance', balance: 'fairValue', at: 'closing' }, 'Fair value', m.fairValue), wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Par', m.par)), tRow('= Price (x 100)', m.price.toFixed(2))]} /> · </> : null}{data.holds ? <span className="acct-pos">Every column rolls</span> : <span className="acct-neg">A column does not roll</span>}</>}>
         <div className="acct-tablewrap">
           <table className="acct-table acct-matrix">
             <thead><tr><th>Movement</th>{cols.map((col) => <th key={col} className={`num${col === 'pnl' ? ' acct-pnl-col' : ''}`}>{COLUMN_LABELS[col]}</th>)}</tr></thead>
@@ -822,62 +822,224 @@ function PositionsTab({ data, onTab, onOpen }: FacilityPanelProps & { data: Data
             </tbody>
           </table>
         </div>
-        <p className="acct-muted">Each row is a movement and each column a balance, so every column rolls on its own; the P&amp;L column ties to the P&amp;L tab. Amortized cost + unrealized = fair value; fair value + receivables = GAV.</p>
+        <p className="acct-muted">Our books added up{data.holders.length > 1 ? ` (${data.holders.length} books)` : ''}. Each row is a movement and each column a balance, so every column rolls on its own; the P&amp;L column ties to the P&amp;L tab. Amortized cost + unrealized = fair value; fair value + receivables = GAV.</p>
       </Section>
-      <div className="acct-split-2">
-        <Section title="Tie-out to what is on file">
-          <table className="acct-table">
-            <thead><tr>{data.holders.length > 1 && <th>Book</th>}<th>Measure</th><th className="num">Ours</th><th className="num">On file</th><th className="num">Difference</th><th>Status</th></tr></thead>
-            <tbody>
-              {data.tieOut.map((row, index) => (
-                <tr key={index}>
-                  {data.holders.length > 1 && <td>{row.book}</td>}
-                  <td>{row.measure}</td>
-                  <td className="num"><Fig name={`${row.measure}, ours, ${row.book}`} work={TIE_WORK[row.measure] ? { ...TIE_WORK[row.measure]!, positionId: row.positionId, bookId: data.holders.find((holder) => holder.positionId === row.positionId)?.bookId } : undefined} value={row.ours} formula={`The holder's ${row.measure.toLowerCase()} in our books at the end day.`} /></td>
-                  <td className="num"><OnFile positionId={row.positionId} positionName={row.book} code={row.code} name={row.measure} value={row.onFile} /></td>
-                  <td className="num">{row.difference == null ? '—' : <Fig strong name={`${row.measure} difference, ${row.book}`} value={row.difference} formula="Ours less on file." rows={diffRows(`${row.measure}, ours`, row.ours, 'on file', row.onFile, TIE_WORK[row.measure] ? wRow(workings, { ...TIE_WORK[row.measure]!, positionId: row.positionId, bookId: data.holders.find((holder) => holder.positionId === row.positionId)?.bookId }, `${row.measure}, ours`, row.ours) : undefined, row.code ? bRow('Less on file', formatMoney(row.onFile == null ? null : -row.onFile), row.positionId, 'POSITION', row.code, row.measure, row.book) : undefined)} />}</td>
-                  <td className={row.status === 'Break' ? 'acct-warn' : row.status === 'Ties' ? 'acct-pos' : 'acct-muted'}>{row.status}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {data.parBreaks.map((item) => (
-            <div key={item.book} className="acct-callout">
-              <strong>Likely cause of the par break{data.parBreaks.length > 1 ? `, ${item.book}` : ''}</strong>
-              <p>Ours <Fig name={`Par, ${item.book}`} value={item.ours} formula="Face held at the end day." work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: data.holders.find((holder) => holder.book === item.book)?.bookId, positionId: data.holders.find((holder) => holder.book === item.book)?.positionId }} /> against <Fig name={`Par on file, ${item.book}`} value={item.onFile} formula="Funded Par Amount on file." rows={onFileRows('par', 'FUNDED_PAR_AMOUNT', 'Funded Par Amount').filter((row) => row.label === item.book)} />, a difference of <Fig strong name={`Par break, ${item.book}`} value={item.difference} formula="Ours less on file." rows={diffRows('Ours', item.ours, 'on file', item.onFile)} />. {item.likelyCause || 'No face move in the period or on the lots matches it.'} Confirm which side is right.</p>
-            </div>
-          ))}
-        </Section>
-        <Section title="How par got here">
-          <table className="acct-table">
-            <tbody>
-              {data.parHistory.rows.map((row, index) => (
-                <tr key={index}><td className="acct-nowrap">{row.date}</td><td>{row.what}</td><td className="num"><Fig name={`${row.what}, ${row.date}`} value={row.face} rows={[mRow(`Face, ${row.what}`, row.face, row.date)]} formula="Face this lot or face move added (a paydown or sale takes face off)." work={{ kind: 'lines', label: `${row.what}, ${row.date}`, from: row.date, to: row.date, balance: 'cost', byEntry: true, positionId: row.positionId || undefined }} /></td></tr>
-              ))}
-              {Math.abs(data.parHistory.unexplained) >= 0.01 && <tr><td>Before the period</td><td>PIK, paydowns and sales before the days shown</td><td className="num"><Fig name={`Before the period, ${name}`} value={data.parHistory.unexplained} formula="Par at the end day less the lots as bought and the face moves listed: choose Since opening to list them." rows={diffRows('Par at the end day', m.par, 'the lots and face moves listed', data.parHistory.explained, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Par at the end day', m.par))} /></td></tr>}
-            </tbody>
-            <tfoot><tr><th colSpan={2}>Par at {data.asOf}</th><th className="num"><Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.par} formula="Face our holders hold at the end day." /></th></tr></tfoot>
-          </table>
-        </Section>
-      </div>
-      <Section title={`Liabilities and items to clear (${data.openItems.length})`}>
-        {data.openItems.length === 0 ? <p className="resp-note">Nothing open. Unfunded commitment <Fig name={`Unfunded, ${name}`} value={data.totalUnfunded} formula="Unfunded commitment on file, every holder." rows={unfundedRows} />.</p> : (
-          <table className="acct-table">
-            <thead><tr><th>Item</th><th>Book</th><th className="num">Amount</th><th>What it means</th></tr></thead>
-            <tbody>
-              {data.openItems.map((item, index) => (
-                <tr key={index} className="acct-link" onClick={() => onOpen(data.holders.find((holder) => holder.positionId === item.positionId)?.bookId || '', item.positionId)}>
-                  <td>{item.kind}</td><td>{item.book}</td>
-                  <td className="num">{item.amount == null ? '—' : item.kind === 'Unfunded commitment' ? <OnFile positionId={item.positionId} positionName={item.position} code="UNFUNDED_COMMITMENT_AMOUNT" name="Unfunded Commitment Amount" value={item.amount} /> : <Fig name={item.kind} value={item.amount} formula={item.note} />}</td>
-                  <td>{item.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        <p className="acct-muted">Each holder rolls on its own position: open it from Holders and books on <button type="button" className="acct-linkbtn" onClick={() => onTab('overview')}>Overview</button>.</p>
+      <Section title="Tie-out and items to clear">
+        <div className="acct-split-2">
+          <Col title="Tie-out to what is on file">
+            <table className="acct-table">
+              <thead><tr>{data.holders.length > 1 && <th>Book</th>}<th>Measure</th><th className="num">Ours</th><th className="num">On file</th><th className="num">Difference</th><th>Status</th></tr></thead>
+              <tbody>
+                {data.tieOut.map((row, index) => (
+                  <tr key={index}>
+                    {data.holders.length > 1 && <td>{row.book}</td>}
+                    <td>{row.measure}</td>
+                    <td className="num"><Fig name={`${row.measure}, ours, ${row.book}`} work={TIE_WORK[row.measure] ? { ...TIE_WORK[row.measure]!, positionId: row.positionId, bookId: data.holders.find((holder) => holder.positionId === row.positionId)?.bookId } : undefined} value={row.ours} formula={`The holder's ${row.measure.toLowerCase()} in our books at the end day.`} /></td>
+                    <td className="num"><OnFile positionId={row.positionId} positionName={row.book} code={row.code} name={row.measure} value={row.onFile} /></td>
+                    <td className="num">{row.difference == null ? '—' : <Fig strong name={`${row.measure} difference, ${row.book}`} value={row.difference} formula="Ours less on file." rows={diffRows(`${row.measure}, ours`, row.ours, 'on file', row.onFile, TIE_WORK[row.measure] ? wRow(workings, { ...TIE_WORK[row.measure]!, positionId: row.positionId, bookId: data.holders.find((holder) => holder.positionId === row.positionId)?.bookId }, `${row.measure}, ours`, row.ours) : undefined, row.code ? bRow('Less on file', formatMoney(row.onFile == null ? null : -row.onFile), row.positionId, 'POSITION', row.code, row.measure, row.book) : undefined)} />}</td>
+                    <td className={row.status === 'Break' ? 'acct-warn' : row.status === 'Ties' ? 'acct-pos' : 'acct-muted'}>{row.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {data.parBreaks.map((item) => (
+              <div key={item.book} className="acct-callout">
+                <strong>Likely cause of the par break{data.parBreaks.length > 1 ? `, ${item.book}` : ''}</strong>
+                <p>Ours <Fig name={`Par, ${item.book}`} value={item.ours} formula="Face held at the end day." work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: data.holders.find((holder) => holder.book === item.book)?.bookId, positionId: data.holders.find((holder) => holder.book === item.book)?.positionId }} /> against <Fig name={`Par on file, ${item.book}`} value={item.onFile} formula="Funded Par Amount on file." rows={onFileRows('par', 'FUNDED_PAR_AMOUNT', 'Funded Par Amount').filter((row) => row.label === item.book)} />, a difference of <Fig strong name={`Par break, ${item.book}`} value={item.difference} formula="Ours less on file." rows={diffRows('Ours', item.ours, 'on file', item.onFile)} />. {item.likelyCause || 'No face move in the period or on the lots matches it.'} Confirm which side is right.</p>
+              </div>
+            ))}
+          </Col>
+          <Col title="How our par got here">
+            <table className="acct-table">
+              <tbody>
+                {data.parHistory.rows.map((row, index) => (
+                  <tr key={index}><td className="acct-nowrap">{row.date}</td><td>{row.what}</td><td className="num"><Fig name={`${row.what}, ${row.date}`} value={row.face} rows={[mRow(`Face, ${row.what}`, row.face, row.date)]} formula="Face this lot or face move added (a paydown or sale takes face off)." work={{ kind: 'lines', label: `${row.what}, ${row.date}`, from: row.date, to: row.date, balance: 'cost', byEntry: true, positionId: row.positionId || undefined }} /></td></tr>
+                ))}
+                {Math.abs(data.parHistory.unexplained) >= 0.01 && <tr><td>Before the period</td><td>PIK, paydowns and sales before the days shown</td><td className="num"><Fig name={`Before the period, ${name}`} value={data.parHistory.unexplained} formula="Par at the end day less the lots as bought and the face moves listed: choose Since opening to list them." rows={diffRows('Par at the end day', m.par, 'the lots and face moves listed', data.parHistory.explained, wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Par at the end day', m.par))} /></td></tr>}
+              </tbody>
+              <tfoot><tr><th colSpan={2}>Par at {data.asOf}</th><th className="num"><Fig name={`Par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.par} formula="Face our holders hold at the end day." /></th></tr></tfoot>
+            </table>
+          </Col>
+        </div>
+        <Col title={`Liabilities and items to clear (${data.openItems.length})`}>
+          {data.openItems.length === 0 ? <p className="resp-note">Nothing open. Unfunded commitment <Fig name={`Unfunded, ${name}`} value={data.totalUnfunded} formula="Unfunded commitment on file, every holder." rows={unfundedRows} />.</p> : (
+            <table className="acct-table">
+              <thead><tr><th>Item</th><th>Book</th><th className="num">Amount</th><th>What it means</th></tr></thead>
+              <tbody>
+                {data.openItems.map((item, index) => (
+                  <tr key={index} className="acct-link" onClick={() => onOpen(data.holders.find((holder) => holder.positionId === item.positionId)?.bookId || '', item.positionId)}>
+                    <td>{item.kind}</td><td>{item.book}</td>
+                    <td className="num">{item.amount == null ? '—' : item.kind === 'Unfunded commitment' ? <OnFile positionId={item.positionId} positionName={item.position} code="UNFUNDED_COMMITMENT_AMOUNT" name="Unfunded Commitment Amount" value={item.amount} /> : <Fig name={item.kind} value={item.amount} formula={item.note} />}</td>
+                    <td>{item.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Col>
       </Section>
     </div>
+  );
+}
+
+type PositionsData = Data<'positions'>;
+type ParRoll = PositionsData['parRoll'];
+const HOLDER_FILLS = ['#3c8c62', '#2f6f9f', '#7a5cb0', '#b7791f', '#2c7a7b', '#9b4d6e'];
+const OUTSIDE_FILL = '#94a3b8';
+const UNDRAWN_FILL = '#e2e8f0';
+
+/** The Positions tab's first band: the whole facility, our share of it, the share held outside, and each of our books. */
+function Allocation({ view, data, onTab, onOpen }: { view: AccountingFacilityView; data: PositionsData; onTab: (key: FacilityTabKey) => void; onOpen: (bookId: string, positionId: string) => void }) {
+  const a = data.allocation;
+  const m = a.measures;
+  const name = data.facility;
+  const workings = useWorkings();
+  const held = { source: a.source, outstanding: m.outstanding, contract: a.contract };
+  const globalRow = globalValueRow(view, held);
+  const parRow = wRow(workings, { kind: 'balance', balance: 'par', at: 'closing' }, 'Our par', m.ourPar);
+  const commitmentRow = bRow('Global commitment', formatMoney(m.commitment), view.security.id, 'SECURITY', 'GLOBAL_COMMITMENT_AMOUNT', COMMITMENT_NAME, view.security.name, 'On file for the facility');
+  const commitBind = attrBind(view.security.id, 'SECURITY', 'GLOBAL_COMMITMENT_AMOUNT', COMMITMENT_NAME, view.security.name);
+  const ourCommitmentRows = sumRows([parRow, ...a.holders.filter((row) => row.unfunded).map((row) => bRow(`Unfunded, ${row.book}`, formatMoney(row.unfunded), row.positionId, 'POSITION', 'UNFUNDED_COMMITMENT_AMOUNT', 'Unfunded Commitment Amount', row.position))], m.ourCommitment, '= Our commitment');
+  // The strip: each of our books, then the other lenders, then what is undrawn, along the commitment (else the outstanding, else ours alone).
+  const whole = m.commitment ?? m.outstanding ?? m.ourPar;
+  const segments = [
+    ...a.holders.map((row, index) => ({ key: `${row.bookId}:${row.positionId}`, label: row.book, value: row.par, fill: HOLDER_FILLS[index % HOLDER_FILLS.length], open: () => onOpen(row.bookId, row.positionId) })),
+    ...(a.outside && a.outside.par > 0 ? [{ key: 'outside', label: a.outside.label, value: a.outside.par, fill: OUTSIDE_FILL, open: undefined }] : []),
+    ...(m.undrawn != null && m.undrawn > 0 ? [{ key: 'undrawn', label: 'Undrawn', value: m.undrawn, fill: UNDRAWN_FILL, open: undefined }] : []),
+  ];
+  const fallback = a.source === 'CONTRACT'
+    ? <>No global outstanding is on file, so the Amount on <strong>{a.contract}</strong> stands in: the size when that contract started, which does not move with paydowns or PIK. Set Current Outstanding Amount on the facility from the agent&apos;s notices.</>
+    : a.source === 'NONE'
+      ? <>No global facility is on file, so the share held outside cannot be shown: only our books are drawn. Set Current Outstanding Amount (and Global Commitment Amount) on the facility from the agent&apos;s register.</>
+      : null;
+  return (
+    <Section title={`Global to held · at ${data.asOf}`} aside={<>{a.role ? <>We are <Bound bind={attrBind(view.security.id, 'SECURITY', 'FACILITY_ROLE', 'Facility Role', view.security.name)} value={a.role}>{a.role.toLowerCase()}</Bound> · </> : null}<More to="global" label="Global tab" onTab={onTab} /></>}>
+      {fallback ? <div className="acct-callout"><strong>{a.source === 'CONTRACT' ? 'Global taken from the contract' : 'No global facility on file'}</strong><p>{fallback}</p></div> : null}
+      <div className="acct-tiles">
+        <Tile label="Global commitment" sub={m.undrawn != null ? <>Undrawn <Fig name={`Undrawn, ${name}`} value={m.undrawn} formula="The global commitment less the funded outstanding." rows={diffRows('Global commitment', m.commitment, 'funded outstanding', m.outstanding, commitmentRow, globalRow)} /></> : 'Funded plus undrawn'}>
+          {m.commitment != null ? <Bound bind={commitBind} value={String(m.commitment)}>{formatMoney(m.commitment)}</Bound> : <Text name={`Global commitment, ${name}`} value="Not on file" formula="No Global Commitment Amount on the facility." rows={[tRow(COMMITMENT_NAME, 'Not set')]} />}
+        </Tile>
+        <Tile label={a.source === 'CONTRACT' ? 'Global · contract Amount' : 'Global outstanding'} sub={a.source === 'CONTRACT' ? <span className="acct-warn">No outstanding on file</span> : a.valuesFrom.outstanding ? `On file from ${a.valuesFrom.outstanding}` : 'Funded, every lender'}>
+          <GlobalValue view={view} g={held} name={name} />
+        </Tile>
+        <Tile label="Ours" sub={<>{m.ourSharePct != null ? <><Pct name={`Our share of global, ${name}`} value={m.ourSharePct} formula="Our par over the global outstanding." rows={ratioRows('Our par', m.ourPar, 'Global outstanding', m.outstanding, parRow, globalRow)} /> of global · </> : null}committed <Fig name={`Our commitment, ${name}`} value={m.ourCommitment} formula="Our par plus each holder's unfunded commitment on file." rows={ourCommitmentRows} /></>}>
+          <Fig name={`Our par, ${name}`} work={{ kind: 'balance', balance: 'par', at: 'closing' }} value={m.ourPar} formula="Face our holders hold at the end day." />
+        </Tile>
+        <Tile label={a.weAreAgent ? 'Other lenders (we are agent)' : 'Held outside'} sub={m.outside != null ? <><Pct name={`Share held outside, ${name}`} value={m.outsideSharePct} formula="Held outside over the global outstanding." rows={ratioRows('Held outside', m.outside, 'Global outstanding', m.outstanding, undefined, globalRow)} /> of global, other lenders</> : 'Needs the global outstanding'}>
+          {m.outside != null ? <Fig name={`Held outside, ${name}`} value={m.outside} formula="The global outstanding less our par: held by other lenders, outside the platform." rows={diffRows('Global outstanding', m.outstanding, 'our par', m.ourPar, globalRow, parRow)} /> : <Text name={`Held outside, ${name}`} value="Not known" formula="The global outstanding less our par; no global outstanding is on file." rows={[tRow(OUTSTANDING_NAME, 'Not set'), parRow]} />}
+        </Tile>
+      </div>
+      {a.source !== 'NONE' && whole > 0 && segments.length ? (
+        <ChartFrame label={`Global to held for ${name}`} height={30}>
+          {({ width }) => {
+            let at = 0;
+            return (
+              <>
+                {segments.map((segment) => {
+                  const x = (at / whole) * width;
+                  const w = Math.max(2, (segment.value / whole) * width);
+                  at += segment.value;
+                  const share = `${((segment.value / whole) * 100).toFixed(1)}%`;
+                  return (
+                    <g key={segment.key} className={segment.open ? 'acct-chart-link' : undefined} onClick={segment.open}>
+                      <title>{`${segment.label}: ${formatMoney(segment.value)} (${share} of the ${m.commitment != null ? 'commitment' : m.outstanding != null ? 'outstanding' : 'par we hold'})`}</title>
+                      <rect x={x} y={4} width={Math.max(1, w - 1)} height={22} fill={segment.fill} />
+                      {w > 56 ? <text className="acct-alloc-pct" x={x + 6} y={19} fill={segment.key === 'undrawn' ? '#334155' : '#ffffff'}>{share}</text> : null}
+                    </g>
+                  );
+                })}
+              </>
+            );
+          }}
+        </ChartFrame>
+      ) : null}
+      <ul className="acct-alloc-legend">
+        {a.holders.map((row, index) => (
+          <li key={`${row.bookId}:${row.positionId}`}>
+            <span className="acct-alloc-swatch" style={{ background: HOLDER_FILLS[index % HOLDER_FILLS.length] }} />
+            <button type="button" className="acct-linkbtn" onClick={() => onOpen(row.bookId, row.positionId)}>{row.book}</button>{' '}
+            <Fig name={`Par, ${row.book}`} work={{ kind: 'balance', balance: 'par', at: 'closing', bookId: row.bookId, positionId: row.positionId }} value={row.par} formula="Face the holder holds at the end day." />{' · '}
+            {a.source !== 'NONE' ? <><Pct name={`Share of global, ${row.book}`} value={row.sharePct} formula="The holder's par over the global outstanding." rows={ratioRows(`Par, ${row.book}`, row.par, 'Global outstanding', m.outstanding, undefined, globalRow)} /> of global</> : 'share of global not known'}{a.holders.length > 1 ? <>{' · '}<Pct name={`Share of ours, ${row.book}`} value={row.shareOfOursPct} formula="The holder's par over our par." rows={ratioRows(`Par, ${row.book}`, row.par, 'Our par', m.ourPar, undefined, parRow)} /> of ours</> : null}
+          </li>
+        ))}
+        {a.outside && a.outside.par > 0 ? <li><span className="acct-alloc-swatch" style={{ background: OUTSIDE_FILL }} />{a.outside.label}</li> : null}
+        {m.undrawn != null && m.undrawn > 0 ? <li><span className="acct-alloc-swatch" style={{ background: UNDRAWN_FILL }} />Undrawn</li> : null}
+      </ul>
+    </Section>
+  );
+}
+
+/** Par from the global outstanding down to each of our books and the share held outside, each column rolling on its own. */
+function ParByHolder({ view, data, onOpen }: { view: AccountingFacilityView; data: PositionsData; onOpen: (bookId: string, positionId: string) => void }) {
+  const roll: ParRoll = data.parRoll;
+  const name = data.facility;
+  const workings = useWorkings();
+  const m = data.allocation.measures;
+  const held = { source: data.allocation.source, outstanding: m.outstanding, contract: data.allocation.contract };
+  const value = (row: ParRoll['rows'][number], key: string) => (row.values as Record<string, number | null | undefined>)[key] ?? null;
+  const opening = roll.rows[0];
+  const closingRow = roll.rows.find((row) => row.key === 'closing')!;
+  const moves = roll.rows.filter((row) => row.kind === 'move');
+  const globalAt = (row: ParRoll['rows'][number]) => row.key === 'closing' ? globalValueRow(view, held) : bRow(`Global outstanding, ${row.movement.replace('Opening · ', '')}`, formatMoney(value(row, 'global')), view.security.id, 'SECURITY', 'CURRENT_OUTSTANDING_AMOUNT', OUTSTANDING_NAME, view.security.name, held.source === 'CONTRACT' ? 'The contract Amount stands in' : 'As on file that day');
+  const scopeOf = (key: string) => {
+    const col = roll.columns.find((item) => item.key === key);
+    return col?.positionId ? { bookId: col.bookId, positionId: col.positionId } : {};
+  };
+  const oursRow = (row: ParRoll['rows'][number], key: string) => wRow(workings, { kind: 'balance', balance: 'par', at: row.key === 'opening' ? 'opening' : 'closing', ...scopeOf(key === 'outside' ? 'ours' : key) }, `Our par, ${row.movement.replace(/^(Opening|Closing) · /, '')}`, value(row, 'ours'));
+  const figure = (row: ParRoll['rows'][number], key: string, label: string) => {
+    const v = value(row, key);
+    const cellName = `${label}, ${row.movement}`;
+    if (v == null) return <span className="acct-muted">–</span>;
+    if (row.kind === 'share') {
+      const at = row.key === 'shareOpening' ? opening : closingRow;
+      return <Pct name={cellName} value={v} formula={`${label} over the global outstanding on that day.`} rows={ratioRows(label, value(at, key), 'Global outstanding', value(at, 'global'), undefined, globalAt(at))} />;
+    }
+    if (row.kind === 'check') {
+      return <Fig name={cellName} value={v} formula="Closing less opening less every movement: zero when the column rolls." rows={[mRow(closingRow.movement, value(closingRow, key)), mRow(`Less ${opening.movement}`, value(opening, key) == null ? null : -value(opening, key)!), ...moves.map((move) => mRow(`Less ${move.movement}`, value(move, key) == null ? null : -value(move, key)!)), mRow('= Check', v)]} />;
+    }
+    if (key === 'global') {
+      if (row.kind === 'balance') return <Fig name={cellName} value={v} formula="The facility's funded outstanding across every lender, as on file that day." rows={[globalAt(row)]} />;
+      return <Fig name={cellName} value={v} formula="The global outstanding at closing less at opening, as on file: the agent's figure, for every lender." rows={diffRows('Global outstanding at closing', value(closingRow, 'global'), 'at opening', value(opening, 'global'), globalAt(closingRow), globalAt(opening))} />;
+    }
+    if (key === 'outside') {
+      if (row.kind === 'balance') return <Fig name={cellName} value={v} formula="The global outstanding less our par that day: held by other lenders." rows={diffRows('Global outstanding', value(row, 'global'), 'our par', value(row, 'ours'), globalAt(row), oursRow(row, 'ours'))} />;
+      const ourChange = (value(closingRow, 'ours') ?? 0) - (value(opening, 'ours') ?? 0);
+      return <Fig name={cellName} value={v} formula="The change in the global outstanding less the change in ours: what the other lenders' share moved by." rows={diffRows('Change in the global outstanding', value(row, 'global'), 'the change in our par', ourChange)} />;
+    }
+    return <Fig name={cellName} value={v} work={rollWork(row.movement, 'par', scopeOf(key))} formula={row.kind === 'balance' ? 'Face held that day.' : 'Face this movement added to the holder (a paydown or sale takes face off).'} />;
+  };
+  return (
+    <Section title={`Par from global to held · ${roll.rows[0].movement.replace('Opening · ', '')} to ${data.asOf}`} aside={roll.holds ? <span className="acct-pos">Every column rolls</span> : <span className="acct-neg">A column does not roll</span>}>
+      <div className="acct-tablewrap">
+        <table className="acct-table acct-matrix">
+          <thead>
+            <tr>
+              <th>Movement</th>
+              {roll.columns.map((col) => (
+                <th key={col.key} className="num">{col.positionId ? <button type="button" className="acct-linkbtn" onClick={() => onOpen(col.bookId!, col.positionId!)}>{col.label}</button> : col.label}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {roll.rows.map((row) => (
+              <tr key={row.key} className={row.kind === 'balance' ? 'acct-total-row' : row.kind === 'check' ? 'acct-check-row' : row.kind === 'share' ? 'acct-row-muted' : undefined}>
+                <td>{row.movement}</td>
+                {roll.columns.map((col) => <td key={col.key} className="num">{figure(row, col.key, col.label)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {roll.source === 'NONE' ? (
+        <p className="acct-muted">No global outstanding is on file for {name}, so only our side rolls. The global and held-outside columns appear once Current Outstanding Amount is set on the facility.</p>
+      ) : (
+        <p className="acct-muted">
+          Global is the facility across every lender; ours is our books{roll.columns.length > 3 ? ', each with its own column' : ''}; held outside is global less ours, so the two add up to global at both ends.
+          Our rows are our own trades, PIK and paydowns. The global outstanding moves only by what is on file for it, so its change is one line, and the share held outside moves by that change less ours.
+          {roll.source === 'CONTRACT' ? ` The global figure is the Amount on ${roll.contract}, which does not move.` : !roll.openingKnown ? ' No global outstanding was on file at opening, so its change is not shown.' : ''}
+        </p>
+      )}
+    </Section>
   );
 }
 

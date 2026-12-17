@@ -33,29 +33,13 @@ import { dealStageSnapshot, useDealStage, useDealStageControl } from './DealStag
 import { certifyBlockedBy, type Figures } from '@/lib/certification';
 import { CertifiedBanner, ReopenButton, SurfaceDatesProvider, useCertification } from '@/components/certification/CertificationScope';
 
-/** The certification process a deal's allocation is certified under (golden_master.certification_processes). */
-const ALLOCATION_PROCESS = 'DEAL_ALLOCATION';
-const LOCKED = 'This allocation is certified. Reopen it to change it.';
+import { ALLOCATION_PROCESS, allocationFigures } from '@tapestrai/graphql/src/lib/allocation-figures';
+import { CertificationControlBar, useCertificationControl } from '@/components/certification/CertificationControl';
+import { savedVersions } from '@/lib/certification-control';
 
-/**
- * The key figures of an allocation, as certified and as read again later:
- * what each tranche and each portfolio holds. Sub-portfolios sum to their
- * portfolio, so they are not listed.
- */
-export function allocationFigures(preview: { allocated: number; unallocated: number; targetHold: number; tranches: Array<{ id: string; name: string; label?: string | null; allocated: number }>; rows: Array<{ fundId: string; fundName: string; level: string; total: number }> }): Figures {
-  const figures: Figures = {
-    allocated: { label: 'Allocated', value: preview.allocated },
-    unallocated: { label: 'Unallocated', value: preview.unallocated },
-    targetHold: { label: 'Target hold', value: preview.targetHold },
-  };
-  for (const tranche of preview.tranches) {
-    figures[`tranche:${tranche.id}`] = { label: `${tranche.label || tranche.name} allocated`, value: tranche.allocated };
-  }
-  for (const row of preview.rows.filter((item) => item.level === 'PORTFOLIO').slice(0, 80)) {
-    figures[`fund:${row.fundId}`] = { label: row.fundName, value: row.total };
-  }
-  return figures;
-}
+export { allocationFigures };
+
+const LOCKED = 'This allocation is certified. Reopen it to change it.';
 import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
 
 
@@ -244,6 +228,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   // A certified allocation reads at its certification: the As Of date and the
   // knowledge instant it was certified at. Every tab reads the same dates.
   const scope = useCertification({ processCode: ALLOCATION_PROCESS, subjectEntityId: dealId });
+  // The client's rule for certifying an allocation, who saved the last change, and every saved version.
+  const control = useCertificationControl({ processCode: ALLOCATION_PROCESS, subjectEntityId: dealId });
   const { asOfDate, knowledgeDate } = scope.dates;
   // Certified, in either view: the allocation cannot change until it is reopened.
   const locked = Boolean(scope.certification);
@@ -478,6 +464,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     setScoreVersion((version) => version + 1);
     const booked = result.data?.commitAllocation?.bookingMessage;
     setNotice(booked ? `Allocation saved. ${booked}` : 'Allocation saved.');
+    void control.refresh();
     // Read the saved book back, so what is on screen is what can be certified.
     void load(null);
   };
@@ -568,6 +555,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     const blocked = certifyBlockedBy(userKnowledge);
     if (blocked) { setError(blocked); return; }
     if (!matchesSaved) { setError('Commit the allocation before certifying it.'); return; }
+    if (control.certifyHeld) { setError(control.certifyHeld); return; }
     setSaving(true);
     setError(null);
     try {
@@ -579,6 +567,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
       setError(caught instanceof Error ? caught.message : 'Could not certify');
     } finally {
       setSaving(false);
+      void control.refresh();
     }
   };
   const reopenAllocation = async (reason: string) => {
@@ -684,8 +673,11 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     },
   });
   usePublishTab('capital', useMemo(
-    () => allocationTab({ preview, holds, board: complianceScore.board, funds: complianceFunds, certification: scope.certification, pinned: scope.pinned }),
-    [preview, holds, complianceScore.board, complianceFunds, scope.certification, scope.pinned],
+    () => allocationTab({
+      preview, holds, board: complianceScore.board, funds: complianceFunds, certification: scope.certification, pinned: scope.pinned,
+      control: control.rule ? { rule: control.rule, saved: savedVersions(control.changes, scope.versions) } : null,
+    }),
+    [preview, holds, complianceScore.board, complianceFunds, scope.certification, scope.pinned, control.rule, control.changes, scope.versions],
   ));
   const dealBind = (code: string, name: string) => attrBind(dealId, 'DEAL', code, name, title);
   const trancheBind = (tranche: Tranche, code: string, name: string) => attrBind(tranche.id, 'DEAL_TRANCHE', code, name, tranche.name);
@@ -975,6 +967,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             adjustments={adjustments}
             funds={complianceFunds}
             score={scoreView}
+            onRescore={() => setScoreVersion((version) => version + 1)}
             hypoRun={hypoTabData(hypo, complianceFunds)}
             hypoHowToRead={HYPO_HOW_TO_READ}
           />
@@ -992,6 +985,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
+      {tab === 'capital' && scope.ready && <CertificationControlBar control={control} versions={scope.versions} proceedLabel="confirming the allocation" />}
       {tab === 'capital' && preview && (
         <>
           <section className="da-sec">
@@ -1081,8 +1075,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                     <button
                       type="button"
                       className="btn"
-                      disabled={saving || !scope.ready || !matchesSaved || running}
-                      title={matchesSaved ? 'Fix this allocation as known now. The page will keep showing it however the data changes.' : 'Commit the allocation before certifying it.'}
+                      disabled={saving || !scope.ready || !matchesSaved || running || Boolean(control.certifyHeld)}
+                      title={!matchesSaved ? 'Commit the allocation before certifying it.' : control.certifyHeld || 'Fix this allocation as known now. The page will keep showing it however the data changes.'}
                       onClick={() => { void certifyAllocation(); }}
                     >{scope.reopened ? `Re-certify as of ${scope.reopened.asOfDate}` : 'Certify allocation'}</button>
                   </>

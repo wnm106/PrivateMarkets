@@ -425,12 +425,6 @@ export default function WorkflowsPage() {
 
   return (
     <div className="view-fade da wf-hub">
-      <div className="da-crumbs">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <strong>Workflows</strong>
-      </div>
-
       <div className="da-stick">
         <header className="da-ribbon">
           <div className="da-title">

@@ -12,7 +12,13 @@ import {
   KIND_LABEL,
   SET_DQ_AUTO_REVIEW,
   SET_UP_DQ_REVIEWER,
+  START_DQ_FULL_REVIEW,
+  DQ_FULL_REVIEW_PREVIEW_QUERY,
   DQ_REVIEW_PLAN_QUERY,
+  passLeftOut,
+  type PassPreview,
+  passLine,
+  passStateLine,
   defaultPick,
   pickedLine,
   reviewScope,
@@ -100,6 +106,9 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
   const [planError, setPlanError] = useState('');
   const [picked, setPicked] = useState<string[]>([]);
   const [allGroups, setAllGroups] = useState(false);
+  const [preview, setPreview] = useState<PassPreview | null>(null);
+  const [previewing, setPreviewing] = useState(false);
+  const [previewError, setPreviewError] = useState('');
   const figures = useMemo(() => reviewerFigures(resolveEntityRefs, typeNames), [typeNames]);
   const ready = reviewer?.ready === true;
   // The plan is read once the reviewer is set up, for the type or record on screen.
@@ -129,7 +138,8 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
     : records;
   usePublishTab('dq-reviewer', reviewerTab(reviewer, scope));
 
-  const going = reviewer?.runs.some((run) => run.status === 'QUEUED' || run.status === 'RUNNING') ?? false;
+  const pass = reviewer?.fullPass ?? null;
+  const going = (reviewer?.runs.some((run) => run.status === 'QUEUED' || run.status === 'RUNNING') ?? false) || (pass !== null && !pass.finished);
   useEffect(() => {
     if (!going) return undefined;
     const timer = window.setInterval(() => void load(), POLL_MS);
@@ -178,6 +188,37 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
       setOpen(true);
       await load();
     }
+  }
+
+  /** Works out what a full pass would send now, and roughly what it costs, before anything starts. */
+  async function loadPreview(fresh: boolean) {
+    setPreviewing(true);
+    setPreviewError('');
+    const result = await graphqlQuery<{ dqFullReviewPreview: PassPreview }>(DQ_FULL_REVIEW_PREVIEW_QUERY, { domainCode: domainCode || null, entityId: entityId || null, fresh }, 'network-only');
+    setPreviewing(false);
+    if (result.error || !result.data) setPreviewError(result.error?.message || 'What a full pass would send could not be worked out.');
+    else setPreview(result.data.dqFullReviewPreview);
+  }
+
+  /** Starts a full pass: what the preview showed, in runs the job worker does in the background. */
+  async function startPass(fresh: boolean) {
+    const done = await mutate<{ startDqFullReview: { pass: { id: string; runs: number; plannedRuns: number; groups: number; records: number; cost: number | null } | null; errors: MutationError[] } }>(
+      START_DQ_FULL_REVIEW,
+      { domainCode: domainCode || null, entityId: entityId || null, focus: question.trim() || null, fresh },
+      (data) => data.startDqFullReview,
+    );
+    const started = done?.pass as { runs: number; plannedRuns: number; groups: number; records: number } | null | undefined;
+    if (!started) return;
+    setPreview(null);
+    setNotice({
+      text:
+        started.runs === started.plannedRuns
+          ? `The full pass started: ${plural(started.groups, 'group')}, ${plural(started.records, 'record')}, in ${plural(started.runs, 'run')} going on in the background. Each run's proposals will wait for your review here.`
+          : `The full pass started ${started.runs} of ${started.plannedRuns} runs; the rest could not start. Press Review everything again to send what is left.`,
+    });
+    setQuestion('');
+    setOpen(true);
+    await load();
   }
 
   async function toggleAuto(on: boolean) {
@@ -273,6 +314,114 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
           <div className="dqr-quiet">Needs permission to manage workflows and agents in this client.</div>
         </div>
       )}
+
+      {reviewer?.ready && (plan || pass) && (
+          <div className="dqr-pass">
+            <div className="dqr-plan-head">
+              <span className="dqr-label">Full pass</span>
+              {plan && plan.fullPass.groups > 0 ? (
+                <span className="dqr-quiet">
+                  Everything in scope is{' '}
+                  <Derived
+                    name="What a full pass covers"
+                    how={() => ({
+                      title: 'What a full pass covers',
+                      value: `${plan.fullPass.groups} groups, ${plan.fullPass.records.toLocaleString()} records`,
+                      formula: 'Every group in the review plan, most valuable first. A full pass sends only the records the reviewer has not seen with their current value, and leaves out groups a review under way or waiting for you already holds.',
+                      rows: plan.groups.slice(0, 20).map((group) => ({ label: group.label, sub: group.why, value: group.records.toLocaleString() })),
+                      more: Math.max(0, plan.totalGroups - 20),
+                    })}
+                  >
+                    {plural(plan.fullPass.groups, 'group')}, {plural(plan.fullPass.records, 'record')}
+                  </Derived>
+                  . A full pass sends what the reviewer has not seen as it is now, in runs of up to {plan.maxGroups} groups that go on in the background, at most{' '}
+                  <Derived
+                    name="Most a full pass costs"
+                    how={() => ({
+                      title: 'Most a full pass costs',
+                      value: `${plan.fullPass.runs} runs, roughly $${plan.fullPass.cost.toFixed(2)}`,
+                      formula: `Every group sent: the groups split into runs of at most ${plan.maxGroups}, so each run's agent decides its groups in one session. Each run costs roughly 15 cents to start and 10 cents a group, summed run by run. A pass that sends fewer groups costs less.`,
+                      rows: Array.from({ length: plan.fullPass.runs }, (_, index) => {
+                        const size = Math.min(plan.maxGroups, plan.fullPass.groups - index * plan.maxGroups);
+                        return { label: `Run ${index + 1}`, sub: plural(size, 'group'), value: `$${(plan.costPerRun[size - 1] ?? 0).toFixed(2)}` };
+                      }),
+                    })}
+                  >
+                    roughly ${plan.fullPass.cost.toFixed(2)}
+                  </Derived>
+                  .
+                </span>
+              ) : (
+                plan && <span className="dqr-quiet">Nothing here to review.</span>
+              )}
+            </div>
+            {plan && plan.fullPass.groups > 0 && !preview && (
+              <div className="dqr-actions">
+                <button type="button" className="btn" disabled={busy || previewing} onClick={() => void loadPreview(false)}>
+                  {previewing ? 'Working out what is new…' : 'Review everything'}
+                </button>
+              </div>
+            )}
+            {previewError && <div className="dqr-error" role="alert">{previewError}</div>}
+            {preview && (
+              <div className="dqr-pass-preview">
+                {preview.groups === 0 ? (
+                  <span>Nothing new to review. The reviewer has seen every record here as it is now, or it is in a review already open.</span>
+                ) : (
+                  <span>
+                    {preview.fresh ? 'Looking again at everything, it would send ' : 'It would send '}
+                    <Derived
+                      name="What this pass sends"
+                      how={() => ({
+                        title: 'What this pass sends',
+                        value: `${preview.groups} groups, ${preview.records.toLocaleString()} records`,
+                        formula: preview.fresh
+                          ? 'Every record of every group no review under way or waiting for you holds, whatever the reviewer saw before.'
+                          : 'In each group, the records the reviewer has not seen, or whose failing value changed since it saw them. Whatever came of a review counts as seen: a proposal still open, no proposal, or one you rejected.',
+                        rows: preview.top.map((group) => ({ label: group.label, sub: group.records === group.inGroup ? 'all new' : `of ${group.inGroup.toLocaleString()} in the group`, value: group.records.toLocaleString() })),
+                        more: Math.max(0, preview.groups - preview.top.length),
+                      })}
+                    >
+                      {plural(preview.groups, 'group')}, {plural(preview.records, 'record')}
+                    </Derived>{' '}
+                    in {plural(preview.runs, 'run')}, roughly ${preview.cost.toFixed(2)}. {passLeftOut(preview)}
+                  </span>
+                )}
+                {!preview.remembers && <span className="dqr-quiet"> The reviewer&rsquo;s memory is not set up in this database yet, so every record counts as new.</span>}
+                <div className="dqr-actions">
+                  {preview.groups > 0 && (
+                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void startPass(preview.fresh)}>
+                      Start {plural(preview.runs, 'run')}, roughly ${preview.cost.toFixed(2)}
+                    </button>
+                  )}
+                  {!preview.fresh && preview.remembers && (preview.seenGroups > 0 || preview.seenRecords > 0) && (
+                    <button type="button" className="btn" disabled={busy || previewing} onClick={() => void loadPreview(true)}>
+                      {previewing ? 'Working out…' : 'Look again at everything'}
+                    </button>
+                  )}
+                  <button type="button" className="btn" disabled={busy} onClick={() => setPreview(null)}>Cancel</button>
+                </div>
+              </div>
+            )}
+            {pass && (
+              <div className="dqr-quiet">
+                {pass.finished ? 'Last full pass' : 'Full pass under way'}, started {new Date(pass.startedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}:{' '}
+                <Derived
+                  name="Full pass progress"
+                  how={() => ({
+                    title: 'Full pass progress',
+                    value: passLine(pass),
+                    formula: 'Groups reviewed counts the groups in runs whose agent has finished: those waiting for your review and those done. A run waiting for your review has its proposals under Show reviews and beside their records.',
+                    rows: pass.runs.map((run) => ({ label: `Run ${run.run}`, sub: plural(run.groups, 'group'), value: passStateLine(run.state) })),
+                  })}
+                >
+                  {passLine(pass)}
+                </Derived>
+                .
+              </div>
+            )}
+          </div>
+        )}
 
       {reviewer?.ready && (
         <form

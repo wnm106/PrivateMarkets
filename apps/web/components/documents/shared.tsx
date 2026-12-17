@@ -188,7 +188,7 @@ export function DocumentStatus({ document, explain = false }: { document: Docume
   }
   return (
     <div>
-      {explain && <div style={{ ...hint, textTransform: 'uppercase', fontSize: 11 }}>Status</div>}
+      {explain && <div style={{ ...hint, textTransform: 'uppercase', fontSize: 12 }}>Status</div>}
       <span style={{ color, fontWeight: 500 }}>{STATUS_TEXT[document.status]}</span>
       {detail && <div style={hint}>{detail}</div>}
     </div>

@@ -54,6 +54,12 @@ export interface Fixtures {
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
   hasAccountingWatch?: boolean;
   hasComplianceWatch?: boolean;
+  /** Whether the database can score legs as a fund's only positions (20270300110000; checked each run). */
+  hasLegsAlone?: boolean;
+  /** metadata_register.list_property exists (20270350100000). */
+  hasListProperties?: boolean;
+  /** compliance.clo_matrix exists (20270350120000). */
+  hasCloMatrix?: boolean;
 }
 
 export interface PerfCase {
@@ -236,6 +242,40 @@ export const CASES: PerfCase[] = [
     sql: `SELECT count(*) FROM compliance.proforma_snapshot($1::uuid, '[]'::jsonb, $2::date, $3::timestamptz, NULL, NULL)`,
     params: (f) => [f.cloFundId, f.asOf, f.knowledge],
     needs: (f) => !!f.cloFundId,
+  },
+  {
+    name: 'clo_model_snapshot',
+    why: "A CLO's model portfolio scored as the targets alone (Model set of the CLO Model tab): the CLO's own holdings sent as legs, $1m each, with the book left out",
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.proforma_snapshot_alone($1::uuid, (
+            SELECT jsonb_agg(jsonb_build_object('security_id', s.child_entity_id, 'par', 1000000, 'attributes', jsonb_build_object('FAIR_MARKET_PRICE', '99')))
+              FROM entity_instances.entity_relationships p
+              JOIN entity_instances.entity_relationships s ON s.parent_entity_id = p.parent_entity_id AND s.relationship_code = 'POSITION_SECURITY'
+               AND s.system_to >= TIMESTAMP '9999-01-01' AND s.valid_to >= $2::date
+             WHERE p.child_entity_id = $1::uuid AND p.relationship_code = 'POSITION_FUND'
+               AND p.system_to >= TIMESTAMP '9999-01-01' AND p.valid_from <= $2::date AND p.valid_to >= $2::date
+          ), $2::date, $3::timestamptz, NULL, NULL)`,
+    params: (f) => [f.cloFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.cloFundId && !!f.hasLegsAlone,
+  },
+  {
+    name: 'list_property_scale',
+    why: "Every Moody's rating's factor read off its list as of a date and as known: what each rating calculation and the Lists Properties tab read",
+    signedIn: true,
+    sql: `SELECT count(metadata_register.list_property('MOODYS_RATING_SCALE', v.value_code, 'rating_factor', $1::date, $2::timestamptz))
+            FROM metadata_register.reference_list_values v
+            JOIN metadata_register.reference_lists l ON l.id = v.list_id
+           WHERE l.list_code = 'MOODYS_RATING_SCALE'`,
+    params: (f) => [f.asOf, f.knowledge],
+    needs: (f) => !!f.hasListProperties,
+  },
+  {
+    name: 'clo_matrix_read',
+    why: "A CLO's Moody's matrix and the point in force, read for the Matrix tab and before choosing a point",
+    signedIn: true,
+    sql: `SELECT count(*) FROM compliance.clo_matrix($1::uuid, $2::date, $3::timestamptz)`,
+    params: (f) => [f.cloFundId, f.asOf, f.knowledge],
+    needs: (f) => !!f.cloFundId && !!f.hasCloMatrix,
   },
   {
     name: 'period_returns',
@@ -542,6 +582,20 @@ export const CASES: PerfCase[] = [
     sql: `SELECT count(*) FROM public.on_read_attribute_values($1::uuid, $2::date, NULL)`,
     params: (f) => [f.anchorFundId, f.asOf],
     needs: (f) => !!f.anchorFundId,
+  },
+  {
+    name: 'kyc_investor_overviews',
+    why: 'The KYC register: every investor\'s risk and standing at once (16.8 s signed in for 18 investors on 2026-12-16, timed out)',
+    signedIn: true,
+    sql: `SELECT length(public.kyc_investor_overviews(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
+    params: (f) => [f.asOf, f.knowledge],
+  },
+  {
+    name: 'kyc_review_queue',
+    why: 'The KYC Review queue: what waits on compliance across every investor (5.9 s signed in on 2026-12-16)',
+    signedIn: true,
+    sql: `SELECT length(public.kyc_review_queue(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
+    params: (f) => [f.asOf, f.knowledge],
   },
   {
     name: 'data_quality_dashboard',

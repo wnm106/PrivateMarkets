@@ -13,12 +13,13 @@
  * tables directly.
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { asOfDate, flag, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, numeric, read, text, valuesFor, type Def, type EntityRow, type ValueRow } from './fund-surface';
+import { asOfDate, flag, knowledgeInstant, links, loadEntities, loadEntitiesOfDomain, loadEntityStates, numeric, read, text, valuesFor, type Def, type EntityRow, type ValueRow } from './fund-surface';
 import { defsFor } from './performance-store';
 import { loadCashRec } from './cash-rec-store';
 import { loadSecurityTermRecords } from './cashflow-engine-store';
-import { projectOperations, type OperationsProjection } from './operations-projection';
+import { hasNoSchedule, projectOperations, type ExpectedFlow, type OperationsProjection } from './operations-projection';
 import { industryLabels } from './industry';
+import { isBookedStage, isDealProposalScenario } from './deal-bookings';
 import { loadFundGroups, orderedFundGroups } from './fund-summaries';
 import type { CatalogHandoff } from './surface-composition/resolve';
 
@@ -46,6 +47,9 @@ const REL = {
   xferTo: 'XFER_TO_FUND',
   xferAffil: 'XFER_AFFILIATION',
   paymentAccount: 'PAYMENT_ACCOUNT',
+  trancheDeal: 'TRANCHE_DEAL',
+  commitmentFund: 'COMMITMENT_FUND',
+  commitmentInvestor: 'COMMITMENT_INVESTOR',
 } as const;
 
 /** What each payment can be for, and the record type on the other end. */
@@ -57,7 +61,12 @@ const PAYMENT_SOURCES = [
   { code: 'PAYMENT_TRANSFER', kind: 'TRANSFER' },
 ] as const;
 
+/** A cash flow on a position that has not happened yet (accounting/store.ts leaves the same statuses out of the books). */
+const EXPECTED_STATUSES = new Set(['EXPECTED', 'PROJECTED', 'SCHEDULED', 'FORECAST', 'PENDING']);
+const FLOW_CODES = ['PAYMENT_STATUS', 'CASHFLOW_DATE', 'CASHFLOW_TYPE', 'AMOUNT'] as const;
+
 const CODES = [
+  'DIVIDEND_YIELD',
   // funds
   'NAV', 'FUND_CASH_BALANCE', 'FUND_MIN_CASH_BUFFER', 'FUND_STRUCTURE', 'FUND_STRATEGY', 'FUND_TOTAL_COMMITMENTS', 'FUND_LIQUIDITY_COVERAGE_MIN',
   'FUND_UNFUNDED_BORROWER_COMMITMENTS', 'NAV_CURRENCY', 'FUND_CALL_NOTICE_DAYS', 'FUND_LINE_NOTICE_DAYS',
@@ -94,6 +103,9 @@ const CODES = [
   'XFER_KIND', 'XFER_AMOUNT', 'XFER_VALUE_DATE', 'XFER_STATUS', 'XFER_REASON',
   'PAYMENT_REFERENCE', 'PAYMENT_KIND', 'PAYMENT_AMOUNT', 'PAYMENT_CURRENCY', 'PAYMENT_VALUE_DATE', 'PAYMENT_CUTOFF', 'PAYMENT_BANK_STATUS',
   'PAYMENT_STATUS_AT', 'PAYMENT_BENEFICIARY', 'PAYMENT_FAILURE_REASON',
+  // deal allocations (the deal page's proposal positions) and investor commitments
+  'POSITION_SCENARIO_CODE', 'POSITION_ALLOCATION_ROLE', 'TRANCHE_IS_UNFUNDED',
+  'COMMITMENT_AMOUNT', 'COMMITMENT_STATUS', 'COMMITMENT_PAST_DUE', 'COMMITMENT_DATE',
 ] as const;
 
 export interface OpsFund { id: string; code: string; name: string; parentId: string | null;
@@ -118,7 +130,7 @@ export interface OpsPosition {
   par: number | null; price: number | null; marketValue: number | null; cost: number | null; unfunded: number | null;
   assignedValue: number | null; advanceRate: number | null; ebitda: number | null; seniorLeverage: number | null; totalLeverage: number | null;
   nonAccrual: boolean; revaluation: string; recurring: boolean; covLite: boolean; fixedRate: boolean; revolver: boolean; delayedDraw: boolean;
-  spreadBps: number | null; maturity: string; coupon: string | null;
+  spreadBps: number | null; maturity: string; coupon: string | null; dividendYieldPct: number | null;
 }
 export interface OpsActivity { id: string; name: string; fundId: string; kind: string; status: string; date: string; amount: number; outstanding: number | null }
 export interface OpsForecastQuarter { id: string; fundId: string; quarterEnd: string; interest: number; repayments: number; calls: number; fundings: number; distributions: number; fees: number; paydown: number }
@@ -129,7 +141,9 @@ export interface OpsCertificate { id: string; name: string; facilityId: string; 
 export interface OpsAffiliation { id: string; name: string; upperId: string; lowerId: string; type: string | null; allowsContribution: boolean; allowsDistribution: boolean; allowsReturnOfCapital: boolean }
 export interface OpsTransfer { id: string; name: string; fromId: string; toId: string; affiliationId: string | null; kind: string; amount: number; date: string; status: string; reason: string }
 export interface OpsPayment { id: string; name: string; accountId: string; reference: string; kind: string; amount: number; currency: string; date: string; cutoff: string; status: string; statusAt: string; beneficiary: string; failure: string; source: { kind: string; id: string; name: string } | null }
-export interface OpsCashRec { fundId: string; periodEnd: string; matched: number; proposed: number; approved: number; openFlows: number; openFlowAmount: number; openTxns: number; openTxnAmount: number; residual: number; tied: boolean; error: string | null }
+export interface OpsCashRec { fundId: string; periodEnd: string; matched: number; proposed: number; approved: number; openFlows: number; openFlowAmount: number; openTxns: number; openTxnAmount: number; residual: number; tied: boolean; error: string | null;
+  /** The oldest item still open (cash flow or bank transaction), the open items dated before agedCutoff and their size, and the newest bank transaction (recAgeing). */
+  oldestOpen: string | null; agedCutoff: string; aged: number; agedAmount: number; lastBankDate: string | null }
 export interface OpsTest {
   facilityId: string; resultId: string; ruleId: string; ruleCode: string; ruleName: string; description: string; test: string; groupLabel: string; valueFormat: string | null;
   unit: string | null; direction: string | null; group: string | null; rank: number | null;
@@ -139,6 +153,14 @@ export interface OpsTest {
   lines: Array<{ side: string; order: number; label: string; entityId: string; amount: number | null }> | null;
 }
 export interface OpsFacilityRule { id: string; code: string; name: string; test: string }
+/**
+ * One fund's share of a deal as the deal page saved it (a proposal position per fund and tranche,
+ * added up per fund). confirmed is the deal at a stage whose allocation is booked (deal-bookings.ts).
+ * atClose is the part funded at close; unfunded is the commitment left undrawn (revolvers, delayed draws).
+ */
+export interface OpsAllocation { dealId: string; dealName: string; dealStage: string | null; closeDate: string; confirmed: boolean; fundId: string; atClose: number; unfunded: number; proposals: string[] }
+/** An investor's commitment to a fund (INVESTOR_COMMITMENT). */
+export interface OpsCommitment { id: string; name: string; fundId: string; investorId: string | null; investor: string; amount: number; status: string; pastDue: number; date: string }
 
 export interface OperationsBook {
   asOfDate: string;
@@ -158,6 +180,8 @@ export interface OperationsBook {
   affiliations: OpsAffiliation[];
   transfers: OpsTransfer[];
   payments: OpsPayment[];
+  allocations: OpsAllocation[];
+  commitments: OpsCommitment[];
   cashRec: OpsCashRec[];
   facilityRules: OpsFacilityRule[];
   tests: OpsTest[];
@@ -183,6 +207,25 @@ class Facts {
   s(id: string | null | undefined, code: string): string | null { return this.t(id, code) || null; }
 }
 
+/**
+ * The expected cash flows entered on positions with no schedule: cash flow records on the position
+ * (POSITION_CASHFLOW) still marked Expected. Only these positions are read, so a loan's long history of
+ * receipts is never loaded here.
+ */
+async function loadExpectedFlows(supabase: SupabaseClient, positionIds: string[], asOf: string, knowledge: string): Promise<ExpectedFlow[]> {
+  if (!positionIds.length) return [];
+  const rels = await links(supabase, 'POSITION_CASHFLOW', 'parent_entity_id', positionIds, asOf, knowledge);
+  const flowIds = uniq(rels.map((row) => row.child_entity_id));
+  if (!flowIds.length) return [];
+  const [states, defs] = await Promise.all([loadEntityStates(supabase, flowIds), defsFor(supabase, [...FLOW_CODES])]);
+  const live = states.filter((row) => row.is_active !== false).map((row) => row.id);
+  const f = new Facts(defs, await valuesFor(supabase, live, defs, asOf, knowledge, { concurrency: 4 }));
+  const positionOf = new Map(rels.map((row) => [row.child_entity_id, row.parent_entity_id]));
+  return live
+    .filter((id) => EXPECTED_STATUSES.has(f.t(id, 'PAYMENT_STATUS').toUpperCase()))
+    .map((id) => ({ id, positionId: positionOf.get(id)!, date: f.t(id, 'CASHFLOW_DATE').slice(0, 10), type: f.t(id, 'CASHFLOW_TYPE'), amount: f.n(id, 'AMOUNT') ?? 0 }));
+}
+
 /** The last day of the twelfth calendar month from the As Of date's month, as the Cash ladder's monthly view ends. */
 export function twelveMonthsFrom(asOf: string): string {
   return new Date(Date.UTC(Number(asOf.slice(0, 4)), Number(asOf.slice(5, 7)) - 1 + 12, 0)).toISOString().slice(0, 10);
@@ -202,7 +245,7 @@ export async function loadOperationsBook(
   const fundIds = fundRows.map((row) => row.id);
 
   // One hop out from the funds: their parents, accounts, facilities, positions and fund-level records.
-  const [parentRels, accountRels, facilityRels, positionRels, activityRels, forecastRels, fundingRels, upperRels, lowerRels, fromRels, toRels] = await Promise.all([
+  const [parentRels, accountRels, facilityRels, positionRels, activityRels, forecastRels, fundingRels, upperRels, lowerRels, fromRels, toRels, commitmentRels] = await Promise.all([
     links(supabase, REL.fundParent, 'child_entity_id', fundIds, ...tie),
     links(supabase, REL.fundAccount, 'parent_entity_id', fundIds, ...tie),
     links(supabase, REL.facilityFund, 'child_entity_id', fundIds, ...tie),
@@ -214,6 +257,7 @@ export async function loadOperationsBook(
     links(supabase, REL.affilLower, 'child_entity_id', fundIds, ...tie),
     links(supabase, REL.xferFrom, 'child_entity_id', fundIds, ...tie),
     links(supabase, REL.xferTo, 'child_entity_id', fundIds, ...tie),
+    links(supabase, REL.commitmentFund, 'child_entity_id', fundIds, ...tie),
   ]);
   const parentOf = firstOf(parents(parentRels));
   const accountFund = firstOf(parents(accountRels));
@@ -230,9 +274,11 @@ export async function loadOperationsBook(
   const fundingIds = uniq(fundingRels.map((row) => row.parent_entity_id));
   const affiliationIds = uniq([...upperRels, ...lowerRels].map((row) => row.parent_entity_id));
   const transferIds = uniq([...fromRels, ...toRels].map((row) => row.parent_entity_id));
+  const commitmentFund = firstOf(children(commitmentRels));
+  const commitmentIds = uniq(commitmentRels.map((row) => row.parent_entity_id));
 
   // The next hop: what hangs off positions, facilities, accounts, fundings, affiliations and transfers.
-  const [securityRels, pledgeRels, trancheRels, facilityAccountRels, moveRels, certRels, fundingDealRels, upperAll, lowerAll, fromAll, toAll, affilOfXfer, paymentRels] = await Promise.all([
+  const [securityRels, pledgeRels, trancheRels, facilityAccountRels, moveRels, certRels, fundingDealRels, upperAll, lowerAll, fromAll, toAll, affilOfXfer, paymentRels, investorRels] = await Promise.all([
     links(supabase, REL.positionSecurity, 'parent_entity_id', positionIds, ...tie),
     links(supabase, REL.positionPledged, 'parent_entity_id', positionIds, ...tie),
     links(supabase, REL.positionTranche, 'parent_entity_id', positionIds, ...tie),
@@ -246,7 +292,9 @@ export async function loadOperationsBook(
     links(supabase, REL.xferTo, 'parent_entity_id', transferIds, ...tie),
     links(supabase, REL.xferAffil, 'parent_entity_id', transferIds, ...tie),
     links(supabase, REL.paymentAccount, 'child_entity_id', accountIds, ...tie),
+    links(supabase, REL.commitmentInvestor, 'parent_entity_id', commitmentIds, ...tie),
   ]);
+  const investorOf = firstOf(children(investorRels));
   const securityOf = firstOf(children(securityRels));
   const pledgedTo = firstOf(children(pledgeRels));
   const trancheOf = firstOf(children(trancheRels));
@@ -259,24 +307,27 @@ export async function loadOperationsBook(
   const paymentIds = uniq(paymentRels.map((row) => row.parent_entity_id));
   const accountOfPayment = firstOf(children(paymentRels));
 
-  const [issuerRels, drawRels, paymentSourceRels] = await Promise.all([
+  const [issuerRels, drawRels, paymentSourceRels, trancheDealRels] = await Promise.all([
     links(supabase, REL.securityIssuer, 'parent_entity_id', securityIds, ...tie),
     links(supabase, REL.drawTranche, 'child_entity_id', trancheIds, ...tie),
     Promise.all(PAYMENT_SOURCES.map(async (source) => ({ source, rows: await links(supabase, source.code, 'parent_entity_id', paymentIds, ...tie) }))),
+    links(supabase, REL.trancheDeal, 'parent_entity_id', trancheIds, ...tie),
   ]);
+  const dealOfTranche = firstOf(children(trancheDealRels));
   const issuerOf = firstOf(children(issuerRels));
   const issuerIds = uniq(issuerRels.map((row) => row.child_entity_id));
   const drawIds = uniq(drawRels.map((row) => row.parent_entity_id));
   const trancheOfDraw = firstOf(children(drawRels));
   const drawDealRels = await links(supabase, REL.drawDeal, 'parent_entity_id', drawIds, ...tie);
   const dealOfDraw = firstOf(children(drawDealRels));
-  const dealIds = uniq([...dealOfFunding.values(), ...dealOfDraw.values()]);
+  const dealIds = uniq([...dealOfFunding.values(), ...dealOfDraw.values(), ...dealOfTranche.values()]);
   const sourceOfPayment = new Map<string, { kind: string; id: string }>();
   for (const { source, rows } of paymentSourceRels) for (const row of rows) if (!sourceOfPayment.has(row.parent_entity_id)) sourceOfPayment.set(row.parent_entity_id, { kind: source.kind, id: row.child_entity_id });
 
   const recordIds = uniq([
     ...fundIds, ...accountIds, ...facilityIds, ...positionIds, ...securityIds, ...issuerIds, ...activityIds, ...forecastIds,
-    ...fundingIds, ...dealIds, ...drawIds, ...moveIds, ...certIds, ...affiliationIds, ...transferIds, ...paymentIds,
+    ...fundingIds, ...dealIds, ...drawIds, ...moveIds, ...certIds, ...affiliationIds, ...transferIds, ...paymentIds, ...trancheIds,
+    ...commitmentIds, ...investorOf.values(),
     ...[...sourceOfPayment.values()].map((s) => s.id),
   ]);
   const [rows, defs] = await Promise.all([loadEntities(supabase, recordIds), defsFor(supabase, [...CODES])]);
@@ -342,7 +393,7 @@ export async function loadOperationsBook(
         nonAccrual: f.b(id, 'IS_NON_ACCRUAL'), revaluation: f.t(id, 'POSITION_REVALUATION_EVENT'),
         recurring: f.b(securityId, 'IS_RECURRING_REVENUE'), covLite: f.b(securityId, 'IS_COV_LITE'), fixedRate: f.b(securityId, 'IS_FIXED_RATE'),
         revolver: f.b(securityId, 'IS_REVOLVER'), delayedDraw: f.b(securityId, 'IS_DELAYED_DRAW'),
-        spreadBps: f.n(securityId, 'SPREAD_BPS'), maturity: f.t(securityId, 'MATURITY_DATE'), coupon: f.s(id, 'POSITION_COUPON'),
+        spreadBps: f.n(securityId, 'SPREAD_BPS'), maturity: f.t(securityId, 'MATURITY_DATE'), coupon: f.s(id, 'POSITION_COUPON'), dividendYieldPct: f.n(securityId, 'DIVIDEND_YIELD'),
       };
     })
     .sort((a, b) => a.code.localeCompare(b.code));
@@ -429,6 +480,40 @@ export async function loadOperationsBook(
     };
   }).sort((a, b) => b.date.localeCompare(a.date));
 
+  // Each fund's share of each deal, as the deal page saved it: proposal positions tagged with the deal's
+  // code (or its booked tag), not a lock, added up per fund. A real position or another run's is not one.
+  const allocationAt = new Map<string, OpsAllocation>();
+  for (const id of positionIds) {
+    const trancheId = trancheOf.get(id);
+    const dealId = trancheId ? dealOfTranche.get(trancheId) : undefined;
+    const fundId = positionFund.get(id);
+    if (!trancheId || !dealId || !fundId || !f.b(id, 'POSITION_IS_HYPOTHETICAL')) continue;
+    const scenario = f.t(id, 'POSITION_SCENARIO_CODE');
+    if (!scenario || !isDealProposalScenario(scenario, code(dealId))) continue;
+    if (f.t(id, 'POSITION_ALLOCATION_ROLE').toUpperCase() === 'LOCK') continue;
+    const amount = f.n(id, 'MARKET_VALUE') ?? 0;
+    if (!amount) continue;
+    const key = `${dealId}|${fundId}`;
+    const stage = f.s(dealId, 'DEAL_STAGE');
+    const row = allocationAt.get(key) ?? {
+      dealId, dealName: name(dealId, 'Deal'), dealStage: stage, closeDate: f.t(dealId, 'DEAL_TARGET_CLOSE_DATE'), confirmed: isBookedStage(stage),
+      fundId, atClose: 0, unfunded: 0, proposals: [],
+    };
+    if (f.b(trancheId, 'TRANCHE_IS_UNFUNDED')) row.unfunded += amount; else row.atClose += amount;
+    row.proposals.push(id);
+    allocationAt.set(key, row);
+  }
+  const allocations = [...allocationAt.values()].sort((a, b) => (a.closeDate || '9999').localeCompare(b.closeDate || '9999') || a.dealName.localeCompare(b.dealName));
+
+  const commitments: OpsCommitment[] = commitmentIds.filter((id) => commitmentFund.has(id)).map((id) => {
+    const investorId = investorOf.get(id) ?? null;
+    return {
+      id, name: name(id, 'Commitment'), fundId: commitmentFund.get(id)!, investorId, investor: name(investorId, name(id, 'Investor')),
+      amount: f.n(id, 'COMMITMENT_AMOUNT') ?? 0, status: f.t(id, 'COMMITMENT_STATUS') || 'CURRENT', pastDue: f.n(id, 'COMMITMENT_PAST_DUE') ?? 0,
+      date: f.t(id, 'COMMITMENT_DATE'),
+    };
+  }).sort((a, b) => a.investor.localeCompare(b.investor));
+
   // Cash reconciliation of each fund with a bank account, read the way the fund reconciliation reads it.
   const recFunds = uniq(accounts.map((a) => a.fundId));
   const cashRec: OpsCashRec[] = await Promise.all(recFunds.map(async (fundId) => {
@@ -439,26 +524,58 @@ export async function loadOperationsBook(
         fundId, periodEnd: rec.periodEnd, matched: s.matchCount, proposed: s.proposedCount, approved: s.approvedCount,
         openFlows: s.openFlowCount, openFlowAmount: s.openFlowAmount, openTxns: s.openTxnCount, openTxnAmount: s.openTxnAmount,
         residual: s.residual, tied: s.tied, error: null,
+        ...recAgeing(rec, asOf),
       };
     } catch (error) {
-      return { fundId, periodEnd: '', matched: 0, proposed: 0, approved: 0, openFlows: 0, openFlowAmount: 0, openTxns: 0, openTxnAmount: 0, residual: 0, tied: false, error: error instanceof Error ? error.message : String(error) };
+      return { fundId, periodEnd: '', matched: 0, proposed: 0, approved: 0, openFlows: 0, openFlowAmount: 0, openTxns: 0, openTxnAmount: 0, residual: 0, tied: false, error: error instanceof Error ? error.message : String(error), oldestOpen: null, agedCutoff: '', aged: 0, agedAmount: 0, lastBankDate: null };
     }
   }));
 
-  const [{ facilityRules, tests, unscoredFacilityIds }, terms, industries] = await Promise.all([
+  const [{ facilityRules, tests, unscoredFacilityIds }, terms, industries, expected] = await Promise.all([
     loadFacilityTests(supabase, facilities, asOf, knowledge),
     loadSecurityTermRecords(supabase, { securityIds: positions.filter((p) => !p.nonAccrual && ((p.par ?? 0) > 0 || (p.unfunded ?? 0) > 0)).map((p) => p.securityId ?? ''), asOf, knowledge }),
     industryLabels(supabase),
+    loadExpectedFlows(supabase, positions.filter((p) => p.fundId && hasNoSchedule(p)).map((p) => p.id), asOf, knowledge),
   ]);
   const projection = projectOperations({
+    expected,
     asOf, horizonEnd: twelveMonthsFrom(asOf), funds, positions, facilities,
     securities: terms.securities, contracts: terms.contracts, curves: terms.curves,
   });
 
   return {
     asOfDate: asOf, knowledgeDate: knowledge, funds, fundGroups, accounts, facilities, positions, activities, forecast, fundings, draws,
-    facilityMoves, certificates, affiliations, transfers, payments, cashRec, facilityRules, tests, unscoredFacilityIds, projection,
+    facilityMoves, certificates, affiliations, transfers, payments, allocations, commitments, cashRec, facilityRules, tests, unscoredFacilityIds, projection,
     industryLabels: Object.fromEntries([...industries].map(([code, entry]) => [code, entry.label])),
+  };
+}
+
+/** Business days an open reconciliation item may wait before it counts as aged. */
+export const REC_AGED_BUSINESS_DAYS = 5;
+
+/** The weekday `n` business days before a day (weekends skipped, holidays not). */
+export function businessDaysBefore(day: string, n: number): string {
+  const at = new Date(`${day.slice(0, 10)}T00:00:00Z`);
+  let left = n;
+  while (left > 0) { at.setUTCDate(at.getUTCDate() - 1); if (at.getUTCDay() !== 0 && at.getUTCDay() !== 6) left -= 1; }
+  return at.toISOString().slice(0, 10);
+}
+
+/**
+ * How old the open items of a fund's reconciliation are at the As Of date: the oldest open cash flow
+ * or bank transaction, how many are dated before the aged cut-off (REC_AGED_BUSINESS_DAYS business
+ * days back) and the newest bank transaction, which shows how fresh the bank feed is.
+ */
+export function recAgeing(rec: { flows: Array<{ status: string; date: string; amount: number }>; transactions: Array<{ status: string; date: string; amount: number }> }, asOf: string): { oldestOpen: string | null; agedCutoff: string; aged: number; agedAmount: number; lastBankDate: string | null } {
+  const cutoff = businessDaysBefore(asOf, REC_AGED_BUSINESS_DAYS);
+  const open = [...rec.flows, ...rec.transactions].filter((item) => item.status === 'OPEN' && item.date);
+  const dates = open.map((item) => item.date.slice(0, 10)).sort();
+  const aged = open.filter((item) => item.date.slice(0, 10) < cutoff);
+  const bank = rec.transactions.map((t) => t.date.slice(0, 10)).filter(Boolean).sort();
+  return {
+    oldestOpen: dates[0] ?? null, agedCutoff: cutoff, aged: aged.length,
+    agedAmount: Math.round(aged.reduce((total, item) => total + Math.abs(item.amount), 0) * 100) / 100,
+    lastBankDate: bank[bank.length - 1] ?? null,
   };
 }
 

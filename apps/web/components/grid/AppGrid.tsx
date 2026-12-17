@@ -15,6 +15,7 @@ import {
   type GetGroupRowAggParams,
   type GridReadyEvent,
   type IAggFuncs,
+  type IRowNode,
   type IsFullWidthRow,
   type PostSortRowsParams,
   type RowClassParams,
@@ -182,6 +183,9 @@ export interface AppGridProps<T> {
   postSortRows?: (params: PostSortRowsParams<T>) => void;
   /** After sort, filter or new rows. */
   onModelUpdated?: (api: GridApi<T>) => void;
+  /** A filter of the page's own, beside the column filters and search. Pass stable functions; call api.onFilterChanged() when it changes. */
+  isExternalFilterPresent?: () => boolean;
+  doesExternalFilterPass?: (node: IRowNode<T>) => boolean;
 }
 
 export function AppGrid<T>({
@@ -231,6 +235,8 @@ export function AppGrid<T>({
   groupDisplayType,
   groupRowRendererParams,
   onModelUpdated,
+  isExternalFilterPresent,
+  doesExternalFilterPass,
 }: AppGridProps<T>) {
   const [popupParent, setPopupParent] = useState<HTMLElement | undefined>(undefined);
   const [api, setApi] = useState<GridApi<T> | null>(null);
@@ -350,6 +356,8 @@ export function AppGrid<T>({
         {...(groupDisplayType ? { groupDisplayType } : {})}
         {...(groupRowRendererParams ? { groupRowRendererParams } : {})}
         onModelUpdated={onModelUpdated ? (event) => onModelUpdated(event.api) : undefined}
+        isExternalFilterPresent={isExternalFilterPresent}
+        doesExternalFilterPass={doesExternalFilterPass}
         popupParent={popupParent}
         enableCellTextSelection
         ensureDomOrder

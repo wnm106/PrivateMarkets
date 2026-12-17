@@ -3,22 +3,24 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { AMORTIZATION_METHODS } from './amortization';
 import { RELIEF_METHODS } from './lots';
-import { POLICY_KEYS } from './policies';
+import { POLICY_KEYS, VALUATION_CHOICES } from './policies';
+import { POLICY_INFO } from './policy-info';
 import { EVENT_EFFECTS } from './types';
 import {
-  STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_EVENT_TYPES, STANDARD_POSTING_RULES, STANDARD_ROLES,
+  STANDARD_ACCOUNT_MAP, STANDARD_ACCOUNTS, STANDARD_BASES, STANDARD_BASIS_COPIES, STANDARD_EVENT_TYPES, STANDARD_POLICIES, STANDARD_POSTING_RULES, STANDARD_ROLES, STANDARD_STATEMENT_LINES,
+  STANDARD_WRITTEN_RULES,
 } from './standard-setup';
 
 const seed = readFileSync(resolve(__dirname, '../../../../../supabase/seed/accounting_standard.sql'), 'utf8');
 // The newest migration that sets the allowed amount keys.
-const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261209100000_accounting_borrowings.sql'), 'utf8');
+const migration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270240100000_accounting_engine_switch.sql'), 'utf8');
 // The newest migration that sets the policy setter.
 // The policy setter as it stands now.
-const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261213140000_accounting_elections.sql'), 'utf8');
+const setterMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270510130000_accounting_valuation_policy.sql'), 'utf8');
 // The newest migration that sets the allowed event effects.
-const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
+const effectsMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270510120000_accounting_equity_actions.sql'), 'utf8');
 // The newest migration that sets the allowed face move causes.
-const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20261215100000_accounting_workflows.sql'), 'utf8');
+const causesMigration = readFileSync(resolve(__dirname, '../../../../../supabase/migrations/20270510120000_accounting_equity_actions.sql'), 'utf8');
 
 /** The value tuples of one INSERT INTO <table> in the seed, as lists of SQL literals. */
 function rows(table: string): string[][] {
@@ -57,10 +59,37 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
       .toEqual(STANDARD_ACCOUNT_MAP);
   });
 
+  it('statement lines: every leaf account in the shared chart reports on one NAV chart line', () => {
+    const update = seed.slice(seed.indexOf('UPDATE accounting.accounts a'));
+    const pairs = Object.fromEntries([...update.slice(0, update.indexOf(';')).matchAll(/\('([^']+)', '([A-Z_]+)'\)/g)].map((match) => [match[1], match[2]]));
+    expect(pairs).toEqual(STANDARD_STATEMENT_LINES);
+    // Every leaf account any INSERT INTO accounting.accounts in the seed adds (the chart, the fund book's, the affiliated).
+    const leaves = [...seed.matchAll(/^\s*\(NULL, '(\d+)', '(?:[^']|'')*', '(?:ASSET|LIABILITY|EQUITY|INCOME|EXPENSE)', (?:NULL|'\d+'), (?:TRUE|FALSE), (TRUE|FALSE)/gm)]
+      .filter((match) => match[2] === 'FALSE').map((match) => match[1]);
+    expect(leaves.length).toBeGreaterThan(40);
+    expect(leaves.filter((code) => !STANDARD_STATEMENT_LINES[code])).toEqual([]);
+  });
+
   it('posting rules', () => {
     expect(rows('posting_rules').map(([, eventType, basis, lineNo, role, side, amountKey, cause]) => ({
       eventType, basis: nullable(basis), lineNo: Number(lineNo), role, side, amountKey, cause,
-    }))).toEqual(STANDARD_POSTING_RULES);
+    }))).toEqual(STANDARD_WRITTEN_RULES);
+  });
+
+  it("a copied basis's rules are its source's, copied by the seed, and its starting policies are seeded", () => {
+    const copy = seed.slice(seed.indexOf('SELECT NULL, r.event_type, c.basis'));
+    const pairs = [...(copy.match(/JOIN \(VALUES ([^\n]*)\) AS c\(basis, source\)/)?.[1] || '').matchAll(/\('([A-Z_]+)', '([A-Z_]+)'\)/g)].map((match) => ({ basis: match[1], from: match[2] }));
+    expect(pairs).toEqual([...STANDARD_BASIS_COPIES]);
+    for (const { basis, from } of STANDARD_BASIS_COPIES) {
+      expect(STANDARD_BASES.map((row) => row.code)).toEqual(expect.arrayContaining([basis, from]));
+      const own = STANDARD_POSTING_RULES.filter((row) => row.basis === basis).map((row) => ({ ...row, basis: from }));
+      expect(own.length).toBeGreaterThan(0);
+      expect(own).toEqual(STANDARD_WRITTEN_RULES.filter((row) => row.basis === from));
+    }
+    const policies = seed.slice(seed.indexOf('INSERT INTO accounting.policies '));
+    const seeded = [...(policies.match(/FROM \(VALUES ([^\n]*)\) AS s\(basis, key, value\)/)?.[1] || '').matchAll(/\('([A-Z_]+)', '([A-Z_]+)', '([A-Z_]+)'\)/g)].map((match) => ({ basis: match[1], key: match[2], value: match[3] }));
+    expect(seeded).toEqual(STANDARD_POLICIES.map(({ basis, key, value }) => ({ basis, key, value })));
+    for (const row of STANDARD_POLICIES) expect(POLICY_INFO.find((item) => item.key === row.key)?.choices, row.key).toContain(row.value);
   });
 
   it('every account sits under a heading in the chart, and no rule or map row names a heading', () => {
@@ -82,6 +111,7 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
     expect(list(/event_types_effect_check\s+CHECK \(effect IN \(([^)]*)\)/).sort()).toEqual([...EVENT_EFFECTS].sort());
     expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toContain('FEE');
     expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toEqual(expect.arrayContaining(['TRANSFER_IN', 'TRANSFER_OUT']));
+    expect(list(/face_moves_cause_check\s+CHECK \(cause IN \(([^)]*)\)/, causesMigration)).toEqual(expect.arrayContaining(['RETURN_OF_CAPITAL', 'UNITS']));
     for (const type of STANDARD_EVENT_TYPES) expect(EVENT_EFFECTS, type.code).toContain(type.effect);
   });
 
@@ -91,6 +121,7 @@ describe('the accounting seed matches the engine\'s standard setup', () => {
     expect(list(/p_policy_key NOT IN \(([^)]*)\)/).sort()).toEqual(Object.values(POLICY_KEYS).sort());
     expect(list(/IN \('LOT_RELIEF', 'PAYDOWN_RELIEF'\)\s+AND v_value NOT IN \(([^)]*)\)/)).toEqual([...RELIEF_METHODS]);
     expect(list(/'AMORTIZATION_METHOD' AND v_value NOT IN \(([^)]*)\)/)).toEqual([...AMORTIZATION_METHODS]);
+    expect(list(/'VALUATION' AND v_value NOT IN \(([^)]*)\)/)).toEqual([...VALUATION_CHOICES]);
   });
 
   it('the seed registers an election for each of the engine\'s policies', () => {

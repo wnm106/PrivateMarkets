@@ -84,9 +84,32 @@ export function sectorRows(ctx: Ctx): Group[] {
   return of(ctx, 'SECTOR').sort(bySize);
 }
 
-/** Gross to net: net IRR less gross IRR, when both are measured. Negative is the drag of fees, expenses and carry. */
+/**
+ * Gross as gross to net reads it: over the same dates as net. Where net stops at an earlier LP
+ * statement than the window's end, that is gross measured to the statement (null if it could not
+ * be measured); otherwise the row's own gross.
+ */
+export function grossForNet(group: Group): Metrics | null {
+  return group.netEndDate ? group.grossAtNetEnd ?? null : group.gross;
+}
+
+/**
+ * The window and row a gross-to-net gross figure is read in: the window cut at the row's last LP
+ * statement, with that gross as the row's gross, so its right-click solves the same cash flows.
+ * Null when net runs to the window's end.
+ */
+export function atNetEnd(ctx: Ctx, group: Group): { ctx: Ctx; group: Group } | null {
+  if (!group.netEndDate) return null;
+  return { ctx: { ...ctx, window: { ...ctx.window, endDate: group.netEndDate } }, group: { ...group, gross: group.grossAtNetEnd ?? null } };
+}
+
+/**
+ * Gross to net: net IRR less gross IRR over the same dates, when both are measured. Negative is
+ * the drag of fees, expenses and carry.
+ */
 export function spread(group: Group): number | null {
-  return group.gross?.irr != null && group.net?.irr != null ? group.net.irr - group.gross.irr : null;
+  const gross = grossForNet(group);
+  return gross?.irr != null && group.net?.irr != null ? group.net.irr - gross.irr : null;
 }
 
 /** The figures a row shows, for the assistant: rates and multiples rounded, amounts in dollars. */
@@ -104,6 +127,8 @@ export function ctxFor(book: Book, key: string): Ctx | null {
 
 const value = (g: Group | undefined | null) => g?.gross?.closing ?? 0;
 /** Largest value first, the order the mocks and the PM read in. */
+/** Whether a row has anything measured in the window: at least one position with money put in. */
+export const measured = (g: Group | null | undefined) => Boolean(g?.gross?.legs);
 export const byValue = (a: Group, b: Group) => value(b) - value(a) || a.label.localeCompare(b.label);
 const ofDim = (ctx: Ctx, dimension: Dimension) => ctx.window.groups.filter((g) => g.dimension === dimension);
 /** The fund a DEAL_FUND, TRANCHE_FUND or INVESTOR_FUND group is about. */
@@ -180,4 +205,85 @@ export function fundLabel(ctx: Ctx, fundId: string, fallback = ''): string {
   if (!fund) return fallback || fundId;
   const family = fund.familyId !== fund.id ? ctx.fund.get(fund.familyId) : undefined;
   return family ? `${family.name}: ${fund.name}` : fund.name;
+}
+
+/** A security's name read under its deal: "Project Cormorant: Term Loan" under Project Cormorant reads "Term Loan". */
+export function securityName(name: string, dealName: string | null | undefined): string {
+  const prefix = dealName ? `${dealName}: ` : '';
+  return prefix && name.startsWith(prefix) && name.length > prefix.length ? name.slice(prefix.length) : name;
+}
+
+/** One security row: a tranche pooled over the row it sits under (every fund, one fund or one sector). */
+export interface SecurityRow { group: Group; trancheId: string | null; name: string }
+/** A deal under a vehicle or a sector, with its securities. */
+export interface DealSecurities { group: Group; dealId: string; name: string; sector: string | null; securities: SecurityRow[] }
+
+/** Positions in a deal row that sit on no tranche, as rows of their own so the securities add up to the deal. */
+function untranched(ctx: Ctx, group: Group, dealName: string): SecurityRow[] {
+  return group.positionIds
+    .filter((id) => !ctx.position.get(id)?.trancheId)
+    .map((id) => ctx.group('POSITION', id))
+    .filter((g): g is Group => measured(g))
+    .sort(byValue)
+    .map((g) => ({ group: g, trancheId: null, name: securityName(ctx.position.get(g.key)?.name || g.label, dealName) }));
+}
+
+/** Deal view: each deal's securities, each pooled across every fund that holds it. */
+export function dealSecurities(ctx: Ctx, node: DealNode): SecurityRow[] {
+  const name = ctx.deal.get(node.deal.key)?.name || node.deal.label;
+  return [
+    ...node.tranches.filter((t) => measured(t.tranche)).map((t) => ({ group: t.tranche, trancheId: t.tranche.key, name: securityName(t.name, name) })),
+    ...untranched(ctx, node.deal, name),
+  ];
+}
+
+/** Fund view: one vehicle's deals, largest first, each with the securities the vehicle holds; and its positions on no deal. */
+export function vehicleDealSecurities(ctx: Ctx, fundId: string): { deals: DealSecurities[]; loose: Group[] } {
+  const { deals, loose } = vehicleDeals(ctx, fundId);
+  return {
+    deals: deals.filter((d) => measured(d.share)).map((d) => ({
+      group: d.share,
+      dealId: d.dealId,
+      name: d.name,
+      sector: d.sector,
+      securities: [
+        ...d.tranches.filter((t) => measured(t.share)).map((t) => ({ group: t.share, trancheId: ownerOfShare(t.share), name: securityName(t.name, d.name) })),
+        ...untranched(ctx, d.share, d.name),
+      ],
+    })),
+    loose: loose.filter(measured),
+  };
+}
+
+/** Sector view: one sector's deals, largest first, each with its securities in that sector; and its positions on no deal. */
+export function sectorDealSecurities(ctx: Ctx, sector: string): { deals: DealSecurities[]; loose: Group[] } {
+  const tranches = ofDim(ctx, 'SECTOR_TRANCHE');
+  const deals = ofDim(ctx, 'SECTOR_DEAL').filter((g) => g.parentKey === `SECTOR|${sector}` && measured(g)).sort(byValue).map((group) => {
+    const dealId = group.entityId || group.key.slice(sector.length + 1);
+    const name = ctx.deal.get(dealId)?.name || group.label;
+    const deal = ctx.group('DEAL', dealId);
+    return {
+      group,
+      dealId,
+      name,
+      sector: deal ? dealSector(ctx, deal) : null,
+      securities: [
+        ...tranches.filter((t) => t.parentKey === `SECTOR_DEAL|${group.key}` && measured(t)).sort(byValue)
+          .map((t) => ({ group: t, trancheId: t.entityId, name: securityName(ctx.tranche.get(t.entityId ?? '')?.name || t.label, name) })),
+        ...untranched(ctx, group, name),
+      ],
+    };
+  });
+  const loose = ofDim(ctx, 'POSITION').filter((g) => { const p = ctx.position.get(g.key); return p && !p.dealId && (p.sector || 'Unclassified') === sector && measured(g); }).sort(byValue);
+  return { deals, loose };
+}
+
+/** The vehicles a row's positions sit in, by name. */
+export function vehiclesOf(ctx: Ctx, group: Group): string[] {
+  return [...new Set(group.positionIds.map((id) => ctx.position.get(id)?.fundId).filter((id): id is string => Boolean(id)))].map((id) => fundLabel(ctx, id)).sort();
+}
+
+/** Vehicles with a measured position, largest value first: the top rows of Portfolio grouped by Fund. */
+export function fundVehicles(ctx: Ctx): Group[] {
+  return ofDim(ctx, 'FUND').filter((g) => g.gross?.legs).sort(byValue);
 }

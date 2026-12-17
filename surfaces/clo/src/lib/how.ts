@@ -4,7 +4,7 @@
  * from the compliance engine, the rest from cloBook. Nothing is recomputed.
  */
 import type { Derivation } from '../components/common';
-import type { Holding, Kpi, Note, Test, Vehicle, WaterfallStep } from './data';
+import type { Holding, Kpi, MatrixCell, Note, Test, Vehicle, WaterfallStep } from './data';
 import { ATTR } from './data';
 import { limitBind, onNote, onPosition, onSecurity, onTxn } from './binds';
 import { fmtBps, fmtDay, fmtDollars, fmtMeasure, fmtNum, fmtPct, fmtTest, fmtUsd, fmtYears } from './format';
@@ -166,4 +166,42 @@ export function stepHow(v: Vehicle, s: WaterfallStep, field: 'due' | 'paid' | 's
 
 export function countHow(title: string, value: string, formula: string, rows?: Derivation['rows']): Derivation {
   return { title, value, formula, rows };
+}
+
+/** One matrix point against the book: the room on each of its three axes. */
+export function matrixCellHow(v: Vehicle, c: MatrixCell): Derivation {
+  const m = v.matrix;
+  const room = (n: number | null, unit = '') => (n == null ? '—' : `${n > 0 ? '+' : ''}${fmtNum(n, unit === '' ? 0 : 1)}${unit}`);
+  const grid = onTxn(v, ATTR.matrix, 'Moody’s test matrix') ?? undefined;
+  return {
+    title: `${v.name} · matrix point ${fmtNum(c.diversity)} / ${fmtBps(c.spreadBps)}`,
+    value: c.passes ? 'passes' : 'fails',
+    formula: 'The cell is read off the CLO transaction’s Moody’s test matrix. The book’s WARF, WAS and diversity are the compliance engine’s. WARF room is the cell less the book’s WARF; spread room is the book’s WAS less the column; diversity room is the book’s score less the row. The point passes when all three are zero or more.',
+    rows: [
+      { label: 'Maximum WARF (cell)', value: fmtNum(c.maxWarf), bind: grid },
+      { label: 'Book WARF', value: fmtNum(m.book.warf) },
+      { label: 'WARF room', value: room(c.warfCushion) },
+      { label: 'Minimum spread (column)', value: fmtBps(c.spreadBps), bind: grid },
+      { label: 'Book WAS', value: fmtBps(m.book.was) },
+      { label: 'Spread room', value: room(c.wasCushion, ' bps') },
+      { label: 'Minimum diversity (row)', value: fmtNum(c.diversity), bind: grid },
+      { label: 'Book diversity', value: fmtNum(m.book.diversity, 1) },
+      { label: 'Diversity room', value: room(c.diversityCushion, '') },
+    ],
+  };
+}
+
+/** The maximum WARF the point in force gives: its cell of the matrix. */
+export function matrixPointHow(v: Vehicle): Derivation {
+  const m = v.matrix;
+  return {
+    title: `${v.name} · maximum WARF at the point`,
+    value: fmtNum(m.point.maxWarf),
+    formula: 'The cell of the Moody’s test matrix at the point in force: the row for its diversity score and the column for its spread. Choosing a point writes this as the CLO’s maximum WARF and moves the fund’s WARF target to it from that date.',
+    rows: [
+      { label: 'Point: diversity', value: fmtNum(m.point.diversity), bind: onTxn(v, ATTR.matrixRow, 'Matrix point: diversity') ?? undefined },
+      { label: 'Point: spread', value: fmtBps(m.point.spreadBps), bind: onTxn(v, ATTR.matrixColumn, 'Matrix point: spread') ?? undefined },
+      { label: 'Maximum WARF on the deal', value: fmtNum(m.point.maxWarf), bind: onTxn(v, ATTR.maxWarf, 'Maximum WARF') ?? undefined },
+    ],
+  };
 }

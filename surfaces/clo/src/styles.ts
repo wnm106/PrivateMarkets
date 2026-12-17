@@ -16,17 +16,6 @@ export const CLO_CSS = `
 .clo .x-mut { color: var(--ink-3); }
 .clo .x-up { color: #1b6f46; }
 .clo .x-dn { color: #b3261e; }
-.clo .x-pop { position: fixed; z-index: 60; width: 380px; overflow: auto; padding: 12px 14px; background: var(--surface); border: 1px solid var(--ink-3); border-radius: 8px; font-size: 13px; color: var(--ink); text-align: left; }
-.clo .x-pop p { margin: 8px 0; color: var(--ink-2); line-height: 1.4; }
-.clo .x-pophead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-.clo .x-pophead small { display: block; font-size: 12px; color: var(--ink-3); }
-.clo .x-pophead b { font-weight: 600; }
-.clo .x-pophead b span { font-weight: 400; color: var(--ink-2); }
-.clo .x-poprows { width: 100%; border-collapse: collapse; }
-.clo .x-poprows td { padding: 5px 0; border-top: 1px solid var(--line); vertical-align: top; }
-.clo .x-poprows td:last-child { text-align: right; white-space: nowrap; padding-left: 12px; font-variant-numeric: tabular-nums; }
-.clo .x-poprows small { display: block; font-size: 12px; color: var(--ink-3); }
-.clo .x-pop .x-popmore { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 
 /* ---- header, vehicle picker, ribbon, tabs ---- */
 .clo .x-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; }
@@ -37,7 +26,6 @@ export const CLO_CSS = `
 .clo .x-ribbon .da-fact strong .x-derived, .clo .x-ribbon .da-fact strong .x-bound, .clo .x-ribbon .da-fact strong .x-nil { font-size: inherit; }
 .clo .da-tabs.x-tabs { margin: 12px 0 0; }
 .clo .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
-.clo .x-count { font-size: 12px; color: var(--ink-3); font-weight: 400; }
 .clo .x-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); line-height: 1.4; }
 .clo .x-empty { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 13px; }
 .clo .x-error { margin: 10px 0; padding: 10px 12px; border: 1px solid #f0c2bd; border-radius: 8px; background: #fdf2f1; color: #8a1f17; font-size: 13px; }
@@ -94,6 +82,10 @@ export const CLO_CSS = `
 .clo .x-table tr.x-click:hover td { background: var(--bg-alt); }
 .clo .x-table tr.x-on td { background: #e7f1f4; }
 .clo .x-table tr.x-group td { background: var(--bg-alt); font-weight: 600; color: var(--ink-2); }
+.clo .x-table th.x-self, .clo .x-table td.x-self { background: #e7f1f4; box-shadow: inset 2px 0 0 #0b5d73, inset -2px 0 0 #0b5d73; font-weight: 600; }
+.clo .x-table thead th.x-self { box-shadow: inset 2px 0 0 #0b5d73, inset -2px 0 0 #0b5d73, inset 0 3px 0 #0b5d73; color: #0b5d73; }
+.clo .x-table tbody tr:last-child td.x-self { box-shadow: inset 2px 0 0 #0b5d73, inset -2px 0 0 #0b5d73, inset 0 -2px 0 #0b5d73; }
+.clo .x-selftag { display: block; font-size: 12px; font-weight: 600; color: #0b5d73; }
 .clo .x-table .x-sep { border-left: 1px solid var(--line); }
 .clo .x-namebox { display: flex; flex-direction: column; min-width: 0; }
 .clo .x-namebox > a, .clo .x-namebox > b { overflow-wrap: anywhere; }
@@ -140,4 +132,39 @@ export const CLO_CSS = `
 .clo .x-flow .x-amt { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 @media (max-width: 1100px) { .clo .x-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Moody's matrix ---- */
+.clo .x-matrix td.x-cell { padding: 4px 6px; text-align: right; }
+.clo .x-matrix td.x-cell small { display: block; font-size: 12px; }
+.clo .x-matrix td.pass { background: #eef7f1; }
+.clo .x-matrix td.fail { background: var(--surface); }
+.clo .x-matrix td.now { box-shadow: inset 0 0 0 2px #0b5d73; }
+.clo .x-matrix td.picked { box-shadow: inset 0 0 0 2px var(--amber); }
+.clo .x-cellbtn { font: inherit; font-size: 13px; font-variant-numeric: tabular-nums; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; }
+.clo .x-cellbtn:focus-visible { outline: 2px solid #0b5d73; outline-offset: 2px; }
+.clo .x-star { color: var(--amber); }
+.clo .x-chg { font-weight: 600; }
+
+/* ---- model portfolio: views, targets with the reshape panel, drift bars ---- */
+.clo .x-subtabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.clo .x-subtabs button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.clo .x-subtabs button.on { background: #0b5d73; border-color: #0b5d73; color: #fff; }
+.clo .x-subtabs .x-subnote { margin: 0 0 0 8px; }
+.clo .x-split { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
+.clo .x-split > * { min-width: 0; }
+.clo .x-side { position: sticky; top: calc(var(--da-stick-h, 0px) + 12px); margin-top: 16px; }
+.clo .x-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 10px; margin: 0; font-size: 13px; }
+.clo .x-facts dt { color: var(--ink-3); }
+.clo .x-facts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.clo .x-form { display: grid; gap: 8px; margin: 4px 0 10px; font-size: 13px; }
+.clo .x-form label { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--ink-2); }
+.clo .x-form input, .clo .x-form select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit; min-width: 0; width: 100%; box-sizing: border-box; }
+.clo .x-form label > .x-bound, .clo .x-form label > .x-derived { display: block; min-width: 0; }
+.clo .x-progress { display: block; height: 6px; border-radius: 3px; background: var(--bg-alt); overflow: hidden; }
+.clo .x-progress i { display: block; height: 100%; background: #0b5d73; }
+.clo .x-drift { position: relative; display: block; width: 120px; height: 8px; background: var(--bg-alt); border-radius: 4px; }
+.clo .x-drift i { position: absolute; top: 0; bottom: 0; }
+.clo .x-drift i.up { left: 50%; background: #c58a1d; border-radius: 0 4px 4px 0; }
+.clo .x-drift i.dn { right: 50%; background: #0b5d73; border-radius: 4px 0 0 4px; }
+@media (max-width: 1100px) { .clo .x-split { grid-template-columns: minmax(0, 1fr); } .clo .x-side { position: static; } }
 `;

@@ -6,7 +6,7 @@ import { ATTR } from '../lib/data';
 import { fmtDay, fmtPctValue, fmtRate, words } from '../lib/format';
 import { FLAG_INFO, FLAG_ORDER, type FamilyView, type FlagKey } from '../lib/signals';
 import { vehicleStory, type FundsStory } from '../lib/stories';
-import type { Ctx } from '../lib/view';
+import { atNetEnd, spread, type Ctx } from '../lib/view';
 import { BoundOr, Empty, RecordLink, type BindTarget } from './common';
 import { Caret, Counted, Metric, ShareOf, Spread, Sum } from './cells';
 import { DotStrip } from './charts';
@@ -27,8 +27,8 @@ function Vintage({ fund }: { fund: Fund | undefined }) {
   );
 }
 
-function NetIrr({ ctx, group, fund, heldOut }: { ctx: Ctx; group: Group; fund: Fund | undefined; heldOut?: boolean }) {
-  if (group.net?.legs && !(heldOut && fund?.reportedNetIrr != null)) return <Metric ctx={ctx} group={group} basis="net" k="irr" />;
+function NetIrr({ ctx, group, fund }: { ctx: Ctx; group: Group; fund: Fund | undefined }) {
+  if (group.net?.legs) return <Metric ctx={ctx} group={group} basis="net" k="irr" />;
   if (fund?.reportedNetIrr != null) return <span className="x-mut"><BoundOr bind={onFund(fund, ATTR.netIrr, 'Net IRR (reported)')} value={fund.reportedNetIrr} shown={fmtPctValue(fund.reportedNetIrr)} /> rep.</span>;
   return <span className="x-nil" title="No capital accounts">—</span>;
 }
@@ -41,7 +41,7 @@ function Cells({ ctx, group, fund, flags, basis }: { ctx: Ctx; group: Group; fun
       <td className="num"><Metric ctx={ctx} group={group} basis="gross" k="paidIn" /></td>
       <td className="num"><Metric ctx={ctx} group={group} basis="gross" k="closing" /></td>
       <td className="num"><Metric ctx={ctx} group={group} basis="gross" k="irr" /></td>
-      <td className="num"><NetIrr ctx={ctx} group={group} fund={fund} heldOut={tvpiOdd} /></td>
+      <td className="num"><NetIrr ctx={ctx} group={group} fund={fund} /></td>
       <td className={`num${above ? ' acct-warn' : ''}`}><Spread ctx={ctx} group={group} />{above && <span title={FLAG_INFO.netAboveGross.detail}> ⚑</span>}</td>
       <td className={`num${tvpiOdd ? ' acct-warn' : ''}`}><Metric ctx={ctx} group={group} basis="net" k="moic" />{tvpiOdd && <span title={FLAG_INFO.implausibleTvpi.detail}> ⚠</span>}</td>
       <td className="num"><Metric ctx={ctx} group={group} basis="net" k="dpi" /></td>
@@ -51,7 +51,7 @@ function Cells({ ctx, group, fund, flags, basis }: { ctx: Ctx; group: Group; fun
 }
 
 /** Every fund family and vehicle, gross and net, with what needs attention first. */
-export function FundsTab({ ctx, netCtx, story, filter, onFilter, onFund }: { ctx: Ctx; netCtx: Ctx | null; story: FundsStory; filter: FundsFilter; onFilter: (f: FundsFilter) => void; onFund: (id: string) => void }) {
+export function FundsTab({ ctx, story, filter, onFilter, onFund }: { ctx: Ctx; story: FundsStory; filter: FundsFilter; onFilter: (f: FundsFilter) => void; onFund: (id: string) => void }) {
   const [find, setFind] = useState('');
   const [vintage, setVintage] = useState('');
   const [strategy, setStrategy] = useState('');
@@ -114,7 +114,7 @@ export function FundsTab({ ctx, netCtx, story, filter, onFilter, onFund }: { ctx
                   const own = !multi;
                   return (
                     <Fragment key={view.family.key}>
-                      <tr className={`x-parent${view.heldOut ? ' x-flagged' : ''}`}>
+                      <tr className={`x-parent${view.flags.includes('implausibleTvpi') || [...view.vehicleFlags.values()].some((f) => f.includes('implausibleTvpi')) ? ' x-flagged' : ''}`}>
                         <td>
                           <div className="x-namerow">
                             {multi ? <Caret open={isOpen} onToggle={() => toggle(view.family.key)} label={`the vehicles of ${view.family.label}`} /> : <span className="x-sp" />}
@@ -138,21 +138,21 @@ export function FundsTab({ ctx, netCtx, story, filter, onFilter, onFund }: { ctx
               <tfoot>
                 <tr>
                   <th>Firm total</th>
-                  <th className="acct-muted">{story.heldOut.length ? `Net excludes ${story.heldOut.join(', ')}` : ''}</th>
+                  <th />
                   <th className="num"><Metric ctx={ctx} group={total} basis="gross" k="paidIn" /></th>
                   <th className="num"><Metric ctx={ctx} group={total} basis="gross" k="closing" /></th>
                   <th className="num"><Metric ctx={ctx} group={total} basis="gross" k="irr" /></th>
-                  <th className="num">{story.netTotal && (netCtx || !story.heldOut.length) ? <Metric ctx={netCtx ?? ctx} group={story.netTotal} basis="net" k="irr" /> : <span className="x-nil" title="Measuring without the held-out families">—</span>}</th>
+                  <th className="num">{story.netTotal ? <Metric ctx={ctx} group={story.netTotal} basis="net" k="irr" /> : <span className="x-nil">—</span>}</th>
                   <th className="num" />
-                  <th className="num">{story.netTotal && (netCtx || !story.heldOut.length) ? <Metric ctx={netCtx ?? ctx} group={story.netTotal} basis="net" k="moic" /> : <span className="x-nil">—</span>}</th>
-                  <th className="num">{story.netTotal && (netCtx || !story.heldOut.length) ? <Metric ctx={netCtx ?? ctx} group={story.netTotal} basis="net" k="dpi" /> : <span className="x-nil">—</span>}</th>
+                  <th className="num">{story.netTotal ? <Metric ctx={ctx} group={story.netTotal} basis="net" k="moic" /> : <span className="x-nil">—</span>}</th>
+                  <th className="num">{story.netTotal ? <Metric ctx={ctx} group={story.netTotal} basis="net" k="dpi" /> : <span className="x-nil">—</span>}</th>
                   <th />
                 </tr>
               </tfoot>
             </table>
           </div>
         )}
-        <p className="acct-muted">⚑ Net above gross means the two figures run to different dates (gross to {fmtDay(ctx.window.endDate)}, net to the last LP statement). ⚠ {FLAG_INFO.implausibleTvpi.detail}</p>
+        <p className="acct-muted">⚑ Net above gross over the same dates (gross measured to the last LP statement where net stops earlier). ⚠ {FLAG_INFO.implausibleTvpi.detail}</p>
       </Section>
     </div>
   );
@@ -168,7 +168,9 @@ export function VehicleView({ ctx, fundId, onDeal }: { ctx: Ctx; fundId: string;
   const g = story.group;
   const fund = ctx.fund.get(fundId);
   const family = fund && fund.familyId !== fund.id ? ctx.fund.get(fund.familyId) : undefined;
-  const aboveGross = g.net?.irr != null && g.gross?.irr != null && g.net.irr > g.gross.irr;
+  // Net above gross over the same dates: gross is measured to the last LP statement where net stops earlier.
+  const aboveGross = (spread(g) ?? 0) > 0;
+  const matched = atNetEnd(ctx, g);
   const gain = g.gross?.gain;
   const value = g.gross?.closing;
   const toggle = (key: string) => setClosed((s) => { const n = new Set(s); if (n.has(key)) n.delete(key); else n.add(key); return n; });
@@ -198,7 +200,7 @@ export function VehicleView({ ctx, fundId, onDeal }: { ctx: Ctx; fundId: string;
         <Tile label="Distributed" sub={<>DPI <Metric ctx={ctx} group={g} basis="gross" k="dpi" /></>}><Metric ctx={ctx} group={g} basis="gross" k="distributed" /></Tile>
         <Tile label="Value" sub={fmtDay(ctx.window.endDate)}><Metric ctx={ctx} group={g} basis="gross" k="closing" /></Tile>
         <Tile label="Gain" sub="value + dist − paid in"><Metric ctx={ctx} group={g} basis="gross" k="gain" /></Tile>
-        <Tile label="Gross IRR" sub={<>MOIC <Metric ctx={ctx} group={g} basis="gross" k="moic" /></>}><Metric ctx={ctx} group={g} basis="gross" k="irr" toned /></Tile>
+        <Tile label="Gross IRR" sub={<>MOIC <Metric ctx={ctx} group={g} basis="gross" k="moic" />{matched ? <> · <Metric ctx={matched.ctx} group={matched.group} basis="gross" k="irr" /> to {fmtDay(g.netEndDate)}</> : null}</>}><Metric ctx={ctx} group={g} basis="gross" k="irr" toned /></Tile>
         <Tile label="Net IRR" sub={g.net?.legs ? <>{story.statementEnd ? fmtDay(story.statementEnd) : 'LP statements'}{aboveGross ? ' · above gross ⚑' : ''}</> : 'No capital accounts'}><NetIrr ctx={ctx} group={g} fund={fund} /></Tile>
       </div>
 
@@ -257,12 +259,12 @@ export function VehicleView({ ctx, fundId, onDeal }: { ctx: Ctx; fundId: string;
           </Col>
           <Col title="Gross to net for this fund">
             <div className="x-bridge">
-              <div><span className="acct-tile-label">Gross</span><strong><Metric ctx={ctx} group={g} basis="gross" k="irr" /></strong></div>
+              <div><span className="acct-tile-label">{matched ? `Gross to ${fmtDay(g.netEndDate)}` : 'Gross'}</span><strong><Metric ctx={matched?.ctx ?? ctx} group={matched?.group ?? g} basis="gross" k="irr" /></strong></div>
               <div><span className="acct-tile-label">Fees and expenses</span><span className="acct-muted">Not recorded</span></div>
               <div><span className="acct-tile-label">Net</span><strong><NetIrr ctx={ctx} group={g} fund={fund} /></strong></div>
               <div><span className="acct-tile-label">Gross → net</span><strong><Spread ctx={ctx} group={g} /></strong></div>
             </div>
-            <p className="acct-muted">{aboveGross ? `Net runs to ${story.statementEnd ? fmtDay(story.statementEnd) : 'the last statement'} and gross to ${fmtDay(ctx.window.endDate)}: the bridge adds up only once both run to the same date.` : 'Management fees, expenses and carry are not recorded by fund, so the bridge shows the total drag only.'}</p>
+            <p className="acct-muted">{aboveGross ? 'Net is above gross over the same dates: fees, expenses and carry cannot explain it. Check the LP statements against the positions.' : `${matched ? `Net runs to the last LP statement, ${fmtDay(g.netEndDate)}, so gross is measured to the same date. ` : ''}Management fees, expenses and carry are not split out here, so the bridge shows the total drag only.`}</p>
           </Col>
         </div>
       </Section>

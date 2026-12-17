@@ -19,6 +19,8 @@ import { registerOverrideTools } from '@tapestrai/mcp-server/src/tools/override-
 import { registerPositionFileTools } from '@tapestrai/mcp-server/src/tools/position-file-tools';
 import { registerQueryTools } from '@tapestrai/mcp-server/src/tools/query-data';
 import { registerRecTools } from '@tapestrai/mcp-server/src/tools/rec-tools';
+import { registerCashRuleTools } from '@tapestrai/mcp-server/src/tools/cash-rule-tools';
+import { registerKycTools } from '@tapestrai/mcp-server/src/tools/kyc-tools';
 import { registerNavReportTools } from '@tapestrai/mcp-server/src/tools/nav-report-tools';
 import { registerSelectionTools } from '@tapestrai/mcp-server/src/tools/selection-tools';
 import { registerReportingTools } from '@tapestrai/mcp-server/src/tools/reporting-tools';
@@ -111,6 +113,8 @@ export function buildRegistry(): ToolRegistry {
   registerDQRuleTools(registry);
   registerDqReviewerTools(registry);
   registerRecTools(registry);
+  registerCashRuleTools(registry);
+  registerKycTools(registry);
   registerNavReportTools(registry);
   registerSelectionTools(registry);
   registerDocumentTools(registry);

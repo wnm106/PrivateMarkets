@@ -184,9 +184,9 @@ export function describeCondition(condition: ApplicabilityCondition): string {
   const code = condition.attributeCode;
   switch (condition.operator) {
     case 'equals':
-      return `${code} equals ${displayValue(condition.value)}`;
+      return `${code} = ${displayValue(condition.value)}`;
     case 'not_equals':
-      return `${code} does not equal ${displayValue(condition.value)}`;
+      return `${code} <> ${displayValue(condition.value)}`;
     case 'in':
       return `${code} is one of ${displayValue(condition.value)}`;
     case 'not_in':
@@ -220,10 +220,10 @@ export function describeRules(rules: ApplicabilityRules | null | undefined, isBa
 }
 
 const COMPARISONS = {
-  gt: 'is greater than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
 } as const;
 
 const DATE_TEXT = /^\d{4}-\d{2}-\d{2}/;

@@ -83,14 +83,18 @@ export const INVESTOR_CSS = `
 .inv .x-profile dd small { display: block; font-size: 12px; font-weight: 400; color: var(--ink-3); }
 .inv .x-facts { flex: 1 1 100%; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); margin: 0 -1px -1px 0; }
 .inv .x-facts .da-fact { padding: 9px 14px; }
-.inv .x-facts .da-fact strong { font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
+/* Headline KPIs (investor ribbon and pipeline totals). The value sits in a Derived/Bound span,
+   which .da-fact span would otherwise shrink to the 12px muted label size. */
+.inv .da-facts .da-fact strong { font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--ink); }
+.inv .da-facts .da-fact strong :is(.x-derived, .x-bound) { font-size: inherit; color: inherit; }
+.inv .da-facts .da-fact strong .x-nil { font-size: inherit; }
 .inv .x-ribbon-note { flex: 1 1 100%; margin: 0; padding: 7px 16px; border-top: 1px solid var(--line); background: var(--bg-alt); font-size: 12px; color: var(--ink-2); }
 /* Pinned at the top of the page: the investor's name and figures stay, the profile and the note go. */
 .inv .da-stick[data-stuck] :is(.x-profile, .x-ribbon-note, .x-chips) { display: none; }
 .inv .x-tabrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 0; border-bottom: 1px solid var(--line); }
 .inv .da-tabs.x-tabs { flex: 1; min-width: 0; margin: 0; border-bottom: 0; }
 .inv .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; padding: 9px 12px; white-space: nowrap; }
-.inv .x-tabn { padding: 0 6px; border-radius: 999px; background: var(--bg-alt); font-size: 12px; font-weight: 400; color: var(--ink-3); }
+.inv .x-tabacts { display: flex; align-items: center; gap: 8px; flex: none; padding-bottom: 4px; }
 .inv .x-sechead { margin: 14px 0 0; align-items: flex-end; }
 .inv .x-sechead h2 { font-size: 16px; }
 .inv .x-headfacts, .inv .x-headacts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; font-size: 13px; color: var(--ink-2); }
@@ -116,7 +120,55 @@ export const INVESTOR_CSS = `
 .inv .x-bar-in { fill: var(--accent-2); }
 .inv .x-bar-in.est { fill-opacity: 0.55; }
 
+/* ---- KYC and Parties: a tree of cases or parties beside one panel ---- */
+.inv .x-kyc { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 12px; align-items: start; margin-top: 12px; }
+.inv .x-kyctree { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); max-height: calc(100vh - var(--da-stick-h, 0px) - 24px); overflow: auto; padding: 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.inv .x-kyctree h3 { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--ink-2); }
+.inv .x-kyctree h4 { margin: 10px 0 4px; font-size: 12px; font-weight: 600; color: var(--ink-3); }
+.inv .x-kyctree ul { margin: 0; padding: 0; list-style: none; }
+.inv .x-kyctree li { margin: 0; }
+.inv .x-kyctree button { display: block; width: 100%; padding: 6px 8px; border: 0; border-left: 3px solid transparent; border-radius: 4px; background: none; font: inherit; text-align: left; color: inherit; cursor: pointer; }
+.inv .x-kyctree button:hover { background: var(--bg-alt); }
+.inv .x-kyctree button.on { border-left-color: var(--accent-2); background: var(--bg-alt); }
+.inv .x-kyctree button b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.inv .x-kyctree button span { display: block; font-size: 12px; color: var(--ink-3); }
+.inv .x-kycgap { display: block; padding: 6px 8px; border: 1px dashed var(--amber); border-radius: 4px; font-size: 12px; color: var(--amber); }
+.inv .x-kycbo { color: var(--gold); }
+.inv .x-kycpanel { min-width: 0; }
+.inv .x-kycdl { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 16px; margin: 8px 0 0; }
+.inv .x-kycdl div { min-width: 0; }
+.inv .x-kycdl .x-wide { grid-column: 1 / -1; }
+.inv .x-kycdl dt { font-size: 12px; color: var(--ink-3); }
+.inv .x-kycdl dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
+.inv .x-kycdl dd small { display: block; font-size: 12px; color: var(--ink-3); }
+.inv .x-kycst { display: inline-block; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; color: var(--ink-2); }
+.inv .x-kycst.ok { border-color: var(--green); color: var(--green); }
+.inv .x-kycst.warn { border-color: var(--amber); color: var(--amber); }
+.inv .x-kycst.bad { border-color: var(--red); background: var(--red); color: #fff; }
+.inv .x-kyc-past { color: var(--red); font-weight: 600; }
+.inv .x-kyc-soon { color: var(--amber); font-weight: 600; }
+.inv .x-kycnote { margin: 8px 0 0; font-size: 13px; color: var(--ink-2); }
+.inv .x-kyclist { margin: 8px 0 0; padding-left: 18px; font-size: 13px; line-height: 1.55; }
+.inv .x-kyclist .x-ended { color: var(--ink-3); text-decoration: line-through; }
+.inv .x-masked { font-family: var(--mono, monospace); font-size: 12px; color: var(--ink-3); }
+.inv .x-linkish { padding: 0; border: 0; background: none; font: inherit; color: var(--accent-2); text-align: left; cursor: pointer; }
+.inv .x-linkish:hover { text-decoration: underline; }
+.inv .x-decide { display: grid; grid-template-columns: minmax(160px, 220px) minmax(0, 1fr); gap: 8px 16px; margin: 12px 0 0; }
+.inv .x-decide label { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; color: var(--ink-3); }
+.inv .x-decide :is(select, textarea) { font: inherit; font-size: 13px; color: var(--ink); padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.inv .x-decide textarea { resize: vertical; min-height: 64px; }
+.inv .x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 0; }
+.inv .x-qline { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.inv .x-qfacts { margin: 12px 0; }
+/* The register's standing and risk filters: own tokens, so an active chip reads white on the accent whichever page tokens are set. */
+.inv .x-rtools { --p-on: #fff; --p-hover: var(--surface-2); margin: 12px 0 8px; }
+.inv .x-rtools .pipe-chip .x-derived, .inv .x-rtools .pipe-chip .x-bound { color: inherit; font-weight: 600; }
+.inv .x-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; padding: 8px 14px; border: 1px solid var(--red); border-left-width: 4px; border-radius: 6px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--red); }
+
 @media (max-width: 1100px) {
+  .inv .x-decide { grid-template-columns: minmax(0, 1fr); }
   .inv .x-two { grid-template-columns: minmax(0, 1fr); }
+  .inv .x-kyc { grid-template-columns: minmax(0, 1fr); }
+  .inv .x-kyctree { position: static; max-height: none; }
 }
 `;

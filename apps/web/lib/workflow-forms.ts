@@ -3,7 +3,14 @@
  * The database checks the same rules again (ops.workflow_form_check).
  */
 
-export type FieldType = 'text' | 'longtext' | 'number' | 'date' | 'choice' | 'yesno';
+export type FieldType = 'text' | 'longtext' | 'number' | 'date' | 'choice' | 'yesno' | 'file';
+
+/** A file uploaded for a file field. */
+export interface UploadedFile {
+  field: string;
+  documentId: string;
+  fileName: string;
+}
 
 export interface FormField {
   key: string;
@@ -21,6 +28,7 @@ export const FIELD_TYPES: Array<{ type: FieldType; label: string }> = [
   { type: 'date', label: 'Date' },
   { type: 'choice', label: 'Choice' },
   { type: 'yesno', label: 'Yes or no' },
+  { type: 'file', label: 'File upload' },
 ];
 
 export function asFields(value: unknown): FormField[] {
@@ -38,12 +46,21 @@ export function asFields(value: unknown): FormField[] {
     .filter((field) => field.key);
 }
 
-/** The answers as they are sent: numbers as numbers, yes or no as true or false, blanks left out. */
+/** A file field holds the ids of the documents uploaded for it, kept as one comma-separated string while the form is filled in. */
+export function fileIds(text: string | undefined): string[] {
+  return (text || '').split(',').map((id) => id.trim()).filter(Boolean);
+}
+
+/** The answers as they are sent: numbers as numbers, yes or no as true or false, files as a list of document ids, blanks left out. */
 export function normalizeAnswers(fields: FormField[], raw: Record<string, string>): Record<string, unknown> {
   const answers: Record<string, unknown> = {};
   for (const field of fields) {
     const text = (raw[field.key] ?? '').trim();
     if (!text) continue;
+    if (field.type === 'file') {
+      answers[field.key] = fileIds(text);
+      continue;
+    }
     if (field.type === 'number') answers[field.key] = Number(text);
     else if (field.type === 'yesno') answers[field.key] = text === 'yes' || text === 'true';
     else answers[field.key] = text;
@@ -57,7 +74,7 @@ export function answerProblems(fields: FormField[], raw: Record<string, string>)
   for (const field of fields) {
     const text = (raw[field.key] ?? '').trim();
     if (!text) {
-      if (field.required) problems[field.key] = 'Required.';
+      if (field.required) problems[field.key] = field.type === 'file' ? 'Upload a file.' : 'Required.';
       continue;
     }
     if (field.type === 'number' && !/^-?\d+(\.\d+)?$/.test(text.replace(/,/g, ''))) problems[field.key] = 'Enter a number.';
@@ -73,4 +90,25 @@ export function cleanRaw(fields: FormField[], raw: Record<string, string>): Reco
   const out = { ...raw };
   for (const field of fields) if (field.type === 'number' && out[field.key]) out[field.key] = out[field.key].replace(/,/g, '');
   return out;
+}
+
+/**
+ * Stores one file for a file field (app/api/workflows/form-files): by form id for someone in the
+ * firm answering it, or by link and sign-in session on the portal.
+ */
+export async function uploadFormFile(form: { formId?: string; token?: string; session?: string | null }, field: string, file: File): Promise<UploadedFile | { error: string }> {
+  const body = new FormData();
+  body.set('file', file);
+  body.set('field', field);
+  if (form.formId) body.set('formId', form.formId);
+  if (form.token) body.set('token', form.token);
+  if (form.session) body.set('session', form.session);
+  try {
+    const response = await fetch('/api/workflows/form-files', { method: 'POST', body });
+    const result = (await response.json().catch(() => ({}))) as { documentId?: string; fileName?: string; error?: string };
+    if (!response.ok || !result.documentId) return { error: result.error || 'The file could not be uploaded.' };
+    return { field, documentId: result.documentId, fileName: result.fileName || file.name };
+  } catch {
+    return { error: 'The file could not be uploaded. Check the connection and try again.' };
+  }
 }

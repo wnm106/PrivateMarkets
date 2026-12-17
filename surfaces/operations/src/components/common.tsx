@@ -160,4 +160,7 @@ export function Table({ head, rows, empty, numeric = [] }: { head: string[]; row
   );
 }
 
+/** A grid's height for a short list: its rows under the header, up to `cap` (a CSS length). */
+export const gridHeight = (rows: number, rowHeight: number, cap: string) => `min(${Math.max(1, rows) * rowHeight + 104}px, ${cap})`;
+
 export function Spinner() { return <span className="x-spin" aria-hidden="true" />; }

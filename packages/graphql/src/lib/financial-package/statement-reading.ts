@@ -159,6 +159,8 @@ export interface StatementFigure {
 export interface ReadStatement {
   end: string;
   basis: PeriodBasis;
+  /** A twelve-month column (LTM, full year) read as its own statement. Left out for a quarter. */
+  periodType?: 'LTM' | 'YEAR';
   /** Lines to load: fields the platform stores. */
   figures: Record<string, StatementFigure>;
   /** Lines the platform calculates, as the file prints them, for checking. */
@@ -218,6 +220,12 @@ export interface StatementReading {
   columns: ReadColumn[];
   lines: ReadLine[];
   statements: ReadStatement[];
+  /**
+   * Twelve-month columns (LTM, full year) as statements of their own, kept apart from the quarters. They are loaded
+   * with their period type, and the statement book starts its twelve months from them when fewer than four quarters
+   * are on file.
+   */
+  twelveMonths?: ReadStatement[];
   checks: ReadCheck[];
   findings: Finding[];
   /** The latest actual quarter the file reports. */
@@ -634,10 +642,11 @@ function tableKind(table: ReadingTable, index: IndexedLine[]): TableKind {
 function columnPeriods(table: ReadingTable, options: ReadOptions): ColumnPeriod[] {
   const context = [table.title, ...table.context].filter(Boolean);
   const periods = table.columns.map((label) => readColumnPeriod(label, context, options));
-  // A sheet or table that is a forecast or a budget ("Quarterly Forecast", "Plan 2027") makes every
+  // A sheet or table that is a forecast, a budget or our underwritten case ("Quarterly Forecast", "Plan 2027",
+  // "Underwriting case") makes every
   // column in it one, unless a column says it is actual.
   const named = `${table.name} ${table.title}`;
-  const tableBasis: PeriodBasis | null = /\b(budget|plan)\b/i.test(named) ? 'BUDGET' : /\b(forecast|fcst|outlook|projection|projected)\b/i.test(named) ? 'FORECAST' : null;
+  const tableBasis: PeriodBasis | null = /\b(underwrit(ten|ing)|ic case|lender case|base case)\b/i.test(named) ? 'UNDERWRITTEN' : /\b(budget|plan)\b/i.test(named) ? 'BUDGET' : /\b(forecast|fcst|outlook|projection|projected)\b/i.test(named) ? 'FORECAST' : null;
   if (tableBasis) {
     periods.forEach((period, index) => {
       if (period.basis === 'ACTUAL' && !/\b(actual|act|reported)\b/i.test(table.columns[index] || '')) period.basis = tableBasis;
@@ -825,6 +834,17 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
     tableSummaries.push({ id: table.id, name: table.name, page: table.page, title: table.title, scale, kind, lines: count });
   }
 
+  // Twelve-month columns (LTM, full year), by period end, basis and period type, apart from the quarters.
+  const twelveMonths = new Map<string, ReadStatement>();
+  const twelveFor = (end: string, basis: PeriodBasis, periodType: 'LTM' | 'YEAR') => {
+    const key = `${end}|${basis}|${periodType}`;
+    let found = twelveMonths.get(key);
+    if (!found) {
+      found = { end, basis, periodType, figures: {}, calculated: {} };
+      twelveMonths.set(key, found);
+    }
+    return found;
+  };
   // Statements: each quarter or balance column, by quarter end and basis.
   const keyOf = (end: string, basis: PeriodBasis) => `${end}|${basis}`;
   const statementFor = (end: string, basis: PeriodBasis) => {
@@ -844,6 +864,14 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
     const tableKindHere = kindOf.get(line.tableId) || 'OTHER';
     line.values.forEach((cell, columnIndex) => {
       const period = periods[columnIndex];
+      if (cell && cell.value != null && period?.end && !period.change && (period.measure === 'LTM' || period.measure === 'YEAR')) {
+        const twelve = twelveFor(period.end, period.basis, period.measure);
+        const into = field.derived ? twelve.calculated : twelve.figures;
+        if (!into[field.code]) {
+          into[field.code] = { code: field.code, value: cell.value, label: line.label, tableId: line.tableId, page: line.page, row: line.row, column: columnIndex, box: cell.box, how: line.match!.how, step: cell.step };
+        }
+        return;
+      }
       if (!cell || cell.value == null || !period || (usesOf.get(line.tableId) || [])[columnIndex] !== 'statement' || !period.end) return;
       const end = period.measure === 'POINT' ? quarterEndOf(period.end) : period.end;
       // A flow in a column of balances is not that quarter's flow, unless the column is a statement's period:
@@ -924,7 +952,7 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
       if (/"(prior|trail|cumsum|when_prior)"/.test(formulas.get(code) || '')) return true;
       return (dependencies.get(code) || []).some((input) => looksBack(input, seen));
     };
-    for (const basis of ['ACTUAL', 'BUDGET', 'FORECAST'] as PeriodBasis[]) {
+    for (const basis of ['ACTUAL', 'BUDGET', 'FORECAST', 'UNDERWRITTEN'] as PeriodBasis[]) {
       const series = ordered.filter((statement) => statement.basis === basis);
       if (!series.length) continue;
       const projection = projectStatementBook(
@@ -1154,7 +1182,9 @@ export function readStatements(tables: ReadingTable[], catalog: CatalogLine[], o
   const actualEnds = ordered.filter((statement) => statement.basis === 'ACTUAL' && Object.keys(statement.figures).length > 0).map((statement) => statement.end);
   const periodEnd = options.periodEnd && actualEnds.includes(options.periodEnd) ? options.periodEnd : actualEnds[actualEnds.length - 1] || options.periodEnd || null;
 
-  return { tables: tableSummaries, columns, lines, statements: ordered, checks, findings, periodEnd };
+  const twelve = [...twelveMonths.values()].filter((statement) => Object.keys(statement.figures).length > 0)
+    .sort((a, b) => a.end.localeCompare(b.end) || a.basis.localeCompare(b.basis));
+  return { tables: tableSummaries, columns, lines, statements: ordered, twelveMonths: twelve, checks, findings, periodEnd };
 }
 
 export function formatValue(value: number, ratio = false): string {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { DecisionSubject } from '../lib/data';
 import { longDate, millions, percent, signedMillions } from '../lib/format';
 import type { TabKey } from '../lib/publish';
@@ -299,6 +300,7 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
   };
   // The note is seeded when another entry is picked, not on every read of the same one.
   useEffect(() => { setNote(seed(entry)); }, [key]);
+  const host = useSurfaceHost();
 
   if (!entry) {
     return (
@@ -327,6 +329,9 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
   const noteSources = joinSources(item?.noteSources, check?.explained?.sources, suggestion?.sources, both);
   const locked = busy || rec.certified || Boolean(entry.held);
   const tab = tabOf(entry, rec);
+  // An input not on file that can be filled in by hand opens straight on its entry form.
+  const fillable = entry.kind === 'gap' ? rec.readiness.find((candidate) => `gap:${candidate.key}` === entry.id && candidate.gaps?.length) ?? null : null;
+  const openFill = () => fillable && host.navigate(`${host.basePath}?fund=${encodeURIComponent(rec.fundId)}&tab=inputs&fill=${encodeURIComponent(fillable.key)}`);
   const choices: Array<['ACCEPT' | 'ADJUST' | 'QUERY' | 'EXPLAIN', string]> = entry.kind === 'item'
     ? [['ACCEPT', 'Accept'], ['ADJUST', 'Adjust'], ['QUERY', 'Query admin']]
     : entry.kind === 'finding' ? [['ACCEPT', finding?.suggested === 'FIX' ? 'Set aside' : 'Accept as noted'], ['ADJUST', 'Adjust'], ['QUERY', 'Query admin']]
@@ -356,6 +361,7 @@ export function BreakDetail({ entry, rec, busy, position, onDecide, onOpen, onSt
           <span>{position.index >= 0 ? `${position.index + 1} of ${position.total} to decide` : `${position.total} to decide`}</span>
           <button type="button" className="btn btn-sm" disabled={position.index >= position.total - 1} onClick={() => onStep(1)}>Next</button>
           <button type="button" className="cr-link" onClick={() => onOpen(tab)}>Open on its tab</button>
+          {fillable ? <button type="button" className="btn btn-sm primary" onClick={openFill}>Fill in by hand ({fillable.gaps!.length})</button> : null}
         </div>
         {holder && (
           <p className="rec-checknote">

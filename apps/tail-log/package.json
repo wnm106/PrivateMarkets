@@ -1,0 +1,17 @@
+{
+  "name": "@tapestrai/tail-log",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Tail Worker: keeps the web Worker's failed requests in ops.worker_failures",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.0",
+    "vitest": "^1.0.0",
+    "wrangler": "^4.165.0"
+  }
+}

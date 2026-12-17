@@ -49,6 +49,7 @@ export const ATTR = {
   contributions: 'CAPACCT_CONTRIBUTIONS',
   distributions: 'CAPACCT_DISTRIBUTIONS',
   closing: 'CAPACCT_CLOSING',
+  opening: 'CAPACCT_OPENING',
   commitment: 'CAPACCT_COMMITMENT',
   contributedItd: 'CAPACCT_CONTRIBUTED_ITD',
   distributedItd: 'CAPACCT_DISTRIBUTED_ITD',
@@ -268,11 +269,31 @@ export async function loadPerformanceBook(
     values(supabase, dealIds, pick(ATTR.dealSector), asOf, knowledge),
     values(supabase, [...relevantFunds], pick(ATTR.fundVintage, ATTR.fundStrategy, ATTR.fundNetIrr, ATTR.fundGrossIrr, ATTR.fundNav), asOf, knowledge),
     values(supabase, investorIds, pick(ATTR.investorType), asOf, knowledge),
-    values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
+    values(supabase, accountRecords, pick(ATTR.periodEnd, ATTR.contributions, ATTR.distributions, ATTR.closing, ATTR.opening, ATTR.commitment, ATTR.contributedItd, ATTR.distributedItd, ATTR.unfunded), lastEnd, knowledge),
     industryLabels(supabase),
   ]);
+  // Gross to net compares net with gross over the same dates. Where a fund's last statement in a
+  // window is before the window's end, gross is also measured to that statement, so positions'
+  // values are read on it too.
+  const statementEnds = new Map<string, string[]>();
+  for (const record of accountRecords) {
+    const end = (text(read(accountValues, record, defs.get(ATTR.periodEnd))) || '').slice(0, 10);
+    const fundId = accountFund.get(record)!;
+    if (end) statementEnds.set(fundId, [...(statementEnds.get(fundId) || []), end]);
+  }
+  const netEnds = new Set<string>();
+  for (const w of windows) for (const ends of statementEnds.values()) {
+    const last = ends.filter((end) => end <= w.end && (w.start == null || end > w.start)).sort().pop();
+    if (last && last < w.end && !marks.has(last)) netEnds.add(last);
+  }
+  const netEndMarks = Promise.all([...netEnds].map(async (date) => marks.set(date, await values(supabase, measured, pick(ATTR.marketValue), date, knowledge))));
+
+
   const dealTrancheIds = [...new Set([...trancheOf.values()].filter((t) => dealOfTranche.has(t)))];
-  const names = new Map((await inChunks([...measured, ...dealIds, ...dealTrancheIds, ...issuerIds, ...investorIds, ...accountRecords, ...relevantFunds, ...securityIds], 500, (chunk) => loadEntities(supabase, chunk))).map((row) => [row.id, row]));
+  const [nameRows] = await Promise.all([inChunks([...measured, ...dealIds, ...dealTrancheIds, ...issuerIds, ...investorIds, ...accountRecords, ...relevantFunds, ...securityIds], 500, (chunk) => loadEntities(supabase, chunk)), netEndMarks]);
+  const names = new Map(nameRows.map((row) => [row.id, row]));
+  markDates.push(...netEnds);
+  markDates.sort();
   const nameOf = (id: string | null | undefined) => (id ? names.get(id)?.entity_name || names.get(id)?.entity_code || id : '');
 
   const val = (map: Map<string, ValueRow> | undefined, id: string, code: string) => (map ? read(map, id, defs.get(code)) : undefined);
@@ -333,7 +354,7 @@ export async function loadPerformanceBook(
     const n = (code: string) => numeric(val(accountValues, record, code));
     account.statements.push({
       recordId: record, recordName: nameOf(record), periodEnd,
-      contributions: n(ATTR.contributions) ?? 0, distributions: n(ATTR.distributions) ?? 0, closing: n(ATTR.closing) ?? 0,
+      contributions: n(ATTR.contributions) ?? 0, distributions: n(ATTR.distributions) ?? 0, closing: n(ATTR.closing) ?? 0, opening: n(ATTR.opening),
       commitment: n(ATTR.commitment), contributedItd: n(ATTR.contributedItd), distributedItd: n(ATTR.distributedItd), unfunded: n(ATTR.unfunded),
     });
     series.set(key, account);

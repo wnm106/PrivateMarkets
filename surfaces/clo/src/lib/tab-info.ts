@@ -10,7 +10,7 @@ export const INDENTURE_TAB = {
 
 export const COLLATERAL_TAB = {
   label: 'Collateral',
-  purpose: 'What the open CLO holds: every loan with its rating, spread, price and flags, and how the book splits by industry, rating, maturity and obligor.',
+  purpose: 'What the open CLO holds: every loan with its obligor, rating, spread, price and flags, and how the book splits by industry, Moody’s rating, maturity year and obligor, each chosen from the menu at the top of the tab.',
 };
 
 export const KPI_TAB = {
@@ -31,4 +31,14 @@ export const LIABILITIES_TAB = {
 export const OPPORTUNITIES_TAB = {
   label: 'Opportunities',
   purpose: 'Loans offered in the market that the open CLO does not hold, each scored as a buy by the compliance engine, ranked by how much it would improve the CLO’s tests and composition.',
+};
+
+export const MATRIX_TAB = {
+  label: 'Matrix',
+  purpose: 'The open CLO’s Moody’s test matrix: the point the manager has elected, every point of the grid scored against today’s WARF, spread and diversity, and moving the CLO to another point from a date.',
+};
+
+export const MODEL_TAB = {
+  label: 'Model',
+  purpose: 'The open CLO’s model portfolio while it warehouses: each target against its fills, and three portfolios side by side (Model: the targets alone; Blended: the fills plus the rest of each target at today’s price; Filled: what is booked), each scored on every indenture test, with drift in KPIs and in distribution, and reshaping the model from a date.',
 };

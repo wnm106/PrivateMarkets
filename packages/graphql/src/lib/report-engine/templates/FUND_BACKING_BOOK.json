@@ -300,7 +300,7 @@
         },
         {
           "kind": "paragraph",
-          "text": "Backing book as of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}. Every figure is read from Tapestry at those dates; totals on each sheet are Excel formulas over the rows above them.",
+          "text": "Backing book as of {{ AS_OF | date }}, known {{ KNOWN_AT | date }}. Every figure is read from Tapestrai at those dates; totals on each sheet are Excel formulas over the rows above them.",
           "tone": "muted"
         },
         {

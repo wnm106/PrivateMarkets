@@ -16,6 +16,7 @@ export type ToolCategory =
   | 'workflow'           // Finding and starting workflows
   | 'intersection'       // Intersection tools
   | 'reconciliation'     // Fund close: NAV, position, and cash reconciliation
+  | 'accounting'         // Accounting: checking, booking and rolling back postings, running books, manual journals
   | 'external'           // The client's own MCP servers, and remembering ids in those systems
   | 'web';               // Searching the public web
 

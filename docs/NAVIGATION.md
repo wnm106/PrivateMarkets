@@ -8,6 +8,7 @@ Every screen is organised the same way: **pick a thing, then pick a view of it**
 |---|---|---|---|
 | App sidebar | An area of the app (Deals, Funds, Admin) | `AppSidebar` | The host |
 | Tree (left rail) | One item among many that nest: entity type → entity, portfolio → fund, rule group → rule, folder → document | A tree with `role="tree"` | The left column of the page |
+| Breadcrumbs | Nothing. They show where the page sits: Home, then the path | The top bar builds them from the address; a page with a deeper or friendlier trail sets it with `useSurfaceNav`. A page never draws its own trail | The top bar, left |
 | Record buttons | The record's surface or its record page, for a type with a surface set on Admin, Record surfaces | `RecordWindow` sets them and the top bar draws them (`RecordViewSwitch`); a page adds nothing | The top bar, at the end of the breadcrumbs beside the search |
 | Tabs | One facet of the chosen item: Allocation, Capital structure, Compliance, Documents | `da-tabs` with `role="tablist"` | Above the panel |
 | Panel | Nothing. It shows one subject: a summary first, then the table, grid or form | — | The main column |

@@ -59,6 +59,7 @@ const LIVE_LOADS: Array<[string, Record<string, unknown>]> = [
   ['run_load_session', { sessionId: 's1' }],
   ['promote_load_batch', { batchId: 'b1' }],
   ['revert_load_batch', { batchId: 'b1' }],
+  ['apply_held_absences', { batchId: 'b1', reason: 'checked' }],
 ];
 
 /** Tools that store or change a file or a staged batch, but no live record. */
@@ -67,6 +68,7 @@ const STAGING_WRITES: Array<[string, Record<string, unknown>]> = [
   ['update_position_file_import', { instanceId: 'i1', columnMappings: [] }],
   ['stage_position_file_import', { instanceId: 'i1' }],
   ['discard_load_batch', { batchId: 'b1' }],
+  ['keep_absent_record', { batchId: 'b1', absenceId: 'a1', keep: true, reason: 'still held' }],
   ['start_load_session', { fileName: 'a.csv', csvText: 'Code\nA' }],
   ['save_source_map', { sessionId: 's1' }],
 ];

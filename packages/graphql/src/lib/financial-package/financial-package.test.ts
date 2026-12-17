@@ -97,6 +97,9 @@ describe('figures and column headings', () => {
     expect(read('LTM Q3 2026')).toEqual(['2026-09-30', 'LTM', 'ACTUAL', false]);
     expect(read('FY 2026E')).toEqual(['2026-12-31', 'YEAR', 'FORECAST', false]);
     expect(read('Budget')).toEqual([null, 'UNKNOWN', 'BUDGET', false]);
+    // Our underwritten case, from the underwriting model, is neither the borrower's budget nor its forecast.
+    expect(read('Q4 2026 Underwritten')).toEqual(['2026-12-31', 'QUARTER', 'UNDERWRITTEN', false]);
+    expect(read('IC case Q1 2027')[2]).toBe('UNDERWRITTEN');
     expect(read('Fav / (unfav)')[3]).toBe(true);
     expect(read('% chg')[3]).toBe(true);
     // "September 30" is a day, not the year 2030.
@@ -437,6 +440,32 @@ describe('the table the import loads', () => {
     expect(table.hints.find((hint) => hint.sourceColumn === 'Period type')).toMatchObject({ role: 'attribute', attributeCode: 'STATEMENT_PERIOD_TYPE' });
     expect(table.hints.find((hint) => hint.sourceColumn === 'Basis')).toMatchObject({ role: 'attribute', attributeCode: 'STATEMENT_BASIS' });
     expect(table.hints.find((hint) => hint.sourceColumn === 'As of')?.role).toBe('as_of');
+  });
+});
+
+describe('a twelve-month column', () => {
+  it('loads as a statement of its own period type beside the quarter, and is still checked against its quarters', () => {
+    const reading = readStatements([readingTableFromGrid({
+      id: 't', name: 't', preamble: ['USD in thousands'],
+      headers: ['Line', 'Q3 2026', 'LTM Q3 2026', 'FY 2025'],
+      rows: [{ Line: 'Revenue', 'Q3 2026': '51,528', 'LTM Q3 2026': '190,000', 'FY 2025': '170,000' }],
+    })], CATALOG);
+    expect(reading.statements.map((statement) => statement.end)).toEqual(['2026-09-30']);
+    expect((reading.twelveMonths || []).map((statement) => [statement.end, statement.periodType, statement.figures.S_REVENUE?.value])).toEqual([
+      ['2025-12-31', 'YEAR', 170000000],
+      ['2026-09-30', 'LTM', 190000000],
+    ]);
+    const codes = ['ISS-1-STMT-202606'];
+    const table = statementLoadTable(reading, {
+      issuer: { code: 'ISS-1', name: 'ISS-1' },
+      recordFor: (end, basis, periodType) => ({ code: statementCode(codes, 'ISS-1', end, basis, periodType), name: end, existing: false }),
+      catalog: CATALOG,
+    });
+    expect(table.rows.map((row) => [row.Statement, row['Period type'], row.Revenue])).toEqual([
+      ['ISS-1-STMT-202512-YEAR', 'YEAR', '170000000'],
+      ['ISS-1-STMT-202609', 'QUARTER', '51528000'],
+      ['ISS-1-STMT-202609-LTM', 'LTM', '190000000'],
+    ]);
   });
 });
 

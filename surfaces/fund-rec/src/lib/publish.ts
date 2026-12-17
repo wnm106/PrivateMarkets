@@ -78,7 +78,7 @@ export const REC_TAB_INFO = {
   roll: {
     label: 'Position roll-forward',
     purpose: 'Each position rolled forward from the prior period twice, built from the transactions on file and as the administrator presents it, with the difference in every column, and whether the roll-forward ties to the NAV statement.',
-    howToRead: 'fromTransactions compares the two build-ups: ours is the opening value at the prior certification plus the period\'s transactions on the position by kind, whichever ledger loaded them; administrator is their roll-forward as presented; difference is ours less theirs, in dollars. state is Ties (every column within tolerance), Differs (furthestApart names the column), No transactions (nothing of ours to compare: a gap, never a tie) or No administrator roll-forward. unexplained is what our transactions leave of our own book\'s ending value: a transaction never loaded. A transaction with column null is of a type the roll-forward does not know. flags on a position are what has been said about it. rows, total, statement and ties are the roll-forward the statement ties are run on: Ties, Break or Missing per line.',
+    howToRead: 'fromTransactions compares the two build-ups: ours is the opening value at the prior certification plus the period\'s transactions on the position by kind, whichever ledger loaded them; administrator is their roll-forward as presented; difference is ours less theirs, in dollars. state is Ties (every column within tolerance), Differs (furthestApart names the column), Ending not built (missing says which closing balance of ours is not on file; never a tie), No transactions (nothing of ours to compare: a gap, never a tie) or No administrator roll-forward. unexplained is what our transactions leave of our own book\'s ending value: a transaction never loaded. A transaction with column null is of a type the roll-forward does not know. flags on a position are what has been said about it. rows, total, statement and ties are the roll-forward the statement ties are run on: Ties, Break or Missing per line.',
   },
   integrity: {
     label: 'Statement integrity',
@@ -93,7 +93,7 @@ export const REC_TAB_INFO = {
   val: {
     label: 'Marks and accruals',
     purpose: 'Whether the administrator\'s valuation marks and accruals agree with our own, the effect of each difference on NAV, and whether the interest and PIK income in the statements is what the positions should have earned at their own terms.',
-    howToRead: 'admin is the administrator\'s mark and agent is the agent\'s. effect is the NAV impact of the difference. flagged marks are outside tolerance. income compares expectedCash and expectedPik (each position\'s average par times its rate over the period by its day count, in dollars) with reportedCash and reportedPik from the statement of operations; difference is reported minus expected, and differencePct is that as a share of expected. A row\'s rate and index are decimals (0.1035 is 10.35%); indexFrom IMPLIED means no forward curve is on file and the index is the one the administrator\'s schedule implies. termsFrom says whose terms the rate came from: BOOK (our coupon), ADMINISTRATOR (the schedule\'s, because ours has none), SECURITY or CONTRACT. A row with a note and no expectedCash could not be worked out and is not in the total.',
+    howToRead: 'admin is the administrator\'s mark and agent is the agent\'s; adminByHand or agentByHand true means that mark was entered by hand on Rec inputs because the file had none. effect is the NAV impact of the difference. flagged marks are outside tolerance. income compares expectedCash and expectedPik (each position\'s average par times its rate over the period by its day count, in dollars) with reportedCash and reportedPik from the statement of operations; difference is reported minus expected, and differencePct is that as a share of expected. A row\'s rate and index are decimals (0.1035 is 10.35%); indexFrom IMPLIED means no forward curve is on file and the index is the one the administrator\'s schedule implies. termsFrom says whose terms the rate came from: BOOK (our coupon), ADMINISTRATOR (the schedule\'s, because ours has none), SECURITY or CONTRACT. A row with a note and no expectedCash could not be worked out and is not in the total.',
   },
   drift: {
     label: 'Period drift',
@@ -102,8 +102,8 @@ export const REC_TAB_INFO = {
   },
   inputs: {
     label: 'Rec inputs',
-    purpose: 'Sign-off point 1, Pack in: submitting the administrator\'s pack to start the review, how the review runs on the fund stand, and whether everything the reconciliation reads is on file for the period.',
-    howToRead: 'A required input with ok false is a record to load or a pack to chase, not a break; the checks that need it cannot run, and the certifier sees it noted. readyForRec is true when none is missing. packIntake is the pack submitted on the page: startsWorkflow is the workflow a submitted pack starts (problem says why none can be), and runs are this fund\'s review runs, newest first, each with its status (QUEUED, RUNNING, WAITING for a person, SUCCEEDED, FAILED, CANCELLED) and where it stands in words. packIntake null means it has not been read yet.',
+    purpose: 'Sign-off point 1, Pack in: submitting the administrator\'s pack to start the review, how the review runs on the fund stand and the file each one processed (viewable and downloadable), whether everything the reconciliation reads is on file for the period, and filling in by hand a value the pack left out.',
+    howToRead: 'A required input with ok false is a record to load or a pack to chase, not a break; the checks that need it cannot run, and the certifier sees it noted. readyForRec is true when none is missing. packIntake is the pack submitted on the page: startsWorkflow is the workflow a submitted pack starts (problem says why none can be), and runs are this fund\'s review runs, newest first, each with its status (QUEUED, RUNNING, WAITING for a person, SUCCEEDED, FAILED, CANCELLED) and where it stands in words. packIntake null means it has not been read yet. A readiness row\'s gaps are the values it still lacks that a person may enter by hand (record, attribute code, label, how to type it); its fills are values entered by hand (Manual Entry source), each with enteredBy, enteredAt (the Known it is visible from), validFrom (the As Of it is dated at, the period end), reason, and replacedBy: null while the entry is used, or the file\'s own value once the file supplied one, which the close then uses instead.',
   },
 } satisfies Record<TabKey, Omit<SurfaceTabPayload, 'data'>>;
 
@@ -132,6 +132,7 @@ function rollCompareData(rec: FundRec) {
     positions: head(compare.rows, 60).map((row) => ({
       name: row.name, group: row.group, state: row.state,
       furthestApart: row.worst ? { column: row.worst.label, ours: row.worst.ours, administrator: row.worst.admin, difference: row.worst.difference } : null,
+      missing: row.missing ?? null,
       ours: named(row.ours), administrator: named(row.admin), difference: named(row.diff),
       ourBookEnding: row.bookEnding, unexplained: row.unexplained, unrealizedFromBalances: row.unrealizedFromBalances,
       transactionCount: row.transactions.length, unmapped: row.unmapped,

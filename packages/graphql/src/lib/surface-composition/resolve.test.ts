@@ -194,7 +194,7 @@ describe('evaluateRules', () => {
   it('does not hold with no condition, and describes groups', () => {
     expect(evaluateRules({ conditions: [] }, facts).matched).toBe(false);
     expect(describeRules({ conditions: [is('A', '1', 1), is('B', '2', 1, 'OR'), is('C', '3', 2)] }, false))
-      .toBe('(A equals 1 OR B equals 2) OR (C equals 3).');
+      .toBe('(A = 1 OR B = 2) OR (C = 3).');
   });
 });
 
@@ -299,7 +299,7 @@ describe('resolveSurfaceComposition', () => {
     expect(resolved.pages.find((page) => page.slotCode === 'FINANCIALS')?.variantCode).toBe('GAAP_STATEMENTS');
     expect(byCode(resolved.components, 'GAAP_LINES').status).toBe('QUALIFIED');
     expect(byCode(resolved.components, 'STATUTORY_LINES').ruleTrace).toContain('Rule requires STATUTORY');
-    expect(describeRules(rules('REPORTING_FRAMEWORK', 'GAAP'), false)).toBe('REPORTING_FRAMEWORK equals GAAP.');
+    expect(describeRules(rules('REPORTING_FRAMEWORK', 'GAAP'), false)).toBe('REPORTING_FRAMEWORK = GAAP.');
   });
 
   it('adds and removes a conditional page when the fund type swaps', () => {

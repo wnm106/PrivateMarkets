@@ -17,7 +17,7 @@ import { FxRates, translateLedger } from './fx';
 import { addFace, daysHeld, relieve, reliefMethod, takeCost, type ReliefMethod } from './lots';
 import { allocate, cents, money } from './money';
 import { nextDay } from './days';
-import { POLICY_KEYS, policyValue } from './policies';
+import { POLICY_KEYS, policyValue, valuationChoice } from './policies';
 import { AccountResolver, postAmounts, postManual, rulesFor } from './posting';
 import type {
   Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, EventEffect, EventType, FaceMove, JournalEntry, JournalLine,
@@ -83,6 +83,23 @@ export interface LedgerInput {
   fx?: FxRates | null;
   /** What carry outs in other books took out of their lots on this basis, by out event id, for this book's carry ins. */
   carries?: ReadonlyMap<string, readonly Carry[]>;
+  /**
+   * From this day a position cash flow's cash waits for the bank: what its rules post to Cash posts to Cash
+   * awaiting bank, and an approved cash rec pair (CASH_SETTLED) moves it. None: cash posts on the cash flow.
+   */
+  cashWaitsForBankFrom?: string | null;
+}
+
+/** The role a cash flow's cash posts to, and the one it waits in for the bank (docs/CASH_POSTING.md). */
+export const CASH_ROLE = 'CASH';
+export const CASH_AWAITING_BANK_ROLE = 'CASH_AWAITING_BANK';
+/** The source kind a position cash flow's event carries, and an approved cash rec pair's. */
+export const CASH_FLOW_SOURCE = 'POSITION_CASHFLOW';
+export const CASH_MATCH_SOURCE = 'CASH_MATCH';
+
+/** A cash flow on or after the day cash waits for the bank posts its cash to Cash awaiting bank. */
+export function waitsForBank(event: AccountingEvent, from: string | null | undefined): boolean {
+  return Boolean(from) && event.source.kind === CASH_FLOW_SOURCE && event.effectiveDate >= (from as string);
 }
 
 export interface LedgerResult {
@@ -108,8 +125,12 @@ export interface LedgerResult {
 /** Same-day order: what comes in before what goes out, and the day's mark after all of it. */
 const EFFECT_ORDER: Record<EventEffect, number> = {
   COMMITMENT_INCREASE: 0, BORROWING: 0, BUY: 1, INTEREST_BOUGHT: 1, UPFRONT_FEE: 2, ACCRUED: 3, PIK: 4, INCOME: 5, PAYDOWN: 6, SELL: 7, INTEREST_SOLD: 7, EXIT_FEE: 8, COMMITMENT_DECREASE: 9, MANUAL: 10, VALUE: 11,
+  // The bank confirms cash after the day's cash flows have put it in Cash awaiting bank.
+  CASH_SETTLED: 10.5,
   // A carry goes out after the day's other movements on the holding, and comes in straight after.
   CARRY_OUT: 7.5, CARRY_IN: 7.6,
+  // A split or stock dividend restates the units held coming into the day, before the day's trades. Capital comes back after the day's income.
+  UNITS: 0.5, RETURN_OF_CAPITAL: 5.5,
 };
 
 /** The role a basis defers an up-front fee under: what its rules post there goes into the lots' cost. */
@@ -227,6 +248,7 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
   const dated = [...input.events, ...engineEvents]
     .filter((event) => event.bookId === bookId)
     .map(withSettle)
+    .map((event) => (waitsForBank(event, input.cashWaitsForBankFrom) ? { ...event, roleSwap: { ...event.roleSwap, [CASH_ROLE]: CASH_AWAITING_BANK_ROLE } } : event))
     .map((event) => ({ event, date: recognitionDate(event, basis, input.policies), type: types.get(event.typeCode) }));
 
   for (const item of dated) {
@@ -441,6 +463,40 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         entry([...posted.lines, ...interest], said ? `${type.label}, with ${said}` : `${type.label}`);
         break;
       }
+      case 'RETURN_OF_CAPITAL': {
+        // Capital handed back on an equity holding: the units stay, the cost comes down, and anything past the cost left is a gain.
+        const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+        if (!held.length) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: `${type.label} on ${date} found no open lots; the whole amount is a gain until the purchase is booked.` });
+        }
+        const costLeft = money(held.reduce((sum, lot) => sum + Math.max(lot.cost, 0), 0));
+        const taken = takeCost(held, Math.min(event.amount, costLeft));
+        for (const part of taken) faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: 0, cost: money(-part.cost), cause: 'RETURN_OF_CAPITAL', currency });
+        const costRelieved = money(taken.reduce((sum, part) => sum + part.cost, 0));
+        noRules();
+        const posted = postAmounts(event, { PROCEEDS: event.amount, COST_RELIEVED: costRelieved, AMORTIZATION_RELIEVED: 0, GAIN: money(event.amount - costRelieved), UNREALIZED_REVERSAL: 0 }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, costRelieved < event.amount ? `${type.label}, ${shown(money(event.amount - costRelieved))} of it past the cost left` : `${type.label}`);
+        break;
+      }
+      case 'UNITS': {
+        // A split, reverse split or stock dividend: the units of every open lot change in step and the cost does not. Nothing posts.
+        const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+        const before = money(held.reduce((sum, lot) => sum + lot.face, 0));
+        if (!held.length || before + event.amount <= 0) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: !held.length ? `${type.label} on ${date} found no open lots to restate.` : `${type.label} on ${date} takes away ${shown(-event.amount)} units and only ${shown(before)} are held; nothing was changed.` });
+          break;
+        }
+        const parts = allocate(event.amount, held.map((lot) => lot.face));
+        held.forEach((lot, index) => {
+          if (!cents(parts[index])) return;
+          // The lot's original units are restated too, so what is left of it reads on the new footing.
+          if (lot.face > 0) lot.originalFace = money(lot.originalFace * ((lot.face + parts[index]) / lot.face));
+          lot.face = money(lot.face + parts[index]);
+          faceMoves.push({ lotId: lot.id, positionId: event.positionId, eventId: event.id, date, face: parts[index], cost: 0, cause: 'UNITS', currency });
+        });
+        break;
+      }
       case 'INTEREST_BOUGHT':
       case 'INTEREST_SOLD': {
         // Accrued interest on its own cash flow: a receivable bought or sold, for the coupon period its settle date is in.
@@ -493,12 +549,18 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
       }
       case 'VALUE': {
         if (!accrues) break;
+        // The basis's valuation policy: at value, written down only, or at cost (a mark posts nothing).
+        const valuation = valuationChoice(policyValue(input.policies, basis.code, POLICY_KEYS.valuation, at, 'FAIR_VALUE'));
+        if (valuation === 'NONE') break;
         // Unrealized is fair value over amortized cost.
         const cost = money(lotsIn(event.positionId, currency).reduce((sum, lot) => sum + lot.cost + (lot.amortized || 0), 0));
         if (cents(event.amount) === 0 && cost > 0) {
           flags.push({ eventId: event.id, positionId: event.positionId, kind: 'MARKED_AT_ZERO', message: `${type.label} on ${date} is zero against cost of ${shown(cost)}; all of it is unrealized loss.` });
         }
-        const delta = money(event.amount - cost - (unrealized.get(event.positionId) || 0));
+        const over = money(event.amount - cost);
+        // Lower of cost and value keeps a write-down and never a gain over cost.
+        const carried = valuation === 'LOWER_OF_COST' ? Math.min(0, over) : over;
+        const delta = money(carried - (unrealized.get(event.positionId) || 0));
         unrealized.set(event.positionId, money((unrealized.get(event.positionId) || 0) + delta));
         noRules();
         const posted = postAmounts(event, { UNREALIZED: delta }, rules, resolver, basis.code);
@@ -627,6 +689,10 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         const posted = postManual(event, resolver, basis.code);
         flags.push(...posted.flags);
         entry(posted.lines, event.source.label || 'Manual journal', 'MANUAL');
+        break;
+      }
+      case 'CASH_SETTLED': {
+        entry(settledLines(event, rules, resolver, basis.code, input.cashWaitsForBankFrom, flags), event.source.label || type.label);
         break;
       }
     }
@@ -794,6 +860,47 @@ function nonAccrualReversals(args: {
     out.push({ key: id, bookId, basis: basis.code, accountingDate: day, adjustsDate: null, kind: 'ENGINE', eventId: id, description, lines: lines.map((line) => ({ ...line, currency })) });
     const reversed = interestRole ? money(-lines.filter((line) => line.role === interestRole).reduce((sum, line) => sum + line.amount, 0)) : 0;
     if (reversed > 0) settlements.push({ positionId, date: day, amount: reversed, kind: 'REVERSED' });
+  }
+  return out;
+}
+
+/**
+ * An approved cash rec pair: Cash takes what the bank paid, each cash flow's own cash leaves Cash awaiting bank
+ * on its position, and what the bank paid less what the flows expected goes to the difference role. Posts only
+ * when every flow in the pair waited for the bank; a pair of flows that posted straight to Cash posts nothing.
+ */
+export function settledLines(
+  event: AccountingEvent,
+  rules: readonly PostingRule[],
+  resolver: AccountResolver,
+  basis: string,
+  from: string | null | undefined,
+  flags: LedgerFlag[],
+): JournalEntry['lines'] {
+  const settlement = event.settlement;
+  if (!settlement || !from) return [];
+  const waited = settlement.flows.filter((flow) => flow.date >= from);
+  if (waited.length < settlement.flows.length) {
+    if (waited.length) {
+      flags.push({ eventId: event.id, positionId: null, kind: 'BANK_WAIT_SPLIT', message: `${event.source.label || 'A cash rec pair'} pairs cash flows from before ${from}, when cash posted on the cash flow, with cash flows after it; it is left unposted. Pair them separately.` });
+    }
+    return [];
+  }
+  const expected = money(settlement.expected);
+  const bank = money(settlement.bank);
+  const posted = postAmounts({ ...event, positionId: '' }, { BANK: bank, EXPECTED: expected, DIFFERENCE: money(expected - bank) }, rules, resolver, basis);
+  flags.push(...posted.flags);
+  if (!posted.lines.length) return [];
+  // The line out of Cash awaiting bank, split back to each flow's position so it clears what each flow put there.
+  const out: JournalEntry['lines'] = [];
+  for (const line of posted.lines) {
+    if (line.role !== CASH_AWAITING_BANK_ROLE || !cents(expected)) { out.push({ ...line, positionId: null }); continue; }
+    let left = line.amount;
+    settlement.flows.forEach((flow, index) => {
+      const share = index === settlement.flows.length - 1 ? left : money(line.amount * (flow.amount / expected));
+      left = money(left - share);
+      if (cents(share)) out.push({ ...line, amount: share, positionId: flow.positionId || null });
+    });
   }
   return out;
 }

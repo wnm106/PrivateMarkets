@@ -5,8 +5,9 @@ One CLO at a time, opened from its fund. A fund is a CLO when it has a CLO trans
 | Tab | What it answers |
 |---|---|
 | Indenture | The open CLO's indenture terms (every `CLO_TRANSACTION` attribute, grouped by its register section), and every test the engine scores, breaches first. Select a test for its drill-down: the engine's numerator, denominator, limit and its source, the note classes it covers, and the holdings it reads. |
-| Collateral | Every holding with rating, factor, spread, price, maturity, lien and flags, with filters; and splits by Moody's industry (with each industry's diversity score), rating, maturity year and obligor. |
+| Collateral | Headline cards, then a menu of five views, each in the platform grid (`host.Grid`: search, sort, a filter under each header, a total row): Holdings (every loan with Loan, Obligor and Obligor group in their own columns, facility ratings and the ratings the tests use (Used), factor, spread, price, maturity, lien and flags), Industry (with each industry's diversity score), Moody's rating, Maturity (by year) and Obligor (performing par by obligor group). The view is in the URL as `cview`. |
 | KPIs | WARF, WAS, WAL, WARR, CCC, diversity, and OC and IC for each class, each against its limit with its cushion; and the same measures across every CLO, read when the tab is first opened. |
+| Matrix | The CLO's Moody's test matrix: the point in force against the book's WARF, WAS and diversity, every point of the grid scored (passes, room on each axis, the point with the most WARF room), and **Move to a point** from a date with a reason. |
 | Drift | The open CLO scored at each of the last eight quarter ends and at the As Of date: a trend per measure with its limit line, the change (signed so positive is better), the dates in breach, and a by-date table with collateral, notes, CCC and waterfall figures. |
 | Liabilities & waterfall | The capital structure (par, share, attachment, spread, coupon, ratings, OC and IC triggers and results per class), the trustee accounts, and the next payment date's interest and principal waterfall. |
 | Opportunities | Every loan offered in the market that the open CLO does not hold, scored as a buy by the engine's pro forma and ranked by how much it improves the CLO; each can be sized with the capacity solver. |
@@ -55,6 +56,54 @@ The surface tells tests apart by the rule's own data, never by rule code. Its li
 - **Opportunities are capped at 40 offered loans per CLO** (60 at most through the query), because each is a pro forma.
 - **No write-back.** Indenture terms and note figures are read-only by decision 4.
 - **Sample data only.** The CLOs are seeded samples (`cloBookSample`). `20261127120000` and `supabase/seed/clo_book.sql` were applied to the hosted project on 2026-11-27, and `20261129140000` with `supabase/seed/clo_diversity_rule.sql` on 2026-11-29 (see `docs/MIGRATIONS.md`).
+
+## Ratings used and the Moody's matrix (2026-12-14)
+
+See `docs/CLO_RATINGS.md` for the whole design.
+
+- **Ratings used.** Each security works out `CLO_MOODYS_DERIVED_RATING` and `CLO_SP_DERIVED_RATING` (calc kind RATING, `20270350110000_rating_derivation.sql`): the facility rating, else the corporate family or issuer rating, else the other agency's rating notched down, then one notch for a negative watch. The steps are data in the calc expression. `CLO_MOODYS_RATING_FACTOR`, `CLO_MOODYS_RATING_ORDINAL`, `CLO_SP_RATING_ORDINAL` and `CLO_IS_CCC` are now worked out from them through the rating scales' list properties (calc kind LIST_PROPERTY), so they can no longer be typed by hand. The Collateral tab's Used column shows them, bold where they differ from the facility rating.
+- **Matrix.** The grid is the CLO transaction's `CLO_MOODYS_MATRIX` (JSON: `diversity` rows, `spread_bps` columns, `warf` cells), dated like any value. `cloBook` returns each vehicle's `matrix` (`matrixView` in `clo-book.ts`): every point against the engine's WARF, WAS and diversity. **Move to a point** calls `cloChooseMatrixPoint`, which runs `public.clo_choose_matrix_point` as the caller (`20270350120000_clo_moodys_matrix.sql`): it writes the point and its limits on the CLO transaction as manual values from the date, and moves the fund's targets for the rules tagged `clo_matrix_axis` (WARF, WAS, DIVERSITY) from that date, ending the old ones the day before.
+- **Sample.** `supabase/seed/clo_matrix.sql` tags the three rules, gives each sample CLO a 6 by 6 grid around its current limits, and works out the ratings used for every security.
+
+Left out or changed:
+
+- **The matrix's recovery-rate modifier and interpolation between points** are not built: a point must be a cell of the grid.
+- **Recovery rates are not derived** yet (`CLO_MOODYS_RECOVERY_RATE` stays a stored value): deriving them changes the samples' WARR, so it waits for the CCC and haircut phase.
+- **Notching rules are shared**, one derivation per security, not per CLO. A CLO whose indenture notches differently needs its own rating attribute and calc.
+
+## Model portfolio (warehouse), phase 1: data and query (2026-12-14)
+
+Design: "CLO warehouse model portfolio: design" (Claude Doc, decisions taken 2026-12-14). Phase 1 is the data, the engine change and the `cloModel` query. The surface (Filled | Blended | Model switch and a Model tab) is phase 2; reshaping from the page is phase 3.
+
+- **Records** (`supabase/migrations/20270300100000_clo_model_portfolio.sql`): `CLO_MODEL` (one live model per CLO, linked by `MODEL_FUND`), `CLO_MODEL_TARGET` (one security, `TARGET_PAR`, `TARGET_PRICE`, `TARGET_MAX_PRICE`, `TARGET_STATUS` ACTIVE or DROPPED, `TARGET_CHANGE_REASON`), `CLO_MODEL_BASELINE` (a label on a Known moment). Targets are bi-temporal values, so a reshape is a new value and the model as it stood is read at an earlier Known. A CLO's separate warehouse fund is linked by `CLO_WAREHOUSE_FUND`; its positions count as fills.
+- **Three sets**, worked out in `packages/graphql/src/lib/clo-model.ts` (pure) and loaded by `clo-model-store.ts`:
+  - *Filled*: the CLO's book, plus warehouse-fund fills as pro forma legs carrying the positions' own values.
+  - *Blended*: Filled plus a buy of each active target's remaining par (target less filled, never below zero) at today's price (`CURRENT_PRICE`, else `CLO_OFFER_PRICE`, else the target price, counted as unpriced).
+  - *Model*: the active targets alone at target par and price, scored with the book left out by `compliance.proforma_snapshot_alone` (`20270300110000_proforma_legs_alone.sql`). The legs-alone setting is transaction-local and the scenario gates (`legs_alone_ids`) honour it; with the fund's own holdings as legs it scores every rule exactly as the book (`scripts/db-tests/clo-model.ts`).
+- **Tests across sets**: every enrolled CLO rule in each set, Blended minus Model signed so positive is better, a "slipping" flag when Model passes and Blended does not. Before the closing date, coverage tests on Filled are shown as informational: the notes are the planned notes.
+- **Sample**: `supabase/seed/clo_model_sample.sql`, Cedar Point CLO 2027-1 in warehouse (42 targets, a reshape on 2026-11-16, 18 fills, four in its warehouse fund, one unplanned). Run after `clo_book.sql` and before `explicit_rule_targets.sql`.
+
+Left out or changed in phase 1:
+
+- **Planned buys are not discount obligations** (`CLO_IS_DISCOUNT_OBLIGATION` false), carry no default haircut, and **spend no cash**; on a leg `MARKET_VALUE` is its par, as for every pro forma.
+- **A Known date before the rules were seeded reads "not scored"**: rule versions carry the moment they were written, as for the other CLO funds.
+- **Concentration denominators** are each set's own par. A rule-metadata flag to use the target par instead can come later.
+
+## Model portfolio, phases 2 and 3: Model tab and reshaping (2026-12-14)
+
+- **Model tab** (first tab, and the default for a CLO in Warehouse or Ramp-up that has a model; shown only when the CLO has one). Four views, kept in the URL as `mview`:
+  - *Summary*: Build (model par, filled toward the model, cost drift on fills, tests slipping), KPIs across Model, Blended and Filled, and Baselines.
+  - *Targets*: every target and unplanned fill, with a side panel to reshape the chosen row.
+  - *Distribution*: the three portfolios' headline figures and each bucket's share (industry, rating, maturity, price, spread), Blended less Model in points.
+  - *Tests*: every enrolled test on each portfolio, filtered to failing or slipping by default.
+- **Reshaping** (`supabase/migrations/20270370100000_clo_model_reshape.sql`): `clo_reshape_model` resizes, reprices, drops or adds targets from an effective date, with a reason code and a reason (required). A new target for a security that already has an active one is refused. `clo_save_model_baseline` labels the model as known now. Both write through `golden_master.write_value` as Manual values, so the model as it stood stays readable at an earlier Known. No approval step (decision of 2026-12-14). After the CLO's effective date the model is history and the panel is read-only.
+- **Published to the assistant**: the Model tab's data (build, portfolios, KPIs, slipping and failing tests, targets, distribution) goes through `buildTabs`, and `read_surface` loads the model when the CLO has one.
+
+Left out or changed in phases 2 and 3:
+
+- **No ribbon switch that re-scopes the other tabs to Model or Blended.** The Model tab shows the three portfolios side by side instead; the other tabs stay on the book.
+- **One change per apply** from the page; the function takes a list, so a bulk reshape can come later.
+- **The sample's targets are sized near 2.6% of model par**, so the Single Obligor Cap (2.5%) fails in Model and Blended for most names. That is the sample data, not the engine.
 
 ## Acceptance (2026-11-27, hosted, signed in, after the per-fund change)
 

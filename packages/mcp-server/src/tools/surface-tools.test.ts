@@ -12,6 +12,7 @@ const store = vi.hoisted(() => ({
   familyCalls: [] as Array<{ fundId: string; asOfDate?: string | null; knowledgeDate?: string | null }>,
   bookCalls: [] as Array<{ fundIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null }>,
   book: null as unknown,
+  incomeCalls: [] as Array<{ fundIds: string[]; from?: string | null; to: string; knowledgeDate?: string | null }>,
 }));
 
 vi.mock('@tapestrai/graphql/src/lib/fund-surface', async (importOriginal) => ({
@@ -31,6 +32,19 @@ vi.mock('@tapestrai/graphql/src/lib/performance-store', async (importOriginal) =
   },
 }));
 
+vi.mock('@tapestrai/graphql/src/lib/performance-income', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tapestrai/graphql/src/lib/performance-income')>()),
+  loadPerformanceIncome: async (_supabase: unknown, args: { fundIds: string[]; from?: string | null; to: string; knowledgeDate?: string | null }) => {
+    store.incomeCalls.push(args);
+    return {
+      from: args.from ?? null, to: args.to, knowledgeDate: null, lines: [],
+      bases: [
+        { code: 'CASH', label: 'Cash', kind: 'CASH', books: [{ bookId: 'fund-a', bookName: 'Fund III-A', status: 'LIVE', startsOn: '2026-01-01', lastRunAt: null, lockedThrough: null, reason: null }], positions: [{ bookId: 'fund-a', positionId: 'pos-1', pnl: { interest: 900, realized: 100 }, total: 1_000 }] },
+        { code: 'GAAP', label: 'GAAP', kind: 'GAAP', books: [{ bookId: 'fund-a', bookName: 'Fund III-A', status: 'LIVE', startsOn: '2026-01-01', lastRunAt: null, lockedThrough: null, reason: null }], positions: [{ bookId: 'fund-a', positionId: 'pos-1', pnl: { interest: 950, amortization: 300 }, total: 1_250 }] },
+      ],
+    };
+  },
+}));
 
 const metrics = (irr: number, paidIn: number) => ({ irr, moic: 1.2, dpi: 0.3, rvpi: 0.9, paidIn, distributed: paidIn * 0.3, opening: 0, closing: paidIn * 0.9, gain: paidIn * 0.2, legs: 4, excluded: 0 });
 const group = (dimension: string, key: string, label: string, parentKey: string | null, irr: number, paidIn: number, net = true) => ({
@@ -74,6 +88,7 @@ describe('performance surface, read off-page', () => {
     store.domainOf = new Map([['fund-a', 'FUND'], ['deal-1', 'DEAL']]);
     store.familyCalls = [];
     store.bookCalls = [];
+    store.incomeCalls = [];
     store.book = bookWith(0.12);
   });
 
@@ -81,7 +96,7 @@ describe('performance surface, read off-page', () => {
     const read = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'performance', asOfDate: '2026-09-30', knowledgeDate: '2026-10-05' });
     expect(read.found).toBe(true);
     expect(read.surface).toBe('Performance');
-    expect(read.available?.map((tab) => tab.key)).toEqual(['overview', 'portfolio', 'funds', 'investors', 'explore']);
+    expect(read.available?.map((tab) => tab.key)).toEqual(['overview', 'portfolio', 'funds', 'investors', 'income', 'explore']);
     expect(store.familyCalls).toEqual([{ fundId: 'fund-a', asOfDate: '2026-09-30', knowledgeDate: '2026-10-05' }]);
     expect(store.bookCalls[0]).toMatchObject({ fundIds: ['fam-1', 'fund-a', 'fund-b'], asOfDate: '2026-09-30', knowledgeDate: '2026-10-05' });
 
@@ -94,6 +109,19 @@ describe('performance surface, read off-page', () => {
     expect(funds.chosenVehicle?.vehicle).toBe('Fund III-A');
     expect((read.tabs!.investors.data as { investors: Array<{ investor: string }> }).investors[0].investor).toBe('State Pension');
     expect(read.tabs!.funds.howToRead).toContain('annualised XIRR');
+    // Overview is the family's own, as the page shows it with the family picked in its tree.
+    const overview = read.tabs!.overview.data as { scope: { level: string; name: string }; family: { gross: { irr: number } }; grossToNet: Array<{ vehicle: string }> };
+    expect(overview.scope).toEqual({ level: 'family', name: 'Fund III' });
+    expect(overview.family.gross.irr).toBe(0.12);
+    expect(overview.grossToNet.map((row) => row.vehicle)).toEqual(['Fund III-A', 'Fund III-B']);
+    // Income by basis over the same window, from the family's books, at the Known asked for.
+    expect(store.incomeCalls).toEqual([{ fundIds: ['fam-1', 'fund-a', 'fund-b'], from: null, to: '2026-09-30', knowledgeDate: '2026-10-05' }]);
+    const income = read.tabs!.income.data as { shownOn: string; groupedBy: string; total: Record<string, number>; rows: Array<{ deal: string; why?: string }> };
+    expect(income.shownOn).toBe('GAAP');
+    expect(income.groupedBy).toBe('deal');
+    expect(income.total).toEqual({ Cash: 1_000, GAAP: 1_250, difference: 250 });
+    expect(income.rows[0].deal).toBe('Acme');
+    expect(income.rows[0].why).toContain('GAAP accreted $300 of discount');
   });
 
   it('names only the tabs asked for, with their rows', async () => {
@@ -121,7 +149,9 @@ describe('performance surface, read off-page', () => {
     const book = bookWith(0.12) as unknown as Parameters<typeof buildTabs>[0]['book'];
     const page = buildTabs({ book, windowKey: 'ITD', adhoc: { book, spec: DEFAULT_SPEC, stale: false } });
     expect(Object.keys(page)).toEqual(Object.keys(TAB_INFO));
-    for (const tab of Object.values(page)) expect(tab.data).not.toHaveProperty('measuredOver');
+    for (const tab of Object.values(page)) if (tab.data) expect(tab.data).not.toHaveProperty('measuredOver');
+    // Income is read from the ledger in its own load: null until it is in.
+    expect(page.income.data).toBeNull();
     expect(Object.keys(page.funds.data!)).toEqual(['period', 'firmTotal', 'needsAttention', 'grossIrrMedian', 'families', 'moreFamilies', 'chosenVehicle']);
   });
 });

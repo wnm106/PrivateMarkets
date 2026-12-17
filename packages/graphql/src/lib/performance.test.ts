@@ -64,6 +64,27 @@ describe('accountLeg', () => {
   it('has nothing to measure when no statement falls inside the window', () => {
     expect(accountLeg(statements, { start: '2024-12-31', end: '2025-02-01' })).toEqual({ flows: [] });
   });
+  it('opens with the earliest statement\'s opening balance when the history before it is not on file', () => {
+    // One statement on file, mid-life: counting only its contributions as paid in would read the whole NAV as gain.
+    const only = [{ recordId: 's9', periodEnd: '2026-09-30', opening: 25.9, contributions: 2.5, distributions: 0.8, closing: 28.3, contributedItd: 30 }];
+    const leg = accountLeg(only, { start: null, end: '2026-12-15' });
+    expect(leg.open).toEqual({ date: '2026-06-30', value: 25.9, recordId: 's9' });
+    const m = pool([leg]);
+    expect(m.paidIn).toBeCloseTo(28.4, 10);
+    expect(m.moic).toBeCloseTo(29.1 / 28.4, 10);
+    expect(m.irr).not.toBeNull();
+    // A window that starts inside the statement's quarter opens on its own start.
+    expect(accountLeg(only, { start: '2026-07-31', end: '2026-12-15' }).open?.date).toBe('2026-07-31');
+  });
+  it('keeps the earliest statement\'s zero opening: the account starts there', () => {
+    const leg = accountLeg([{ periodEnd: '2024-06-30', opening: 0, contributions: 10, distributions: 0, closing: 10.2 }], { start: null, end: '2025-01-15' });
+    expect(leg.open).toBeNull();
+  });
+  it('uses the prior statement, not an opening balance, once an earlier statement is on file', () => {
+    const two = [{ periodEnd: '2026-06-30', opening: 20, contributions: 5, distributions: 0, closing: 25.9 }, { periodEnd: '2026-09-30', opening: 25.9, contributions: 2.5, distributions: 0, closing: 28.3 }];
+    expect(accountLeg(two, { start: '2026-06-30', end: '2026-12-15' }).open).toEqual({ date: '2026-06-30', value: 25.9 });
+    expect(accountLeg(two, { start: null, end: '2026-12-15' }).open).toEqual({ date: '2026-03-31', value: 20 });
+  });
 });
 
 describe('windows', () => {
@@ -112,12 +133,58 @@ describe('groupBook', () => {
     expect(shares).toEqual(['t1|f1>TRANCHE|t1', 't2|f1>TRANCHE|t2', 't2|f2>TRANCHE|t2']);
   });
 
+  it('splits each sector into its deals and their tranches', () => {
+    const mixed: BookPosition[] = [
+      { ...positions[0], trancheId: 't1' },
+      { ...positions[1], trancheId: 't2', sector: 'Software' },
+      positions[2],
+    ];
+    const { groups } = groupBook({ positions: mixed, accounts, familyOf, window });
+    const deals = groups.filter((g) => g.dimension === 'SECTOR_DEAL').map((g) => `${g.key}>${g.parentKey}:${g.positionIds.join(',')}`).sort();
+    expect(deals).toEqual(['Healthcare|d1>SECTOR|Healthcare:p1', 'Software|d1>SECTOR|Software:p2']);
+    const tranches = groups.filter((g) => g.dimension === 'SECTOR_TRANCHE').map((g) => `${g.key}>${g.parentKey}`).sort();
+    expect(tranches).toEqual(['Healthcare|t1>SECTOR_DEAL|Healthcare|d1', 'Software|t2>SECTOR_DEAL|Software|d1']);
+    expect(groups.find((g) => g.dimension === 'SECTOR_DEAL' && g.key === 'Healthcare|d1')!.gross!.moic).toBeCloseTo(110 / 100, 10);
+    expect(groups.find((g) => g.dimension === 'SECTOR_DEAL' && g.key === 'Healthcare|d1')!.entityId).toBe('d1');
+  });
+
   it('rolls vehicles into their family, gross and net', () => {
     const { groups } = groupBook({ positions, accounts, familyOf, window });
     const family = groups.find((g) => g.dimension === 'FAMILY')!;
     expect(family.positionIds.sort()).toEqual(['p1', 'p2', 'p3']);
     expect(family.net!.moic).toBeCloseTo(21 / 20, 10);
     expect(groups.find((g) => g.dimension === 'SECTOR' && g.key === 'Unclassified')!.positionIds).toEqual(['p3']);
+  });
+
+  it('measures gross to the last statement when net stops before the window end', () => {
+    const withMarks = positions.map((p) => ({ ...p, values: { ...p.values, '2024-03-31': p.id === 'p1' ? 103 : p.id === 'p2' ? 51 : 10 } }));
+    const { groups, total } = groupBook({ positions: withMarks, accounts, familyOf, window });
+    const f1 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f1')!;
+    expect(f1.netEndDate).toBe('2024-03-31');
+    expect(f1.grossAtNetEnd!.closing).toBe(103);
+    expect(f1.grossAtNetEnd!.irr).toBe(xirr(['2024-01-01', '2024-03-31'], [-100, 103]));
+    expect(f1.gross!.closing).toBe(110);
+    // No accounts, no net date.
+    const f2 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f2')!;
+    expect(f2.netEndDate).toBeNull();
+    expect(f2.grossAtNetEnd).toBeNull();
+    expect(total.netEndDate).toBe('2024-03-31');
+    expect(total.grossAtNetEnd!.closing).toBe(164);
+  });
+
+  it('leaves gross at the statement date unmeasured when a value on that day was not read', () => {
+    const { groups } = groupBook({ positions, accounts, familyOf, window });
+    const f1 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f1')!;
+    expect(f1.netEndDate).toBe('2024-03-31');
+    expect(f1.grossAtNetEnd).toBeNull();
+  });
+
+  it('has no net date when net runs to the window end', () => {
+    const atEnd: BookAccount[] = [{ ...accounts[0], statements: [...accounts[0].statements, { periodEnd: '2025-12-31', contributions: 0, distributions: 0, closing: 22 }] }];
+    const { groups } = groupBook({ positions, accounts: atEnd, familyOf, window });
+    const f1 = groups.find((g) => g.dimension === 'FUND' && g.key === 'f1')!;
+    expect(f1.netEndDate).toBeNull();
+    expect(f1.grossAtNetEnd).toBeNull();
   });
 
   it('applies include and exclude filters, and leaves net out under a deal or sector filter', () => {

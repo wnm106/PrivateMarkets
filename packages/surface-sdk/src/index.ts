@@ -148,6 +148,43 @@ export interface SurfaceCashFlow {
   how?: () => SurfaceDerivation;
 }
 
+/** One value in a worked-out table: what it shows, the unrounded number, and where it comes from. */
+export interface SurfaceDerivationCell {
+  /** As shown, e.g. "$27.3M" or "1.11x". */
+  value: string;
+  /** The unrounded number, copied for Excel. Left out for a cell with no number. */
+  amount?: number | null;
+  /** The attribute the value comes from. */
+  source?: SurfaceAttributeTarget;
+  /** How the value is worked out, when it is itself derived. */
+  how?: () => SurfaceDerivation;
+}
+
+/**
+ * The parts of a figure side by side, one column per part, with groups and a total that ties to
+ * the figure: for a multiple, what went in, what came back and what is left, deal by deal.
+ */
+export interface SurfaceDerivationTable {
+  /** Heading over the name column, e.g. "Deal / security". */
+  label: string;
+  /** Headings over the value columns, in order. */
+  columns: string[];
+  rows: Array<{
+    label: string;
+    sub?: string;
+    /** 0 is a group (a deal), 1 a member under it (a security). */
+    level?: 0 | 1;
+    /** A line of a running sum, such as a roll-forward's movements: shown plain, neither a group nor a member. */
+    plain?: boolean;
+    /** The total row the figure ties to. */
+    total?: boolean;
+    /** The record the row is, when it has a page. */
+    entityId?: string;
+    domainCode?: string;
+    cells: SurfaceDerivationCell[];
+  }>;
+}
+
 /** A figure worked out from other values: how, and the records behind it. */
 export interface SurfaceDerivation {
   /** What the figure is, e.g. "Firm gross IRR". */
@@ -168,6 +205,10 @@ export interface SurfaceDerivation {
    * order and copies them for Excel's XIRR.
    */
   cashFlows?: SurfaceCashFlow[];
+  /** What the cash flows are solved for, when it is not an IRR: the Excel formula shown under them. */
+  solve?: 'XIRR' | 'MOIC';
+  /** The figure's parts side by side, grouped, with a total that ties to it. Shown above the rows. */
+  table?: SurfaceDerivationTable;
   /**
    * Reads what was not loaded with the figure, when the drawer opens it: cash flows too large to
    * hold for every figure, or records.
@@ -257,6 +298,43 @@ export interface SurfaceHost {
    * with totals over the rows the search and filters leave. Render it as <host.Grid ... />.
    */
   Grid: <T, TTotal = never>(props: SurfaceGridProps<T, TTotal>) => ReactNode;
+  /**
+   * The Compliance page's Results (Tools > Compliance) for some records, at the user's As Of and
+   * Knowledge dates: each rule they are scored for, its limits, result, status and capacity, with
+   * the page's right-click working, limit editing and Recalculate. A hook: call it unconditionally,
+   * so its tab publishes whether it is open or not, and put `tab` in usePublishTabs.
+   */
+  useComplianceResults(scope: SurfaceComplianceScope): SurfaceComplianceResults;
+  /** Draws what useComplianceResults loaded. Render it as <host.ComplianceResults results={...} />. */
+  ComplianceResults: (props: { results: SurfaceComplianceResults; intro?: string }) => ReactNode;
+}
+
+/** The records a surface's Compliance tab shows. */
+export interface SurfaceComplianceScope {
+  /** The entity type the rules are anchored on, e.g. FUND. */
+  domainCode: string;
+  entityIds: readonly string[];
+  /** Adds the records under them by the type's own links (a fund's sleeves). */
+  includeDescendants?: boolean;
+  /** The record the surface has open: its tests come first for the assistant. */
+  entityId?: string | null;
+  /** False holds the read (nothing to show yet). */
+  enabled?: boolean;
+  /**
+   * Shows only these rules, for a tab about one family of a record's rules (a facility's
+   * concentration limits). Rule ids as the surface's own data gives them; leave out for every rule.
+   */
+  ruleIds?: readonly string[];
+  /** Change it to read again, after the surface itself scored or changed what the results read. */
+  revision?: number;
+}
+
+/** What the host loaded for a SurfaceComplianceScope. Pass it to host.ComplianceResults. */
+export interface SurfaceComplianceResults {
+  /** The tab for the assistant: label Compliance, purpose, howToRead, and the Results data (null while loading). */
+  tab: SurfaceTabPayload;
+  loading: boolean;
+  error: string | null;
 }
 
 /** One column of a host grid. */
@@ -294,6 +372,13 @@ export interface SurfaceGridProps<T, TTotal = never> {
    * is drawn at the top level. Totals still count each row once.
    */
   parentId?: (row: T) => string | null;
+  /**
+   * With `parentId`: rows nested under another start hidden. Each row with children gets a toggle
+   * (an arrow and its count of children) and the bar above the grid an Expand all / Collapse all
+   * button. A search or column filter shows every match whatever is collapsed. Totals and group
+   * counts still count hidden rows.
+   */
+  collapseChildren?: boolean;
   /** A total row pinned under the grid; this is its first-column label. */
   totalLabel?: (rows: readonly T[]) => ReactNode;
   /** A search box above the grid. */

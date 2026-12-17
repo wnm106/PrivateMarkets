@@ -31,6 +31,7 @@ import { bdcResolvers } from './bdc';
 import { fundHomeResolvers } from './fund-home';
 import { securityBookResolvers } from './security-book';
 import { operationsResolvers } from './operations';
+import { crmResolvers } from './crm';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
 import { workflowResolvers } from './workflows';
@@ -45,6 +46,7 @@ import { accountingResolvers } from './accounting';
 import { onboardingResolvers } from './onboarding';
 import { agentResolvers } from './agents';
 import { dqReviewerResolvers } from './dq-reviewer';
+import { cashRuleResolvers } from './cash-rules';
 import { covenantResolvers } from './covenants';
 import { excelResolvers } from './excel';
 import { viewResolvers } from './views';
@@ -93,6 +95,7 @@ export const resolvers = {
     previewAllocation: allocationResolvers.Query.previewAllocation,
     periodReturns: allocationResolvers.Query.periodReturns,
     performanceBook: allocationResolvers.Query.performanceBook,
+    performanceIncome: allocationResolvers.Query.performanceIncome,
     icMemo: icMemoResolvers.Query.icMemo,
     fundSurface: fundSurfaceResolvers.Query.fundSurface,
     fundSummaries: fundSurfaceResolvers.Query.fundSummaries,
@@ -103,6 +106,7 @@ export const resolvers = {
     ...fundHomeResolvers.Query,
     ...securityBookResolvers.Query,
     ...operationsResolvers.Query,
+    ...crmResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
     ...feedResolvers.Query,
@@ -115,6 +119,7 @@ export const resolvers = {
     ...onboardingResolvers.Query,
     ...agentResolvers.Query,
     ...dqReviewerResolvers.Query,
+    ...cashRuleResolvers.Query,
     ...covenantResolvers.Query,
     ...agentUsageResolvers.Query,
     ...excelResolvers.Query,
@@ -131,7 +136,10 @@ export const resolvers = {
   PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
+    ...crmResolvers.Mutation,
     ...fundRecResolvers.Mutation,
+    ...securityBookResolvers.Mutation,
+    ...cloResolvers.Mutation,
     ...entityAliasResolvers.Mutation,
     ...dataQualityResolvers.Mutation,
     ...lineageResolvers.Mutation,
@@ -178,6 +186,8 @@ export const resolvers = {
     ...onboardingResolvers.Mutation,
     ...agentResolvers.Mutation,
     ...dqReviewerResolvers.Mutation,
+    ...cashRuleResolvers.Mutation,
+    ...investorSurfaceResolvers.Mutation,
     ...covenantResolvers.Mutation,
     ...excelResolvers.Mutation,
     ...viewResolvers.Mutation,

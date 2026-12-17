@@ -107,3 +107,58 @@ describe('operations projection: facilities and fund costs', () => {
     expect(noRate.feeFunds).toEqual([]);
   });
 });
+
+describe('operations projection: positions with no schedule', () => {
+  const equity = (over: Partial<ProjectionPosition> = {}): ProjectionPosition => position({ id: 'eq', par: null, cost: 8e6, marketValue: 10e6, coupon: null, maturity: '', ...over });
+
+  it('fills a dividend from the yield on file, in equal quarters on today\u2019s value', () => {
+    const result = run({ positions: [equity({ dividendYieldPct: 4 })] });
+    const dividends = of(result, 'DIVIDEND');
+    expect(dividends.map((f) => f.date)).toEqual(['2026-12-31', '2027-03-31', '2027-06-30', '2027-09-30', '2027-12-31']);
+    for (const flow of dividends) expect(flow).toMatchObject({ amount: 100_000, balance: 10e6, rate: 0.04, years: 0.25 });
+    expect(result.equity).toMatchObject({ entered: 0, fromTerms: 1, nothingExpected: [], overdue: [] });
+    expect(result.positions.skipped).toEqual([]);
+  });
+
+  it('takes entered flows as entered, and an entered dividend replaces the yield', () => {
+    const result = run({
+      positions: [equity({ dividendYieldPct: 4 })],
+      expected: [
+        { id: 'c1', positionId: 'eq', date: '2027-02-15', type: 'DIVIDEND', amount: 250_000 },
+        { id: 'c2', positionId: 'eq', date: '2027-09-30', type: 'SALE', amount: 14e6 },
+        { id: 'c3', positionId: 'eq', date: '2027-01-10', type: 'CAPITAL_CALL', amount: 500_000 },
+      ],
+    });
+    expect(of(result, 'DIVIDEND')).toEqual([expect.objectContaining({ date: '2027-02-15', amount: 250_000, enteredId: 'c1', rate: null })]);
+    expect(of(result, 'EQUITY_EXIT')).toEqual([expect.objectContaining({ date: '2027-09-30', amount: 14e6, enteredId: 'c2' })]);
+    expect(of(result, 'EQUITY_CALL')).toEqual([expect.objectContaining({ date: '2027-01-10', amount: -500_000, enteredId: 'c3' })]);
+    expect(result.equity).toMatchObject({ entered: 1, fromTerms: 0 });
+  });
+
+  it('still fills the dividend when only another kind is entered', () => {
+    const result = run({ positions: [equity({ dividendYieldPct: 4 })], expected: [{ id: 'c2', positionId: 'eq', date: '2027-09-30', type: 'SALE', amount: 14e6 }] });
+    expect(of(result, 'DIVIDEND')).toHaveLength(5);
+    expect(result.equity).toMatchObject({ entered: 1, fromTerms: 1 });
+  });
+
+  it('leaves a past-dated expected flow out and lists it as overdue, and drops one past the horizon', () => {
+    const result = run({
+      positions: [equity()],
+      expected: [{ id: 'late', positionId: 'eq', date: '2026-11-15', type: 'DISTRIBUTION', amount: 75_000 }, { id: 'far', positionId: 'eq', date: '2029-01-01', type: 'SALE', amount: 1 }],
+    });
+    expect(result.flows.filter((f) => f.sourceId === 'eq')).toEqual([]);
+    expect(result.equity.overdue).toEqual([{ id: 'late', positionId: 'eq', fundId: 'main', date: '2026-11-15', kind: 'EQUITY_DISTRIBUTION', amount: 75_000 }]);
+  });
+
+  it('lists a position with nothing entered and no yield, with its value', () => {
+    const result = run({ positions: [equity()] });
+    expect(result.equity.nothingExpected).toEqual([{ id: 'eq', fundId: 'main', value: 10e6 }]);
+    expect(result.flows.filter((f) => f.sourceId === 'eq')).toEqual([]);
+  });
+
+  it('does not touch a loan: entered flows on a position with a coupon are not read', () => {
+    const result = run({ expected: [{ id: 'x', positionId: 'p1', date: '2027-01-10', type: 'DIVIDEND', amount: 9 }] });
+    expect(of(result, 'DIVIDEND')).toEqual([]);
+    expect(of(result, 'INTEREST').length).toBeGreaterThan(0);
+  });
+});

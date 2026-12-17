@@ -1,0 +1,17 @@
+{
+  // Tail Worker for tapestrai-web (apps/web/wrangler.jsonc names it under tail_consumers).
+  // Cloudflare hands it every finished request of the web Worker; it keeps the ones that
+  // did not finish cleanly (exceeded memory or CPU, threw, cancelled, or answered 5xx)
+  // in ops.worker_failures, so they outlast Cloudflare's own log retention.
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "tapestrai-tail-log",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  "vars": {
+    "SUPABASE_URL": "https://yxougybcfuignxydipes.supabase.co"
+  }
+  // SUPABASE_SERVICE_ROLE_KEY is a secret: `npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY`
+  // in this folder. Without it the worker logs each failure to Cloudflare and keeps nothing.
+}

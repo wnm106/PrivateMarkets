@@ -25,6 +25,7 @@ import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
 import { RecordGraphPanel, useRecordGraph } from '@/components/data-fabric/RecordGraph';
+import { scrollUnderStick } from '@/components/layout/StickHeight';
 
 export interface TemplateAttribute {
   attributeCode: string;
@@ -82,6 +83,8 @@ interface GoldenRecordSectionsProps {
   activities?: ActivityData[] | null;
   /** Panels beside the attributes, shown on the Attributes tab only. */
   aside?: ReactNode;
+  /** The record's ribbon (its header). Pinned with the tab menu so the page scrolls under both. */
+  ribbon?: ReactNode;
 }
 
 function formulaLabel(formula: string | null | undefined): string {
@@ -116,6 +119,7 @@ export function GoldenRecordSections({
   onReload,
   activities = null,
   aside,
+  ribbon,
 }: GoldenRecordSectionsProps) {
   const calcRefreshKey = lineageData
     .map((row) => `${row.attributeCode}:${row.currentValue ?? ''}:${row.lastUpdated ?? ''}`)
@@ -239,12 +243,14 @@ export function GoldenRecordSections({
       entityId: rel.parentEntityId,
       domainCode: rel.parentDomainCode,
       relationshipCode: rel.relationshipCode,
+      cardinality: rel.cardinality,
       members: rel.members,
     })),
     childRelationships.map((rel) => ({
       entityId: rel.childEntityId,
       domainCode: rel.childDomainCode,
       relationshipCode: rel.relationshipCode,
+      cardinality: rel.cardinality,
       members: rel.members,
     })),
   );
@@ -336,7 +342,10 @@ export function GoldenRecordSections({
 
   return (
     <div>
-      <div style={{ display: 'flex', gap: '4px', borderBottom: '2px solid var(--line)', marginBottom: '16px' }}>
+      {/* The ribbon and tab menu pin together (.da-stick), so jumps and scrolling stay under both. */}
+      <div className="da-stick">
+      {ribbon}
+      <div className="rec-tabs">
         <SectionTab
           label={`Attributes (${displayEntries.length})`}
           active={tab === 'attributes'}
@@ -363,11 +372,6 @@ export function GoldenRecordSections({
           onClick={() => setTab('relationships')}
         />
         <SectionTab
-          label="Data Fabric"
-          active={tab === 'graph'}
-          onClick={() => setTab('graph')}
-        />
-        <SectionTab
           label="Documents"
           active={tab === 'documents'}
           onClick={() => setTab('documents')}
@@ -384,11 +388,18 @@ export function GoldenRecordSections({
             onClick={() => setTab('access')}
           />
         )}
+        {/* Data Fabric sits second to last, just before Activity. */}
+        <SectionTab
+          label="Data Fabric"
+          active={tab === 'graph'}
+          onClick={() => setTab('graph')}
+        />
         <SectionTab
           label={activities ? `Activity (${activities.length})` : 'Activity'}
           active={tab === 'activity'}
           onClick={() => setTab('activity')}
         />
+      </div>
       </div>
 
       {canManageAccess && warmed.has('access') && (
@@ -642,7 +653,9 @@ function AttributeSections({
     const update = () => {
       if (performance.now() < jumpLock.current) return;
       const edge = scroller instanceof HTMLElement ? scroller.getBoundingClientRect().top : 0;
-      const line = edge + 24;
+      // The pinned menu covers the top of the scroller; read sections from just below it.
+      const pinned = scroller instanceof HTMLElement ? parseFloat(getComputedStyle(scroller).getPropertyValue('--da-stick-h')) || 0 : 0;
+      const line = edge + pinned + 24;
       let current = nodes[0];
       for (const node of nodes) {
         if (node.getBoundingClientRect().top <= line) current = node;
@@ -659,9 +672,9 @@ function AttributeSections({
   }, [sectionNavKey]);
 
   const jump = (id: string) => {
-    jumpLock.current = performance.now() + 800;
+    jumpLock.current = performance.now() + 1600;
     setActiveSection(id);
-    document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollUnderStick(document.getElementById(id));
   };
 
   const emptyLabel = items.length === 0

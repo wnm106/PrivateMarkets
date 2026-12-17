@@ -1,0 +1,36 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  // Keeps the job worker (packages/worker) running in production. See docs/JOBS.md,
+  // "Running the worker in production". The Worker here does nothing but start the
+  // container and keep it up: a cron trigger checks on it every minute.
+  "name": "tapestrai-jobs",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": false,
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["* * * * *"] },
+  "containers": [
+    {
+      "class_name": "JobWorker",
+      // Built from the repository root so the image has every workspace the worker imports.
+      "image": "./Dockerfile",
+      "image_build_context": "../..",
+      "instance_type": "basic",
+      "max_instances": 1
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "JOB_WORKER", "class_name": "JobWorker" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["JobWorker"] }],
+  "vars": {
+    "SUPABASE_URL": "https://yxougybcfuignxydipes.supabase.co",
+    // The public anon key, the same one the web app ships to every browser. Workflow steps run as the
+    // person who started them and call the API with it; without it every run stops at its first step.
+    "SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl4b3VneWJjZnVpZ254eWRpcGVzIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODk5OTMyNDAsImV4cCI6MjEwNTU2OTI0MH0.EdKBD3Pkr868UiwLPrAQkuNsEGFkKx4CTkfBfSqBgZI",
+    "WORKER_NAME": "cloudflare"
+  }
+  // Secrets (wrangler secret put <NAME>): SUPABASE_SERVICE_ROLE_KEY is required.
+  // Optional, passed through when set: see PASSED_SECRETS in src/env.ts.
+}

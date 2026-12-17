@@ -5,6 +5,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { DISMISS_KEY, pairKey, readDismissed } from '@/lib/merge-dismissed';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { entityHref } from '@/components/detail/EntityGraphPanel';
+import { attrBind, InspectValue } from '@/components/detail/InspectValue';
+import { Derived } from '@/components/detail/DerivedValue';
+import { usePublishViewContext } from '@/lib/view-context';
+import { factsFor, judgeLine, namesIdentical, withArticle, parentLine, reasonLines, sharedParent, typeName, typePlural, typesInOrder, type PairContext, type PairField } from '@/lib/merge-pairs';
 import { planChildMerge, type ChildPlan, type ChildRecord } from '@tapestrai/graphql/src/lib/entity-resolution/children';
 import {
   graphqlMutation,
@@ -12,6 +16,7 @@ import {
   MATCH_RULES_QUERY,
   MERGE_CANDIDATES_QUERY,
   MERGE_ENTITIES_MUTATION,
+  MERGE_PREVIEW_QUERY,
   UPDATE_MATCH_RULE_MUTATION,
 } from '@/lib/graphql';
 
@@ -23,6 +28,7 @@ interface EntityRef {
   createdAt?: string | null;
   relationshipCount: number;
   children?: ChildRecord[];
+  context?: PairContext | null;
 }
 
 interface MergeReason {
@@ -42,6 +48,7 @@ interface MergeCandidate {
   ruleCode: string;
   ruleName: string;
   reasons: MergeReason[];
+  fields?: PairField[];
   left: EntityRef;
   right: EntityRef;
 }
@@ -114,19 +121,6 @@ function readReview(): ReviewItem[] {
 }
 
 
-function typeLabel(code: string) {
-  const names: Record<string, string> = {
-    ISSUER: 'Issuers',
-    SECURITY: 'Securities',
-    FUND: 'Funds',
-    POSITION: 'Positions',
-    DEAL: 'Deals',
-    INVESTOR: 'Investors',
-  };
-  if (names[code]) return names[code];
-  return code.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase());
-}
-
 function addedLabel(value?: string | null) {
   if (!value) return '';
   const date = new Date(value);
@@ -139,31 +133,20 @@ function timeOf(entity: EntityRef) {
   return Number.isNaN(time) ? null : time;
 }
 
-function nameChip(similarity: number) {
-  if (similarity >= 0.995) return 'Same name';
-  if (similarity >= 0.9) return 'Near-identical name';
-  return 'Similar name';
-}
-
 function chipsFor(candidate: MergeCandidate) {
   const chips: string[] = [];
-  let bestName = 0;
   for (const reason of candidate.reasons) {
-    if (reason.deterministic) {
-      const name = ATTR_LABEL[reason.leftAttribute] || reason.leftAttribute.toLowerCase().replace(/_/g, ' ');
-      chips.push(`Same ${name}`);
-      continue;
-    }
-    bestName = Math.max(bestName, reason.similarity);
+    if (!reason.deterministic) continue;
+    const name = ATTR_LABEL[reason.leftAttribute] || reason.leftAttribute.toLowerCase().replace(/_/g, ' ');
+    chips.push(`Same ${name}`);
   }
-  if (bestName > 0) chips.push(nameChip(bestName));
+  if (candidate.reasons.some((reason) => !reason.deterministic)) chips.push(namesIdentical(candidate) ? 'Same name' : 'Similar name');
   return [...new Set(chips)];
 }
 
 function bandOf(candidate: MergeCandidate): Band {
   if (candidate.reasons.some((reason) => reason.deterministic)) return 'very';
-  const bestName = candidate.reasons.reduce((best, reason) => reason.deterministic ? best : Math.max(best, reason.similarity), 0);
-  return bestName >= 0.995 ? 'very' : 'possible';
+  return namesIdentical(candidate) ? 'very' : 'possible';
 }
 
 function arrange(candidate: MergeCandidate, flipped: boolean) {
@@ -174,6 +157,7 @@ function arrange(candidate: MergeCandidate, flipped: boolean) {
   return {
     keep: keepIsLeft ? candidate.left : candidate.right,
     retire: keepIsLeft ? candidate.right : candidate.left,
+    keepIsLeft,
   };
 }
 
@@ -265,8 +249,8 @@ export default function MergePage() {
   const searchParams = useSearchParams();
   const focusId = searchParams.get('entity');
   const [query, setQuery] = useState('');
-  const [typeCode, setTypeCode] = useState('all');
-  const [band, setBand] = useState<Band>('very');
+  const typeParam = searchParams.get('type');
+  const [bandChoice, setBandChoice] = useState<Band>('very');
   const [rules, setRules] = useState<MatchRule[]>([]);
   const [candidates, setCandidates] = useState<MergeCandidate[]>([]);
   const [truncated, setTruncated] = useState(false);
@@ -280,6 +264,19 @@ export default function MergePage() {
   const [dialog, setDialog] = useState<{ candidates: MergeCandidate[]; policy: ChildPolicy } | null>(null);
   const [mergingKey, setMergingKey] = useState<string | null>(null);
   const [showRules, setShowRules] = useState(false);
+  // Every fact of a pair, read when asked for: the pair's key, then its fields (left first) or 'loading'.
+  const [everyFact, setEveryFact] = useState<Record<string, PairField[] | 'loading' | string>>({});
+  const [showSame, setShowSame] = useState<Record<string, boolean>>({});
+  const compareEvery = async (candidate: MergeCandidate) => {
+    const key = pairKey(candidate);
+    setEveryFact((current) => ({ ...current, [key]: 'loading' }));
+    const { data, error: previewError } = await graphqlQuery<{ mergePreview: { fields: PairField[] } }, { survivorId: string; retiredId: string }>(
+      MERGE_PREVIEW_QUERY,
+      { survivorId: candidate.left.id, retiredId: candidate.right.id },
+      'network-only',
+    );
+    setEveryFact((current) => ({ ...current, [key]: previewError ? (previewError.message || 'Could not read the facts.') : (data?.mergePreview.fields || []).filter((field) => field.attributeCode !== 'entity_name') }));
+  };
   const [ruleDraft, setRuleDraft] = useState<MatchRule | null>(null);
   const [savingRule, setSavingRule] = useState(false);
   const [ruleMessage, setRuleMessage] = useState<string | null>(null);
@@ -345,16 +342,20 @@ export default function MergePage() {
     return [...reviewCandidates, ...active.filter((candidate) => !seen.has(pairKey(candidate)))];
   }, [active, reviewCandidates]);
 
-  const types = useMemo(() => {
-    const codes = new Set<string>();
-    for (const candidate of listed) codes.add(candidate.left.domainCode);
-    return [...codes].sort();
-  }, [listed]);
+  const types = useMemo(() => typesInOrder(listed, (candidate) => bandOf(candidate) === 'very'), [listed]);
+  // One record type at a time, chosen in the tree and kept in the URL.
+  const typeCode = typeParam && types.includes(typeParam) ? typeParam : types[0] || '';
+  const pickType = (code: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('type', code);
+    setSelected(new Set());
+    router.replace(`/merge?${params.toString()}`, { scroll: false });
+  };
 
   const searched = useMemo(() => {
     const needle = query.trim().toLowerCase();
     return listed.filter((candidate) => {
-      if (typeCode !== 'all' && candidate.left.domainCode !== typeCode) return false;
+      if (candidate.left.domainCode !== typeCode) return false;
       if (!needle) return true;
       const haystack = `${candidate.left.entityName} ${candidate.left.entityCode} ${candidate.right.entityName} ${candidate.right.entityCode}`.toLowerCase();
       return haystack.includes(needle);
@@ -366,10 +367,12 @@ export default function MergePage() {
     possible: searched.filter((candidate) => bandOf(candidate) === 'possible').length,
   }), [searched]);
 
+  // A type with no very likely pairs opens on its possible ones.
+  const band: Band = bandChoice === 'very' && counts.very === 0 && counts.possible > 0 ? 'possible' : bandChoice;
+  const setBand = setBandChoice;
   const visible = searched.filter((candidate) => bandOf(candidate) === band);
   const visibleKeys = visible.map(pairKey);
   const selectedVisible = visibleKeys.filter((key) => selected.has(key));
-  const veryKeys = searched.filter((candidate) => bandOf(candidate) === 'very').map(pairKey);
 
   const toggle = (key: string) => {
     const next = new Set(selected);
@@ -388,7 +391,6 @@ export default function MergePage() {
     setSelected(next);
   };
 
-  const selectVeryLikely = () => setSelected(new Set(veryKeys));
 
   const dismiss = (keys: string[]) => {
     const next = new Set(dismissed);
@@ -515,116 +517,226 @@ export default function MergePage() {
     if (!message) load();
   };
 
+  const parentType = visible[0]?.left.context?.parentDomainCode || searched[0]?.left.context?.parentDomainCode || null;
+
+  usePublishViewContext({
+    activity: 'viewing',
+    kind: 'entity-resolution',
+    label: 'Entity resolution',
+    summary: typeCode ? `Possible duplicate ${typePlural(typeCode).toLowerCase()}` : 'Possible duplicates',
+    snapshot: {
+      recordType: typeCode ? typeName(typeCode) : null,
+      recordTypes: types.map(typeName),
+      band: band === 'very' ? 'Very likely' : 'Possible',
+      veryLikely: counts.very,
+      possible: counts.possible,
+      howToRead: 'Each pair is two records of the same type that may be one record entered twice. Records under different parents, or whose identifiers differ, are never paired. Merge keeps the older record and moves the other\'s links onto it.',
+      pairs: visible.slice(0, 40).map((candidate) => ({
+        keep: candidate.left.entityName,
+        mergeIn: candidate.right.entityName,
+        under: parentLine(candidate.left) || null,
+        why: reasonLines(candidate),
+        differing: (candidate.fields || []).filter((field) => field.status === 'conflict').map((field) => `${field.attributeName || field.attributeCode}: ${field.survivorValue} vs ${field.retiredValue}`),
+      })),
+    },
+  });
+
   return (
     <div className="view-fade da dup-page">
-      <div className="da-crumbs">
-        <Link href="/">Home</Link>
-        <span>/</span>
-        <strong>Entity resolution</strong>
-      </div>
-
       <header className="da-ribbon">
         <div className="da-title">
           <span className="da-chip">Resolution</span>
           <h1>Possible duplicates</h1>
-          <p>Records of the same type that look like the same entity. The older record is kept.</p>
+          <p>Records of the same type that may be one record entered twice. The older record is kept.</p>
         </div>
         <div className="da-facts">
-          <div className="da-fact big"><span>Very likely</span><strong>{counts.very}</strong></div>
-          <div className="da-fact"><span>Possible</span><strong>{counts.possible}</strong></div>
+          <div className="da-fact big"><span>Very likely</span><strong><Derived name="Very likely pairs" how={() => ({ title: 'Very likely pairs', value: String(counts.very), formula: 'Pairs of this type that share an identifier (such as a CUSIP or LEI) or have identical names, under the same parent, and that you have not marked Not the same.' })}>{counts.very}</Derived></strong></div>
+          <div className="da-fact"><span>Possible</span><strong><Derived name="Possible pairs" how={() => ({ title: 'Possible pairs', value: String(counts.possible), formula: 'Pairs of this type whose names are alike but not identical, scored by the match rule, under the same parent.' })}>{counts.possible}</Derived></strong></div>
         </div>
         <div className="da-holdbox">
-          <div className="da-holdtop"><span>In this view</span><b>{visible.length}</b></div>
-          <p>Search by name, then choose which pairs are the same record.</p>
+          <div className="da-holdtop"><span>Record type</span><b>{typeCode ? typePlural(typeCode) : 'None'}</b></div>
+          <p>Pick a type on the left, then decide for each pair whether it is one record.</p>
         </div>
       </header>
-      <div className="dup-head">
-        <div className="dup-tools">
-          <input className="dup-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name" aria-label="Search by name" />
-          <select className="dup-type" value={typeCode} onChange={(event) => setTypeCode(event.target.value)} aria-label="Entity type">
-            <option value="all">All types</option>
-            {types.map((code) => <option key={code} value={code}>{typeLabel(code)}</option>)}
-          </select>
-        </div>
-      </div>
-
-      <div className="dup-bands">
-        <button className={`dup-band ${band === 'very' ? 'is-on' : ''}`} onClick={() => setBand('very')}>Very likely · {counts.very}</button>
-        <button className={`dup-band ${band === 'possible' ? 'is-on' : ''}`} onClick={() => setBand('possible')}>Possible · {counts.possible}</button>
-      </div>
 
       {error && <div className="dup-error">{error}</div>}
       {notice && <div className="dup-notice">{notice}</div>}
+      {loading && <div className="dup-empty">Scoring candidates…</div>}
+      {!loading && types.length === 0 && <div className="dup-empty">No possible duplicates. Records under different parents, or whose identifiers differ, are not paired.</div>}
 
-      {!loading && visible.length > 0 && (
-        <div className="dup-bar">
-          <label>
-            <input
-              type="checkbox"
-              checked={visibleKeys.length > 0 && selectedVisible.length === visibleKeys.length}
-              ref={(node) => {
-                if (node) node.indeterminate = selectedVisible.length > 0 && selectedVisible.length < visibleKeys.length;
-              }}
-              onChange={toggleVisible}
-            />
-            {selectedVisible.length} of {visible.length} selected
-          </label>
-          {counts.very > 0 && <button className="dup-link" onClick={selectVeryLikely}>Select all {counts.very} very likely</button>}
-          <span className="dup-hint">The older record is kept in every pair.</span>
-          <div className="dup-bar-actions">
-            <button className="dup-ghost" disabled={selectedVisible.length === 0} onClick={() => dismiss(selectedVisible)}>Not the same</button>
-            <button className="dup-merge" disabled={selectedVisible.length === 0 || mergingKey !== null} onClick={() => requestMerge(visible.filter((candidate) => selected.has(pairKey(candidate))))}>
-              {mergingKey ? 'Merging…' : selectedVisible.length === 0 ? 'Merge pairs' : `Merge ${selectedVisible.length} pair${selectedVisible.length === 1 ? '' : 's'}`}
-            </button>
-          </div>
+      {!loading && types.length > 0 && (
+        <div className="dup-layout">
+          <nav className="dup-typetree" role="tree" aria-label="Record types">
+            <div className="dup-typetree-head">Record type</div>
+            {types.map((code) => (
+              <button
+                key={code}
+                type="button"
+                role="treeitem"
+                aria-selected={code === typeCode}
+                className={`dup-type-row ${code === typeCode ? 'on' : ''}`}
+                onClick={() => pickType(code)}
+              >
+                {typePlural(code)}
+              </button>
+            ))}
+          </nav>
+
+          <section className="dup-panel">
+            <div className="dup-panel-head">
+              <h2>{typePlural(typeCode)}</h2>
+              <p>
+                {parentType
+                  ? `${typePlural(typeCode)} belong to ${withArticle(typeName(parentType).toLowerCase())}. Only records under the same ${typeName(parentType).toLowerCase()} are compared.`
+                  : `Only ${typePlural(typeCode).toLowerCase()} are compared with each other.`}
+                {' '}Two records whose identifiers differ are never paired.
+              </p>
+            </div>
+            <div className="dup-head">
+              <div className="dup-bands" role="tablist" aria-label="How likely">
+                <button role="tab" aria-selected={band === 'very'} className={`dup-band ${band === 'very' ? 'is-on' : ''}`} onClick={() => setBand('very')}>Very likely</button>
+                <button role="tab" aria-selected={band === 'possible'} className={`dup-band ${band === 'possible' ? 'is-on' : ''}`} onClick={() => setBand('possible')}>Possible</button>
+              </div>
+              <input className="dup-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by name" aria-label="Search by name" />
+            </div>
+
+            {visible.length > 0 && (
+              <div className="dup-bar">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={visibleKeys.length > 0 && selectedVisible.length === visibleKeys.length}
+                    ref={(node) => {
+                      if (node) node.indeterminate = selectedVisible.length > 0 && selectedVisible.length < visibleKeys.length;
+                    }}
+                    onChange={toggleVisible}
+                  />
+                  {selectedVisible.length} of {visible.length} selected
+                </label>
+                <span className="dup-hint">The older record is kept in every pair.</span>
+                <div className="dup-bar-actions">
+                  <button className="dup-ghost" disabled={selectedVisible.length === 0} onClick={() => dismiss(selectedVisible)}>Not the same</button>
+                  <button className="dup-merge" disabled={selectedVisible.length === 0 || mergingKey !== null} onClick={() => requestMerge(visible.filter((candidate) => selected.has(pairKey(candidate))))}>
+                    {mergingKey ? 'Merging…' : selectedVisible.length === 0 ? 'Merge pairs' : `Merge ${selectedVisible.length} pair${selectedVisible.length === 1 ? '' : 's'}`}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {visible.length === 0 && <div className="dup-empty">No {band === 'very' ? 'very likely' : 'possible'} {typePlural(typeCode).toLowerCase()} pairs.</div>}
+
+            {visible.map((candidate) => {
+              const key = pairKey(candidate);
+              const { keep, retire, keepIsLeft } = arrange(candidate, Boolean(flipped[key]));
+              const keepTime = timeOf(keep);
+              const retireTime = timeOf(retire);
+              const keepIsNewer = keepTime != null && retireTime != null && keepTime > retireTime;
+              const plan = planChildMerge(keep.children || [], retire.children || []);
+              const under = underByKey.get(key);
+              const moves = retire.relationshipCount;
+              const shared = sharedParent(candidate);
+              const every = everyFact[key];
+              const allFacts = Array.isArray(every) ? factsFor({ ...candidate, fields: every }, keepIsLeft) : null;
+              const facts = allFacts
+                ? (showSame[key] ? allFacts : allFacts.filter((fact) => fact.differs || fact.only))
+                : factsFor(candidate, keepIsLeft).slice(0, 8);
+              const sameHidden = allFacts && !showSame[key] ? allFacts.length - facts.length : 0;
+              const side = (entity: EntityRef, role: string) => {
+                const chain = entity.context?.path || [];
+                return (
+                  <div className="dup-side">
+                    <div className="dup-role">{role}</div>
+                    <strong><Link href={entityHref(entity.domainCode, entity.id)} className="entity-link">{entity.entityName}</Link></strong>
+                    {!shared && chain.length > 0 && (
+                      <div className="dup-chain">
+                        {chain.map((step, index) => (
+                          <span key={step.id}>{index > 0 && ' › '}<Link href={entityHref(step.domainCode, step.id)} className="entity-link">{step.entityName}</Link></span>
+                        ))}
+                      </div>
+                    )}
+                    <div className="dup-meta">{entity.entityCode}{addedLabel(entity.createdAt) ? ` · ${addedLabel(entity.createdAt)}` : ''}</div>
+                  </div>
+                );
+              };
+              return (
+                <article key={key} className={`dup-card ${selected.has(key) ? 'is-on' : ''}`}>
+                  <div className="dup-card-top">
+                    <input type="checkbox" checked={selected.has(key)} onChange={() => toggle(key)} aria-label={`Select ${keep.entityName}`} />
+                    {side(keep, `Keep · ${keepIsNewer ? 'newer' : 'older'}`)}
+                    <button className="dup-swap" aria-label="Swap which record is kept" onClick={() => setFlipped({ ...flipped, [key]: !flipped[key] })}>{flipped[key] ? '→' : '←'}</button>
+                    {side(retire, `Merge in · ${keepIsNewer ? 'older' : 'newer'}`)}
+                    <div className="dup-marks">
+                      <Derived
+                        name="Match score"
+                        how={() => ({
+                          title: `Match score ${candidate.score}`,
+                          value: String(candidate.score),
+                          formula: `${candidate.ruleName}: the weighted average of the clauses that cleared their threshold. An identifier on both records makes the pair very likely; identical names do too.`,
+                          rows: candidate.reasons.map((reason) => ({ label: reason.label, sub: `${reason.leftValue} / ${reason.rightValue}`, value: reason.similarity.toFixed(2) })),
+                        })}
+                      >
+                        <span className={`dup-badge ${band}`}>{band === 'very' ? 'Very likely' : 'Possible'}</span>
+                      </Derived>
+                      <div className="dup-chips">{chipsFor(candidate).map((chip) => <span key={chip} className="dup-chip">{chip}</span>)}</div>
+                    </div>
+                    <div className="dup-actions">
+                      <button className="dup-row-btn primary" disabled={mergingKey !== null} onClick={() => requestMerge([candidate])}>{mergingKey === key ? 'Merging…' : 'Merge'}</button>
+                      <button className="dup-row-btn quiet" onClick={() => dismiss([key])}>Not the same</button>
+                    </div>
+                  </div>
+                  <div className="dup-why">
+                    {shared && (
+                      <div className="dup-chain">
+                        Under <Link href={entityHref(shared.domainCode, shared.id)} className="entity-link">{parentLine(candidate.left)}</Link>
+                      </div>
+                    )}
+                    {under && <div className="dup-under">Child of a merge under {under}</div>}
+                    <p className="dup-judge">{judgeLine(candidate)}</p>
+                    <div className="dup-reasons">
+                      <span className="dup-reasons-head">Why it matched</span>
+                      {reasonLines(candidate).map((line) => <span key={line} className="dup-reason">{line}</span>)}
+                    </div>
+                    {facts.length > 0 && (
+                      <table className="dup-facts">
+                        <thead><tr><th>Fact</th><th>Keep</th><th>Merge in</th></tr></thead>
+                        <tbody>
+                          {facts.map((fact) => (
+                            <tr key={fact.code} className={fact.differs ? 'differs' : fact.only ? 'only' : ''}>
+                              <td>{fact.name}</td>
+                              <td>{fact.keep ? <InspectValue bind={attrBind(keep.id, keep.domainCode, fact.code, fact.name, keep.entityName)} value={fact.keep}>{fact.keep}</InspectValue> : <span className="dup-none">Not set</span>}</td>
+                              <td>{fact.retire ? <InspectValue bind={attrBind(retire.id, retire.domainCode, fact.code, fact.name, retire.entityName)} value={fact.retire}>{fact.retire}</InspectValue> : <span className="dup-none">Not set</span>}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    )}
+                    <div className="dup-factbar">
+                      {!allFacts && (
+                        <button type="button" className="dup-link-btn" disabled={every === 'loading'} onClick={() => compareEvery(candidate)}>
+                          {every === 'loading' ? 'Reading every fact…' : 'Compare every fact'}
+                        </button>
+                      )}
+                      {typeof every === 'string' && every !== 'loading' && <span className="dup-error">{every}</span>}
+                      {allFacts && allFacts.length === 0 && <span className="dup-none">Neither record holds any facts beyond its name.</span>}
+                      {sameHidden > 0 && (
+                        <button type="button" className="dup-link-btn" onClick={() => setShowSame({ ...showSame, [key]: true })}>
+                          Show {sameHidden} fact{sameHidden === 1 ? '' : 's'} that are the same
+                        </button>
+                      )}
+                    </div>
+                    <div className="dup-moves">
+                      {moves} relationship{moves === 1 ? ' moves' : 's move'} to the kept record
+                      {' · '}{plan.moving === 0 ? 'no children move' : plan.moving === 1 ? '1 child moves' : `${plan.moving} children move`}
+                      {plan.exactCount > 0 && <span className="dup-also"> · {plan.exactCount} will also merge</span>}
+                      {plan.reviewCount > 0 && <span className="is-review"> · needs review</span>}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </section>
         </div>
       )}
-
-      {loading && <div className="dup-empty">Scoring candidates…</div>}
-      {!loading && visible.length === 0 && <div className="dup-empty">No {band === 'very' ? 'very likely' : 'possible'} pairs in this view.</div>}
-
-      {visible.map((candidate) => {
-        const key = pairKey(candidate);
-        const { keep, retire } = arrange(candidate, Boolean(flipped[key]));
-        const keepTime = timeOf(keep);
-        const retireTime = timeOf(retire);
-        const keepIsNewer = keepTime != null && retireTime != null && keepTime > retireTime;
-        const meta = (entity: EntityRef) => addedLabel(entity.createdAt);
-        const plan = planChildMerge(keep.children || [], retire.children || []);
-        const under = underByKey.get(key);
-        const moves = retire.relationshipCount;
-        return (
-          <article key={key} className={`dup-card ${selected.has(key) ? 'is-on' : ''}`}>
-            <input type="checkbox" checked={selected.has(key)} onChange={() => toggle(key)} aria-label={`Select ${keep.entityName}`} />
-            <div className="dup-side">
-              <div className="dup-role">Keep · {keepIsNewer ? 'newer' : 'older'}</div>
-              <strong><Link href={entityHref(keep.domainCode, keep.id)} className="entity-link">{keep.entityName}</Link></strong>
-              <div className="dup-meta">{meta(keep)}</div>
-              {under && <div className="dup-under">under {under}</div>}
-            </div>
-            <button className="dup-swap" aria-label="Swap which record is kept" onClick={() => setFlipped({ ...flipped, [key]: !flipped[key] })}>{flipped[key] ? '→' : '←'}</button>
-            <div className="dup-side">
-              <div className="dup-role">Merge in · {keepIsNewer ? 'older' : 'newer'}</div>
-              <strong><Link href={entityHref(retire.domainCode, retire.id)} className="entity-link">{retire.entityName}</Link></strong>
-              <div className="dup-meta">{meta(retire)}</div>
-              <div className="dup-rels">{moves} relationship{moves === 1 ? '' : 's'} will move</div>
-              <div className="dup-kids">
-                ⤷ {plan.moving === 0 ? 'No children' : plan.moving === 1 ? '1 child moves' : `${plan.moving} children move`}
-                {plan.exactCount > 0 && <span className="dup-also"> · {plan.exactCount} will also merge</span>}
-                {plan.reviewCount > 0 && <span className="is-review"> · needs review</span>}
-              </div>
-            </div>
-            <div className="dup-marks">
-              <span className={`dup-badge ${band}`}>{band === 'very' ? 'Very likely' : 'Possible'}</span>
-              <div className="dup-chips">{chipsFor(candidate).map((chip) => <span key={chip} className="dup-chip">{chip}</span>)}</div>
-            </div>
-            <div className="dup-actions">
-              <button className="dup-row-btn primary" disabled={mergingKey !== null} onClick={() => requestMerge([candidate])}>{mergingKey === key ? 'Merging…' : 'Merge'}</button>
-              <button className="dup-row-btn quiet" onClick={() => dismiss([key])}>Not the same</button>
-            </div>
-          </article>
-        );
-      })}
 
       {dialog && (
         <MergeDialog

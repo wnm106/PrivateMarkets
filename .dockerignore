@@ -1,0 +1,20 @@
+# The job worker image (apps/job-worker/Dockerfile) is built with the repository
+# root as its context. Wrangler sends the Dockerfile on its own, so Docker reads
+# only this root file, not one beside the Dockerfile. Everything is ignored except
+# what the worker image needs: the workspace manifests (npm ci checks them against
+# the lock file), the packages, and the web and surface source the narrative runs import.
+*
+!package.json
+!package-lock.json
+!packages
+!apps/*/package.json
+!apps/web/lib
+!apps/web/tsconfig.json
+!surfaces/*/package.json
+!surfaces/*/src
+**/node_modules
+**/.turbo
+**/dist
+**/*.test.ts
+**/*.test.tsx
+**/.env*

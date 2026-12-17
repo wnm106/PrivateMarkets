@@ -81,6 +81,10 @@ migrate_entities_to_bill_client.sql
 
 # Excel add-in build output (apps/excel-addin/scripts/build.mjs)
 apps/web/public/excel/addin/
+apps/web/public/outlook/addin/
 
 # Pitch decks stay out of the repo
 pitch/
+
+# Report fonts, copied from their packages at build (scripts/copy-report-fonts.mjs)
+apps/web/public/report-fonts/

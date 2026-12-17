@@ -152,7 +152,7 @@ export class TableSync {
       const resolved = resolveFilters(definition, cells, kinds, labels);
       if (!resolved.ok) throw new Error(resolved.message);
 
-      set('working', 'Reading from Tapestry…');
+      set('working', 'Reading from Tapestrai…');
       const result = await readAllRows(
         async (offset) => {
           const page = (await this.graphql.request<{ gridQuery: GridPage }>(TABLE_QUERY, { input: gridInput(definition, resolved, offset) })).gridQuery;

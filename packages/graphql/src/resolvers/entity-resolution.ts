@@ -13,6 +13,8 @@ import {
 } from '../lib/entity-resolution/match';
 import { MATCH_ALGORITHMS, type MatchAlgorithm } from '../lib/entity-resolution/similarity';
 import { matchRuleFromRows } from '../lib/entity-resolution/resolve';
+import { apart, apartMessage } from '../lib/entity-resolution/scope';
+import { CONTEXT_LIMIT, supabaseContextReader, workOutContexts, type RecordContext } from '../lib/record-context';
 
 const ALGORITHMS = new Set<string>(MATCH_ALGORITHMS);
 const POPULATION_CAP = 8000;
@@ -86,7 +88,13 @@ async function loadPopulation(supabase: SupabaseClient): Promise<{ entities: Mat
   };
 }
 
-function entityRef(entity: MatchableEntity | undefined, id: string, relationshipCount = 0, children: ChildRecord[] = []) {
+function entityRef(
+  entity: MatchableEntity | undefined,
+  id: string,
+  relationshipCount = 0,
+  children: ChildRecord[] = [],
+  context: RecordContext | null = null,
+) {
   return {
     id,
     entityCode: entity?.entityCode || id,
@@ -94,8 +102,66 @@ function entityRef(entity: MatchableEntity | undefined, id: string, relationship
     domainCode: entity?.domainCode || '',
     createdAt: entity?.createdAt || null,
     relationshipCount,
-    children,
+    // The record's parent is linked to it too; it is not a child that moves.
+    children: context ? children.filter((child) => !context.path.some((step) => step.id === child.id)) : children,
+    context,
   };
+}
+
+/** Each record's parent chain and identifier, read as of today. */
+async function contextsOf(supabase: SupabaseClient, ids: string[]): Promise<Map<string, RecordContext>> {
+  const out = new Map<string, RecordContext>();
+  const reader = supabaseContextReader(supabase, new Date().toISOString().slice(0, 10), '');
+  for (let offset = 0; offset < ids.length; offset += CONTEXT_LIMIT) {
+    for (const context of await workOutContexts(reader, ids.slice(offset, offset + CONTEXT_LIMIT))) out.set(context.entityId, context);
+  }
+  return out;
+}
+
+/**
+ * Every fact either record holds, side by side, read as of today: what a person checks
+ * before saying two records are one. Differences lead; facts neither record holds are left out.
+ */
+async function everyFact(supabase: SupabaseClient, left: MatchableEntity, right: MatchableEntity) {
+  const { data, error } = await supabase
+    .from('attribute_register')
+    .select('id, attribute_code, attribute_name, is_derived')
+    .eq('domain_code', left.domainCode)
+    .is('merged_into_id', null);
+  if (error) throw new Error(error.message);
+  const attributes = ((data || []) as Array<{ id: string; attribute_code: string; attribute_name: string | null; is_derived: boolean | null }>).filter((row) => !row.is_derived);
+  if (!attributes.length) return [];
+  const reader = supabaseContextReader(supabase, new Date().toISOString().slice(0, 10), '');
+  const values = await reader.values([left.id, right.id], attributes.map((row) => row.id));
+  const at = new Map(values.map((row) => [`${row.entity_id}|${row.attribute_id}`, row.golden_value == null ? null : String(row.golden_value).trim() || null]));
+  const rows = attributes.map((attribute) => {
+    const l = at.get(`${left.id}|${attribute.id}`) ?? null;
+    const r = at.get(`${right.id}|${attribute.id}`) ?? null;
+    const status = l && r ? (l.toLowerCase() === r.toLowerCase() ? 'same' : 'conflict') : l ? 'only_survivor' : 'only_retired';
+    return { attributeCode: attribute.attribute_code, attributeName: attribute.attribute_name, survivorValue: l, retiredValue: r, status };
+  }).filter((row) => row.survivorValue || row.retiredValue);
+  const rank = (status: string) => (status === 'conflict' ? 0 : status === 'same' ? 2 : 1);
+  return rows.sort((a, b) => rank(a.status) - rank(b.status) || (a.attributeName || a.attributeCode).localeCompare(b.attributeName || b.attributeCode));
+}
+
+/** The pair's facts side by side: identifier fields first, then the matched fields. Differences lead. */
+export function pairFields(left: MatchableEntity, right: MatchableEntity, leftContext?: RecordContext, rightContext?: RecordContext) {
+  const rows = compareAttributes(left, right).filter((row) => row.attributeCode !== 'entity_name');
+  const keyCodes = new Map<string, string>();
+  for (const part of [...(leftContext?.key ?? []), ...(rightContext?.key ?? [])]) {
+    if (!keyCodes.has(part.attributeCode.toUpperCase())) keyCodes.set(part.attributeCode.toUpperCase(), part.attributeName || part.attributeCode);
+  }
+  const keyRows = [...keyCodes].map(([code, name]) => {
+    const value = (context?: RecordContext) => context?.key.find((part) => part.attributeCode.toUpperCase() === code)?.value?.trim() || null;
+    const l = value(leftContext);
+    const r = value(rightContext);
+    const status = l && r ? (l.toLowerCase() === r.toLowerCase() ? 'same' : 'conflict') : l ? 'only_survivor' : 'only_retired';
+    return { attributeCode: code, attributeName: name, survivorValue: l, retiredValue: r, status };
+  });
+  const seen = new Set(keyCodes.keys());
+  const all = [...keyRows, ...rows.filter((row) => !seen.has(row.attributeCode.toUpperCase())).map((row) => ({ ...row, attributeName: null as string | null }))];
+  const rank = (status: string) => (status === 'conflict' ? 0 : status === 'same' ? 2 : 1);
+  return all.map((row, index) => ({ row, index })).sort((a, b) => rank(a.row.status) - rank(b.row.status) || a.index - b.index).map(({ row }) => row);
 }
 
 function presentPair(
@@ -103,15 +169,21 @@ function presentPair(
   byId: Map<string, MatchableEntity>,
   counts: Map<string, number>,
   childrenOf: Map<string, ChildRecord[]>,
+  contexts: Map<string, RecordContext> = new Map(),
 ) {
   if (!pair) return null;
+  const left = byId.get(pair.leftId);
+  const right = byId.get(pair.rightId);
+  const leftContext = contexts.get(pair.leftId);
+  const rightContext = contexts.get(pair.rightId);
   return {
     score: pair.score,
     ruleCode: pair.ruleCode,
     ruleName: pair.ruleName,
     reasons: pair.reasons,
-    left: entityRef(byId.get(pair.leftId), pair.leftId, counts.get(pair.leftId) || 0, childrenOf.get(pair.leftId) || []),
-    right: entityRef(byId.get(pair.rightId), pair.rightId, counts.get(pair.rightId) || 0, childrenOf.get(pair.rightId) || []),
+    fields: left && right ? pairFields(left, right, leftContext, rightContext) : [],
+    left: entityRef(left, pair.leftId, counts.get(pair.leftId) || 0, childrenOf.get(pair.leftId) || [], leftContext || null),
+    right: entityRef(right, pair.rightId, counts.get(pair.rightId) || 0, childrenOf.get(pair.rightId) || [], rightContext || null),
   };
 }
 
@@ -343,17 +415,23 @@ export const entityResolutionResolvers = {
         loadPopulation(context.supabase),
         loadRules(context.supabase),
       ]);
+      const limit = Math.max(1, Math.min(200, filter.limit || 50));
+      // Every pair the names suggest, then those whose parents or identifiers say they differ are
+      // dropped before the list is cut, so the strongest real pairs are the ones shown.
       const result = findCandidates(entities, rules, {
         focusId: filter.entityId || null,
         query: filter.query || null,
         ruleCode: filter.ruleCode || null,
-        limit: filter.limit || 50,
+        uncapped: true,
       });
       if (filter.entityId && !entities.some((entity) => entity.id === filter.entityId)) {
         throw new Error('That entity is not an active record you can match.');
       }
       const byId = new Map(entities.map((entity) => [entity.id, entity]));
-      const ids = [...new Set(result.candidates.flatMap((pair) => [pair.leftId, pair.rightId]))];
+      const contexts = await contextsOf(context.supabase, [...new Set(result.candidates.flatMap((pair) => [pair.leftId, pair.rightId]))]);
+      const kept = result.candidates.filter((pair) => !apart(contexts.get(pair.leftId), contexts.get(pair.rightId)));
+      const shown = kept.slice(0, limit);
+      const ids = [...new Set(shown.flatMap((pair) => [pair.leftId, pair.rightId]))];
       const [counts, directChildren] = await Promise.all([
         relationshipCounts(context.supabase, ids),
         childIdsByParent(context.supabase, ids),
@@ -368,14 +446,14 @@ export const entityResolutionResolvers = {
         childrenOf.set(parentId, childRecords(kids, byId, descendantCounts));
       }
       const candidates = [];
-      for (const pair of result.candidates) {
-        const presented = presentPair(pair, byId, counts, childrenOf);
+      for (const pair of shown) {
+        const presented = presentPair(pair, byId, counts, childrenOf, contexts);
         if (presented) candidates.push(presented);
       }
       return {
         candidates,
         scannedCount: result.scannedCount,
-        truncated: result.truncated || populationTruncated,
+        truncated: result.truncated || populationTruncated || kept.length > limit,
       };
     },
 
@@ -405,7 +483,7 @@ export const entityResolutionResolvers = {
         score: best?.score || 0,
         ruleName: best?.ruleName || null,
         reasons: best?.reasons || [],
-        fields: compareAttributes(survivor, retired),
+        fields: await everyFact(context.supabase, survivor, retired),
         relationshipsToMove,
       };
     },
@@ -462,6 +540,9 @@ export const entityResolutionResolvers = {
           attributeCode: choice.attributeCode,
           takeFrom: choice.takeFrom === 'retired' ? 'retired' : 'survivor',
         }));
+        const contexts = await contextsOf(context.supabase, [args.survivorId, args.retiredId]);
+        const reason = apart(contexts.get(args.survivorId), contexts.get(args.retiredId));
+        if (reason) throw new Error(apartMessage(reason));
         const { data, error } = await context.supabase.rpc('merge_entities', {
           p_survivor_id: args.survivorId,
           p_retired_id: args.retiredId,

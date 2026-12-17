@@ -20,11 +20,12 @@ import {
   dealPhase, expectedInterest, isBreach, isWarning, periodsPerYear, quarterEnds, rankOpportunities, runWaterfall,
   scoreOpportunity, summariseDiversity, tagRule, toTests, yearsBetween,
   type DiversityIndustry, type DiversityResult, type EngineLine, type Metric, type OpportunityScore,
-  type ProformaLineLite, type RuleShape, type Test, type WaterfallResult,
+  type ProformaLineLite, type RuleShape, type Test, type WaterfallResult, matrixView, type MatrixView,
 } from './clo-book';
 
 const REL = {
   transaction: ['FUND_CLO_TRANSACTION'],
+  model: ['MODEL_FUND'],
   note: ['FUND_CLO_NOTE_CLASS'],
   account: ['FUND_CLO_ACCOUNT'],
   positionFund: ['POSITION_FUND'],
@@ -43,6 +44,7 @@ export const ATTR = {
     loanType: 'CLO_LOAN_TYPE', lien: 'LIEN_PRIORITY', covLite: 'IS_COV_LITE', fixedRate: 'IS_FIXED_RATE', defaulted: 'IS_DEFAULTED',
     spread: 'SPREAD_BPS', maturity: 'MATURITY_DATE', moodys: 'CLO_MOODYS_FACILITY_RATING', sp: 'CLO_SP_FACILITY_RATING',
     factor: 'CLO_MOODYS_RATING_FACTOR', ccc: 'CLO_IS_CCC', recovery: 'CLO_MOODYS_RECOVERY_RATE', outlook: 'CLO_RATING_OUTLOOK',
+    moodysUsed: 'CLO_MOODYS_DERIVED_RATING', spUsed: 'CLO_SP_DERIVED_RATING',
     currency: 'DENOMINATION_CURRENCY', marketStatus: 'CLO_MARKET_STATUS', offerPrice: 'CLO_OFFER_PRICE', offerSize: 'CLO_OFFER_SIZE',
   },
   issuer: { industry: 'MOODYS_INDUSTRY_CODE', obligorGroup: 'OBLIGOR_GROUP_ID', country: 'COUNTRY_OF_DOMICILE' },
@@ -97,6 +99,8 @@ export interface Holding {
   par: number; price: number | null; marketValue: number | null; expectedInterest: number | null;
   loanType: string | null; lien: string | null; covLite: boolean; fixedRate: boolean; defaulted: boolean; discount: boolean;
   spreadBps: number | null; maturity: string | null; lifeYears: number | null; ratingMoodys: string | null; ratingSp: string | null;
+  /** The ratings the tests use, worked out by the rating derivation (facility, else CFR or the other agency notched, then watch). */
+  ratingMoodysUsed: string | null; ratingSpUsed: string | null;
   factor: number | null; ccc: boolean; recovery: number | null; outlook: string | null; currency: string | null; acquired: string | null;
   carryValue: number | null; sharePct: number | null;
 }
@@ -106,6 +110,8 @@ export interface Kpi { metric: Metric; label: string; rank: number | null; value
 export interface Vehicle {
   id: string; code: string; name: string; currency: string | null;
   transactionId: string | null; transactionName: string | null;
+  /** The CLO's model portfolio record (a warehouse model), or null when it has none. */
+  modelId: string | null;
   phase: string | null; manager: string | null; trustee: string | null;
   reinvestmentEnd: string | null; nonCallEnd: string | null; maturity: string | null; nextPayment: string | null;
   yearsToReinvestmentEnd: number | null; benchmarkPct: number | null; periodsPerYear: number;
@@ -122,6 +128,7 @@ export interface Vehicle {
   tests: Test[];
   kpis: Kpi[];
   diversity: DiversityResult & { limit: number | null; status: string };
+  matrix: MatrixView;
   waterfall: WaterfallResult;
   summary: { tests: number; breaches: number; warnings: number; noData: number; passing: number; tightest: { label: string; cushionPct: number } | null };
   errors: string[];
@@ -247,6 +254,8 @@ interface Frame {
   industries: Map<string, ListEntry>;
   funds: Array<{ id: string; code: string; name: string }>;
   txnOf: Map<string, string>;
+  /** Each CLO's model portfolio (MODEL_FUND), when it has one: the Model tab shows only then. */
+  modelOf: Map<string, string>;
   notesOf: Map<string, string[]>;
   accountsOf: Map<string, string[]>;
   positionsOf: Map<string, string[]>;
@@ -280,10 +289,11 @@ async function loadFrame(supabase: SupabaseClient, fundIds: string[], asOf: stri
   const txnPairs = await neighbours(supabase, REL.transaction, ids, ...tie);
   const txnOf = first(txnPairs);
   const cloIds = ids.filter((id) => txnOf.has(id));
-  const [notePairs, accountPairs, positionPairs] = await Promise.all([
+  const [notePairs, accountPairs, positionPairs, modelPairs] = await Promise.all([
     neighbours(supabase, REL.note, cloIds, ...tie),
     neighbours(supabase, REL.account, cloIds, ...tie),
     neighbours(supabase, REL.positionFund, cloIds, ...tie),
+    neighbours(supabase, REL.model, cloIds, ...tie),
   ]);
   const positionsOf = group(positionPairs);
   const positionIds = [...new Set(positionPairs.map((p) => p.to))];
@@ -312,7 +322,7 @@ async function loadFrame(supabase: SupabaseClient, fundIds: string[], asOf: stri
   for (const [code, def] of regDefs) defs.set(code, def);
   return {
     funds: cloIds.map((id) => ({ id, code: names.get(id)?.entity_code || id, name: names.get(id)?.entity_name || id })),
-    txnOf, notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf,
+    txnOf, modelOf: first(modelPairs), notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf,
     reg, regValues, posValues, secValues, issValues, fundValues, defs, names, industries,
   };
 }
@@ -414,6 +424,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
       defaulted: truthy(v(frame.secValues, sid, ATTR.security.defaulted)), discount: truthy(v(frame.posValues, pid, ATTR.position.discount)),
       spreadBps: num(frame.secValues, sid, ATTR.security.spread), maturity, lifeYears: maturity ? yearsBetween(asOf, maturity) : null,
       ratingMoodys: str(frame.secValues, sid, ATTR.security.moodys), ratingSp: str(frame.secValues, sid, ATTR.security.sp),
+      ratingMoodysUsed: str(frame.secValues, sid, ATTR.security.moodysUsed), ratingSpUsed: str(frame.secValues, sid, ATTR.security.spUsed),
       factor: num(frame.secValues, sid, ATTR.security.factor), ccc: truthy(v(frame.secValues, sid, ATTR.security.ccc)),
       recovery: num(frame.secValues, sid, ATTR.security.recovery), outlook: str(frame.secValues, sid, ATTR.security.outlook),
       currency: str(frame.secValues, sid, ATTR.security.currency), acquired: day(str(frame.posValues, pid, ATTR.position.acquired)),
@@ -469,6 +480,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
   return {
     id: fundId, code: fund.code, name: fund.name, currency: str(frame.fundValues, fundId, ATTR.fund.currency),
     transactionId: txnId, transactionName: txnId ? nameOf(txnId) : null,
+    modelId: frame.modelOf.get(fundId) ?? null,
     phase: dealPhase(asOf, { closing: day(term('CLO_CLOSING_DATE')), effective: day(term('CLO_EFFECTIVE_DATE')), reinvestmentEnd, maturity: day(term('CLO_STATED_MATURITY')) }),
     manager: term('CLO_COLLATERAL_MANAGER'), trustee: term('CLO_TRUSTEE'),
     reinvestmentEnd, nonCallEnd: day(term('CLO_NON_CALL_END')), maturity: day(term('CLO_STATED_MATURITY')), nextPayment: day(term('CLO_NEXT_PAYMENT_DATE')),
@@ -486,6 +498,9 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
     },
     tests, kpis,
     diversity: { ...div, limit: divLimit, status: divStatus },
+    matrix: matrixView(term('CLO_MOODYS_MATRIX'),
+      { diversity: termNum('CLO_MOODYS_MATRIX_ROW'), spreadBps: termNum('CLO_MOODYS_MATRIX_COLUMN') },
+      { warf: headline('WARF')?.value ?? null, was: headline('WAS')?.value ?? null, diversity: divTest?.value ?? null }),
     waterfall,
     summary: {
       tests: scored.length,
@@ -499,7 +514,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
   };
 }
 
-async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string, ruleCodes?: string[] | null): Promise<{ vehicles: Vehicle[]; linesOf: Map<string, EngineLine[]> }> {
+export async function bookAt(supabase: SupabaseClient, fundIds: string[], asOf: string, knowledge: string, ruleCodes?: string[] | null): Promise<{ vehicles: Vehicle[]; linesOf: Map<string, EngineLine[]> }> {
   const frame = await loadFrame(supabase, fundIds, asOf, knowledge);
   const scores = await pool(frame.funds, 4, (fund) => snapshot(supabase, fund.id, asOf, knowledge, ruleCodes));
   const shapes = await ruleShapes(supabase, scores.flatMap((s) => s.lines.map((l) => l.ruleCode)), asOf);
@@ -708,4 +723,27 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
     opportunities: rankOpportunities(opportunities),
     errors,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Moody's matrix point
+// ---------------------------------------------------------------------------
+
+export interface MatrixPointChange {
+  transactionId: string; diversity: number; spreadBps: number; warf: number; effective: string;
+  targets: Array<{ rule: string; axis: string; from: number | null; to: number }>;
+  notEnrolled: Array<{ rule: string; axis: string }>;
+}
+
+/** Moves a CLO to a point on its matrix from a date (public.clo_choose_matrix_point, run as the caller). */
+export async function chooseMatrixPoint(supabase: SupabaseClient, args: { fundId: string; diversity: number; spreadBps: number; effectiveDate: string; reason: string }): Promise<MatrixPointChange> {
+  const reason = args.reason?.trim();
+  if (!reason) throw new Error('Say why the point changes');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(args.effectiveDate || '')) throw new Error('Say from which date the point applies');
+  const { data, error } = await supabase.rpc('clo_choose_matrix_point', {
+    p_fund_id: args.fundId, p_diversity: args.diversity, p_spread_bps: args.spreadBps,
+    p_effective: args.effectiveDate, p_reason: reason,
+  });
+  if (error) throw new Error(error.message);
+  return data as MatrixPointChange;
 }

@@ -1,24 +1,23 @@
 /**
  * Right-click on any figure of the close opens its sources in the platform's drawer
- * (host.inspectAttribute). A figure read from several records first lists them.
+ * (host.inspectAttribute). A figure read from several records opens the same panel listing them
+ * (host.inspectDerived), each row opening that record's sources: never a menu of the surface's own.
  */
-import { createContext, useCallback, useContext, useEffect, useState, type MouseEvent, type ReactNode } from 'react';
-import type { SurfaceDerivation } from '@tapestrai/surface-sdk';
+import { createContext, useCallback, useContext, type MouseEvent, type ReactNode } from 'react';
+import type { SurfaceAttributeTarget, SurfaceDerivation } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { RecBind } from '../lib/types';
 
-interface MenuState {
-  x: number;
-  y: number;
-  sources: RecBind[];
-  display: string;
-}
+/** What a value in a worked-out panel opens: one record's sources, or the records it is read from. */
+export interface RecLinked { source?: SurfaceAttributeTarget; how?: () => SurfaceDerivation }
+export type RecLink = (sources: RecBind[] | undefined, display: string, title?: string) => RecLinked;
 
 interface RecInspectApi {
   open: (event: MouseEvent, sources: RecBind[] | undefined, display: string) => void;
+  link: RecLink;
 }
 
-const RecInspectContext = createContext<RecInspectApi>({ open: () => undefined });
+const RecInspectContext = createContext<RecInspectApi>({ open: () => undefined, link: () => ({}) });
 
 export function joinSources(...groups: Array<RecBind[] | undefined>): RecBind[] {
   const seen = new Set<string>();
@@ -43,10 +42,8 @@ function sourceDay(iso: string): string {
   });
 }
 
-function sourceCaption(source: RecBind): string {
-  const who = source.sourceCode === 'FUND_ADMIN' ? 'Fund administrator' : source.sourceCode === 'INTERNAL' ? 'Internal' : source.sourceCode || '';
-  const when = source.asOfDate ? sourceDay(source.asOfDate) : '';
-  return [source.entityName, who, when].filter(Boolean).join(' · ');
+function sourceWho(source: RecBind): string {
+  return source.sourceCode === 'FUND_ADMIN' ? 'Fund administrator' : source.sourceCode === 'INTERNAL' ? 'Internal' : source.sourceCode === 'MANUAL' ? 'Entered by hand' : source.sourceCode || '';
 }
 
 function classNames(...parts: Array<string | undefined | false>): string | undefined {
@@ -56,83 +53,55 @@ function classNames(...parts: Array<string | undefined | false>): string | undef
 
 export function RecInspectProvider({ children, onChanged }: { children: ReactNode; onChanged: () => void }) {
   const host = useSurfaceHost();
-  const [menu, setMenu] = useState<MenuState | null>(null);
 
-  const show = useCallback((source: RecBind, display: string) => {
-    host.inspectAttribute({
-      entityId: source.entityId,
-      entityName: source.entityName,
-      attributeCode: source.code,
-      attributeName: source.name,
-      dataType: source.dataType,
-      domainCode: source.domainCode,
-      asOfDate: source.asOfDate,
-      knowledgeDate: source.knowledgeDate,
+  const target = useCallback((source: RecBind, display: string): SurfaceAttributeTarget => ({
+    entityId: source.entityId,
+    entityName: source.entityName,
+    attributeCode: source.code,
+    attributeName: source.name,
+    dataType: source.dataType,
+    domainCode: source.domainCode,
+    asOfDate: source.asOfDate,
+    knowledgeDate: source.knowledgeDate,
+    value: display,
+    onChanged,
+  }), [onChanged]);
+
+  // Several records: the standard panel lists them, each row opening that record's sources.
+  const listed = useCallback((list: RecBind[], display: string, title?: string): SurfaceDerivation => {
+    const names = [...new Set(list.map((source) => source.name))];
+    return {
+      title: title || (names.length === 1 ? names[0] : 'Records read'),
       value: display,
-      onChanged,
-    });
-  }, [host, onChanged]);
+      formula: `Read from ${list.length} records. Open a field to see its sources, or a record's name to open the record.`,
+      rows: list.map((source) => ({
+        label: source.entityName,
+        sub: [sourceWho(source), source.asOfDate ? sourceDay(source.asOfDate) : ''].filter(Boolean).join(' · ') || undefined,
+        // The record's field, opening its sources; the record's name beside it opens the record.
+        value: source.name,
+        source: target(source, display),
+      })),
+    };
+  }, [target]);
 
+  // One record: its sources. Several: the list of them.
   const open = useCallback((event: MouseEvent, sources: RecBind[] | undefined, display: string) => {
     const list = joinSources(sources);
     if (!list.length) return;
     event.preventDefault();
     event.stopPropagation();
-    if (list.length === 1) {
-      setMenu(null);
-      show(list[0], display);
-      return;
-    }
-    const width = 280;
-    const height = Math.min(320, 28 + list.length * 46);
-    setMenu({
-      x: Math.max(8, Math.min(event.clientX, window.innerWidth - width - 8)),
-      y: Math.max(8, Math.min(event.clientY, window.innerHeight - height - 8)),
-      sources: list,
-      display,
-    });
-  }, [show]);
+    if (list.length === 1) host.inspectAttribute(target(list[0], display));
+    else host.inspectDerived(listed(list, display));
+  }, [host, target, listed]);
 
-  useEffect(() => {
-    if (!menu) return;
-    const close = () => setMenu(null);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close();
-    };
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [menu]);
+  const link = useCallback<RecLink>((sources, display, title) => {
+    const list = joinSources(sources);
+    if (!list.length) return {};
+    if (list.length === 1) return { source: target(list[0], display) };
+    return { how: () => listed(list, display, title) };
+  }, [target, listed]);
 
-  return (
-    <RecInspectContext.Provider value={{ open }}>
-      {children}
-      {menu && (
-        <>
-          <button type="button" className="da-sourceback" aria-label="Close sources" onClick={() => setMenu(null)} />
-          <div className="da-sourcemenu" role="menu" style={{ top: menu.y, left: menu.x }}>
-            {menu.sources.map((source) => (
-              <button
-                key={`${source.entityId}:${source.code}:${source.sourceCode || ''}:${source.asOfDate || ''}`}
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setMenu(null);
-                  show(source, menu.display);
-                }}
-              >
-                <b>{source.name}</b>
-                <small>{sourceCaption(source)}</small>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-    </RecInspectContext.Provider>
-  );
+  return <RecInspectContext.Provider value={{ open, link }}>{children}</RecInspectContext.Provider>;
 }
 
 /** The attribute codes a bound element names, for data-attr. */
@@ -144,15 +113,21 @@ function useOpen() {
   return useContext(RecInspectContext).open;
 }
 
+/** Links a value in a worked-out panel to its sources: for builders of `how`. */
+export function useRecLink(): RecLink {
+  return useContext(RecInspectContext).link;
+}
+
 /**
- * What right-click does on a figure: open its sources, or, when it has none of its own (a zero count,
- * a subtotal), how it is worked out.
+ * What right-click does on a figure: open its sources, or how it is worked out. A figure read from
+ * one record opens that record's sources. A figure worked out from several opens how, with each part's
+ * amount, when it says how; otherwise the records it is read from.
  */
 function useInspectProps(sources: RecBind[] | undefined, display: string, how?: () => SurfaceDerivation) {
   const open = useOpen();
   const host = useSurfaceHost();
   const bound = joinSources(sources);
-  if (bound.length) {
+  if (bound.length && !(how && bound.length > 1)) {
     return {
       bound: true,
       title: 'Right-click to view sources',
@@ -164,6 +139,7 @@ function useInspectProps(sources: RecBind[] | undefined, display: string, how?: 
     return {
       bound: true,
       title: 'Right-click to see how it is worked out',
+      'data-attr': attrCodes(bound),
       'data-derived': display,
       onContextMenu: (event: MouseEvent) => { event.preventDefault(); event.stopPropagation(); host.inspectDerived(how()); },
     };

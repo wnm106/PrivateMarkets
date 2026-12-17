@@ -1571,6 +1571,9 @@ type DealComplianceScore {
   # The results that count one of this deal's positions: the rules the deal moves.
   # The other results are the fund as it stands, which the deal does not change.
   dealResultIds: [ID!]!
+  # True when nothing is saved on the deal yet: the funds the allocation offers it to
+  # are scored on their books as they stand, without the deal.
+  nothingSaved: Boolean!
   errors: [MutationError!]!
 }
 
@@ -2074,6 +2077,9 @@ type EntityRelationship {
   relationshipType: String!
   relationshipCode: String!
   isPrimary: Boolean!
+  # The link type's cardinality from relationship metadata (ONE_TO_MANY, MANY_TO_ONE, ONE_TO_ONE).
+  # Read on a single record only; the record page uses it to place the link as parent or child.
+  cardinality: String
   # Constituents of a composite related entity, such as a position's fund and security.
   members: [RelationshipMember!]!
 }
@@ -3424,6 +3430,8 @@ type MergeEntityRef {
   relationshipCount: Int!
   # The record's direct children, used to plan which children move and which collide.
   children: [MergeChildRecord!]!
+  "Where the record sits: its parent chain and identifier. Null where it was not read (a merge preview)."
+  context: RecordContext
 }
 
 # A direct child of a merge candidate.
@@ -3442,6 +3450,8 @@ type MergeCandidate {
   ruleCode: String!
   ruleName: String!
   reasons: [MergeReason!]!
+  "The two records' identifier and matched fields side by side, differences first. survivorValue is left's, retiredValue right's."
+  fields: [MergeFieldComparison!]!
   left: MergeEntityRef!
   right: MergeEntityRef!
 }
@@ -3454,6 +3464,8 @@ type MergeCandidateResult {
 
 type MergeFieldComparison {
   attributeCode: String!
+  "The field's name where it was read with the record's identifier."
+  attributeName: String
   survivorValue: String
   retiredValue: String
   status: String!
@@ -3753,8 +3765,9 @@ type PerformanceMetrics {
 }
 
 type PerformanceGroup {
-  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, POSITION, INVESTOR or INVESTOR_FUND.
+  # TOTAL, FAMILY, FUND, DEAL, DEAL_FUND, TRANCHE, TRANCHE_FUND, SECTOR, SECTOR_DEAL, SECTOR_TRANCHE, POSITION, INVESTOR or INVESTOR_FUND.
   # A TRANCHE pools every fund that holds the deal tranche; a TRANCHE_FUND is one fund's share of it.
+  # A SECTOR_DEAL is a deal's positions in one sector; a SECTOR_TRANCHE is a tranche's, under its SECTOR_DEAL.
   dimension: String!
   key: String!
   label: String!
@@ -3764,6 +3777,10 @@ type PerformanceGroup {
   gross: PerformanceMetrics
   # LP level, from capital account statements.
   net: PerformanceMetrics
+  # The last capital account statement date net runs to, when it is before the window's end.
+  netEndDate: String
+  # Gross over the same dates as net (window start to netEndDate). Gross to net compares net with this.
+  grossAtNetEnd: PerformanceMetrics
   positionIds: [ID!]!
   accountIds: [String!]!
 }
@@ -3866,6 +3883,8 @@ type PerformanceStatement {
   contributions: Float!
   distributions: Float!
   closing: Float!
+  # The balance the statement opens with (CAPACCT_OPENING).
+  opening: Float
   commitment: Float
   contributedItd: Float
   distributedItd: Float
@@ -4442,7 +4461,16 @@ type FundSummaryBook {
   groups: [FundSummaryGroup!]!
   totals: FundSummaryFigures!
   resultsAsOf: String
+  """The view scope that narrowed the list and its totals; null when every fund is listed."""
+  scope: FundSummaryScope
   errors: [String!]!
+}
+
+type FundSummaryScope {
+  """The scope's name as the top bar shows it."""
+  name: String!
+  """Funds the scope leaves out of the list and the totals."""
+  outside: Int!
 }
 
 type FundSurface {
@@ -4749,6 +4777,475 @@ type InvestorSurfaceResult {
   errors: [MutationError!]!
 }
 
+"""A coded value and its list label."""
+type KycLabel {
+  code: String
+  label: String
+}
+
+type KycRiskFactor {
+  factor: String!
+  label: String!
+  """An investor attribute code, or a measure: COUNTRY_RISK, PEP_AMONG_PARTIES, OWNERSHIP_LAYERS, BEARER_SHARES, CONFIRMED_ADVERSE_MEDIA, CONFIRMED_SANCTIONS."""
+  reads: String!
+  value: String
+  valueLabel: String
+  points: Float!
+  """The band of the client's risk factor the value fell in."""
+  band: JSON
+  """What the measure read: countries, parties, hits."""
+  readFrom: JSON
+  prohibits: Boolean!
+}
+
+"""An investor's AML risk from kyc.assess_risk, the one interpreter."""
+type KycRisk {
+  score: Float!
+  rating: String!
+  ratingLabel: String
+  prohibitedBy: [String!]!
+  factors: [KycRiskFactor!]!
+  bands: JSON
+  hasPolicy: Boolean!
+}
+
+type KycStanding {
+  """Cleared, In review, Refresh due, Not started, Rejected or On hold, from kyc.investor_standing."""
+  standing: KycLabel!
+  """The status the last decision wrote."""
+  stored: KycLabel!
+  """What overrode it: SANCTIONS_HIT or REVIEW_PAST."""
+  because: String
+  reason: String
+  nextReview: Date
+  """OK, SOON (within the policy's notice days), PAST or NONE."""
+  reviewState: String!
+  holdHitId: ID
+  holdSubject: String
+  holdList: String
+  caseId: ID
+  fundId: ID
+  fundName: String
+  byAdministrator: Boolean!
+}
+
+type KycPolicyView {
+  uboThresholdPct: Float!
+  highRiskUboThresholdPct: Float!
+  reviewNoticeDays: Int!
+  refreshMonths: JSON
+  approvalsByRating: JSON
+  approvalsByHitList: JSON
+  dueLevelByRating: JSON
+}
+
+type KycProfile {
+  rating: KycLabel!
+  approvedOn: Date
+  nextReview: Date
+  legalForm: KycLabel!
+  fatca: KycLabel!
+  crs: KycLabel!
+  giin: String
+  lei: String
+  registrationNo: String
+  eligibility: [KycLabel!]!
+  ongoingMonitoring: Boolean
+  sourceOfWealth: String
+}
+
+type KycRequirement {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  """As stored, except Expired once the evidence has expired by the As Of date."""
+  status: KycLabel!
+  storedStatus: String
+  rule: String
+  partyId: ID
+  partyName: String
+  requestedOn: Date
+  receivedOn: Date
+  verifiedOn: Date
+  verifiedBy: String
+  expiresOn: Date
+  expiringSoon: Boolean!
+  waiverReason: String
+}
+
+type KycCoverage {
+  total: Int!
+  met: Int!
+  outstanding: Int!
+  received: Int!
+  expired: Int!
+  blocked: Int!
+}
+
+type KycCase {
+  id: ID!
+  code: String!
+  name: String!
+  type: KycLabel!
+  trigger: KycLabel!
+  status: KycLabel!
+  open: Boolean!
+  level: KycLabel!
+  openedOn: Date
+  dueOn: Date
+  overdue: Boolean!
+  decidedOn: Date
+  decidedBy: String
+  score: Float
+  proposedRating: KycLabel!
+  approvedRating: KycLabel!
+  overrideReason: String
+  decisionNote: String
+  conditions: String
+  sourceOfFunds: String
+  runId: String
+  fundId: ID
+  fundName: String
+  approvalsNeeded: Int
+  requirements: [KycRequirement!]!
+  coverage: KycCoverage!
+}
+
+type KycHit {
+  id: ID!
+  name: String!
+  matchedName: String
+  listType: KycLabel!
+  listSource: String
+  score: Float
+  matchedOn: [String!]!
+  details: String
+  disposition: KycLabel!
+  reason: String
+  decidedBy: String
+  decidedOn: Date
+  listBorn: String
+  listNationalities: [KycLabel!]!
+  listResidence: KycLabel!
+  listOtherNames: [String!]!
+  programme: String
+}
+
+type KycScreening {
+  id: ID!
+  name: String!
+  subjectId: ID!
+  subjectName: String!
+  provider: KycLabel!
+  providerRef: String
+  kind: KycLabel!
+  runAt: String
+  lists: [String!]!
+  outcome: KycLabel!
+  hitCount: Int
+  caseId: ID
+  hits: [KycHit!]!
+}
+
+type KycRole {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  ownershipPct: Float
+  throughId: ID
+  throughName: String
+  controlBasis: String
+  start: Date
+  end: Date
+}
+
+type KycMasked {
+  code: String!
+  hint: String
+}
+
+type KycChain {
+  """The parties the share passes through, from the investor down."""
+  via: [String!]!
+  pct: Float!
+}
+
+type KycLatestScreening {
+  id: ID!
+  runAt: String
+  outcome: KycLabel!
+  provider: KycLabel!
+}
+
+type KycParty {
+  id: ID!
+  code: String!
+  name: String!
+  kind: KycLabel!
+  naturalPerson: Boolean!
+  legalName: String
+  otherNames: [String!]!
+  country: KycLabel!
+  nationalities: [KycLabel!]!
+  pep: KycLabel!
+  pepPosition: String
+  bearerShares: Boolean
+  verified: KycLabel!
+  idType: KycLabel!
+  idExpiresOn: Date
+  """Restricted to kyc.pii.read: null when the caller may not read it (see masked)."""
+  birthDate: Date
+  address: String
+  idNumber: String
+  taxId: String
+  masked: [KycMasked!]!
+  effectivePct: Float
+  chains: [KycChain!]!
+  beneficialOwner: Boolean!
+  """OWNERSHIP, CONTROL or SENIOR_MANAGING_OFFICIAL."""
+  beneficialBecause: String
+  roles: [KycRole!]!
+  latestScreening: KycLatestScreening
+  openHits: Int!
+}
+
+type KycTreeRow {
+  key: String!
+  """OWNERSHIP, CONTROL or SIGNATORIES."""
+  section: String!
+  parentKey: String
+  depth: Int!
+  partyId: ID
+  roleId: ID
+  label: String!
+  role: KycLabel!
+  directPct: Float
+  effectivePct: Float
+  gap: Boolean!
+}
+
+type KycGap {
+  ofId: ID
+  ofName: String!
+  missingPct: Float!
+}
+
+type KycOwnership {
+  identifiedPct: Float
+  gaps: [KycGap!]!
+  layers: Int!
+  thresholdPct: Float!
+  seniorOfficialNamed: Boolean!
+  beneficialOwners: Int!
+  beneficialOwnersVerified: Int!
+  tree: [KycTreeRow!]!
+}
+
+type KycOpenItems {
+  hits: Int!
+  cases: Int!
+  requirements: Int!
+  alerts: Int!
+}
+
+"""One investor's KYC: standing, risk, cases and requirements, parties and ownership, screenings. docs/INVESTOR_KYC_AML.md."""
+type InvestorKyc {
+  asOf: Date!
+  investorId: ID!
+  investorName: String!
+  profile: KycProfile!
+  standing: KycStanding
+  risk: KycRisk
+  policy: KycPolicyView
+  cases: [KycCase!]!
+  parties: [KycParty!]!
+  ownership: KycOwnership!
+  screenings: [KycScreening!]!
+  """AML alerts on the investor. SAR fields are never returned here."""
+  alerts: [KycAlert!]!
+  openItems: KycOpenItems!
+}
+
+"""One investor's row on the KYC register. Every figure is read off the investor's KYC book, as its KYC tab draws it."""
+type KycRegisterRow {
+  investorId: ID!
+  investor: String!
+  standing: KycLabel!
+  """Why the standing differs from the stored status (a sanctions hold, a review date passed)."""
+  standingReason: String
+  byAdministrator: Boolean!
+  """The approved rating; the rating the score proposes when none is approved yet (ratingApproved false)."""
+  rating: KycLabel!
+  ratingApproved: Boolean!
+  score: Float
+  approvedOn: Date
+  nextReview: Date
+  """OK, SOON (within the policy's notice days), PAST or NONE."""
+  reviewState: String!
+  identifiedPct: Float
+  ownershipGaps: Int!
+  beneficialOwners: Int!
+  beneficialOwnersVerified: Int!
+  """The newest screening of the investor or one of its beneficial owners."""
+  lastScreened: String
+  """The investor and beneficial owners with no screening on file."""
+  unscreened: Int!
+  openHits: Int!
+  openCases: Int!
+  openRequirements: Int!
+  openAlerts: Int!
+  openItems: Int!
+  fatca: KycLabel!
+  crs: KycLabel!
+  eligibility: [KycLabel!]!
+}
+
+type KycCount {
+  code: String!
+  label: String!
+  count: Int!
+}
+
+type KycRegister {
+  asOf: Date!
+  investors: Int!
+  standings: [KycCount!]!
+  ratings: [KycCount!]!
+  rows: [KycRegisterRow!]!
+}
+
+type KycRegisterResult {
+  register: KycRegister
+  errors: [MutationError!]!
+}
+
+"""One transaction-monitoring alert on an investor (docs/INVESTOR_KYC_AML.md 4.5)."""
+type KycAlert {
+  id: ID!
+  name: String!
+  type: KycLabel!
+  raisedOn: Date
+  amount: Float
+  """What the rule that raised it saw."""
+  detail: String
+  """Open, cleared, escalated or reported."""
+  status: KycLabel!
+  reason: String
+  open: Boolean!
+}
+
+type InvestorKycResult {
+  kyc: InvestorKyc
+  errors: [MutationError!]!
+}
+
+"""One item waiting on a compliance decision (docs/INVESTOR_KYC_AML.md 5.3)."""
+type KycQueueItem {
+  """HIT, AML, CASE, REFRESH or EVIDENCE."""
+  kind: String!
+  investorId: ID!
+  investor: String!
+  """The hit, alert, case or requirement; for a refresh, the investor."""
+  itemId: ID!
+  """The party a hit or evidence is about, when it is a party."""
+  aboutId: ID
+  about: String
+  """The list type, alert type, case type or requirement type."""
+  detailCode: String
+  """detailCode's label."""
+  detail: String
+  raisedOn: Date
+  dueOn: Date
+  """The investor's approved risk rating."""
+  rating: String
+  ratingLabel: String
+  """Kind-specific: a hit's list, score, matched name and approvals; an alert's amount and what was seen; a case's status and requirements met."""
+  extra: JSON!
+}
+
+type KycQueue {
+  asOf: Date!
+  items: [KycQueueItem!]!
+  onHold: Int!
+  investors: Int!
+}
+
+type KycQueueResult {
+  queue: KycQueue
+  errors: [MutationError!]!
+}
+
+type KycHitField {
+  """NAME, BORN, NATIONALITY or RESIDENCE."""
+  field: String!
+  label: String!
+  """AGREES, PARTLY, DIFFERS or UNKNOWN."""
+  verdict: String!
+  """The list record's value (text or a list of country codes)."""
+  list: JSON
+}
+
+type KycHitPlan {
+  hitId: ID!
+  hit: String!
+  resultId: ID!
+  subjectId: ID!
+  subject: String!
+  subjectIsParty: Boolean!
+  investors: [KycNamed!]!
+  matchedName: String
+  listType: String
+  listSource: String
+  score: Float
+  matchedOn: [String!]!
+  details: String
+  programme: String
+  disposition: String!
+  fields: [KycHitField!]!
+  agrees: Int!
+  differs: Int!
+  approvals: Int!
+}
+
+type KycNamed {
+  id: ID!
+  name: String!
+}
+
+type KycHitReviewState {
+  reviewId: ID
+  runId: ID
+  status: String
+  itemId: String
+  proposedDisposition: String
+  proposedReason: String
+  confidence: String
+  approvalsRequired: Int!
+  approvals: JSON!
+  canReview: Boolean!
+  blocker: String
+}
+
+type KycHitReview {
+  plan: KycHitPlan
+  review: KycHitReviewState
+  """The client has a Screening alert review set up."""
+  workflowReady: Boolean!
+}
+
+type KycHitReviewResult {
+  hitReview: KycHitReview
+  errors: [MutationError!]!
+}
+
+type ScreeningFeedMap {
+  provider: String!
+  label: String!
+  """False until a real result from the provider has been read through the map."""
+  confirmed: Boolean!
+  reads: String!
+}
+
 type InvestorPipelineRow {
   profile: InvestorProfile!
   totals: InvestorTotals!
@@ -4926,6 +5423,31 @@ type Certification {
   revokeReason: String
 }
 
+"""A client's certification rule for a process on a record, with who last changed what it certifies."""
+type CertificationRule {
+  processCode: String!
+  subjectEntityId: ID!
+  """The person who made the last change cannot certify it. Someone else must."""
+  secondPerson: Boolean!
+  """The step after needs a certification in force. For a deal's allocation that step is confirming it."""
+  requiredToProceed: Boolean!
+  setBy: String
+  setAt: DateTime
+  """Whether the caller may change the rule (compliance.manage in the record's client)."""
+  canSet: Boolean!
+  lastChangedBy: String
+  lastChangedAt: DateTime
+  lastChangedByCaller: Boolean!
+}
+
+"""One saved change to what a process certifies, with its key figures as saved: { key: { label, value } }."""
+type CertificationChange {
+  id: ID!
+  figures: JSON!
+  changedBy: String
+  changedAt: DateTime!
+}
+
 input CertifyInput {
   processCode: String!
   subjectEntityId: ID!
@@ -4976,7 +5498,7 @@ type Query {
 
   """Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once."""
   tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!
-  """Rows of report template queries for the Excel table functions (TAPESTRY.ROWS, TAPESTRY.FIELD, TAPESTRY.COUNT)."""
+  """Rows of report template queries for the Excel table functions (TAPESTRAI.ALLROWS, TAPESTRAI.ROWFIELD, TAPESTRAI.ROWCOUNT)."""
   tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!
 
   """Other names stored for one record, such as a project name for a borrower."""
@@ -5028,6 +5550,8 @@ type Query {
   periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!
   # Returns pooled across funds, families, deals, sectors, positions and investors, for each window.
   performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!
+  # Income by accounting basis (Cash, GAAP) for the funds' positions over a window, from the ledger: P&L by line (interest, PIK, accretion, fees, realized, unrealized). No from is inception. to defaults to asOfDate, else today. knowledgeDate before now reads each book as known then.
+  performanceIncome(fundIds: [ID!]!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!
   """A deal's pipeline stage at As Of, the stages it went through as known at Known, and the committee's standing."""
   dealStage(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): DealStage!
@@ -5038,6 +5562,18 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
+  """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
+  investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
+  """Every investor's KYC standing for an audit or a regulator: standing, rating, approval and next review, ownership identified, beneficial owners verified and screened, open items, tax and eligibility classifications. Needs kyc.read."""
+  kycRegister(asOfDate: Date, knowledgeDate: DateTime): KycRegisterResult!
+  """Everything across the investors waiting on a compliance decision: open hits, AML alerts, open cases, refreshes due, expiring evidence."""
+  kycReviewQueue(asOfDate: Date, knowledgeDate: DateTime): KycQueueResult!
+  """One screening hit compared with our record, and the open review that decides it."""
+  kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!
+  """Whether the caller's client has every KYC workflow published and every KYC agent: { ready, missing, screeningReady, amlReady }."""
+  kycWorkflowSetup: JSON!
+  """The screening providers' feed maps, and whether each is confirmed against the provider."""
+  screeningFeedMaps: [ScreeningFeedMap!]!
   """Close work queue: every fund with a close calendar, where its close stands at the four sign-off points (pack in, agent review, controller review, certify), who has it now, what needs a person, and which funds name the signed-in person as controller or approver."""
   fundRecBoard(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund close: statement integrity, roll-forward, fees, marks, drift, review items, and close steps."""
@@ -5054,20 +5590,44 @@ type Query {
   fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on."""
   securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund)."""
+  securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this."""
+  crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else."""
+  crmInteraction(id: ID!): JSON
+  """CRM interactions whose subject or body has the words, newest first, with a highlighted extract."""
+  crmSearch(query: String!, limit: Int): JSON!
+  """Who each email address is in the CRM: the contact holding it, else the company whose Email Domains has its domain, and whether it is our own, staged or dismissed."""
+  crmMatchAddresses(addresses: [String!]!): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
   cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline."""
+  cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""
   certification(processCode: String!, subjectEntityId: ID!, periodEnd: Date): Certification
   """Every certification of a record, reopened ones included, newest first."""
   certificationHistory(subjectEntityId: ID!, processCode: String): [Certification!]!
+  """The certification rule in force for a process on a record: whether a second person must certify and whether the step after needs a certification. Both are off until the record's client sets them."""
+  certificationRule(processCode: String!, subjectEntityId: ID!): CertificationRule!
+  """Every saved change to what a process certifies on a record (each committed allocation of a deal), newest first, with the key figures as saved."""
+  certificationChanges(processCode: String!, subjectEntityId: ID!): [CertificationChange!]!
   """One borrower's quarter: statement lines by quarter, how the key lines moved, each covenant with its limit, our calculation and the borrower's certificate, and what is open."""
   borrowerFinancials(borrowerId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Positional cash flows matched to the fund's bank transactions, with the tie-out."""
   cashRec(fundId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The cash match rules one fund runs, in order: state (Proposed, Shadow, On, Off, Retired), the rule in plain words, a pending change, this period's counts, and rules turned down with why."""
+  cashRules(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Where cash goes unmatched across funds' last few periods, grouped by what the lines share, each group with a draft rule where one fits. Earlier periods are read as certified."""
+  cashBreakPlan(fundIds: [ID!], periods: Int, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Replay a candidate cash match rule over funds' last few periods and score it against what people approved and unmatched."""
+  backtestCashRule(rule: JSON!, fundIds: [ID!], periods: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Whether the client's cash rule finder is set up, and its latest runs."""
+  cashRuleFinder: JSON!
   """Job types the worker can run."""
   jobTypes: [JobType!]!
   """Schedules for the caller's clients. Tenant admins also see platform schedules."""
@@ -5121,14 +5681,28 @@ type Query {
   accountingFacility(securityId: ID!, basis: String, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The caller's client's accounting setup: the chart of accounts, posting rules and policies (lot relief, amortization, trade recognition), with the tabs the Accounting page's Setup shows."""
   accountingSetup: JSON
+  """The client's accounting engine: on or off, from which day cash waits for the bank, its history and its accounting jobs, as known at knowledge (now when none)."""
+  accountingEngine(knowledge: String): JSON
   """The Accounting page's Workflows branch on the As Of day: the funds, facilities and the contracts up for roll in the window (default 45 days either side of As Of), and every booking with its rollback. See docs/INVESTMENT_ACCOUNTING.md, "Workflows"."""
   accountingWorkflows(asOfDate: Date, knowledgeDate: DateTime, rollFrom: Date, rollTo: Date): JSON
+  """Accounting > Journals on the As Of day as known at Known: every book the caller reads with its rights, bases, lock and positions; manual journals, reversals, adjustments, recurring periods and files; drafts, templates, schedules, fund postings waiting for approval, maker-checker settings; and every tab the page draws (tabs). See docs/JOURNALS.md."""
+  accountingJournals(asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Accounting > Agent notices on the As Of day as known at Known: every agent notice received (no body), the drafts made from them, the facilities they can be matched to, and every tab the page draws (tabs). See docs/AGENT_NOTICES.md."""
+  accountingAgentNotices(asOfDate: Date, knowledgeDate: DateTime): JSON
+  """One agent notice with its text, what was read from it, the facility it is matched to (holdings, contracts and global figures on its effective day as known at Known), the checks, the workflow it proposes with that workflow's preview, and its tabs (tabs)."""
+  accountingAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
   """Works out what a workflow would write, writing nothing: kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING with its input. Returns the plan: legs, each basis's effect, warnings and what blocks booking."""
   accountingWorkflowPreview(kind: String!, input: JSON!, asOfDate: Date): JSON
   """The New records page's catalog for one flow (SECURITY, DEAL, FUND or INVESTOR): each entity type's templates, their fields (required ones marked; worked-out ones left out) and the links a record of the type must have. See docs/ONBOARDING.md."""
   onboardingCatalog(flow: String!): JSON!
-  """Checks an onboarding, writing nothing: the records it makes, those it links to on file, the links, the fund's books, and what is missing (blocking)."""
-  onboardingPreview(flow: String!, input: JSON!): JSON!
+  """Checks an onboarding, writing nothing: the records it makes or fills in, those it links to on file, the links, the fund's books, what stops it (blocking) and what can be left to finish later (gaps). Records it made earlier (input record id) are read at asOfDate and knowledgeDate."""
+  onboardingPreview(flow: String!, input: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The client's unfinished onboardings: drafts, and runs whose records were created with gaps, each with what is left worked out again from its records at asOfDate and knowledgeDate. See docs/ONBOARDING.md, "Save and finish later"."""
+  onboardingRuns(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One onboarding run, ready to reopen: its flow, status, input (each record it made with its values on file at asOfDate and knowledgeDate), records and what is left, with the flow's catalog. Null when not on file."""
+  onboardingRun(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """The open onboarding runs that made a record, for Finish onboarding on its page."""
+  onboardingRunsForRecord(entityId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """What a book's positions (or a facility's holders) carry on the As Of day, each basis's face, cost, amortization, unrealized and accrued interest from its roll-forward: what a cross transfer or restructuring picks from."""
   accountingWorkflowHoldings(bookId: ID, securityId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON
   """The named agents a workflow agent step can run as: the shared ones and this session's clients' own."""
@@ -5139,6 +5713,8 @@ type Query {
   dqReviewer: DqReviewer!
   """The data quality failures in scope as groups (one per rule and type, one per missing required attribute and type), ranked by impact, for choosing what a reviewer run covers."""
   dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!
+  """What a full pass would send now: groups no open review holds, narrowed to records the reviewer has not seen with their current value (every record when fresh), and roughly what it costs. Reads every group's records, so ask for it on demand."""
+  dqFullReviewPreview(domainCode: String, entityId: ID, fresh: Boolean): DqFullReviewPreview!
   dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
@@ -5173,8 +5749,13 @@ type Query {
   workflowStageScreens: [WorkflowStageScreen!]!
   """The runs a run was split into, one per record: [{ id, status, input, createdAt, finishedAt, openReviews }]."""
   workflowRunChildren(runId: ID!): JSON!
-  """A form by its private link, for someone outside the firm. Null when the link is wrong, used, or expired. Needs no sign-in."""
-  workflowPortalForm(token: String!): JSON
+  """
+  A form by its private link, for someone outside the firm. Null when the link is wrong, used, or expired. Needs no sign-in.
+  A form that requires sign-in shows only its title, sender, due date and the masked mailbox the code goes to
+  until session (from verifyWorkflowPortalCode) is given: { title, from, dueAt, signInRequired, signedIn, codeTo, codeSent }
+  then { …, instructions, fields, files }.
+  """
+  workflowPortalForm(token: String!, session: String): JSON
   """Places files arrive from, for the caller's clients. Stored credentials are never returned."""
   feedConnections: [FeedConnection!]!
   feeds: [Feed!]!
@@ -5304,9 +5885,11 @@ type Query {
   complianceResultLineRecords(resultId: ID!, side: String!, lineOrder: Int!): ComplianceLineRecords!
   compliancePopulationPreview(input: CompliancePopulationPreviewInput!): CompliancePopulationPreview!
   # The Compliance page's board (Results tab). Without domainCode only the types are filled in.
-  complianceTargetBoard(domainCode: String): ComplianceTargetBoard!
-  # domainCode limits it to the rules anchored on one entity type.
-  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String): ComplianceDashboard!
+  # entityIds limits it to those records (a surface's own panel); includeDescendants adds the
+  # records under them by the type's own links (a fund's sleeves).
+  complianceTargetBoard(domainCode: String, entityIds: [ID!], includeDescendants: Boolean): ComplianceTargetBoard!
+  # domainCode limits it to the rules anchored on one entity type; entityIds to those records' results.
+  complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String, entityIds: [ID!]): ComplianceDashboard!
   # Booked book plus any number of buys and sells, scored together.
   evaluateComplianceProforma(
     anchorEntityId: ID!
@@ -5355,6 +5938,10 @@ type Query {
   # Reference List queries
   referenceLists(domainCode: String, isActive: Boolean): [ReferenceListSummary!]!
   referenceList(id: ID, listCode: String): ReferenceListDetail
+  """The properties a reference list's values carry (a rating's Moody's rating factor, ordinal, CCC bucket) and each value's property values in force at the As Of date, as on file at the Knowledge date: { properties: [{ id, code, name, dataType, description }], values: { valueId: { propertyCode: { value, validFrom, validTo, knownSince, reason } } } }."""
+  referenceListProperties(listCode: String!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """Every dated version of one list value's properties, newest first, with when each was on file and why it changed."""
+  listValuePropertyHistory(valueId: ID!): JSON!
   normalizeValue(listCode: String!, values: [String!]!): [NormalizationResult!]!
 
   # Record experiences: editable multi-entity working screens
@@ -5412,6 +5999,40 @@ type Query {
 }
 
 type Mutation {
+  """Save a CRM email, meeting, call, note or task. input: {id, kind, subject, occurredAt, endsAt, direction, bodyText, location, private, dueOn, done, parties: [{entityId, address, name, role}]}. Addresses are matched to contacts; an unknown one is staged."""
+  crmSaveInteraction(input: JSON!): JSON!
+  """Take a CRM interaction off the record. It stays known as it was before now."""
+  crmRemoveInteraction(id: ID!): Boolean!
+  """Publish an email from Outlook to the CRM: its subject, body, people and attachments, tagged to every contact and company it involves and any further records given. Publishing the same email again updates it. Unknown addresses are staged."""
+  crmPublishEmail(input: JSON!): JSON!
+  """Tag a saved interaction to more records (add) or untag them (remove), by entity id. The people on it stay. Returns the interaction."""
+  crmTagInteraction(id: ID!, add: [ID!], remove: [ID!]): JSON!
+  """Decide a staged address: APPROVE (a new contact, with contact: {firstName, lastName, companyId, role, title}), MERGE (into contactId), DISMISS, INTERNAL (one of our own people) or REOPEN (undo any decision)."""
+  crmDecideStaged(id: ID!, action: String!, contactId: ID, note: String, contact: JSON): JSON!
+  """Add a contact, with their affiliation when a company is given. input: {firstName, lastName, email, phoneWork, phoneMobile, companyId, role, title}."""
+  crmCreateContact(input: JSON!): JSON!
+  """Add a person's affiliation with a company. input: {contactId, companyId, role, title, primary, start}."""
+  crmCreateAffiliation(input: JSON!): ID!
+  """Add a company, optionally linking role records (an Issuer, a Sponsor...) to it. input: {name, values: {ATTRIBUTE_CODE: value}, roleRecordIds}."""
+  crmCreateCompany(input: JSON!): ID!
+  """Point role records (an Issuer, a Sponsor, an Investor...) at a company."""
+  crmLinkRoleRecords(companyId: ID!, recordIds: [ID!]!): Int!
+  """One company per firm for role records with none: records with the same firm name share one, and a company of that name already there is used."""
+  crmMakeCompanies(recordIds: [ID!]!): JSON!
+  """Replace the client's own email domains. People writing from them are our side and never staged."""
+  crmSaveInternalDomains(domains: [String!]!): [String!]!
+  """Change a company's coverage in the CRM: values {COMPANY_COVERAGE_TIER, COMPANY_COVERAGE_OWNER, COMPANY_LENSES, COMPANY_EXPOSURE, COMPANY_STATUS: value}. Each is a manual entry with the reason."""
+  crmSetCompany(companyId: ID!, values: JSON!, reason: String): JSON!
+  """Act on a signal found in a CRM interaction: action TASK (makes a task, task: {subject, dueOn, companyId, teamMember}), DISMISS, or CLEAR to take either back."""
+  crmDecideSignal(interactionId: ID!, signalType: String!, action: String!, task: JSON): JSON!
+  """Keep role records (placeholders) out of CRM company mapping, or bring them back with exclude false. Returns how many changed."""
+  crmExcludeRecords(recordIds: [ID!]!, exclude: Boolean!, reason: String): Int!
+  """Add a fundraise. input: {name, target, hardCap, firstClose, owner, fundId}."""
+  crmCreateRaise(input: JSON!): ID!
+  """Add an investor company to a fundraise. input: {raiseId, companyId, stage, ask, note}. A company already in the raise is not added twice."""
+  crmAddRaiseInvestor(input: JSON!): ID!
+  """Change an investor's stage, ask or amount in a fundraise, with the stage rules applied: a stage that holds an amount takes the ask when the amount is zero, an earlier stage sets it to zero, and an amount on an earlier stage moves it to soft circle. input: {id, stage, ask, amount, note, reason}."""
+  crmSetRaiseInvestor(input: JSON!): JSON!
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
   "Set the surface an entity type's records open on. A client row with no surfaceUrl keeps that client on the record page."
   saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!
@@ -5481,6 +6102,14 @@ type Mutation {
   reorderTemplateAttributes(input: ReorderTemplateAttributesInput!): ReorderTemplateAttributesResult!
   unassignAttributeFromTemplate(templateId: ID!, attributeId: ID!): MutationResult!
   applyStatementTemplate(input: ApplyStatementTemplateInput!): ApplyStatementTemplateResult!
+  """
+  Enter a borrower's twelve-month figures (an LTM, or a full year) by hand, from the CIM, the model or a lender
+  presentation. They go onto the borrower's statement record for that period end, period type and basis (made when
+  there is none) as Manual Entry values, valid from the period end, with the reason. With fewer than four quarters on
+  file the deal's Financials roll them forward as a pro forma twelve months. figures maps a statement line code to an
+  amount in the stored sign (costs positive), whole units. Returns entityId, entityCode, entityName, created, written.
+  """
+  enterStatementFigures(issuerId: ID!, periodEnd: Date!, periodType: String!, basis: String, figures: JSON!, reason: String!): JSON!
   updateTemplateSourcePreference(input: UpdateTemplateSourcePreferenceInput!): UpdateTemplateSourcePreferenceResult!
   mergeEntities(survivorId: ID!, retiredId: ID!, fieldChoices: [MergeFieldChoiceInput!], matchScore: Int, matchReasons: JSON): MergeEntitiesResult!
   updateMatchRule(input: UpdateMatchRuleInput!): UpdateMatchRuleResult!
@@ -5494,6 +6123,8 @@ type Mutation {
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
   revokeCertification(id: ID!, reason: String!): Certification!
+  """Set, for the record's client, whether a second person must certify the process and whether the step after needs a certification in force. Needs compliance.manage. Every setting is kept."""
+  setCertificationRule(processCode: String!, subjectEntityId: ID!, secondPerson: Boolean!, requiredToProceed: Boolean!): CertificationRule!
   # Run the deal performance model on the committed allocation and store its outputs as attribute values.
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   
@@ -5620,6 +6251,10 @@ type Mutation {
   deleteReferenceListValue(id: ID!): DeleteReferenceListValueResult!
   addValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!
   removeValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!
+  """Sets one property of one list value from validFrom on (omitted: for all time). An empty value ends it from that date. What was on file before is kept for Known reads. A reason is required. Calculations that read the property (rating factor, CCC flag) are queued again."""
+  setListValueProperty(valueId: ID!, propertyCode: String!, value: String, validFrom: Date, reason: String!): JSON!
+  """Declares a property on a reference list (code: lower case; dataType: NUMBER, BOOLEAN or STRING), or renames and re-describes one already declared."""
+  saveListProperty(listId: ID!, propertyCode: String!, propertyName: String!, dataType: String!, description: String, displayOrder: Int): JSON!
   linkAttributeToList(attributeId: ID!, listCode: String!): LinkAttributeToListResult!
 
   # Reporting (dashboards & narratives)
@@ -5684,20 +6319,46 @@ type Mutation {
   recordRecDecision(fundId: ID!, periodEnd: Date!, itemId: String!, decision: String!, note: String, asOfDate: Date): JSON!
   """Submit a fund close's review for certification: the reviewer's sign-off, kept with who and when. Refused while a break, item, query or agent finding is left to settle."""
   submitRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
+  """Moves a CLO fund to a point on its Moody's test matrix from effectiveDate: writes the point and the limits it gives (maximum WARF, minimum spread, minimum diversity) on the CLO transaction, and moves the fund's WARF, WAS and diversity targets from that date (the old ones end the day before). Returns the cell's WARF, the targets moved and any matrix rule the fund is not enrolled in. A reason is required."""
+  cloChooseMatrixPoint(fundId: ID!, diversity: Float!, spreadBps: Float!, effectiveDate: Date!, reason: String!): JSON!
+  """Reshapes a CLO's model portfolio from a date, with a reason: each change resizes, reprices, sets the max price, drops or restores a target (targetId), or adds a security as a new target (securityId, name, par). reasonCode is one of the CLO_TARGET_CHANGE_REASON list (INITIAL, FILLED, PRICE_MOVED, SUBSTITUTION, RATING_CHANGE, RISK_VIEW, REBALANCE, OTHER). Written as new values: the model as it stood stays readable at an earlier Knowledge date."""
+  cloReshapeModel(fundId: ID!, changes: JSON!, effectiveDate: Date!, reason: String!, reasonCode: String): JSON!
+  """Labels a CLO's model portfolio as known now (a baseline), so the Model tab can later compare against the targets as they stand today."""
+  cloSaveModelBaseline(fundId: ID!, label: String!, asOfDate: Date!): JSON!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""
   certifyRecClose(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
   submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
+  """Write the model valuation as Valuation Model values on the security and its positions, dated As Of. The server runs the valuation again from the inputs."""
+  saveSecurityValuationMark(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
+  """Enters by hand a value a NAV close's input is missing (inputKey marks: POSITION_MARK or POSITION_AGENT_MARK on a position; terms: a fund fee or waterfall term on the fund). Written as a Manual Entry value dated at periodEnd, with the reason, who and when. The close uses the file's own value once one arrives. data: valueId."""
+  fillRecInput(fundId: ID!, periodEnd: Date!, inputKey: String!, entityId: ID!, attributeCode: String!, value: String!, reason: String!): JSON!
+  """Withdraws a value entered by hand on a NAV close: it is no longer known from now, and the gap shows again. Earlier Known dates still see it."""
+  withdrawRecFill(valueId: ID!): JSON!
   "Pair a bank transaction with the positional cash flows it settled, in the fund's cash reconciliation for the period. A pair the rules proposed keeps its rule."
-  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, asOfDate: Date): JSON!
+  approveCashMatch(fundId: ID!, periodEnd: Date!, bankTxnId: ID!, flowIds: [ID!]!, bankTxnIds: [ID!], asOfDate: Date): JSON!
   "Undo an approved cash pair from the As Of date."
   unmatchCash(fundId: ID!, periodEnd: Date!, matchId: ID!, asOfDate: Date): JSON!
   "Post a reconciling entry to the position book or the bank side of a fund's cash reconciliation."
   postCashAdjustment(fundId: ID!, periodEnd: Date!, amount: Float!, side: String!, reason: String!, asOfDate: Date): JSON!
   "Save a fund's cash match rules: every rule in the order it runs, with whether it is on."
   saveCashRules(fundId: ID!, periodEnd: Date!, rules: JSON!, asOfDate: Date): JSON!
+  "Propose a new client cash match rule, or a change to one of the fund's rules. Backtested here and kept as Proposed (or as the rule's pending change) until a controller who did not propose it approves."
+  proposeCashRule(fundId: ID!, ruleId: ID, rule: JSON!, backtestFundIds: [ID!], periods: Int, reason: String, asOfDate: Date): JSON!
+  "Decide a cash match rule: APPROVE (to Shadow, or a pending change), REJECT, TURN_ON (from Shadow or Off), TURN_OFF or RETIRE. Approving needs accounting.approve and someone other than the proposer."
+  decideCashRule(fundId: ID!, ruleId: ID!, action: String!, note: String, firstPeriod: Date, asOfDate: Date): JSON!
+  "Create the cash rule finder agent and publish the Cash rule review workflow for the caller's client."
+  setUpCashRuleFinder: JSON!
+  """Creates every KYC agent the client lacks, and saves and publishes the five KYC workflows (Screening alert review, Investor KYC review, KYC refresh, AML alert review, Administrator KYC report) from their templates."""
+  setUpScreeningReview: JSON!
+  """Starts an AML alert review on the alerts named, as the signed-in person."""
+  startAmlAlertReview(alertIds: [ID!]!): JSON!
+  """Starts a Screening alert review on screening results or hits, as the signed-in person."""
+  startScreeningReview(resultIds: [ID!], hitIds: [ID!]): JSON!
+  "Start a Cash rule review on the funds named, or every fund with a bank account."
+  askCashRuleFinder(fundIds: [ID!], periods: Int, focus: String): JSON!
 
   # Job schedules and runs
   saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!
@@ -5734,8 +6395,12 @@ type Mutation {
   """Answers a form, or declines it. The run goes on down the submitted or declined path."""
   submitWorkflowForm(id: ID!, outcome: String!, answers: JSON, note: String): WorkflowFormResult!
   completeWorkflowStage(id: ID!, outcome: String!, result: JSON): WorkflowStageResult!
-  """Answers a form by its private link. Needs no sign-in. The link stops working once used."""
-  submitWorkflowPortalForm(token: String!, outcome: String!, answers: JSON, note: String): MutationResult!
+  """Answers a form by its private link. Needs no account; a form that requires sign-in needs the session from verifyWorkflowPortalCode. The link stops working once used."""
+  submitWorkflowPortalForm(token: String!, outcome: String!, answers: JSON, note: String, session: String): MutationResult!
+  """Asks for a sign-in code for a form that requires one. The worker emails it to the form's address. At most one a minute."""
+  requestWorkflowPortalCode(token: String!): WorkflowPortalCodeResult!
+  """Checks a sign-in code. A right one returns a session for the form, good for two hours."""
+  verifyWorkflowPortalCode(token: String!, code: String!): WorkflowPortalSignInResult!
 
   # Feeds: files that arrive on their own
   saveFeedConnection(input: SaveFeedConnectionInput!): FeedConnectionResult!
@@ -5780,14 +6445,47 @@ type Mutation {
   deleteResponsibility(id: ID!): MutationResult!
   """Sets whether a book (or one position in it) is accounted for on a basis, and from which day. Needs accounting.manage."""
   setAccountingCoverage(bookId: ID!, basis: String!, mode: String!, startsOn: Date!, positionId: ID, note: String): AccountingResult!
+  """Turns the accounting engine on or off for the caller's client, with a reason. Off stops the client's watch and daily runs and refuses runs, postings, locks and closes; on queues a run of every book. cashWaitsForBankFrom: from that day a cash flow's cash waits in Cash awaiting bank until a cash rec pair is approved; leave it out to post cash on the cash flow. Needs accounting.manage."""
+  setAccountingEngine(on: Boolean!, note: String!, cashWaitsForBankFrom: Date): AccountingResult!
   """Queues a run of a book's ledger, every basis it keeps or one. Needs accounting.manage."""
   runAccounting(bookId: ID!, basis: String): AccountingResult!
   """Locks a book's basis through a day: its computed journals are posted and never change. Needs accounting.manage."""
   lockAccountingDay(bookId: ID!, basis: String!, through: Date!, note: String): AccountingResult!
   """One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage."""
   closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!
+  """Sets the facility an agent notice is for (null clears it). A person's match is remembered for later notices with the same names. Needs accounting.manage."""
+  confirmAgentNoticeFacility(id: ID!, securityId: ID): AccountingResult!
+  """Corrects what was read from an agent notice: corrections { kind, fields { name: value } }, a null value clears a correction. Needs accounting.manage."""
+  correctAgentNotice(id: ID!, corrections: JSON!, note: String): AccountingResult!
+  """Files an agent notice (nothing to book), rejects it with a reason, or reopens it (RECEIVED). Needs accounting.manage."""
+  decideAgentNotice(id: ID!, status: String!, note: String): AccountingResult!
+  """Makes the draft an agent notice proposes in its workflow (paydown, contract roll or restructuring), refused while a check stops it. The draft is approved and booked on Workflows. Needs accounting.manage."""
+  draftFromAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!
   """Books a manual journal on a book: lines of { account, amount } with debits positive and credits negative that add to zero, on accounts that take postings. With maker-checker on it waits for a second person; otherwise the next run posts it. Needs accounting.manage."""
-  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID): AccountingResult!
+  postManualJournal(bookId: ID!, date: Date!, description: String!, lines: JSON!, positionId: ID, options: JSON): AccountingResult!
+  """Books many manual journals on a book from one file, all or none. journals: [{ ref, date, description, lines, options }]. file: { name }. A refusal names the journal (Journal N (ref): ...). Needs accounting.manage."""
+  postManualJournals(bookId: ID!, journals: JSON!, file: JSON): AccountingResult!
+  """Reverses a booked manual journal on a day (its lines turned round), with a reason. A journal is reversed once. Needs accounting.manage."""
+  reverseManualJournal(bookId: ID!, key: String!, date: Date!, reason: String!): AccountingResult!
+  """Saves a journal the person has not booked yet (id to change one already saved). Needs accounting.manage."""
+  saveJournalDraft(id: ID, bookId: ID!, date: Date, description: String, lines: JSON!, options: JSON): AccountingResult!
+  discardJournalDraft(id: ID!): AccountingResult!
+  """Saves a journal template for a client, for one book (bookId) or every book; a template of the same name is replaced. Needs accounting.manage."""
+  saveJournalTemplate(clientId: ID!, bookId: ID, name: String!, description: String, lines: JSON!, options: JSON): AccountingResult!
+  retireJournalTemplate(id: ID!): AccountingResult!
+  """Records a supporting document uploaded to the accounting-support bucket (path <client>/<book>/...) against a journal (key) or a draft (draftId). Needs accounting.manage."""
+  addJournalDocument(bookId: ID!, key: String, draftId: ID, storagePath: String!, fileName: String!, contentType: String, sizeBytes: Float): AccountingResult!
+  """With maker-checker on, a manual journal whose debits are at or under amount books without a second person; null sends every journal for approval. Needs accounting.approve."""
+  setJournalApprovalOver(clientId: ID!, amount: Float): AccountingResult!
+  """Sets up a recurring journal on a book: kind FIXED (amount each period) or AMORTIZE (amount spread over the periods from startsOn to endsOn), frequency MONTHLY or QUARTERLY, booked at each period end. options: { basis, cap, currency, note }. With maker-checker on it waits for approval. Needs accounting.manage."""
+  setJournalSchedule(bookId: ID!, name: String!, kind: String!, debitAccount: String!, creditAccount: String!, amount: Float!, frequency: String!, startsOn: Date!, endsOn: Date, options: JSON): AccountingResult!
+  decideJournalSchedule(id: ID!, approve: Boolean!, note: String): AccountingResult!
+  """Ends a recurring journal after a day: periods after it are not booked. Needs accounting.manage."""
+  endJournalSchedule(id: ID!, endsOn: Date!, reason: String!): AccountingResult!
+  """Books every recurring period that has ended and is not booked yet, on one book or every book the caller manages. The daily run does the same."""
+  bookDueSchedules(bookId: ID, through: Date): AccountingResult!
+  """Approves, rejects or withdraws a fund posting (capital event, investor close, fee or carry accrual, pickup, administrator file) that maker-checker kept for a second person. action: APPROVE, REJECT or WITHDRAW. Approving books it as entered. Needs accounting.approve to approve."""
+  decidePendingPosting(id: ID!, action: String!, note: String): AccountingResult!
   """Approves (approve true) or rejects (approve false, with a note) a manual journal waiting for approval. The person who entered it cannot approve it. Needs accounting.manage."""
   decideManualJournal(bookId: ID!, key: String!, approve: Boolean!, note: String): AccountingResult!
   """Voids a manual journal, with a reason. A booked journal leaves the books at the next run; on a locked day its reversal is booked in the first open day. Needs accounting.manage."""
@@ -5806,6 +6504,8 @@ type Mutation {
   loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
   """Records or changes one entity's holding in another: share is the fraction held (0 to 1), method is FAIR_VALUE, EQUITY_PICKUP, PASS_THROUGH or COST (ENDED closes it). Refused when it would make a loop. Needs accounting.manage on the holder."""
   setEntityHolding(bookId: ID!, investeeId: ID!, method: String!, share: Float!, startsOn: Date!, note: String): AccountingResult!
+  """Records or changes the plan to sell part of one owner's interest in a book on, for the cap table: fraction is the part of the interest still to sell (0 ends the plan), dueOn the day it is due, toName who it is meant for, and bridge marks an interest held only until it is sold. It books nothing; the sale is a TRANSFER capital event. Needs accounting.manage."""
+  setSellDownPlan(bookId: ID!, interestCode: String!, fraction: Float!, dueOn: Date, toName: String, bridge: Boolean, note: String): AccountingResult!
   """Books the period's pickup from an entity the book holds, worked out on the server from the investee's locked figures by the holding's method. capital is what the holder itself put in less took out in the period; left out, its share of the investee's capital movement is used. Needs accounting.manage on the holder."""
   postEntityPickup(bookId: ID!, investeeId: ID!, basis: String!, from: Date!, to: Date!, capital: Float): AccountingResult!
   """Books every pickup that is ready across the family of entities joined to a book by holdings, for the period: each holding whose investee is locked through the end day and whose holder has not booked the period's pickup, worked out on the server as postEntityPickup does. data.booked lists the pickups booked and data.refused the ones refused with the reason (for example a holder the caller cannot manage); one refusal does not stop the rest. Needs accounting.manage on each holder."""
@@ -5828,12 +6528,16 @@ type Mutation {
   cancelOwnerAllocation(bookId: ID!, basis: String!, periodEnd: Date!, reason: String!): AccountingResult!
   """Cancels a capital event with a reason; every version is kept. Needs accounting.manage."""
   cancelCapitalEvent(bookId: ID!, key: String!, reason: String!): AccountingResult!
-  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
+  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE), AMORTIZATION_RECAST (PROSPECTIVE, RETROSPECTIVE), TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE) or VALUATION (FAIR_VALUE, LOWER_OF_COST, NONE: what a mark does on the basis). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
-  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR): checks it again, then writes its new records, their values (MANUAL source), their links and the fund's books. If any step fails, what it made is removed. data: the plan and the records created."""
-  createOnboarding(flow: String!, input: JSON!): AccountingResult!
+  """Makes an onboarding (flow SECURITY, DEAL, FUND or INVESTOR), or saves one reopened (runId): checks it again, then writes its new records, their values (MANUAL source), the changed values of records it made earlier, their links and the fund's books. With gaps (required fields, related records or links not given) it writes only with allowGaps, and the run stays open to finish later. If any step fails, the records it made are removed. data: the plan, the records created and the run."""
+  createOnboarding(flow: String!, input: JSON!, runId: ID, allowGaps: Boolean, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!
+  """Keeps a New records flow as a draft, nothing created (new, or runId to save the draft again). Anyone in the client can open it from Unfinished. data: the run."""
+  saveOnboardingDraft(flow: String!, input: JSON!, runId: ID): AccountingResult!
+  """Lets a draft onboarding go. A run that made records cannot be discarded. data: the run."""
+  discardOnboardingDraft(runId: ID!): AccountingResult!
   """Keeps a workflow as a draft with what was filled in (new, or batchId to save one of the caller's drafts again). Only its maker sees a draft. data: the batch."""
   saveAccountingWorkflowDraft(kind: String!, input: JSON!, batchId: ID): AccountingResult!
   """Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch."""
@@ -5873,6 +6577,8 @@ type Mutation {
   setUpDqReviewer: DqReviewerResult!
   """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
   askDqReviewer(filters: JSON!, groups: [String!], focus: String, force: Boolean): DqAskResult!
+  """Starts a full pass: every group in scope with records the reviewer has not seen with their current value (all records when fresh), most valuable first, in runs of at most maxGroups, all done in the background. Groups an open run already holds are left out. Each run is given only its groups' new and changed records."""
+  startDqFullReview(domainCode: String, entityId: ID, focus: String, fresh: Boolean): DqFullReviewResult!
   """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
   setDqAutoReview(on: Boolean!): DqReviewerResult!
   """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
@@ -8078,7 +8784,7 @@ type WorkflowForm {
   workflowName: String
   title: String!
   instructions: String
-  """[{ key, label, type: text|longtext|number|date|choice|yesno, required, options }]"""
+  """[{ key, label, type: text|longtext|number|date|choice|yesno|file, required, options, documentType, links }]. A file field's answer is the list of document ids uploaded for it."""
   fields: JSON!
   """OPEN, SUBMITTED, DECLINED, or CANCELLED."""
   status: String!
@@ -8088,6 +8794,12 @@ type WorkflowForm {
   externalEmail: String
   """The private link still works."""
   linkActive: Boolean!
+  """The person outside the firm must type a code emailed to them before the form opens."""
+  signInRequired: Boolean!
+  """When they last signed in with a code."""
+  signedInAt: DateTime
+  """Files uploaded for the form's file fields: [{ field, documentId, fileName, uploadedAt }]."""
+  files: JSON!
   assignees: JSON!
   canAnswer: Boolean!
   blocker: String
@@ -8099,6 +8811,21 @@ type WorkflowForm {
 
 type WorkflowFormResult {
   form: WorkflowForm
+  errors: [MutationError!]!
+}
+
+type WorkflowPortalCodeResult {
+  """Where the code was sent, masked, such as a***@example.com."""
+  codeTo: String
+  errors: [MutationError!]!
+}
+
+type WorkflowPortalSignInResult {
+  signedIn: Boolean!
+  """Kept by the page for this form; give it to workflowPortalForm and submitWorkflowPortalForm."""
+  session: String
+  """Why the code was not taken."""
+  problem: String
   errors: [MutationError!]!
 }
 
@@ -8340,8 +9067,10 @@ type DqReviewer {
   """The trigger that reviews new failures automatically, when there is one."""
   autoReview: WorkflowTrigger
   runs: [DqReviewerRun!]!
+  """The latest full pass, and how far its runs have got. Null when none was started."""
+  fullPass: DqFullPass
   suggestions: [DqRuleSuggestion!]!
-  """The reviews of the latest runs still waiting for a person, with how far the choices have got."""
+  """Every reviewer review still waiting for a person (the latest runs' and a full pass's), with how far the choices have got."""
   openReviews: [DqOpenReview!]!
   """Every change in those reviews, keyed to the record and attribute, or the rule, it touches. The data quality screen marks its rows with them."""
   openItems: [DqSuggestion!]!
@@ -8426,6 +9155,92 @@ type DqReviewPlan {
   maxGroups: Int!
   """A rough cost in dollars of a run over 1, 2, ... groups."""
   costPerRun: [Float!]!
+  """What a full pass over every group in scope takes."""
+  fullPass: DqPassPlan!
+}
+
+type DqPassPlan {
+  groups: Int!
+  records: Int!
+  """Runs of at most maxGroups each."""
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+}
+
+"""A full pass of the data quality reviewer: every group in scope, split into runs done in the background."""
+type DqFullPass {
+  id: ID!
+  startedAt: DateTime!
+  plannedRuns: Int!
+  runs: [DqPassRun!]!
+  groups: Int!
+  queued: Int!
+  running: Int!
+  """Runs whose proposals wait for a person's review."""
+  waiting: Int!
+  done: Int!
+  """Runs that failed or were cancelled."""
+  stopped: Int!
+  """Groups in runs the agent has finished."""
+  groupsReviewed: Int!
+  """No run is queued or running."""
+  finished: Boolean!
+}
+
+type DqFullReviewPreview {
+  """Groups and records a pass would send."""
+  groups: Int!
+  records: Int!
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+  inScopeGroups: Int!
+  inScopeRecords: Int!
+  """Groups left out because a review under way or waiting for you holds them."""
+  heldGroups: Int!
+  """Groups, and records, left out because the reviewer has seen them with their current value."""
+  seenGroups: Int!
+  seenRecords: Int!
+  """Whether the reviewer's memory is kept (false until the database has it: every record then counts as new)."""
+  remembers: Boolean!
+  fresh: Boolean!
+  """The first 20 groups it would send, most valuable first."""
+  top: [DqPreviewGroup!]!
+}
+
+type DqPreviewGroup {
+  key: String!
+  label: String!
+  domainCode: String
+  """Records sent: new or changed since the reviewer last saw them."""
+  records: Int!
+  """Records in the group now."""
+  inGroup: Int!
+}
+
+type DqPassRun {
+  id: ID!
+  run: Int!
+  groups: Int!
+  """QUEUED, RUNNING, WAITING, DONE or STOPPED."""
+  state: String!
+}
+
+type DqFullReviewStart {
+  id: ID!
+  """Runs started, of those planned."""
+  runs: Int!
+  plannedRuns: Int!
+  groups: Int!
+  records: Int!
+  """Rough cost in dollars; null when not every run started."""
+  cost: Float
+}
+
+type DqFullReviewResult {
+  pass: DqFullReviewStart
+  errors: [MutationError!]!
 }
 
 """One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""

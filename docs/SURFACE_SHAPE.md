@@ -36,9 +36,9 @@ A **shape fact** is a figure worked out from a record's children and tested by s
 
 ## The fund home
 
-`surfaces/fund-home` is the page a fund that holds positions opens on: the `FUND_HOME` handoff
-on `FUND_SURFACE` qualifies when `POSITION_COUNT > 0`, at priority 90, so the CLO (10) and BDC (20)
-pages still win for their funds. `?view=fund` opens the fund page itself.
+`surfaces/fund-home` is a fund's book as one tree. The `FUND_HOME` handoff on `FUND_SURFACE`
+(`POSITION_COUNT > 0`, priority 90, below CLO 10 and BDC 20) is kept but **off** since Dec 14:
+funds open on the fund page with its standard tabs. Set the handoff's `is_active` to switch it back on.
 
 - One read, `fundHome(fundId, asOfDate, knowledgeDate)`, returns the whole tree, fund > strategy >
   deal > position, with every level's figures worked out on the server

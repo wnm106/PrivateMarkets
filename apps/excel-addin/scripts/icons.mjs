@@ -4,8 +4,9 @@
  * Run it again only when the artwork changes: `npm run icons -w @tapestrai/excel-addin`.
  * Uses the Chromium that Playwright provides.
  *
- * The logo comes from artwork/tapestry-logo.png: the Tapestry app icon, a white tile with
- * the blue T, 512 px square with transparent corners. Replace that file to change the logo.
+ * The logo comes from artwork/tapestry-logo.png: the website's woven blue T, cut from the mark in
+ * apps/web/public/tapestrai.jpg with its white background made transparent, 512 px square.
+ * Replace that file to change the logo, so the add-in keeps matching the website.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';

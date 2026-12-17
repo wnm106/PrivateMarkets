@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Pick } from '../lib/adhoc';
+import { TreeCaret } from './TreeCaret';
 import { filterTree, nodeValues, pickOf, tickedOf, treeValues, type PickNode } from '../lib/pick-tree';
 
 /** A tick box that can show some-but-not-all for a heading. */
@@ -68,12 +69,11 @@ export function TreePicker({ label, pick, tree, onChange }: { label: string; pic
         <div className={`x-tree-row${heading ? ' is-head' : ''}`}>
           {heading
             ? <button type="button" className="x-tree-caret" aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${node.label}`} disabled={searching}
-                onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(node.key)) n.delete(node.key); else n.add(node.key); return n; })}>{isOpen ? '▾' : '▸'}</button>
+                onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(node.key)) n.delete(node.key); else n.add(node.key); return n; })}><TreeCaret open={isOpen} /></button>
             : <span className="x-tree-caret" aria-hidden="true" />}
           <label>
             <Tick state={stateOf(values)} label={node.label} onChange={(on) => set(values, on)} />
             <span>{node.label}</span>
-            {heading && <span className="x-tree-count">{values.filter((v) => ticked.has(v)).length}/{values.length}</span>}
           </label>
         </div>
         {heading && isOpen && <ul role="group">{node.children.map((c) => row(c, depth + 1))}</ul>}

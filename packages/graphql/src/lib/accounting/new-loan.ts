@@ -17,6 +17,7 @@ import { dayBefore } from './days';
 import { money } from './money';
 import { interestTrueUps } from './true-up';
 import type { FaceMove } from './types';
+import { OID_CASHFLOW_TYPES } from './standard-setup';
 import {
   CONTRACT_ACTIVE, CONTRACT_ROLLED, WORKFLOW_FLOW_TYPES, workflowPositionCode, type BasisEffect, type FlowSpec, type PlanLeg, type WorkflowPlan,
 } from './workflows';
@@ -260,8 +261,10 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
     key, bookId: book.bookId, bookName: book.bookName, positionId: null, positionName: `${name} (new)`, securityName: name, what, face, amount, sharePct: null, detail,
   });
   const effect = (key: string, basis: string, patch: Partial<BasisEffect>): BasisEffect => ({ leg: key, basis, face: 0, cost: 0, amortization: 0, unrealized: 0, accruedInterest: 0, proceeds: 0, gain: 0, ...patch });
-  // Up-front fees go into the lots' cost on a basis that amortizes, and are income on Cash.
+  // Up-front fees go into the lots' cost on a basis that amortizes, and are income on Cash, except OID
+  // and an origination fee, which go into cost on every basis (the standard OID event type's flows).
   const amortizes = (basis: string) => basis !== 'CASH';
+  const intoCost = (basis: string, type: string) => amortizes(basis) || OID_CASHFLOW_TYPES.includes(type);
 
   plan.flows.push(flow('purchase', WORKFLOW_FLOW_TYPES.purchase, input.date, paid, input.face, `Funded ${name}: ${shown(input.face)} at ${rateText(price)}`));
   plan.legs.push(leg('purchase', price === 100 ? 'Funded at par' : `Funded at ${rateText(price)}`, input.face, paid, discount > 0 ? `${shown(discount)} OID (${rateText(100 - price)} points)` : discount < 0 ? `${shown(-discount)} premium` : null));
@@ -271,7 +274,7 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
     const label = LOAN_FEE_TYPES.find(([type]) => type === fee.type)?.[1] || fee.type;
     plan.flows.push(flow(key, fee.type, input.date, fee.amount, null, `${label} on ${name}`));
     plan.legs.push(leg(key, `${label} received`, null, fee.amount, `${rateText((fee.amount / input.face) * 100)}% of face`));
-    for (const basis of book.bases) plan.effects.push(effect(key, basis, amortizes(basis) ? { cost: money(-fee.amount) } : {}));
+    for (const basis of book.bases) plan.effects.push(effect(key, basis, intoCost(basis, fee.type) ? { cost: money(-fee.amount) } : {}));
   });
 
   const contractRecords: TermRecord[] = contracts.map((contract, index) => ({ id: `contract-${index + 1}`, name: contract.name, attributes: contract.attributes }));
@@ -304,7 +307,7 @@ export function planNewLoan(input: NewLoanInput, context: NewLoanContext, today:
 
   plan.bookIds = [book.bookId];
   if (discount > 0 || feeTotal > 0) {
-    plan.warnings.push(`OID and fees of ${shown(money(Math.max(0, discount) + feeTotal))} accrete to face over the life on ${book.bases.filter(amortizes).join(', ') || 'a basis that amortizes'}${book.bases.includes('CASH') ? '; on Cash the fees are income when received and the discount is gain when principal is repaid' : ''}.`);
+    plan.warnings.push(`OID and fees of ${shown(money(Math.max(0, discount) + feeTotal))} accrete to face over the life on ${book.bases.filter(amortizes).join(', ') || 'a basis that amortizes'}${book.bases.includes('CASH') ? `; on Cash the discount${fees.some((fee) => OID_CASHFLOW_TYPES.includes(fee.type)) ? ' and the origination fee are' : ' is'} gain when principal is repaid${fees.some((fee) => !OID_CASHFLOW_TYPES.includes(fee.type)) ? ', and the other fees are income when received' : ''}` : ''}.`);
   }
   if (paydowns.length) plan.warnings.push('A paydown relieves every lot pro rata and realizes the difference from what the face carries; the run works the gain out from the amortization to that day.');
   const pik = periods.filter((period) => period.pays === 'PIK');

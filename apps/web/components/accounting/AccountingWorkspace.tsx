@@ -13,8 +13,13 @@ import {
   loadAccountingFacility,
   loadAccountingPosition,
   loadAccountingSetup,
+  loadAccountingEngine,
   loadBookNavStatement,
   loadAccountingWorkflows,
+  loadAccountingJournals,
+  loadAgentNotices,
+  loadAgentNotice,
+  type JournalDeskView,
   loadFunds,
   previewAccountingWorkflow,
   knownNote,
@@ -33,6 +38,10 @@ import {
 } from '@/lib/accounting';
 import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav-statement';
 import { RollBackTransaction, WorkflowsPanel, type PlannedWorkflow } from './WorkflowViews';
+import { JournalsPanel } from './JournalViews';
+import { AgentNoticePanel, AgentNoticesPanel } from './AgentNoticeViews';
+import { NOTICE_DESK_LABELS, NOTICE_TAB_LABELS, noticeDeskItemOf, noticeDeskTabs, noticeTabOf, noticeTabs, type NoticeDeskItem, type NoticeDeskView, type NoticeTab, type NoticeView } from '@tapestrai/graphql/src/lib/accounting/notice-desk';
+import { JOURNAL_ITEM_LABELS, journalDeskTabs, journalItemOf, type JournalItem } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
 import { POST_ACTION_LABELS, POST_SLUGS, PostMenu, PostPanel, postOfSlug, type PostAction, type PostMenuItem, type PostTarget } from './PostViews';
 import {
   stepOf,
@@ -51,12 +60,13 @@ import { BorrowingsTab, JournalTab, PnlTab, RollforwardTab, TaxLotsTab, Transact
 import { Fig, LotPanel, PositionPanel, PositionsTab, Text } from './PositionViews';
 import { Derived } from '@/components/detail/DerivedValue';
 import { FacilityPanel } from './FacilityViews';
+import type { TriedPrepayment } from './ScheduleViews';
 import { FACILITY_LEDGER_PART_KEYS, type FacilityLedgerPart } from '@tapestrai/graphql/src/lib/accounting/facility-stories';
-import { SetupPanel } from './SetupViews';
+import { EngineOffBanner, SetupPanel } from './SetupViews';
 import { BookPanel, CoverageForm } from './BookViews';
 import { BookOverviewTab } from './OverviewViews';
 import { LOT_TAB_KEYS, lotTabs, type LotTabKey } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
-import { SETUP_TAB_KEYS, setupTabs, type SetupTabKey } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
+import { engineOffBanner, SETUP_TAB_KEYS, setupTabs, type SetupTabKey } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import { lotLabel } from '@tapestrai/graphql/src/lib/accounting/tax-lots';
 import {
   FACILITY_TAB_KEYS,
@@ -85,9 +95,9 @@ import {
 } from '@tapestrai/graphql/src/lib/accounting/tabs';
 
 /**
- * The Accounting page: a tree of the books the client has set up, each book's
- * positions under it (the tree stops at positions: a tax lot opens from the
- * position's Tax lots table), the facilities
+ * The Accounting page: a tree of the books the client has set up (the tree
+ * stops at funds: a position opens from its fund's Positions tab and other
+ * tables, a tax lot from the position's Tax lots table), the facilities
  * they hang off, and the client's setup, beside the chosen thing's views.
  * A book: Today, Positions, Roll-forward, Transactions, Daily P&L, Trial
  * balance (with an account's ledger), Journal, Tax lots, Coverage. A position
@@ -160,6 +170,8 @@ export function AccountingWorkspace() {
   const askedPart = searchParams.get('part') || (askedTab && askedTab in LEDGER_PART_MOVED ? LEDGER_PART_MOVED[askedTab] : null) || (searchParams.get('account') ? 'trialBalance' : null);
   const [ledgerPart, setLedgerPartState] = useState<FacilityLedgerPart>(askedPart && (FACILITY_LEDGER_PART_KEYS as string[]).includes(askedPart) ? (askedPart as FacilityLedgerPart) : 'journal');
   const [facilities, setFacilities] = useState<AccountingFacilitySummary[] | null>(null);
+  // A prepayment tried on the Schedule tab of a facility or position: "amount@date" in the URL, never booked.
+  const [tried, setTriedState] = useState<TriedPrepayment | null>(() => triedFrom(searchParams.get('prepay')));
   const [positionView, setPositionView] = useState<{ view: AccountingPositionView; tabs: PositionTabs } | null>(null);
   const [facilityView, setFacilityView] = useState<{ view: AccountingFacilityView; tabs: FacilityTabs } | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -169,7 +181,23 @@ export function AccountingWorkspace() {
   const [lotId, setLotId] = useState<string | null>(searchParams.get('lot'));
   const [lotTab, setLotTabState] = useState<LotTabKey>(askedTab && (LOT_TAB_KEYS as string[]).includes(askedTab) ? (askedTab as LotTabKey) : 'activity');
   const [account, setAccount] = useState<string | null>(searchParams.get('account'));
-  const [workflow, setWorkflow] = useState<WorkflowItem | null>(workflowOfSlug(searchParams.get('workflow')));
+  const [workflow, setWorkflowState] = useState<WorkflowItem | null>(workflowOfSlug(searchParams.get('workflow')));
+  // Journals is one item in the tree (?journals=<tab>): every posting a person makes by hand, across the books.
+  const [journals, setJournals] = useState<JournalItem | null>(journalItemOf(searchParams.get('journals')));
+  const [journalView, setJournalView] = useState<JournalDeskView | null>(null);
+  // Agent notices is one item in the tree (?notices=<tab>); one notice opens on its own tabs (?notice=<id>&ntab=<tab>).
+  const [notices, setNotices] = useState<NoticeDeskItem | null>(noticeDeskItemOf(searchParams.get('notices')) || (searchParams.get('notice') ? 'queue' : null));
+  const [noticeDesk, setNoticeDesk] = useState<NoticeDeskView | null>(null);
+  const [noticeId, setNoticeId] = useState<string | null>(searchParams.get('notice'));
+  const [noticeTab, setNoticeTabState] = useState<NoticeTab>(noticeTabOf(searchParams.get('ntab')) || 'notice');
+  const [noticeView, setNoticeView] = useState<NoticeView | null>(null);
+  // Choosing any other item leaves Journals and Agent notices: every chooser sets the workflow, so that closes them too.
+  const setWorkflow = (next: WorkflowItem | null) => {
+    setWorkflowState(next);
+    setJournals(null);
+    setNotices(null);
+    setNoticeId(null);
+  };
   // The step of the workflow open: ?step=, or an old ?tab= of New or Preview.
   const [workflowStep, setWorkflowStepState] = useState<WorkflowStep>(stepOf(searchParams.get('step')) || stepOf(askedTab) || 'setup');
   const [rollContract, setRollContract] = useState<string | null>(searchParams.get('contract'));
@@ -193,6 +221,13 @@ export function AccountingWorkspace() {
     for (const [key, value] of Object.entries(next)) {
       if (value) params.set(key, value);
       else params.delete(key);
+    }
+    // Any other item closes Journals and Agent notices.
+    if ('workflow' in next && !('journals' in next)) params.delete('journals');
+    if ('workflow' in next && !('notices' in next)) {
+      params.delete('notices');
+      params.delete('notice');
+      params.delete('ntab');
     }
     // Leaving Workflows drops its step and the contract an Inbox link picked.
     if ('workflow' in next && !next.workflow) {
@@ -296,6 +331,13 @@ export function AccountingWorkspace() {
     void loadSetup();
   }, [loadSetup]);
 
+  // The client's engine as known at the Known date: while it is off, every Accounting screen says so.
+  const [engineBanner, setEngineBanner] = useState<string | null>(null);
+  const loadEngine = useCallback(async () => {
+    setEngineBanner(engineOffBanner(await loadAccountingEngine(knowledgeDate || null).catch(() => null)));
+  }, [knowledgeDate]);
+  useEffect(() => { void loadEngine(); }, [loadEngine]);
+
   const loadWorkflows = useCallback(async () => {
     if (!workflow) return;
     const result = await loadAccountingWorkflows(dates, rollWindow || undefined);
@@ -309,9 +351,45 @@ export function AccountingWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [Boolean(workflow), dates, rollWindow]);
 
+  const loadJournals = useCallback(async () => {
+    if (!journals) return;
+    const result = await loadAccountingJournals(dates);
+    setJournalView(result.view);
+    setDetailError(result.error);
+  }, [journals, dates]);
+  useEffect(() => {
+    setJournalView(null);
+    void loadJournals();
+    // The tab changes nothing the desk reads; only opening Journals does.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(journals), dates]);
+
+  const loadNotices = useCallback(async () => {
+    if (!notices) return;
+    const result = await loadAgentNotices(dates);
+    setNoticeDesk(result.view);
+    setDetailError(result.error);
+  }, [notices, dates]);
+  useEffect(() => {
+    setNoticeDesk(null);
+    void loadNotices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(notices), dates]);
+  const loadNotice = useCallback(async () => {
+    if (!notices || !noticeId) return;
+    const result = await loadAgentNotice(noticeId, dates);
+    setNoticeView(result.view);
+    setDetailError(result.error);
+  }, [notices, noticeId, dates]);
+  useEffect(() => {
+    setNoticeView(null);
+    void loadNotice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [Boolean(notices), noticeId, dates]);
+
   const refresh = useCallback(async () => {
-    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows()]);
-  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows]);
+    await Promise.all([loadList(), loadOne(), loadPosition(), loadFacility(), loadSetup(), loadWorkflows(), loadEngine(), loadJournals(), loadNotices(), loadNotice()]);
+  }, [loadList, loadOne, loadPosition, loadFacility, loadSetup, loadWorkflows, loadEngine, loadJournals, loadNotices, loadNotice]);
 
   const openPost = (action: PostAction | null, contractId: string | null = null) => {
     setPostAction(action);
@@ -320,7 +398,7 @@ export function AccountingWorkspace() {
     writeUrl({ post: action ? POST_SLUGS[action] : null });
   };
   // Another thing chosen in the tree closes a posting left open on the last one.
-  const chosenKey = `${bookId}|${positionId}|${facilityId}|${lotId}|${setupOpen}|${workflow}`;
+  const chosenKey = `${bookId}|${positionId}|${facilityId}|${lotId}|${setupOpen}|${workflow}|${journals}|${notices}|${noticeId}`;
   const lastChosen = useRef(chosenKey);
   useEffect(() => {
     if (lastChosen.current === chosenKey) return;
@@ -365,7 +443,9 @@ export function AccountingWorkspace() {
     writeUrl({ workflow: null, book: id, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: open && open !== 'overview' ? open : null });
     setTabState(open || 'overview');
   };
-  const chooseSetup = () => {
+  const chooseSetup = (openTab?: SetupTabKey) => {
+    const nextTab = openTab || setupTab;
+    if (openTab) setSetupTabState(openTab);
     setSetupOpen(true);
     setBookId(null);
     setPositionId(null);
@@ -373,7 +453,7 @@ export function AccountingWorkspace() {
     setLotId(null);
     setAccount(null);
     setWorkflow(null);
-    writeUrl({ workflow: null, setup: '1', book: null, basis: null, position: null, facility: null, lot: null, account: null, tab: setupTab === 'accounts' ? null : setupTab });
+    writeUrl({ workflow: null, setup: '1', book: null, basis: null, position: null, facility: null, lot: null, account: null, tab: nextTab === 'accounts' ? null : nextTab });
   };
   const chooseLot = (book: string, position: string, lot: string | null, fromBasis?: string | null) => {
     if (book !== bookId) setBookId(book);
@@ -410,6 +490,7 @@ export function AccountingWorkspace() {
     setFacilityId(null);
     setSetupOpen(false);
     setPositionId(id);
+    setTriedState(null);
     setLotId(null);
     setAccount(null);
     setWorkflow(null);
@@ -423,7 +504,44 @@ export function AccountingWorkspace() {
     setSetupOpen(false);
     setAccount(null);
     setWorkflow(null);
-    writeUrl({ workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
+    setTriedState(null);
+    writeUrl({ prepay: null, workflow: null, facility: id, position: null, lot: null, setup: null, book: null, account: null, tab: facilityTab === 'overview' ? null : facilityTab });
+  };
+  const chooseNotices = (item: NoticeDeskItem, id: string | null = null) => {
+    setWorkflowState(null);
+    setJournals(null);
+    setNotices(item);
+    setNoticeId(id);
+    if (id !== noticeId) setNoticeTabState('notice');
+    setBookId(null);
+    setPositionId(null);
+    setFacilityId(null);
+    setSetupOpen(false);
+    setLotId(null);
+    setAccount(null);
+    writeUrl({ workflow: null, journals: null, notices: item, notice: id, ntab: null, book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, part: null });
+  };
+  const setNoticeTab = (next: NoticeTab) => {
+    setNoticeTabState(next);
+    writeUrl({ ntab: next === 'notice' ? null : next });
+  };
+  // Make a draft, or Open in Workflows: the batch opens in its workflow once Workflows has read it.
+  const openNoticeBatch = (batchId: string) => {
+    chooseWorkflow('INBOX');
+    setDraftAsked(batchId);
+  };
+  const chooseJournals = (item: JournalItem) => {
+    setWorkflowState(null);
+    setNotices(null);
+    setNoticeId(null);
+    setJournals(item);
+    setBookId(null);
+    setPositionId(null);
+    setFacilityId(null);
+    setSetupOpen(false);
+    setLotId(null);
+    setAccount(null);
+    writeUrl({ workflow: null, journals: item, book: null, basis: null, position: null, facility: null, setup: null, lot: null, account: null, tab: null, part: null });
   };
   // Workflows is one item in the tree; its tabs are Inbox, each workflow and History (?workflow=), and a
   // workflow's step is ?step=.
@@ -536,6 +654,10 @@ export function AccountingWorkspace() {
     setPartState(next);
     writeUrl({ part: next });
   };
+  const setTried = (next: TriedPrepayment | null) => {
+    setTriedState(next);
+    writeUrl({ prepay: next ? `${next.amount}@${next.date}` : null });
+  };
   const setFacilityTab = (next: FacilityTabKey) => {
     setFacilityTabState(next);
     writeUrl({ tab: next === 'overview' ? null : next, part: next === 'ledger' && ledgerPart !== 'journal' ? ledgerPart : null });
@@ -582,11 +704,6 @@ export function AccountingWorkspace() {
   // The tree lists the facilities in the view scope; one outside it still opens from a link.
   const listedFacilities = (facilities || []).filter((row) => !row.outsideScope);
   const positionName = positionView?.view.position.name || (positionId && view?.positions[positionId]?.name) || null;
-  const bookPositions = useMemo(() => {
-    const rows = tabs?.positions?.data?.balances.positions || [];
-    // Each is named by the security it holds, with a line of its terms (lien, coupon, maturity).
-    return rows.filter((row) => row.positionId).map((row) => ({ id: row.positionId!, name: row.position || row.positionId!, detail: view?.positions[row.positionId!]?.detail || '' })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [tabs, view]);
   const positionLots = useMemo(() => (positionView ? positionView.view.activity.lots.filter((lot) => lot.positionId === positionView.view.position.id) : []), [positionView]);
   const chosenLot = lotId ? positionLots.find((lot) => lot.id === lotId) || null : null;
   const lotView = useMemo(() => (lotId && positionView ? lotTabs(positionView.view, lotId) : lotTabs(null, null)), [lotId, positionView]);
@@ -594,7 +711,7 @@ export function AccountingWorkspace() {
   // So is the book with its NAV statement once that is read: the same builder read_surface uses.
   const bookView = useMemo(() => (view && navStatement ? { ...view, navStatement } : view), [view, navStatement]);
   const bookTabs = useMemo(() => (bookView && (account || navStatement) ? accountingTabs(bookView, account ? { account } : {}) : tabs), [bookView, tabs, account, navStatement]);
-  const positionShown = useMemo(() => (positionView && account ? positionTabs(positionView.view, { account }) : positionView?.tabs || null), [positionView, account]);
+  const positionShown = useMemo(() => (positionView && (account || tried) ? positionTabs(positionView.view, { account, whatIf: tried }) : positionView?.tabs || null), [positionView, account, tried]);
   const facilityOverview = (facilityView?.tabs.overview.data || null) as NonNullable<FacilityTabs['overview']['data']> | null;
   // Opened on: the first lot's trade date, kept once read so Since opening stays chosen while the period loads.
   const [facilityOpenedOn, setFacilityOpenedOn] = useState<string | null>(null);
@@ -603,7 +720,7 @@ export function AccountingWorkspace() {
   const facilityHeader = facilityOverview
     ? [facilityOverview.books.join(', '), facilityOverview.lifecycle.openedOn ? `Opening lot ${facilityOverview.lifecycle.openedOn}` : null, facilityOverview.lifecycle.maturity ? `Matures ${facilityOverview.lifecycle.maturity}` : null, `Basis ${facilityOverview.basis}`].filter(Boolean).join(' · ')
     : null;
-  const facilityShown = useMemo(() => (facilityView && account ? facilityTabs(facilityView.view, { account }) : facilityView?.tabs || null), [facilityView, account]);
+  const facilityShown = useMemo(() => (facilityView && (account || tried) ? facilityTabs(facilityView.view, { account, whatIf: tried }) : facilityView?.tabs || null), [facilityView, account, tried]);
   const facilityBases = facilitySummary ? [...new Set(facilitySummary.holders.map((holder) => holder.basis))].sort() : [];
   usePublishViewContext({
     activity: 'viewing',
@@ -611,6 +728,10 @@ export function AccountingWorkspace() {
     label: 'Accounting',
     summary: loading
       ? 'Accounting'
+      : notices
+        ? noticeId ? `Agent notice ${noticeView?.notice.fileName || ''}: ${NOTICE_TAB_LABELS[noticeTab]}, read on ${to}` : `Accounting agent notices: ${NOTICE_DESK_LABELS[notices]}, read on ${to}`
+      : journals
+        ? `Accounting journals: ${JOURNAL_ITEM_LABELS[journals]}, read on ${to}`
       : workflow
         ? `Accounting workflows: ${WORKFLOW_ITEM_LABELS[workflow]}, read on ${to}`
       : setupOpen
@@ -623,7 +744,11 @@ export function AccountingWorkspace() {
         ? `Accounting for ${summary.bookName} on the ${chosenBasis} basis, ${from} to ${to}`
         : `${byBook.size} ${byBook.size === 1 ? 'book' : 'books'} set up in Accounting`,
     snapshot: loading ? undefined : {
-      chosen: workflow
+      chosen: notices
+        ? { agentNotices: true, tab: noticeId ? NOTICE_TAB_LABELS[noticeTab] : NOTICE_DESK_LABELS[notices], notice: noticeId ? noticeView?.notice.fileName || noticeId : null, asOfDate: to, knowledgeDate }
+        : journals
+        ? { journals: true, tab: JOURNAL_ITEM_LABELS[journals], asOfDate: to, knowledgeDate }
+        : workflow
         ? { workflows: true, tab: WORKFLOW_ITEM_LABELS[workflow], step: workflowStep, asOfDate: to, checked: planned?.plan.title || null }
         : setupOpen
         ? { setup: true, tab: setupTab }
@@ -635,8 +760,12 @@ export function AccountingWorkspace() {
   });
   // Every Workflows tab is published, open or not, from the one view.
   const workflowShown = useMemo(() => (workflow ? workflowTabs(workflowsView, planned?.plan || null) : null), [workflow, workflowsView, planned]);
+  const journalShown = useMemo(() => (journals ? journalDeskTabs(journalView) : null), [journals, journalView]);
+  const noticeShown = useMemo(() => (notices ? (noticeId ? noticeTabs(noticeView) : noticeDeskTabs(noticeDesk)) : null), [notices, noticeId, noticeView, noticeDesk]);
   usePublishTabs(
-    workflow && workflowShown ? workflowShown
+    notices && noticeShown ? noticeShown
+    : journals && journalShown ? journalShown
+    : workflow && workflowShown ? workflowShown
     : setupOpen ? (setupView?.tabs || setupTabs(null))
       : facilityId ? (facilityShown || facilityTabs(null))
         : lotId && positionId && bookId ? lotView
@@ -649,6 +778,7 @@ export function AccountingWorkspace() {
   const facilityMenu = facilityId && facilityView?.view.canManage && !facilityView.view.asKnown ? [
     { title: 'Post on this facility', items: inPlace(['INTEREST', 'DRAW', 'PAYDOWN', 'FEE', 'ROLL']) },
     { title: 'Start in Workflows', items: [{ key: 'restructure', label: 'Restructuring', hint: 'Into new tranches', onPick: () => startWorkflow('RESTRUCTURING', { securityId: facilityId }) }] },
+    { title: 'From the agent', items: [{ key: 'notices', label: 'Agent notices', hint: 'Read a notice', onPick: () => chooseNotices('queue') }] },
   ] : [];
   const positionSecurity = positionView?.view.security?.id || null;
   const positionMenu = positionId && bookId && !lotId && positionView?.view.canManage && live ? [
@@ -658,6 +788,7 @@ export function AccountingWorkspace() {
       { key: 'nonaccrual', label: 'Non-accrual', hint: 'Put on or take off', onPick: () => startWorkflow('NON_ACCRUAL', { bookId, positionId }) },
       { key: 'transfer', label: 'Cross transfer', hint: 'To another fund', onPick: () => startWorkflow('CROSS_TRANSFER', { fromBookId: bookId, items: [{ positionId }] }) },
     ] },
+    { title: 'Journals', items: [{ key: 'adjust', label: 'Adjust a position', hint: 'Journals', onPick: () => chooseJournals('adjust') }] },
   ] : [];
   const openBookPart = (nextTab: AccountingTabKey, nextPart: string | null) => {
     setTabState(nextTab);
@@ -675,7 +806,7 @@ export function AccountingWorkspace() {
         { key: 'capital', label: 'Capital call or distribution', hint: 'Fund, Capital', onPick: () => openBookPart('fund', 'capital') },
         { key: 'fees', label: 'Management fee and carry', hint: 'Fund, Fees and carry', onPick: () => openBookPart('fund', 'feesCarry') },
       ] : [{ key: 'fundSetup', label: 'Set up the fund\'s books', hint: 'Fund', onPick: () => openBookPart('fund', null) }]),
-      { key: 'journal', label: 'Manual journal', hint: 'Ledger, Manual journals', onPick: () => openBookPart('ledger', 'manualJournals') },
+      { key: 'journal', label: 'New journal', hint: 'Journals', onPick: () => chooseJournals('new') },
       { key: 'run', label: 'Run the books', hint: 'Close', onPick: () => openBookPart('close', null) },
     ] },
   ] : [];
@@ -707,7 +838,23 @@ export function AccountingWorkspace() {
       <div className="crumbs">
         <Link href="/" className="crumb-link">Home</Link>
         <span className="sep">›</span>
-        {workflow ? (
+        {notices ? (
+          <>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
+            <span className="sep">›</span>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => chooseNotices('queue')}>Agent notices</button>
+            <span className="sep">›</span>
+            <span className="crumb-current">{noticeId ? noticeView?.notice.fileName || 'Notice' : NOTICE_DESK_LABELS[notices]}</span>
+          </>
+        ) : journals ? (
+          <>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
+            <span className="sep">›</span>
+            <button type="button" className="crumb-link acct-crumb" onClick={() => chooseJournals('inbox')}>Journals</button>
+            <span className="sep">›</span>
+            <span className="crumb-current">{JOURNAL_ITEM_LABELS[journals]}</span>
+          </>
+        ) : workflow ? (
           <>
             <button type="button" className="crumb-link acct-crumb" onClick={() => choose(null)}>Accounting</button>
             <span className="sep">›</span>
@@ -763,14 +910,15 @@ export function AccountingWorkspace() {
       </div>
       </div>
 
+      {engineBanner && <EngineOffBanner text={engineBanner} onOpen={() => chooseSetup('engine')} />}
       {listError && <div role="alert" className="resp-note resp-error">{listError}</div>}
 
       <div className="resp-split acct-split">
         <div className="resp-pane">
-          <ul className="resp-tree" role="tree" aria-label="Funds, facilities, workflows and setup">
-            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow}>
-              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow ? ' is-selected' : ''}`}>
-                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow ? 'true' : undefined} onClick={() => choose(null)}>
+          <ul className="resp-tree" role="tree" aria-label="Funds, facilities, journals, workflows and setup">
+            <li role="treeitem" aria-selected={!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices}>
+              <div className={`resp-node${!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={!bookId && !facilityId && !setupOpen && !workflow && !journals && !notices ? 'true' : undefined} onClick={() => choose(null)}>
                   <span className="resp-node-name">All funds</span>
                   <span className="resp-scope"><Text name="Books" rows={[...[...byBook.values()].map((rows) => ({ label: rows[0].bookName, sub: rows.map((row) => row.basis).join(' · '), value: '1' })), { label: '= Books', value: String(byBook.size) }]} value={byBook.size} formula="The number of books the client keeps in Accounting." /></span>
                 </button>
@@ -778,7 +926,7 @@ export function AccountingWorkspace() {
             </li>
             <li role="treeitem" aria-selected={setupOpen}>
               <div className={`resp-node${setupOpen ? ' is-selected' : ''}`}>
-                <button type="button" className="resp-pick" aria-current={setupOpen ? 'true' : undefined} onClick={chooseSetup}>
+                <button type="button" className="resp-pick" aria-current={setupOpen ? 'true' : undefined} onClick={() => chooseSetup()}>
                   <span className="resp-node-name">Setup</span>
                   <span className="resp-scope">Chart and policies</span>
                 </button>
@@ -790,6 +938,22 @@ export function AccountingWorkspace() {
                   <span className="resp-node-name">Workflows</span>
                   <span className="resp-scope">Book, check and roll back</span>
                   {workflowsView && workflowsView.inbox.attention.length > 0 && <span className="resp-tag">{workflowsView.inbox.attention.length} to look at</span>}
+                </button>
+              </div>
+            </li>
+            <li role="treeitem" aria-selected={Boolean(journals)}>
+              <div className={`resp-node${journals ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={journals ? 'true' : undefined} onClick={() => chooseJournals('inbox')}>
+                  <span className="resp-node-name">Journals</span>
+                  <span className="resp-scope">Post to the ledger by hand</span>
+                </button>
+              </div>
+            </li>
+            <li role="treeitem" aria-selected={Boolean(notices)}>
+              <div className={`resp-node${notices ? ' is-selected' : ''}`}>
+                <button type="button" className="resp-pick" aria-current={notices ? 'true' : undefined} onClick={() => chooseNotices('queue')}>
+                  <span className="resp-node-name">Agent notices</span>
+                  <span className="resp-scope">Read, match and draft</span>
                 </button>
               </div>
             </li>
@@ -814,8 +978,8 @@ export function AccountingWorkspace() {
                     }
                     const row = item.row;
                     const indent = (tree.byStrategy ? 10 : 0) + item.depth * 12;
-                    const active = row.bookId === bookId && !positionId && !facilityId && !setupOpen;
-                    const open = row.bookId === bookId && !facilityId && !setupOpen;
+                    // The tree stops at funds: a position opens from the fund's tabs, and its fund stays selected while it is open.
+                    const active = row.bookId === bookId && !facilityId && !setupOpen;
                     const flags = (byBook.get(row.bookId) || []).reduce((acc, item) => acc + (item.lastRun?.flags || 0), 0);
                     return (
                       <li key={row.bookId} role="treeitem" aria-selected={active}>
@@ -829,24 +993,6 @@ export function AccountingWorkspace() {
                             )}
                           </button>
                         </div>
-                        {open && bookPositions.length > 0 && (
-                          <ul role="group" aria-label={`Positions in ${row.bookName}`}>
-                            {bookPositions.map((position) => {
-                              // A tax lot is not in the tree: its position stays chosen while the lot is open.
-                              const on = position.id === positionId;
-                              return (
-                                <li key={position.id} role="treeitem" aria-selected={on}>
-                                  <div className={`resp-node${on ? ' is-selected' : ''}`} style={{ paddingLeft: 40 + indent }}>
-                                    <button type="button" className="resp-pick" aria-current={on ? 'true' : undefined} onClick={() => choosePosition(row.bookId, position.id)}>
-                                      <span className="resp-node-name">{position.name}</span>
-                                      {position.detail && <span className="acct-held">{position.detail}</span>}
-                                    </button>
-                                  </div>
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        )}
                       </li>
                     );
                   })}
@@ -882,7 +1028,31 @@ export function AccountingWorkspace() {
         </div>
 
         <div ref={detailPane} className="resp-pane resp-detail" aria-live="polite">
-          {workflow ? (
+          {notices ? (
+            <>
+              {detailError ? (
+                <div role="alert" className="resp-note resp-error">{detailError}</div>
+              ) : noticeId ? (
+                !noticeView ? <div className="resp-note">Loading…</div> : (
+                  <AgentNoticePanel view={noticeView} tab={noticeTab} dates={dates} onTab={setNoticeTab} onBack={() => chooseNotices(notices)} onChanged={refresh} onOpenBatch={openNoticeBatch} />
+                )
+              ) : !noticeDesk ? (
+                <div className="resp-note">Loading…</div>
+              ) : (
+                <AgentNoticesPanel item={notices} view={noticeDesk} onItem={(item) => chooseNotices(item)} onOpen={(id) => chooseNotices(notices, id)} onChanged={refresh} />
+              )}
+            </>
+          ) : journals ? (
+            <>
+              {detailError ? (
+                <div role="alert" className="resp-note resp-error">{detailError}</div>
+              ) : !journalView ? (
+                <div className="resp-note">Loading…</div>
+              ) : (
+                <JournalsPanel item={journals} view={journalView} onItem={chooseJournals} onChanged={refresh} />
+              )}
+            </>
+          ) : workflow ? (
             <>
               {detailError ? (
                 <div role="alert" className="resp-note resp-error">{detailError}</div>
@@ -932,7 +1102,7 @@ export function AccountingWorkspace() {
                 {facilityView.view.asKnown && (
                   <p className="resp-note acct-known" role="status">The facility as known at <Text name="Known at" value={new Date(facilityView.view.asKnown.knowledgeAt).toLocaleString()} formula="The Known date in the top bar: the contracts, values and each holder's books were read from what was on record then. A change made later, such as a new rate, is not in them." />. Set Known to now to change its terms.</p>
                 )}
-                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} onRoll={facilityMenu.length ? (contractId) => openPost('ROLL', contractId) : undefined} />
+                <FacilityPanel view={facilityView.view} tabs={facilityShown || facilityView.tabs} tab={facilityTab} onTab={setFacilityTab} ledgerPart={ledgerPart} onLedgerPart={setLedgerPart} onOpen={choosePosition} onLot={(book, position, lot) => chooseLot(book, position, lot, facilityView.view.basis || null)} onLock={lockInBook} onChanged={refresh} account={account} onAccount={chooseAccount} onRoll={facilityMenu.length ? (contractId) => openPost('ROLL', contractId) : undefined} tried={tried} onTry={setTried} />
                 </>
               )}
             </>
@@ -967,7 +1137,7 @@ export function AccountingWorkspace() {
               ) : !positionView ? (
                 <div className="resp-note" role="status">{knownNote(known) || 'Loading the position…'}</div>
               ) : (
-                <PositionPanel view={positionView.view} tabs={positionShown || positionView.tabs} tab={positionTab} onTab={setPositionTab} part={part} onPart={setPart} onFacility={chooseFacility} onLot={(lot) => chooseLot(summary.bookId, positionId, lot)} account={account} onAccount={chooseAccount} />
+                <PositionPanel view={positionView.view} tabs={positionShown || positionView.tabs} tab={positionTab} onTab={setPositionTab} part={part} onPart={setPart} onFacility={chooseFacility} onLot={(lot) => chooseLot(summary.bookId, positionId, lot)} account={account} onAccount={chooseAccount} tried={tried} onTry={setTried} />
               )}
             </>
           ) : !summary && !loading ? (
@@ -1039,6 +1209,12 @@ export function AccountingWorkspace() {
 }
 
 /** Where a link to a facility's earlier tabs goes now. */
+/** A tried prepayment from its URL text, "amount@date". */
+function triedFrom(text: string | null): TriedPrepayment | null {
+  const [amount, date] = String(text || '').split('@');
+  return Number(amount) > 0 && /^\d{4}-\d{2}-\d{2}$/.test(date || '') ? { amount: Number(amount), date } : null;
+}
+
 const FACILITY_TAB_MOVED: Record<string, string> = { terms: 'accruals', balances: 'positions', rollforward: 'positions', transactions: 'activity', trialBalance: 'ledger', journal: 'ledger', lots: 'ledger' };
 const LEDGER_PART_MOVED: Record<string, string> = { trialBalance: 'trialBalance', journal: 'journal', lots: 'lots' };
 

@@ -3,7 +3,7 @@
     {
       "id": "TAP",
       "name": "TAP",
-      "description": "One attribute of one Tapestry record, as of a date. Open the Tapestry pane to search attributes and records.",
+      "description": "One attribute of one Tapestrai record, as of a date. Open the Tapestrai pane to search attributes and records.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
         "type": "any",
@@ -28,12 +28,19 @@
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     },
     {
-      "id": "ROWS",
-      "name": "ROWS",
+      "id": "ALLROWS",
+      "name": "ALLROWS",
       "description": "Every row of a report template's query for a record: one field, spilled down (or across). The table grows and shrinks with the record.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
@@ -77,12 +84,19 @@
           "type": "any",
           "dimensionality": "scalar",
           "optional": true
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     },
     {
-      "id": "FIELD",
-      "name": "FIELD",
+      "id": "ROWFIELD",
+      "name": "ROWFIELD",
       "description": "One field of the nth row of a report template's query for a record. Blank when the query has fewer rows.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
@@ -125,12 +139,19 @@
           "description": "The report template's id: the Template id cell on Live settings.",
           "type": "any",
           "dimensionality": "scalar"
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     },
     {
-      "id": "COUNT",
-      "name": "COUNT",
+      "id": "ROWCOUNT",
+      "name": "ROWCOUNT",
       "description": "How many rows a report template's query has for a record.",
       "helpUrl": "__ORIGIN__/excel/addin/help.html",
       "result": {
@@ -161,6 +182,13 @@
           "description": "The report template's id: the Template id cell on Live settings.",
           "type": "any",
           "dimensionality": "scalar"
+        },
+        {
+          "name": "known",
+          "description": "Optional. The date Tapestrai's knowledge is read as at: a date, a date cell, or \"YYYY-MM-DD\". Blank means what Tapestrai knows now.",
+          "type": "any",
+          "dimensionality": "scalar",
+          "optional": true
         }
       ]
     }

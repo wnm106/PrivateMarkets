@@ -236,6 +236,47 @@ export interface RecReadiness {
   required: boolean;
   detail: string;
   sources: RecBind[];
+  /** Each value the input still lacks that a person may enter by hand. */
+  gaps?: RecGap[];
+  /** Values entered by hand for this input, in use or since replaced by the file's own. */
+  fills?: RecFill[];
+}
+
+/** One missing value of a reconciliation input, on the record it belongs to. */
+export interface RecGap {
+  entityId: string;
+  entityName: string;
+  code: string;
+  label: string;
+  dataType: string;
+  hint: string;
+}
+
+/** A value entered by hand (Manual Entry source): dated at the period end, with who entered it, when and why. */
+export interface RecFill {
+  valueId: string | null;
+  entityId: string;
+  entityName: string;
+  code: string;
+  label: string;
+  value: number | string;
+  validFrom: string | null;
+  enteredBy: string | null;
+  enteredAt: string | null;
+  reason: string | null;
+  /** The file's own value, once it arrived: the close uses it instead. */
+  replacedBy: number | null;
+}
+
+/** A stored file as the page shows it: what it is, how it loaded, its tables and a window of rows. */
+export interface StoredFileView {
+  file: {
+    id: string; fileName: string; kind: 'pdf' | 'image' | 'other'; status: string; receivedAt: string; completedAt: string | null;
+    rowCount: number; asOfDate: string | null; resultSummary: Record<string, number> | null;
+    tables: Array<{ id: string; name: string; rowCount: number; columnCount: number }>; tableId: string | null;
+  };
+  table: string | null;
+  rows: { headers: string[]; from: number; rowCount: number; rows: Array<Record<string, string>> };
 }
 
 export interface RecSources {
@@ -310,6 +351,7 @@ export interface RecReview {
   rowFlags: Record<string, RecRowFlag[]>;
   marks: Array<{
     id: string; name: string; admin: number; agent: number; difference: number; effect: number; flagged: boolean;
+    adminByHand?: boolean; agentByHand?: boolean;
     adminSources: RecBind[]; agentSources: RecBind[]; effectSources: RecBind[];
   }>;
   accruals: Array<{
@@ -346,9 +388,23 @@ export interface RecReview {
   sources: RecSources;
 }
 
+/** One figure a roll-forward column is worked out from, as recorded, with the transactions behind a flow. */
+export interface RecRollPart {
+  label: string;
+  value: number | null;
+  sources: RecBind[];
+  items?: Array<{ label: string; date: string; value: number; sources: RecBind[] }>;
+}
+
+export type RecRollPartKey =
+  | 'begin' | 'beginAccrued' | 'beginUnrealized' | 'purchases' | 'repayments' | 'sales' | 'realized' | 'interest' | 'fees'
+  | 'pik' | 'amort' | 'unrealizedChg' | 'endAccrued' | 'endFv' | 'ourAccrued' | 'unrealizedNow' | 'unrealizedPrior';
+
+export type RecRollParts = Partial<Record<RecRollPartKey, RecRollPart>>;
+
 export interface RecRollResult {
   columns: Array<{ key: string; label: string; group: string }>;
-  rows: Array<{ id: string; name: string; group: string; values: number[]; header: boolean; sources: RecBind[][] }>;
+  rows: Array<{ id: string; name: string; group: string; values: number[]; header: boolean; sources: RecBind[][]; parts?: RecRollParts }>;
   total: number[];
   totalSources: RecBind[][];
   statement: Array<number | null>;
@@ -358,7 +414,7 @@ export interface RecRollResult {
   present: boolean;
 }
 
-export type RollCompareState = 'Ties' | 'Differs' | 'No transactions' | 'No administrator roll-forward';
+export type RollCompareState = 'Ties' | 'Differs' | 'Ending not built' | 'No transactions' | 'No administrator roll-forward';
 
 /** A transaction on a position: a loaded record, dated in the period, whichever ledger supplied it. */
 export interface RecTxn {
@@ -383,6 +439,10 @@ export interface RecRollCompareRow {
   diff: Array<number | null>;
   oursSources: RecBind[][];
   adminSources: RecBind[][];
+  /** Older closes saved before parts were kept have none. */
+  oursParts?: RecRollParts;
+  adminParts?: RecRollParts;
+  missing?: string | null;
   worst: { key: string; label: string; ours: number; admin: number; difference: number } | null;
   bookEnding: number | null;
   bookEndingSources: RecBind[];
@@ -397,7 +457,7 @@ export interface RecRollCompare {
   columns: Array<{ key: string; label: string; group: string }>;
   rows: RecRollCompareRow[];
   total: { ours: Array<number | null>; admin: Array<number | null>; diff: Array<number | null> };
-  counts: { positions: number; ties: number; differs: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
+  counts: { positions: number; ties: number; differs: number; notBuilt?: number; noTransactions: number; noAdmin: number; unmapped: number; unexplained: number };
   tolerance: number;
   note: string;
 }

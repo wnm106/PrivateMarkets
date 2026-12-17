@@ -1,65 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { graphqlMutation } from '@/lib/graphql';
-import { resultsForFund } from '@/lib/deal-compliance-view';
 import { usePublishTab } from '@/lib/view-context';
-import { complianceTab, complianceView, proFormaForFund, proFormaStory, resultKey, type ProFormaSplit, CATEGORY, COMPLIANCE_TAB, SCORE, detailSections, explain, formatMeasure, reading, tally, type Board, type Bucket, type ComplianceFundRef, type FundResult, type FundRule, type SortKey, type Tally, utilisation } from '@/lib/deal-tabs/compliance';
+import { NOTHING_SAVED_NOTE, proFormaForFund, proFormaStory, resultKey, type ProFormaSplit, CATEGORY, COMPLIANCE_TAB, SCORE, detailSections, formatMeasure, reading, type Board, type ComplianceFundRef, type FundResult, type FundRule, utilisation } from '@/lib/deal-tabs/compliance';
+import { EntityCompliancePanel, useEntityCompliance, type SuppliedScore } from '@/components/compliance/EntityCompliance';
 export { proFormaForFund, proFormaStory, resultKey, type ProFormaSplit };
 export { CATEGORY, COMPLIANCE_TAB, formatMeasure, reading, type ComplianceFundRef, type FundResult, type FundRule };
 import { useTemporalStore } from '@/lib/store';
-import { Derived, type Derivation } from '@/components/detail/DerivedValue';
-
-function PortfolioNode({ fund, childrenOf, depth, selectedId, collapsed, countsFor, onToggle, onSelect }: {
-  fund: ComplianceFundRef;
-  childrenOf: Map<string, ComplianceFundRef[]>;
-  depth: number;
-  selectedId: string | null;
-  collapsed: Set<string>;
-  countsFor: (id: string) => Tally;
-  onToggle: (id: string) => void;
-  onSelect: (id: string) => void;
-}) {
-  const children = childrenOf.get(fund.fundId) || [];
-  const open = !collapsed.has(fund.fundId);
-  const atLimit = countsFor(fund.fundId).over > 0;
-  const label = depth > 0 ? fund.fundName.replace(/^[^:]+:\s*/, '') : fund.fundName;
-  return (
-    <div className="dc-branch" role="treeitem" aria-expanded={children.length ? open : undefined} aria-selected={selectedId === fund.fundId}>
-      <div className={`dc-row${selectedId === fund.fundId ? ' on' : ''}`}>
-        {children.length ? (
-          <button type="button" className="dc-twist" aria-label={open ? `Collapse ${label}` : `Expand ${label}`} aria-expanded={open} onClick={() => onToggle(fund.fundId)}>{open ? '▾' : '▸'}</button>
-        ) : (
-          <span className="dc-twist" aria-hidden="true" />
-        )}
-        <button type="button" className="dc-node" aria-pressed={selectedId === fund.fundId} onClick={() => onSelect(fund.fundId)}>
-          <b>{label}</b>
-          {atLimit && <span className="dc-limit"><i className="dc-sq breach" /> At limit</span>}
-        </button>
-      </div>
-      {children.length > 0 && open && (
-        <div className="dc-kids" role="group" style={{ marginLeft: 14 + depth * 4 }}>
-          {children.map((child) => (
-            <PortfolioNode
-              key={child.fundId}
-              fund={child}
-              childrenOf={childrenOf}
-              depth={depth + 1}
-              selectedId={selectedId}
-              collapsed={collapsed}
-              countsFor={countsFor}
-              onToggle={onToggle}
-              onSelect={onSelect}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-
 
 type ScoreAdjustment = { fundId: string; trancheId: string; type: string; amount?: number | null; reason?: string | null; note?: string | null; saved?: boolean };
 
@@ -153,7 +101,7 @@ export function useDealComplianceScore({
           setError(message || 'Could not score this allocation');
           return;
         }
-        setBoard({ rules: scored.rules, results: scored.results, dealResultIds: scored.dealResultIds || [] });
+        setBoard({ rules: scored.rules, results: scored.results, dealResultIds: scored.dealResultIds || [], nothingSaved: Boolean(scored.nothingSaved) });
         if (!scored.results.length && message) setError(message);
       }).catch((err: unknown) => {
         if (!cancelled) setError(err instanceof Error ? err.message : 'Could not score this allocation');
@@ -261,13 +209,21 @@ export function ComplianceGaugeList({
   );
 }
 
-export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, score, hypoRun = null, hypoHowToRead = '' }: {
+/**
+ * The deal's Compliance tab: the Compliance page's Results grid (Tools > Compliance), filtered to
+ * the funds the deal is allocated or offered to, reading the deal's pre-trade score: each fund's
+ * book with the saved allocation in. With nothing saved yet, the funds it is offered to are scored
+ * on their books as they stand. Recalculate scores the deal again.
+ */
+export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, score, onRescore, hypoRun = null, hypoHowToRead = '' }: {
   dealId: string;
   asOfDate?: string | null;
   holds: Record<string, number>;
   adjustments: ScoreAdjustment[];
   funds: ComplianceFundRef[];
   score?: DealComplianceScore;
+  /** Scores the saved allocation again. */
+  onRescore?: () => void;
   /** The last Hypo run, as the tab tells the assistant. The Hypo panel draws it under this one. */
   hypoRun?: object | null;
   hypoHowToRead?: string;
@@ -277,200 +233,31 @@ export function DealCompliance({ dealId, asOfDate, holds, adjustments, funds, sc
   const loading = score?.loading ?? own.loading;
   const error = score?.error ?? own.error;
   const edited = Boolean(score?.edited);
-  const [selectedId, setSelectedId] = useState<string | null>(funds.find((fund) => fund.level === 'PORTFOLIO')?.fundId || funds[0]?.fundId || null);
-  const [query, setQuery] = useState('');
-  const [category, setCategory] = useState('ALL');
-  const [sort, setSort] = useState<SortKey>('utilisation');
-  const [bucket, setBucket] = useState<Bucket>('all');
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const nothingSaved = Boolean(board?.nothingSaved);
 
-  const view = useMemo(
-    () => complianceView({ board, funds, selectedId, query, category, bucket, sort }),
-    [board, funds, selectedId, query, category, bucket, sort],
+  // The funds shown: those the deal is allocated or offered to, and any fund the score read.
+  const entityIds = useMemo(
+    () => [...new Set([...funds.map((fund) => fund.fundId), ...(board?.results || []).map((result) => result.anchorEntityId)])],
+    [funds, board],
   );
-  const { branches, rules, byFund, directionFor, dealTally, selected, selectedResults, selectedTally, rows } = view;
+  const notes = useMemo(() => [
+    nothingSaved
+      ? `Pre-trade checks. ${NOTHING_SAVED_NOTE}`
+      : 'Pre-trade checks: each fund\'s book with this deal\'s saved allocation in, scored by the compliance engine at your As Of and Knowledge dates.',
+    ...(edited ? [SAVED_SCORE_NOTE] : []),
+  ], [edited, nothingSaved]);
+  const supplied = useMemo<SuppliedScore>(() => ({
+    results: board ? board.results : null,
+    rules: board?.rules,
+    loading,
+    error: error || null,
+    notes,
+    rescore: onRescore ? async () => { onRescore(); return 'Scoring the deal again at your As Of and Knowledge dates.'; } : undefined,
+    proForma: { nothingSaved, note: nothingSaved ? NOTHING_SAVED_NOTE : null, hypoRun, hypoHowToRead },
+  }), [board, loading, error, notes, onRescore, nothingSaved, hypoRun, hypoHowToRead]);
 
-  const categories = useMemo(() => {
-    const codes = new Set<string>();
-    for (const result of selectedResults) {
-      const rule = rules.get(result.ruleId);
-      if (rule) codes.add(rule.ruleCategory);
-    }
-    return [...codes].sort();
-  }, [selectedResults, rules]);
+  const state = useEntityCompliance({ domainCode: 'FUND', entityIds, supplied });
+  usePublishTab('compliance', state.tab);
 
-
-  usePublishTab('compliance', useMemo(
-    () => complianceTab({ view, hypoRun, hypoHowToRead }),
-    [view, hypoRun, hypoHowToRead],
-  ));
-
-  const countHow = (label: string, value: number, formula: string): Derivation => ({
-    title: label,
-    value: String(value),
-    formula,
-    rows: [
-      { label: 'Within limit', value: String(dealTally.within) },
-      { label: 'Near or at limit', value: String(dealTally.near) },
-      { label: 'At or over the limit', value: String(dealTally.over) },
-      { label: 'Portfolios scored', value: String(funds.length) },
-    ],
-  });
-  const resultHow = (rule: { ruleName: string; resultUnit?: string | null; limitDirection?: string | null }, result: { computedValue?: number | null; hardLimitValue?: number | null; softLimitValue?: number | null; groupByValue?: string | null }, ratio: number | null, shown: string): Derivation => ({
-    title: `${rule.ruleName}${result.groupByValue ? `, ${result.groupByValue}` : ''}`,
-    value: shown,
-    formula: `The rule scored by the compliance evaluator on ${selected?.fundName || 'the portfolio'}'s book with this allocation in. Utilisation is the pro-forma figure as a share of the limit${rule.limitDirection === 'MIN' ? ', read the other way for a minimum' : ''}.`,
-    rows: [
-      { label: 'Pro-forma', value: formatMeasure(result.computedValue, rule.resultUnit) },
-      { label: 'Limit', value: formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit) },
-      ...(result.softLimitValue != null && result.hardLimitValue != null ? [{ label: 'Soft limit', value: formatMeasure(result.softLimitValue, rule.resultUnit) }] : []),
-      { label: 'Utilisation', value: ratio == null ? '—' : `${Math.round(ratio * 100)}%` },
-    ],
-  });
-
-  return (
-    <section className="da-sec dc">
-      <div className="dc-top">
-        <h2>Pre-trade checks</h2>
-        <span className="dc-signed">Not signed</span>
-      </div>
-      {error && <div className="xp-error">{error}</div>}
-      {edited && <p className="da-note">{SAVED_SCORE_NOTE}</p>}
-      <div className="dc-kpis">
-        <div>
-          <span>Checks run</span>
-          <b>{loading ? '—' : <Derived name="Checks run" how={() => countHow('Checks run', dealTally.total, 'Every rule result scored for this deal, across the portfolios it is allocated to.')}>{dealTally.total}</Derived>}</b>
-          <small>{funds.length} portfolio{funds.length === 1 ? '' : 's'}</small>
-        </div>
-        <div>
-          <span>Within limit</span>
-          <b>{loading ? '—' : <Derived name="Within limit" how={() => countHow('Within limit', dealTally.within, 'Results that stay inside the limit with this allocation.')}>{dealTally.within}</Derived>}</b>
-        </div>
-        <div>
-          <span>Near or at limit</span>
-          <b className={dealTally.near ? 'near' : ''}>{loading ? '—' : <Derived name="Near or at limit" how={() => countHow('Near or at limit', dealTally.near, 'Results past the soft limit, or within reach of the hard limit, with this allocation.')}>{dealTally.near}</Derived>}</b>
-          <small>Watch list</small>
-        </div>
-        <div>
-          <span>Breaches</span>
-          <b className={dealTally.over ? 'breach' : ''}>{loading ? '—' : <Derived name="Breaches" how={() => countHow('Breaches', dealTally.over, 'Results at or over the hard limit with this allocation.')}>{dealTally.over}</Derived>}</b>
-          <small>{dealTally.over ? 'At or over the limit' : 'None'}</small>
-        </div>
-        <div>
-          <span>Exceptions pending</span>
-          <b><Derived name="Exceptions pending" how={() => ({ title: 'Exceptions pending', value: '0', formula: 'Waivers waiting for approval. There is no waiver register yet, so there are none.' })}>0</Derived></b>
-          <small>No waiver register</small>
-        </div>
-      </div>
-
-      <div className="dc-layout">
-        <div>
-          <div className="dc-kicker">Portfolio</div>
-          <div className="dc-tree" role="tree" aria-label="Portfolios">
-            {branches.roots.map((fund) => (
-              <PortfolioNode
-                key={fund.fundId}
-                fund={fund}
-                childrenOf={branches.children}
-                depth={0}
-                selectedId={selected?.fundId || null}
-                collapsed={collapsed}
-                countsFor={(id) => tally(resultsForFund(id, byFund, branches.children), directionFor)}
-                onToggle={(id) => setCollapsed((current) => {
-                  const next = new Set(current);
-                  if (next.has(id)) next.delete(id);
-                  else next.add(id);
-                  return next;
-                })}
-                onSelect={(id) => { setSelectedId(id); setBucket('all'); }}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div>
-          {selected && (
-            <>
-              <h3 className="dc-title">{selected.fundName}</h3>
-              <p className="da-note">
-                {`${selectedTally.total} ${selectedTally.total === 1 ? 'check' : 'checks'}: ${selectedTally.within} within limit, ${selectedTally.near} near the limit, ${selectedTally.over} at or over the limit${selectedTally.na ? `, ${selectedTally.na} not applicable` : ''}`}
-              </p>
-            </>
-          )}
-          <div className="dc-tools">
-            <input type="search" value={query} placeholder="Search rules" aria-label="Search rules" onChange={(event) => setQuery(event.target.value)} />
-            <select aria-label="Category" value={category} onChange={(event) => setCategory(event.target.value)}>
-              <option value="ALL">All categories</option>
-              {categories.map((code) => <option key={code} value={code}>{CATEGORY[code] || code}</option>)}
-            </select>
-            <select aria-label="Sort checks" value={sort} onChange={(event) => setSort(event.target.value as SortKey)}>
-              <option value="utilisation">Sort by utilisation</option>
-              <option value="status">Sort by status</option>
-              <option value="name">Sort by rule</option>
-            </select>
-          </div>
-          <div className="dc-chips" role="tablist" aria-label="Filter by status">
-            {([
-              ['all', 'All', selectedTally.total],
-              ['over', 'At limit', selectedTally.over],
-              ['near', 'Near limit', selectedTally.near],
-              ['within', 'Within limit', selectedTally.within],
-              ['na', 'Not applicable', selectedTally.na],
-            ] as const).map(([key, label, count]) => (
-              <button key={key} type="button" className="btn btn-sm" aria-pressed={bucket === key} onClick={() => setBucket(key)}>{label} {count}</button>
-            ))}
-          </div>
-
-          {loading && !board ? <div className="xp-empty">Scoring the book and this allocation…</div> : (
-            <div className="dc-tablewrap">
-              <table className="dc-table">
-                <thead>
-                  <tr>
-                    <th>Rule</th>
-                    <th>Category</th>
-                    <th className="num">Limit</th>
-                    <th className="num">Pro-forma</th>
-                    <th>Utilisation</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((result) => {
-                    const rule = rules.get(result.ruleId);
-                    if (!rule) return null;
-                    const ratio = utilisation(result, rule.limitDirection);
-                    const place = reading(result, rule.limitDirection);
-                    const owner = result.anchorEntityId === selected?.fundId
-                      ? ''
-                      : funds.find((fund) => fund.fundId === result.anchorEntityId)?.fundName;
-                    return (
-                      <tr key={result.id}>
-                        <td className="dc-rule">
-                          <b><Link href={`/compliance/${encodeURIComponent(rule.ruleCode)}`}>{rule.ruleName}</Link></b>
-                          <small>{owner ? `${owner}. ` : ''}{explain(rule, result)}</small>
-                        </td>
-                        <td>{CATEGORY[rule.ruleCategory] || rule.ruleCategory}</td>
-                        <td className="num"><Derived name={`${rule.ruleName} limit`} how={() => resultHow(rule, result, ratio, formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit))}>{formatMeasure(result.hardLimitValue ?? result.softLimitValue, rule.resultUnit)}</Derived></td>
-                        <td className="num"><Derived name={`${rule.ruleName} pro-forma`} how={() => resultHow(rule, result, ratio, formatMeasure(result.computedValue, rule.resultUnit))}>{formatMeasure(result.computedValue, rule.resultUnit)}</Derived></td>
-                        <td>
-                          <div className="dc-util">
-                            <div className={`da-gauge ${place.tone}`}><i style={{ width: `${Math.min(100, Math.max(0, (ratio || 0) * 100))}%` }} /></div>
-                            <span>{ratio == null ? '—' : <Derived name={`${rule.ruleName} utilisation`} how={() => resultHow(rule, result, ratio, `${Math.round(ratio * 100)}%`)}>{`${Math.round(ratio * 100)}%`}</Derived>}</span>
-                          </div>
-                        </td>
-                        <td><span className={`da-st ${place.tone}`}>{place.label}</span></td>
-                      </tr>
-                    );
-                  })}
-                  {!rows.length && (
-                    <tr><td colSpan={6} className="dc-empty">{selectedResults.length ? 'No checks match this filter.' : 'This portfolio has no compliance results.'}</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-    </section>
-  );
+  return <EntityCompliancePanel state={state} />;
 }

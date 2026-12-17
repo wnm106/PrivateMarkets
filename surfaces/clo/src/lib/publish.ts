@@ -4,15 +4,17 @@
  */
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
-import { byIndustry, byMaturityYear, byObligor, byRating, holdingsInGroup, termSections, testGroups } from './view';
+import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
+import { orderOpenFirst } from './view';
 import { driftSeries, improvement, opportunityColumns } from './series';
-import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, OPPORTUNITIES_TAB } from './tab-info';
+import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
+import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
 
-export const TABS = ['indenture', 'collateral', 'kpis', 'drift', 'liabilities', 'opportunities'] as const;
+export const TABS = ['model', 'indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
-  indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB,
+  model: MODEL_TAB, indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB, matrix: MATRIX_TAB,
   drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB,
 };
 
@@ -33,18 +35,58 @@ function groupHoldings(v: Vehicle, t: Pick<Test, 'group' | 'status'>) {
   return { holdings: list.slice(0, 12).map((h) => ({ loan: h.name, obligor: h.issuer, par: Math.round(h.par) })), holdingsTotal: list.length };
 }
 
+/** The Model tab's story, from the same cloModel answer the tab draws. */
+function modelData(m: CloModel): Record<string, unknown> {
+  const nameOf = (id: string) => m.securities.find((s) => s.securityId === id)?.name ?? id;
+  return {
+    clo: m.fundName, asOf: m.asOfDate, phase: m.phase, beforeClosing: m.beforeClosing, readOnly: m.readOnly,
+    model: m.model ? { name: m.model.name, status: m.model.status, opened: m.model.opened } : null,
+    comparedWith: m.baseline ? { baseline: m.baseline.label, knownAt: m.baseline.knownAt } : 'the model now',
+    baselines: m.baselines.map((b) => ({ label: b.label, knownAt: b.knownAt })),
+    warehouseFunds: m.warehouseFunds.map((w) => w.name),
+    build: {
+      modelPar: Math.round(m.totals.modelPar), cloTargetPar: m.totals.targetPar, filledPar: Math.round(m.totals.filledPar), remainingPar: Math.round(m.totals.remainingPar),
+      progressPct: r1(m.totals.progressPct, 1), costDrift: Math.round(m.totals.costDrift), priceDrift: Math.round(m.totals.priceDrift),
+      unplannedPar: Math.round(m.totals.unplannedPar), unsettledPar: Math.round(m.totals.unsettledPar),
+      activeTargets: m.totals.activeTargets, droppedTargets: m.totals.droppedTargets, openTargets: m.totals.openTargets, unpricedRemaining: m.totals.unpriced,
+    },
+    portfolios: Object.fromEntries(SET_KEYS.map((s) => [SET_LABEL[s], {
+      par: Math.round(m.sets[s].figures.par), positions: m.sets[s].figures.count, obligors: m.sets[s].figures.obligors,
+      weightedPrice: r1(m.sets[s].figures.weightedPrice), weightedSpreadBps: r1(m.sets[s].figures.weightedSpreadBps, 0), parBuild: Math.round(m.sets[s].figures.parBuild),
+      error: m.sets[s].error,
+    }])),
+    kpis: m.kpis.map((k) => ({ measure: `${k.metric}${k.rank != null ? ` rank ${k.rank}` : ''}`, test: k.ruleName, limit: r1(k.limit), model: r1(k.model), blended: r1(k.blended), filled: r1(k.filled), driftBetterIsPositive: r1(k.drift), status: k.status })),
+    testsSlipping: m.tests.filter((t) => t.slipping).map((t) => ({ test: t.ruleName, group: t.group, model: r1(t.model?.value), blended: r1(t.blended?.value), limit: r1(t.blended?.limit ?? t.model?.limit) })),
+    testsFailing: m.tests.filter((t) => !t.slipping && [t.model, t.blended].some((x) => x && x.status !== 'PASS' && x.status !== 'NO_DATA')).slice(0, 30)
+      .map((t) => ({ test: t.ruleName, group: t.group, limit: r1(t.blended?.limit ?? t.model?.limit), model: r1(t.model?.value), modelStatus: t.model?.status ?? null, blended: r1(t.blended?.value), blendedStatus: t.blended?.status ?? null, filled: r1(t.filled?.value), filledStatus: t.filled?.status ?? null, filledInformational: t.filledInformational })),
+    targets: m.rows.slice(0, 60).map((r) => ({
+      security: nameOf(r.securityId), state: STATE_LABEL[r.state], targetPar: Math.round(r.targetPar), filledPar: Math.round(r.filledPar), remainingPar: Math.round(r.remainingPar),
+      targetPrice: r.targetPrice, fillPrice: r1(r.fillPrice), todaysPrice: r.currentPrice, costDrift: r.costDrift, priceDrift: r.priceDrift, aboveMax: r.aboveMax,
+      unsettledPar: Math.round(r.unsettledPar), lastChange: reasonLabel(r.reason),
+    })),
+    targetsListed: Math.min(60, m.rows.length), targetsTotal: m.rows.length,
+    distribution: m.drift.map((d) => ({ split: d.dimension, buckets: d.buckets.map((b) => ({ bucket: b.label, modelPct: r1(b.modelPct, 1), blendedPct: r1(b.blendedPct, 1), filledPct: r1(b.filledPct, 1), driftPts: r1(b.driftPts, 1) })) })),
+    errors: m.errors,
+  };
+}
+
 export function buildTabs(input: {
   book: Book | null; vehicle: Vehicle | null;
   /** Every CLO, for the KPIs comparison. Null until that tab is first opened. */
   peers: Vehicle[] | null;
   drift: Drift | null; opportunities: Opportunities | null; opportunitiesOpened: boolean;
+  /** The CLO's model portfolio (cloModel), read with the book when the CLO has one. */
+  model?: CloModel | null;
 }): Record<TabKey, SurfaceTabPayload> {
-  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened } = input;
+  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened, model } = input;
   const ready = Boolean(book && v);
   const base = (key: TabKey, data: Record<string, unknown> | null, howToRead?: string): SurfaceTabPayload => ({ ...TAB_INFO[key], howToRead, data });
   const openClo = v ? { clo: v.name, asOf: book!.asOfDate } : {};
 
   return {
+    model: base('model', !ready ? null : !v!.modelId ? { ...openClo, hasModel: false, note: 'This CLO has no model portfolio.' } : !model ? null : modelData(model),
+      'Model: the active targets alone, at target par and target price, scored with the CLO’s booked holdings left out. Blended: what is filled plus the rest of each active target bought at today’s price (CURRENT_PRICE, else the offer price, else the target price). Filled: what is booked, the CLO fund’s positions and its warehouse fund’s. Every test is the compliance engine’s, scored on each portfolio at the As Of date. driftBetterIsPositive is Blended less Model, turned around for a maximum. slipping means a test passes in the Model but not in Blended. Before closing, coverage tests on Filled read a part-built book against the planned notes, so they are shown, not judged (filledInformational). costDrift is (fill price less target price) × filled par ÷ 100; priceDrift is (today’s price less target price) × remaining par ÷ 100; positive is over plan. Distribution figures are percent of each portfolio’s par; driftPts is Blended less Model in points. Reshaping (the Targets view) writes new target values from a date with a reason; a baseline reads the targets as known at its moment.'),
+
     indenture: base('indenture', !ready ? null : {
       ...openClo,
       terms: termSections(v!).map((s) => ({ section: s.section, terms: s.terms.filter((t) => t.value != null && t.value !== '').map((t) => ({ term: t.name, value: t.dataType === 'JSON' ? 'set' : t.value })) })),
@@ -52,23 +94,41 @@ export function buildTabs(input: {
       tests: testGroups(v!).map((g) => ({ category: g.label, tests: failingFirst(g.tests).slice(0, 30).map((t) => ({ test: t.ruleName, group: t.group, value: r1(t.value), limit: r1(t.limit), cushion: r1(t.cushion), direction: t.direction, status: t.status, ...groupHoldings(v!, t) })) })),
     }, `${STATUS} A grouped test (industry, single obligor) lists its failing groups and its tightest passing one. A failing group lists the holdings in it, largest par first (holdingsTotal is how many there are). Limits come from the CLO’s own indenture terms or note triggers.`),
 
-    collateral: base('collateral', !ready ? null : {
+    collateral: base('collateral', !ready ? null : (() => {
+      const industries = byIndustry(v!);
+      const obligors = byObligor(v!);
+      const units = new Map(v!.diversity.industries.map((i) => [i.industry, i.score]));
+      return {
+        ...openClo,
+        views: COLLATERAL_VIEWS.map((k) => COLLATERAL_VIEW_LABEL[k]),
+        totals: { ...v!.collateral, diversity: r1(v!.diversity.score, 1) },
+        byIndustry: industries.slice(0, 40).map((b) => ({ industry: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1), diversity: r1(units.get(b.key) ?? null) })),
+        industriesListed: Math.min(40, industries.length), industriesTotal: industries.length,
+        byMoodysRating: byRating(v!).map((b) => ({ rating: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1) })),
+        byMaturityYear: byMaturityYear(v!).map((b) => ({ year: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1) })),
+        byObligor: obligors.slice(0, 40).map((b) => ({ obligor: b.label, holdings: b.count, par: Math.round(b.par), pctOfPerforming: r1(b.pct) })),
+        obligorsListed: Math.min(40, obligors.length), obligorsTotal: obligors.length,
+        holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, moodysUsed: h.ratingMoodysUsed, spUsed: h.ratingSpUsed, factor: h.factor, spreadBps: h.spreadBps, maturity: h.maturity, flags: flagWords(h) })),
+        holdingsListed: Math.min(60, v!.holdings.length), holdingsTotal: v!.holdings.length,
+      };
+    })(), 'The tab has a menu of five views: Holdings (every loan, with Loan, Obligor and Obligor group in separate columns), then Industry, Moody’s rating, Maturity and Obligor, each a split of the book in its own grid with a total row. Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par (defaulted holdings left out). byObligor groups by obligor group, else the obligor, largest first. Industry diversity is the industry’s score in the Moody’s diversity table. The holdings list is the largest 60 by par. moodys and sp are the facility ratings as recorded; moodysUsed and spUsed are the ratings the tests use, worked out from the facility rating, else the corporate family rating or the other agency’s rating notched down, then one notch for a negative watch. factor is the Moody’s rating factor of the rating used.'),
+
+    matrix: base('matrix', !ready ? null : {
       ...openClo,
-      totals: { ...v!.collateral, diversity: r1(v!.diversity.score, 1) },
-      byIndustry: byIndustry(v!).slice(0, 30).map((b) => ({ industry: b.label, holdings: b.count, par: Math.round(b.par), pct: r1(b.pct, 1) })),
-      byMoodysRating: byRating(v!).map((b) => ({ rating: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
-      byMaturityYear: byMaturityYear(v!).map((b) => ({ year: b.label, par: Math.round(b.par), pct: r1(b.pct, 1) })),
-      largestObligors: byObligor(v!).slice(0, 15).map((b) => ({ obligor: b.label, par: Math.round(b.par), pctOfPerforming: r1(b.pct) })),
-      holdings: v!.holdings.slice(0, 60).map((h) => ({ loan: h.name, obligor: h.issuer, obligorGroup: h.obligorGroup, industry: h.industry, par: Math.round(h.par), price: h.price, moodys: h.ratingMoodys, sp: h.ratingSp, spreadBps: h.spreadBps, maturity: h.maturity, ccc: h.ccc, defaulted: h.defaulted, covLite: h.covLite })),
-      holdingsListed: Math.min(60, v!.holdings.length), holdingsTotal: v!.holdings.length,
-    }, 'Par is funded par in dollars. Shares are of collateral par, except obligors, which are of performing par. The holdings list is the largest 60 by par.'),
+      hasMatrix: Boolean(v!.matrix.grid), problem: v!.matrix.problem,
+      pointInForce: v!.matrix.point,
+      book: { warf: r1(v!.matrix.book.warf, 0), wasBps: r1(v!.matrix.book.was, 1), diversity: r1(v!.matrix.book.diversity, 1) },
+      passingPoints: v!.matrix.passing, points: v!.matrix.cells.length,
+      mostWarfRoom: v!.matrix.recommended,
+      grid: v!.matrix.cells.map((c) => ({ diversity: c.diversity, spreadBps: c.spreadBps, maxWarf: c.maxWarf, passes: c.passes, warfRoom: r1(c.warfCushion, 0), spreadRoomBps: r1(c.wasCushion, 1), diversityRoom: r1(c.diversityCushion, 1), inForce: c.current })),
+    }, 'Each point is a minimum diversity score (row), a minimum weighted average spread in bps (column) and the maximum WARF that goes with them (cell). A point passes when the book’s WARF is at or under the cell and its WAS and diversity are at or over the row and column. Room is how far inside each is; negative is a shortfall. The book’s measures are the compliance engine’s. Moving to a point (the Move to a point section) sets the CLO’s WARF, WAS and diversity limits from a date and needs a reason.'),
 
     kpis: base('kpis', !ready ? null : {
       ...openClo,
       measures: v!.kpis.map(kpiRow),
-      acrossClos: peers ? peers.map((x) => ({ clo: x.name, measures: x.kpis.map(kpiRow) })) : null,
+      acrossClos: peers ? orderOpenFirst(peers, v!.id).map((x) => ({ clo: x.name, ...(x.id === v!.id ? { thisClo: true } : {}), measures: x.kpis.map(kpiRow) })) : null,
       ...(peers ? {} : { acrossClosNote: 'The other CLOs are read when this tab is opened.' }),
-    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum).`),
+    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others.`),
 
     drift: base('drift', !ready || !drift ? null : {
       ...openClo,

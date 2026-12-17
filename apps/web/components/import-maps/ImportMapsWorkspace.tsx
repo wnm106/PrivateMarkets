@@ -11,7 +11,8 @@ import { useSurfaceNav } from '@/lib/surface-nav';
 import { TRANSFORM_OPTIONS, applyTarget, suggestListValues, targetKey, type ColumnAssignment, type MappingTarget } from '@/lib/feeds/suggest';
 import type { ImportMapDetail, ImportMapSummary } from '@tapestrai/mcp-server/src/feeds/import-maps';
 import { columnState, compareColumns } from '@tapestrai/mcp-server/src/feeds/map-compare';
-import { IMPORT_MAP_TABS, IMPORT_MAP_TAB_INFO, importMapTabs, listOf, valueRows, type ImportMapTab } from '@tapestrai/mcp-server/src/feeds/import-map-tabs';
+import { IMPORT_MAP_TABS, IMPORT_MAP_TAB_INFO, importMapTabs, listOf, policyWords, valueRows, type ImportMapTab } from '@tapestrai/mcp-server/src/feeds/import-map-tabs';
+import type { AbsenceScope } from '@tapestrai/mcp-server/src/feeds/absence';
 import type { ExtractionMapSummary } from '@tapestrai/mcp-server/src/feeds/extraction-maps';
 import { EXTRACTION_MAP_TABS, type ExtractionMapTab } from '@tapestrai/mcp-server/src/feeds/extraction-map-tabs';
 import { ExtractionMapPanel, type StatementField } from './ExtractionMapPanel';
@@ -416,6 +417,7 @@ function MapPanel({ mapCode, targets, lists, tab, onTab, onChanged }: {
   const save = () => act('save', () => json(`/api/feeds/import-maps/${encodeURIComponent(mapCode)}`, post({ columns: draft, reason }, 'PUT')));
   const copy = () => act('copy', () => json(`/api/feeds/import-maps/${encodeURIComponent(mapCode)}/copy`, post({})));
   const restore = (version: number, why: string) => act('restore', () => json(`/api/feeds/import-maps/${encodeURIComponent(mapCode)}/restore`, post({ version, reason: why })));
+  const saveScope = (scope: AbsenceScope | null, why: string) => act('scope', () => json(`/api/feeds/import-maps/${encodeURIComponent(mapCode)}/scope`, post({ scope, reason: why }, 'PUT')));
   const change = (index: number, next: ColumnAssignment) => setDraft((current) => (current ? current.map((item, at) => (at === index ? next : item)) : current));
 
   if (!map || !draft) return <section className="imap-panel">{error ? <p role="alert" className="imap-error">{error}</p> : <p className="imap-empty">Reading the map…</p>}</section>;
@@ -470,7 +472,7 @@ function MapPanel({ mapCode, targets, lists, tab, onTab, onChanged }: {
       </div>
 
       {error && <p role="alert" className="imap-error">{error}</p>}
-      {map.shared && (tab === 'columns' || tab === 'values') && (
+      {map.shared && (tab === 'columns' || tab === 'values' || tab === 'completeness') && (
         <div className="imap-bar">
           <p>This is a shared map that every client reads. To change it for this client, make your own copy: later files read the copy.</p>
           <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={copy}>{busy === 'copy' ? 'Copying…' : 'Make a copy for this client'}</button>
@@ -492,6 +494,7 @@ function MapPanel({ mapCode, targets, lists, tab, onTab, onChanged }: {
 
       {tab === 'columns' && <ColumnsTab map={map} draft={draft} targets={targets} lists={lists} readOnly={map.shared} onChange={change} />}
       {tab === 'values' && <ValuesTab map={map} draft={draft} targets={targets} lists={lists} readOnly={map.shared} onChange={change} />}
+      {tab === 'completeness' && <CompletenessTab map={map} busy={busy !== null} onSave={saveScope} />}
       {tab === 'files' && <FilesTab map={map} />}
       {tab === 'history' && <HistoryTab map={map} targets={targets} busy={busy !== null} onRestore={restore} />}
     </section>
@@ -663,6 +666,126 @@ function ValuesTab({ map, draft, targets, lists, readOnly, onChange }: {
           })}
         </tbody>
       </table>
+    </div>
+  );
+}
+
+/**
+ * What a file read with this map is complete for (docs/LOAD_ABSENCE.md). A record type can be
+ * complete for each parent the file names, such as each fund: a record of that type under one
+ * of those parents that the file leaves out is closed as its absence rule says.
+ */
+function CompletenessTab({ map, busy, onSave }: {
+  map: ImportMapDetail;
+  busy: boolean;
+  onSave: (scope: AbsenceScope | null, reason: string) => void;
+}) {
+  const { scope, limits, recordTypes, loads } = map.completeness;
+  const chosenFor = (domainCode: string) => scope?.domains.find((item) => item.domainCode === domainCode)?.partitionDomain || '';
+  const [choice, setChoice] = useState<Record<string, string>>(() => Object.fromEntries(recordTypes.map((type) => [type.domainCode, chosenFor(type.domainCode)])));
+  const [share, setShare] = useState(String(Math.round(limits.maxShare * 100)));
+  const [count, setCount] = useState(String(limits.maxCount));
+  const [drop, setDrop] = useState(String(Math.round(limits.maxRowDrop * 100)));
+  const [why, setWhy] = useState('');
+  useEffect(() => {
+    setChoice(Object.fromEntries(map.completeness.recordTypes.map((type) => [type.domainCode, map.completeness.scope?.domains.find((item) => item.domainCode === type.domainCode)?.partitionDomain || ''])));
+    setShare(String(Math.round(map.completeness.limits.maxShare * 100)));
+    setCount(String(map.completeness.limits.maxCount));
+    setDrop(String(Math.round(map.completeness.limits.maxRowDrop * 100)));
+    setWhy('');
+  }, [map]);
+  const domains = Object.entries(choice).filter(([, parent]) => parent).map(([domainCode, partitionDomain]) => ({ domainCode, partitionDomain }));
+  const next: AbsenceScope | null = domains.length ? { domains, maxShare: Number(share) / 100, maxCount: Number(count), maxRowDrop: Number(drop) / 100 } : null;
+  const changed = JSON.stringify(next ? { d: next.domains, s: next.maxShare, c: next.maxCount, r: next.maxRowDrop } : null)
+    !== JSON.stringify(scope ? { d: scope.domains, s: limits.maxShare, c: limits.maxCount, r: limits.maxRowDrop } : null);
+  const readOnly = map.shared;
+  if (recordTypes.length === 0) return <p className="imap-empty">This map loads no record type with an identity column, so a file cannot be complete for one.</p>;
+  return (
+    <div className="imap-frame">
+      <table className="imap-table">
+        <thead>
+          <tr><th>Record type</th><th>A file is complete for</th><th>When a record is left out</th></tr>
+        </thead>
+        <tbody>
+          {recordTypes.map((type) => (
+            <tr key={type.domainCode}>
+              <th scope="row">{type.domainCode}</th>
+              <td>
+                {readOnly || type.parentTypes.length === 0 ? (
+                  <Figure name={`${type.domainCode}: complete for`} how={() => ({ title: `${type.domainCode}: what a file is complete for`, value: chosenFor(type.domainCode) ? `Each ${chosenFor(type.domainCode)} in the file` : 'Nothing', formula: type.parentTypes.length ? 'A file can be complete for each parent this map names on the record.' : 'The map names no parent for this record type, so a file cannot say which ones it is complete for.' })}>
+                    {chosenFor(type.domainCode) ? `Each ${chosenFor(type.domainCode)} in the file` : 'Nothing'}
+                  </Figure>
+                ) : (
+                  <select aria-label={`${type.domainCode}: a file is complete for`} value={choice[type.domainCode] || ''} disabled={busy} onChange={(event) => setChoice((current) => ({ ...current, [type.domainCode]: event.target.value }))}>
+                    <option value="">Nothing: leaving a record out changes nothing</option>
+                    {type.parentTypes.map((parent) => <option key={parent} value={parent}>Each {parent} in the file</option>)}
+                  </select>
+                )}
+              </td>
+              <td>
+                <Figure name={`${type.domainCode}: absence rule`} how={() => ({ title: `${type.domainCode}: when a record is left out`, value: policyWords(type.policy), formula: 'Values from this map\'s source only, as of the file\'s As Of and known from the load. Values from other sources keep their place.', rows: type.policy ? [
+                  { label: 'Set to zero', value: type.policy.zeroAttributes.join(', ') || '—' },
+                  { label: 'Ended', value: type.policy.endAttributes.join(', ') || '—' },
+                  { label: 'Links ended', value: type.policy.endLinks.join(', ') || '—' },
+                  { label: 'Status', value: type.policy.status ? `${type.policy.status.attributeCode} to ${type.policy.status.closedValue}` : '—' },
+                ] : [] })}>
+                  {policyWords(type.policy)}
+                </Figure>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {(domains.length > 0 || scope) && (
+        <div className="imap-limits">
+          <span>Hold the closures for a person when</span>
+          <label>more than <input type="number" min={1} max={100} value={share} disabled={readOnly || busy} onChange={(event) => setShare(event.target.value)} aria-label="Share of a partition" />% of a partition of 10 or more records would close,</label>
+          <label>more than <input type="number" min={1} value={count} disabled={readOnly || busy} onChange={(event) => setCount(event.target.value)} aria-label="Records in a partition" /> records in one partition would close,</label>
+          <label>or the file has <input type="number" min={1} max={100} value={drop} disabled={readOnly || busy} onChange={(event) => setDrop(event.target.value)} aria-label="Drop in rows" />% fewer rows than the last load of this map.</label>
+          <span>An older file than one already loaded is always held. The rows in the file still load.</span>
+        </div>
+      )}
+
+      {!readOnly && changed && (
+        <div className="imap-bar">
+          <p>{next ? `Later loads close records left out, under each ${next.domains.map((item) => item.partitionDomain).join(' or ')} the file names.` : 'Later loads close nothing that a file leaves out.'} Files already loaded are not changed.</p>
+          <input className="imap-reason" value={why} placeholder="Why the map is changing" aria-label="Why the map is changing" onChange={(event) => setWhy(event.target.value)} />
+          <button type="button" className="btn btn-primary" disabled={busy || !why.trim()} onClick={() => onSave(next, why.trim())}>Save</button>
+        </div>
+      )}
+
+      <h4 className="imap-subhead">Latest loads</h4>
+      {loads.length === 0 ? <p className="imap-empty">No load of this map has checked for records left out yet.</p> : (
+        <table className="imap-table">
+          <thead>
+            <tr><th>File</th><th>As of</th><th>Status</th><th className="num">Left out</th><th className="num">Closed</th><th className="num">Kept open</th><th className="num">Held</th><th className="num">Reverted</th></tr>
+          </thead>
+          <tbody>
+            {loads.map((load) => {
+              const cell = (what: 'absent' | 'closed' | 'kept' | 'held' | 'reverted', words: string) => (
+                <td className="num">
+                  <Figure name={`${load.fileName}: ${words}`} how={() => ({ title: `${load.fileName}: ${words}`, value: String(load[what]), formula: what === 'held' && load.guardrails.length ? `Held because: ${load.guardrails.join(' ')}` : `Records in this map's scope that the file left out, ${words}. Counted from the batch's own list.` })}>
+                    {load[what].toLocaleString()}
+                  </Figure>
+                </td>
+              );
+              return (
+                <tr key={load.batchId}>
+                  <th scope="row">{load.fileName}</th>
+                  <td>{day(`${load.asOfDate}T12:00:00`)}</td>
+                  <td>{load.status.toLowerCase()}</td>
+                  {cell('absent', 'left out')}
+                  {cell('closed', load.status === 'STAGED' ? 'closing on promote' : 'closed')}
+                  {cell('kept', 'kept open')}
+                  {cell('held', 'held')}
+                  {cell('reverted', 'reverted')}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
     </div>
   );
 }

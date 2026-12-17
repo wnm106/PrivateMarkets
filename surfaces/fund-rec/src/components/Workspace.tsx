@@ -1,18 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
   CLOSE_PROCESS, DEFAULT_DRIFT_THRESHOLD, certify, loadClose, recFigures, recordSubjectDecision, reopen, submitReview, withdrawReview,
 } from '../lib/data';
 import { HEALTH_LABEL, healthTone, longDate, millions, percent, shortDate, signedMillions } from '../lib/format';
 import { TABS, TAB_LABEL, pendingRecTabs, recTabs, type TabKey } from '../lib/publish';
-import type { BreakEntry, FundRec, FundRecClose, RecBind, RecStage, StageKey, StageState } from '../lib/types';
+import type { BreakEntry, FundRec, FundRecClose, RecBind, RecRollPartKey, RecStage, StageKey, StageState } from '../lib/types';
 import { BreakDetail, BreaksTab, clearable, subjectOf } from './BreakDesk';
 import { FundRecTree } from './FundRecTree';
 import { NavPackTab } from './NavPackTab';
 import { AgentTab, CertifyTab, certifyBlockFor } from './SignoffTabs';
 import { RollCompareSection, RowFlags } from './DataAudit';
 import { PackIntakeSection, usePackIntake, type PackIntakeState } from './PackIntake';
-import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources } from './RecInspect';
+import { InputFillPanel } from './InputFills';
+import { RecBit, RecCell, RecFact, RecInspectProvider, RecLabel, RecPress, joinSources, useRecLink } from './RecInspect';
+import { rollWorking, type RollSide } from './roll-working';
 
 const STAGE_TONE: Record<StageState, 'ok' | 'near' | 'breach' | 'na'> = { done: 'ok', ready: 'ok', open: 'near', blocked: 'breach', waiting: 'na' };
 const STAGE_WORD: Record<StageState, string> = { done: 'Done', ready: 'Ready', open: 'To do', blocked: 'With admin', waiting: 'Waiting' };
@@ -317,7 +319,7 @@ function FundRecPanel({ fundId, onChanged }: { fundId: string; onChanged: () => 
           {shownTab === 'val' && <MarksTab rec={rec} onOpen={openTab} />}
           {shownTab === 'drift' && <DriftTab rec={rec} threshold={threshold} onThreshold={setThreshold} />}
           {shownTab === 'positions' && <PositionsTab rec={rec} onOpen={openTab} />}
-          {shownTab === 'inputs' && <InputsTab rec={rec} intake={packIntake} />}
+          {shownTab === 'inputs' && <InputsTab rec={rec} intake={packIntake} knowledgeDate={dates.knowledgeDate} locked={rec.certified || scope.pinned} onSaved={async () => { await load(); onChanged(); }} />}
         </div>
 
         {shownTab === 'breaks' && (
@@ -361,7 +363,8 @@ function StatementTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
         <section className="da-sec" key={statement.kind}>
           <div className="da-sechead"><h2>{statement.title}</h2><p>{statement.kind === 'CHANGES' ? 'Fund administrator and internal sources for this period, $M.' : `Fund administrator against internal, and against the fund administrator source as of ${longDate(rec.priorPeriodEnd)}. $M.`}</p></div>
           <div className="da-gridwrap">
-            <table className="da-grid da-roll">
+            <table className="da-grid da-roll rec-stmt">
+              <StatementCols />
               <thead><tr><th>$ millions</th><th className="num">Fund admin</th><th className="num">Internal</th><th className="num">Variance</th><th className="num">Prior</th><th className="num">Change</th><th className="num">%</th></tr></thead>
               <tbody>
                 {statement.lines.map((line) => {
@@ -397,9 +400,76 @@ function StatementTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
   );
 }
 
+/**
+ * One column grid for every table on the NAV statement tab, so Fund admin, Internal, Variance,
+ * Prior, Change and % sit at the same place from one statement to the next. The tables lay out
+ * from these widths (table-layout: fixed), not from their own figures; the line column takes the rest.
+ */
+function StatementCols() {
+  return (
+    <colgroup>
+      <col className="rec-stmt-line" />
+      <col className="rec-stmt-amount" />
+      <col className="rec-stmt-amount" />
+      <col className="rec-stmt-diff" />
+      <col className="rec-stmt-amount" />
+      <col className="rec-stmt-diff" />
+      <col className="rec-stmt-pct" />
+    </colgroup>
+  );
+}
+
+/** The roll-forward parts each statement tie line adds up; Total investment P&L is the P&L column. */
+const TIE_PARTS: Record<string, RecRollPartKey[] | undefined> = {
+  'Beginning fair value': ['begin'],
+  Purchases: ['purchases'],
+  'Proceeds from sales and repayments': ['repayments', 'sales', 'realized'],
+  'Realized gain': ['realized'],
+  'PIK capitalized': ['pik'],
+  'Net change in unrealized': ['unrealizedChg'],
+  'Ending fair value': ['endFv'],
+  'Interest receivable, beginning': ['beginAccrued'],
+  'Interest receivable, ending': ['endAccrued'],
+  'Interest earned (cash pay)': ['interest'],
+  'Fees and other income': ['fees'],
+};
+
 function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   const { roll } = rec;
+  const link = useRecLink();
   if (!roll.present) return <RollCompareSection rec={rec} onOpen={onOpen} />;
+  const keys = roll.columns.map((column) => column.key);
+  const labels = roll.columns.map((column) => column.label);
+  // A position's roll-forward as the statement ties work it, for its worked-out panels.
+  const sideOf = (row: FundRec['roll']['rows'][number]): RollSide => {
+    const side: RollSide = {
+      name: row.name, side: 'as the roll-forward to the statements works it', keys, labels, values: row.values, sources: row.sources, parts: row.parts,
+    };
+    side.checks = [
+      { label: labels[12], value: row.values[12], sources: row.sources[12], how: (() => { const how = rollWorking(side, 'reported', link); return how ? () => how : undefined; })() },
+      { label: labels[13], value: row.values[13], difference: true, how: () => rollWorking(side, 'diff', link)! },
+    ];
+    return side;
+  };
+  const positionHow = (row: FundRec['roll']['rows'][number], index: number) => (row.header ? null : rollWorking(sideOf(row), keys[index], link));
+  // A tie line's roll-forward figure, position by position, each opening where it comes from.
+  const tieHow = (line: string, total: number) => {
+    const fields = TIE_PARTS[line];
+    const positions = roll.rows.filter((row) => !row.header);
+    return {
+      title: `${line}: roll-forward`,
+      value: millions(total),
+      formula: 'The roll-forward\'s figure for this line, added up over every position.',
+      rows: positions.map((row) => {
+        if (!fields || !row.parts) {
+          return { label: row.name, value: millions(row.values[10]), ...(fields ? {} : (() => { const how = positionHow(row, 10); return how ? { how: () => how } : {}; })()) };
+        }
+        const parts = fields.map((field) => row.parts![field]).filter((part): part is NonNullable<typeof part> => Boolean(part));
+        const amount = parts.reduce((sum, part) => sum + (part.value ?? 0), 0);
+        return { label: row.name, value: millions(amount), ...link(parts.flatMap((part) => part.sources), millions(amount), `${row.name}: ${line}`) };
+      }),
+    };
+  };
   const groups: Array<{ label: string; span: number }> = [];
   for (const column of roll.columns) {
     const last = groups[groups.length - 1];
@@ -435,9 +505,12 @@ function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void 
                         title: `${row.name}: ${roll.columns[index]?.label ?? ''}`,
                         value: text,
                         formula: `The sum of the ${members.length} position${members.length === 1 ? '' : 's'} in ${row.name}.`,
-                        rows: members.map((member) => ({ label: member.name, value: millions(member.values[index]) })),
+                        rows: members.map((member) => {
+                          const how = positionHow(member, index);
+                          return { label: member.name, value: millions(member.values[index]), ...(how ? { how: () => how } : link(member.sources[index], millions(member.values[index]), `${member.name}: ${roll.columns[index]?.label ?? ''}`)) };
+                        }),
                       };
-                    } : () => ({
+                    } : () => positionHow(row, index) ?? ({
                       // A figure with no record behind it (an opening value read before the position had one on file) still says what it is.
                       title: `${row.name}: ${roll.columns[index]?.label ?? ''}`,
                       value: text,
@@ -455,7 +528,22 @@ function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void 
                   return (
                     <RecCell
                       key={index} className="num" sources={roll.totalSources[index]} display={text}
-                      how={() => ({ title: `Total fund: ${roll.columns[index]?.label ?? ''}`, value: text, formula: 'The sum of every position in the roll-forward.', rows: roll.rows.filter((row) => row.header).map((row) => ({ label: row.name, value: millions(row.values[index]) })) })}
+                      how={() => ({
+                        title: `Total fund: ${roll.columns[index]?.label ?? ''}`, value: text, formula: 'The sum of every position in the roll-forward, group by group.',
+                        rows: roll.rows.filter((row) => row.header).map((row) => {
+                          const members = roll.rows.filter((other) => !other.header && other.group === row.group);
+                          return {
+                            label: row.name, value: millions(row.values[index]),
+                            how: () => ({
+                              title: `${row.name}: ${roll.columns[index]?.label ?? ''}`, value: millions(row.values[index]), formula: `The sum of the positions in ${row.name}.`,
+                              rows: members.map((member) => {
+                                const how = positionHow(member, index);
+                                return { label: member.name, value: millions(member.values[index]), ...(how ? { how: () => how } : link(member.sources[index], millions(member.values[index]))) };
+                              }),
+                            }),
+                          };
+                        }),
+                      })}
                     >
                       {text}
                     </RecCell>
@@ -499,7 +587,7 @@ function RollTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void 
                 return (
                   <tr key={tie.line}>
                     <RecCell sources={both} display={tie.line}>{tie.line}</RecCell>
-                    <RecCell className="num" sources={tie.rollSources} display={millions(tie.rollforward)} how={() => ({ title: `${tie.line}: roll-forward`, value: millions(tie.rollforward), formula: 'The roll-forward\'s total for this line, added up over every position.', rows: [] })}>{millions(tie.rollforward)}</RecCell>
+                    <RecCell className="num" sources={tie.rollSources} display={millions(tie.rollforward)} how={() => tieHow(tie.line, tie.rollforward)}>{millions(tie.rollforward)}</RecCell>
                     <RecCell className="num" sources={tie.statementSources} display={millions(tie.statement)}>{millions(tie.statement)}</RecCell>
                     <RecCell className="num" sources={both} display={result}><span className={`da-st ${tie.result === 'Ties' ? 'ok' : tie.result === 'Break' ? 'breach' : 'na'}`}>{result}</span></RecCell>
                   </tr>
@@ -610,8 +698,8 @@ function MarksTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void
               return (
                 <tr key={mark.id} className={mark.flagged ? 'flag' : ''}>
                   <RecCell sources={both} display={mark.name}>{mark.name}<RowFlags rec={rec} row={`position:${mark.id}`} onOpen={onOpen} /></RecCell>
-                  <RecCell className="num" sources={mark.adminSources} display={admin}>{admin}</RecCell>
-                  <RecCell className="num" sources={mark.agentSources} display={agent}>{agent}</RecCell>
+                  <RecCell className="num" sources={mark.adminSources} display={mark.adminByHand ? `${admin}, entered by hand` : admin}>{mark.adminByHand ? <i className="rec-byhand">by hand</i> : null}{admin}</RecCell>
+                  <RecCell className="num" sources={mark.agentSources} display={mark.agentByHand ? `${agent}, entered by hand` : agent}>{mark.agentByHand ? <i className="rec-byhand">by hand</i> : null}{agent}</RecCell>
                   <RecCell className={`num ${moveTone(mark.difference, false)}`} sources={both} display={diff}>{diff}</RecCell>
                   <RecCell className={`num ${moveTone(mark.effect)}`} sources={mark.effectSources} display={effect}>{effect}</RecCell>
                   <RecCell className="num" sources={both} display={result}><span className={`da-st ${mark.flagged ? 'near' : 'ok'}`}>{result}</span></RecCell>
@@ -859,23 +947,48 @@ function PositionsTab({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => 
   );
 }
 
-function InputsTab({ rec, intake }: { rec: FundRec; intake: PackIntakeState }) {
+function InputsTab({ rec, intake, knowledgeDate, locked, onSaved }: { rec: FundRec; intake: PackIntakeState; knowledgeDate: string; locked: boolean; onSaved: () => Promise<void> }) {
+  // The input open for entering what the pack left out, in the address (?fill=marks) so the Pack in to-do can link to it.
+  const host = useSurfaceHost();
+  const [fillParam, setFill] = host.useQueryParam('fill');
+  const open = rec.readiness.find((item) => item.key === fillParam) ?? null;
   return (
     <>
     <PackIntakeSection rec={rec} state={intake} />
     <section className="da-sec">
-      <div className="da-sechead"><h2>Reconciliation inputs</h2><p>What this close reads for {rec.periodLabel}. Comparisons use the values on file at the prior certification.</p></div>
-      <div className="da-gridwrap"><table className="da-grid">
-        <thead><tr><th>Input</th><th>On file</th><th className="num">Status</th></tr></thead>
+      <div className="da-sechead"><h2>Reconciliation inputs</h2><p>What this close reads for {rec.periodLabel}. Comparisons use the values on file at the prior certification. Where the pack left a value out, fill it in by hand.</p></div>
+      <div className="da-gridwrap"><table className="da-grid rec-inputs">
+        <thead><tr><th>Input</th><th>On file</th><th className="num">Status</th><th /></tr></thead>
         <tbody>
           {rec.readiness.map((item) => {
-            const status = item.ok ? 'On file' : item.required ? 'Missing' : 'Not needed';
+            const inUse = (item.fills ?? []).filter((fill) => fill.replacedBy == null).length;
+            const status = item.ok ? (inUse ? 'On file, by hand' : 'On file') : item.required ? 'Missing' : 'Not needed';
+            const gaps = item.gaps?.length ?? 0;
+            const fills = item.fills?.length ?? 0;
+            const isOpen = open?.key === item.key;
+            const action = gaps ? `Fill in ${gaps}` : fills ? `${fills} entered by hand` : null;
             return (
-              <tr key={item.key}>
-                <RecCell sources={item.sources} display={item.label}>{item.label}</RecCell>
-                <RecCell sources={item.sources} display={item.detail}>{item.detail}</RecCell>
-                <RecCell className="num" sources={item.sources} display={status}><span className={`da-st ${item.ok ? 'ok' : item.required ? 'near' : 'na'}`}>{status}</span></RecCell>
-              </tr>
+              <Fragment key={item.key}>
+                <tr className={isOpen ? 'on' : ''}>
+                  <RecCell sources={item.sources} display={item.label}>{item.label}</RecCell>
+                  <RecCell sources={item.sources} display={item.detail}>{item.detail}</RecCell>
+                  <RecCell className="num" sources={item.sources} display={status}><span className={`da-st ${item.ok ? 'ok' : item.required ? 'near' : 'na'}`}>{status}</span></RecCell>
+                  <td className="num">
+                    {action ? (
+                      <button type="button" className={`btn${gaps && !item.ok ? ' primary' : ''}`} aria-expanded={isOpen} onClick={() => setFill(isOpen ? null : item.key)}>
+                        {isOpen ? 'Close' : action}
+                      </button>
+                    ) : null}
+                  </td>
+                </tr>
+                {isOpen ? (
+                  <tr className="rec-fill-row">
+                    <td colSpan={4}>
+                      <InputFillPanel rec={rec} item={item} knowledgeDate={knowledgeDate} locked={locked} onSaved={onSaved} />
+                    </td>
+                  </tr>
+                ) : null}
+              </Fragment>
             );
           })}
         </tbody>

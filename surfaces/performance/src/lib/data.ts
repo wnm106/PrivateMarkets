@@ -4,6 +4,7 @@
  * packages/graphql/src/lib/performance.ts); the surface only arranges what comes back.
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
+import type { IncomeData } from './income';
 
 export interface Metrics {
   irr: number | null;
@@ -20,8 +21,11 @@ export interface Metrics {
   excluded: number;
 }
 
-/** A TRANCHE pools every fund that holds a deal tranche; a TRANCHE_FUND is one fund's share of it. */
-export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
+/**
+ * A TRANCHE pools every fund that holds a deal tranche; a TRANCHE_FUND is one fund's share of it.
+ * A SECTOR_DEAL is a deal's positions in one sector; a SECTOR_TRANCHE is a tranche's, under its SECTOR_DEAL.
+ */
+export type Dimension = 'TOTAL' | 'FAMILY' | 'FUND' | 'DEAL' | 'DEAL_FUND' | 'TRANCHE' | 'TRANCHE_FUND' | 'SECTOR' | 'SECTOR_DEAL' | 'SECTOR_TRANCHE' | 'POSITION' | 'INVESTOR' | 'INVESTOR_FUND';
 
 export interface Group {
   dimension: Dimension;
@@ -31,6 +35,10 @@ export interface Group {
   parentKey: string | null;
   gross: Metrics | null;
   net: Metrics | null;
+  /** The last statement date net runs to, when it is before the window's end. */
+  netEndDate?: string | null;
+  /** Gross over the same dates as net. Gross to net compares net with this. */
+  grossAtNetEnd?: Metrics | null;
   positionIds: string[];
   accountIds: string[];
 }
@@ -88,6 +96,7 @@ export interface Statement {
   contributions: number;
   distributions: number;
   closing: number;
+  opening: number | null;
   commitment: number | null;
   contributedItd: number | null;
   distributedItd: number | null;
@@ -139,6 +148,7 @@ export const ATTR = {
   contributions: 'CAPACCT_CONTRIBUTIONS',
   distributions: 'CAPACCT_DISTRIBUTIONS',
   closing: 'CAPACCT_CLOSING',
+  opening: 'CAPACCT_OPENING',
   commitment: 'CAPACCT_COMMITMENT',
   contributedItd: 'CAPACCT_CONTRIBUTED_ITD',
   distributedItd: 'CAPACCT_DISTRIBUTED_ITD',
@@ -146,7 +156,7 @@ export const ATTR = {
 } as const;
 
 const METRICS = 'irr moic dpi rvpi paidIn distributed opening closing gain legs excluded';
-const GROUP = `dimension key label entityId parentKey positionIds accountIds gross { ${METRICS} } net { ${METRICS} }`;
+const GROUP = `dimension key label entityId parentKey positionIds accountIds gross { ${METRICS} } net { ${METRICS} } netEndDate grossAtNetEnd { ${METRICS} }`;
 const BOOK = `
   asOfDate knowledgeDate sectors unmeasuredPositions
   windows { key label startDate endDate netExcluded total { ${GROUP} } groups { ${GROUP} } }
@@ -155,7 +165,7 @@ const BOOK = `
   deals { id name sector }
   tranches { id name dealId }
   investors { id name type }
-  accounts { id investorId fundId statements { recordId recordName periodEnd contributions distributions closing commitment contributedItd distributedItd unfunded } }`;
+  accounts { id investorId fundId statements { recordId recordName periodEnd contributions distributions closing opening commitment contributedItd distributedItd unfunded } }`;
 
 const FUNDS = `query PerformanceFunds($asOfDate: Date, $knowledgeDate: DateTime) {
   funds: entities(filter: { domainCode: "FUND", isActive: true }, pagination: { first: 2000 }, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { edges { node { id } } }
@@ -215,4 +225,21 @@ export async function loadBook(host: SurfaceHost, fundIds: string[], windows?: W
   const r = await host.query<{ performanceBook: Book }>(PERFORMANCE, { fundIds, windows: windows ?? null, filter: filter ?? null, ...dates(host) }, 'network-only');
   if (r.error) return { book: null, error: r.error.message };
   return { book: r.data?.performanceBook ?? null, error: r.data?.performanceBook ? null : 'Nothing came back.' };
+}
+
+const INCOME = `query PerformanceIncome($fundIds: [ID!]!, $from: Date, $to: Date, $asOfDate: Date, $knowledgeDate: DateTime) {
+  performanceIncome(fundIds: $fundIds, from: $from, to: $to, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate)
+}`;
+
+/**
+ * Income by accounting basis over one window, from the ledger: each position's P&L by line on every
+ * basis the engine keeps, over the window the other tabs are measured over. Known is the user's: none
+ * (or today) reads the live books, an earlier one reads each book as known then.
+ */
+export async function loadIncome(host: SurfaceHost, book: Book, window: WindowResult, fundIds: string[]): Promise<{ income: IncomeData | null; error: string | null }> {
+  const r = await host.query<{ performanceIncome: IncomeData }>(INCOME, {
+    fundIds, from: window.startDate, to: window.endDate, asOfDate: book.asOfDate, knowledgeDate: knowledgeArg(host.knowledgeDate),
+  }, 'network-only');
+  if (r.error) return { income: null, error: r.error.message };
+  return { income: r.data?.performanceIncome ?? null, error: r.data?.performanceIncome ? null : 'Nothing came back.' };
 }

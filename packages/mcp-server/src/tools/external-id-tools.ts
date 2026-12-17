@@ -3,7 +3,7 @@ import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
 /**
- * The identifier crosswalk: a Tapestry record's id in each other system.
+ * The identifier crosswalk: a Tapestrai record's id in each other system.
  *
  * The ids are keyed by source (source_registry), the same sources the
  * golden-source waterfall and lineage name. Each row says which of the
@@ -59,7 +59,7 @@ function view(row: Row) {
 const getExternalIds: ToolDefinition = {
   name: 'get_external_ids',
   description:
-    'The ids Tapestry records hold in other systems (CRM, fund administrator, portfolio monitoring and so on), with the source code of each system and the outside servers (ext__<server>__ tools) that reach it. Call this before asking an outside system about a record, and pass that system its own id. Accepts record ids or entity codes.',
+    'The ids Tapestrai records hold in other systems (CRM, fund administrator, portfolio monitoring and so on), with the source code of each system and the outside servers (ext__<server>__ tools) that reach it. Call this before asking an outside system about a record, and pass that system its own id. Accepts record ids or entity codes.',
   category: 'domain-read',
   inputSchema: {
     type: 'object',
@@ -97,7 +97,7 @@ const getExternalIds: ToolDefinition = {
 const findEntityByExternalId: ToolDefinition = {
   name: 'find_entity_by_external_id',
   description:
-    'Finds the Tapestry record that holds a given id in another system. source is the Tapestry source code of that system (as get_external_ids or the outside system section lists it).',
+    'Finds the Tapestrai record that holds a given id in another system. source is the Tapestrai source code of that system (as get_external_ids or the outside system section lists it).',
   category: 'domain-read',
   inputSchema: {
     type: 'object',
@@ -118,7 +118,7 @@ const findEntityByExternalId: ToolDefinition = {
     });
     if (error) throw error;
     const rows = ((data as Row[] | null) || []).map(view);
-    return rows.length ? { matches: rows } : { matches: [], note: 'No Tapestry record holds that id. Search Tapestry by name instead.' };
+    return rows.length ? { matches: rows } : { matches: [], note: 'No Tapestrai record holds that id. Search Tapestrai by name instead.' };
   },
 };
 
@@ -130,7 +130,7 @@ const saveExternalId: ToolDefinition = {
   inputSchema: {
     type: 'object',
     properties: {
-      entityId: { type: 'string', description: 'Tapestry record id or entity code' },
+      entityId: { type: 'string', description: 'Tapestrai record id or entity code' },
       source: { type: 'string', description: 'Source code of the other system' },
       externalId: { type: 'string', description: 'The id in that system' },
       note: { type: 'string', description: 'How the match was made, for example "matched on name and LEI, confirmed by user"' },

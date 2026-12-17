@@ -45,6 +45,11 @@ const DOMAIN_ROUTES: Record<string, string> = {
   AMORTIZATION: 'amortizations',
   FACTOR_SCHEDULE: 'factor-schedules',
   CALL_SCHEDULE: 'call-schedules',
+  COMPANY: 'companies',
+  CONTACT: 'contacts',
+  CONTACT_AFFILIATION: 'affiliations',
+  FUNDRAISE: 'fundraises',
+  RAISE_INVESTOR: 'raise-investors',
 };
 
 /** Same palette as Entity Type cards. Unknown domains use the neutral mark. */

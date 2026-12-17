@@ -6,7 +6,7 @@
  * Headings are read the way finance packages write them: "Q3 2026", "3Q26",
  * "Q3'26", "Three months ended September 30, 2026", "Sep 30, 2026", "9/30/2026",
  * "YTD 2026", "Nine months ended", "LTM Q3 2026", "TTM", "FY 2025", "FY 2026E",
- * "Q4 2026F", "Budget", "Fav / (unfav)", "Change", "% chg". Words around the
+ * "Q4 2026F", "Budget", "Underwritten", "Fav / (unfav)", "Change", "% chg". Words around the
  * table ("Three months ended September 30") fill in what the heading leaves out.
  *
  * Pure.
@@ -15,7 +15,8 @@
 import { findDate } from '../import-intake/interpret';
 
 export type PeriodMeasure = 'QUARTER' | 'POINT' | 'YTD' | 'LTM' | 'YEAR' | 'MONTH' | 'UNKNOWN';
-export type PeriodBasis = 'ACTUAL' | 'BUDGET' | 'FORECAST';
+/** UNDERWRITTEN is our own case for the borrower, from the underwriting model, not the borrower's plan. */
+export type PeriodBasis = 'ACTUAL' | 'BUDGET' | 'FORECAST' | 'UNDERWRITTEN';
 
 export interface ColumnPeriod {
   label: string;
@@ -66,6 +67,7 @@ const CHANGE = /\b(fav|unfav|variance|var\.?|change|chg|growth|vs\.?|versus|y\/y
 const BUDGET = /\b(budget|bud|plan|planned|target)\b/i;
 const FORECAST = /\b(forecast|fcst|fc|projected|projection|outlook|estimate|est|reforecast|rf)\b|\b(19|20)\d{2}\s?[fe]\b|\bq[1-4]\s*['’]?\s*\d{2,4}\s?[fe]\b|\b[1-4]q\s*['’]?\d{2,4}\s?[fe]\b|\bfy\s*['’]?\d{2,4}\s?[fe]\b/i;
 const ACTUAL = /\b(actual|act|reported)\b/i;
+const UNDERWRITTEN = /\b(underwrit(ten|ing)|uw|ic case|lender case|base case)\b/i;
 const LTM = /\b(ltm|ttm|l12m|last\s+twelve\s+months|trailing\s+twelve\s+months|trailing\s+four\s+quarters|four\s+(fiscal\s+)?quarters|test\s+period)\b/i;
 const YTD = /\b(ytd|year\s+to\s+date|fytd)\b/i;
 const QUARTER_FORM = /\bq([1-4])\s*['’]?\s*(?:fy\s*)?(\d{4}|\d{2})[ef]?\b|\b([1-4])q\s*['’]?\s*(\d{4}|\d{2})[ef]?\b|\b(\d{4})\s*q([1-4])\b/i;
@@ -106,7 +108,8 @@ export function readColumnPeriod(label: string, context: string[] = [], options:
   if (!text) return period;
 
   period.change = CHANGE.test(text);
-  if (BUDGET.test(text)) period.basis = 'BUDGET';
+  if (UNDERWRITTEN.test(text)) period.basis = 'UNDERWRITTEN';
+  else if (BUDGET.test(text)) period.basis = 'BUDGET';
   else if (FORECAST.test(text)) period.basis = 'FORECAST';
   else if (!ACTUAL.test(text) && /\b(forecast|outlook|projected)\b/i.test(around) && /\b(19|20)\d{2}\s?f\b|\bf\b/i.test(text)) period.basis = 'FORECAST';
 

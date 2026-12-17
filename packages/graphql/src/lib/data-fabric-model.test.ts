@@ -4,6 +4,9 @@ import {
   RECORD_GRAPH_TAB_INFO,
   recordGraphTab,
   relationshipSentence,
+  linkShape,
+  linkShapes,
+  linkShapeSentence,
   addMonths,
   dataFabricTabs,
   pickNeighbourhood,
@@ -226,5 +229,42 @@ describe('relationship sentences', () => {
     expect(relationshipSentence('MANY_TO_MANY', 'A', 'B')).toContain('many B records');
     expect(relationshipSentence('ONE_TO_ONE', 'A', 'B')).toContain('Each A');
     expect(relationshipSentence('', 'A', 'B')).toBe('A A is linked to B records.');
+  });
+});
+
+describe('linkShapes', () => {
+  const type = (code: string, parentDomain: string, childDomain: string, cardinality: string, declared = true) =>
+    ({ code, name: code, parentDomain, childDomain, cardinality, declared, links: 1 });
+
+  it('splits the many end and runs one way when nothing joins the types the other way', () => {
+    const shapes = linkShapes([type('POSITION_FUND', 'POSITION', 'FUND', 'MANY_TO_ONE'), type('FUND_BANK', 'FUND', 'BANK', 'ONE_TO_MANY')]);
+    expect(linkShape(shapes, 'POSITION_FUND')).toEqual({ parent: 'many', child: 'one', twoWay: false, inverse: null });
+    expect(linkShape(shapes, 'FUND_BANK')).toEqual({ parent: 'one', child: 'many', twoWay: false, inverse: null });
+  });
+
+  it('reads two types joining the same two types in opposite directions as one relationship both ways', () => {
+    const shapes = linkShapes([type('SECURITY_ISSUER', 'SECURITY', 'ISSUER', 'ONE_TO_ONE'), type('ISSUER_SECURITY', 'ISSUER', 'SECURITY', 'ONE_TO_MANY')]);
+    // Security is the many end from either side, because the inverse says one issuer has many securities.
+    expect(linkShape(shapes, 'SECURITY_ISSUER')).toEqual({ parent: 'many', child: 'one', twoWay: true, inverse: 'ISSUER_SECURITY' });
+    expect(linkShape(shapes, 'ISSUER_SECURITY')).toEqual({ parent: 'one', child: 'many', twoWay: true, inverse: 'SECURITY_ISSUER' });
+  });
+
+  it('does not call a type related to itself, or one read from its links, two-way', () => {
+    const shapes = linkShapes([
+      type('FUND_PARENT', 'FUND', 'FUND', 'MANY_TO_ONE'),
+      type('FUND_CHILD', 'FUND', 'FUND', 'ONE_TO_MANY'),
+      type('A_B', 'A', 'B', '', false),
+      type('B_A', 'B', 'A', '', false),
+    ]);
+    expect(linkShape(shapes, 'FUND_PARENT').twoWay).toBe(false);
+    expect(linkShape(shapes, 'A_B')).toEqual({ parent: 'unknown', child: 'unknown', twoWay: false, inverse: null });
+    expect(linkShape(shapes, 'MISSING')).toEqual({ parent: 'unknown', child: 'unknown', twoWay: false, inverse: null });
+  });
+
+  it('says how the ends read', () => {
+    expect(linkShapeSentence({ parent: 'many', child: 'one', twoWay: false, inverse: null }, 'Position', 'Fund'))
+      .toBe('The line splits at Position: many Position records go with one Fund. It runs from Position to Fund, the way the arrow and the dots go.');
+    expect(linkShapeSentence({ parent: 'one', child: 'many', twoWay: true, inverse: 'X' }, 'Issuer', 'Security', 'Security to issuer'))
+      .toContain('declared both ways (with Security to issuer)');
   });
 });

@@ -5,11 +5,12 @@
  */
 import { dealCheckResults, resultsForAssignedRules, resultsForFund, splitByDeal } from '../deal-compliance-view';
 import { outcome, type DealDates, type Loaded, type Run, type SurfaceTab } from './common';
+import { boardWithScore, entityComplianceTab, SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, type TargetBoard } from '@tapestrai/graphql/src/lib/compliance-tabs';
 
 /** What the Compliance tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const COMPLIANCE_TAB = {
   label: 'Compliance',
-  purpose: 'How this deal scores against each compliance rule, pro forma, for the fund selected in the tab, and what the last Hypo run did to each fund\'s rules.',
+  purpose: 'The Compliance page\'s Results for the funds this deal is allocated or offered to, read from the deal\'s pre-trade score (each fund\'s book with the saved allocation in), and what the last Hypo run did to each fund\'s rules.',
 };
 
 export interface ComplianceFundRef {
@@ -51,7 +52,12 @@ export interface Board {
   results: FundResult[];
   /** Results that count one of this deal's positions. */
   dealResultIds?: string[];
+  /** Nothing is saved on the deal yet: the funds it is offered to are scored on their books as they stand. */
+  nothingSaved?: boolean;
 }
+
+/** Said on the tab, and to the assistant, when nothing is saved on the deal yet. */
+export const NOTHING_SAVED_NOTE = 'Nothing is allocated on this deal yet, so these are each portfolio\'s checks on its book as it stands, without the deal. Run Hypo to test the allocation shown, or commit it to score it here.';
 
 export type Bucket = 'all' | 'over' | 'near' | 'within' | 'na';
 export type SortKey = 'utilisation' | 'name' | 'status';
@@ -190,8 +196,9 @@ export const SCORE = `
   mutation ScoreDealCompliance($dealId: ID!, $asOfDate: Date, $knowledgeDate: DateTime, $holds: [AllocationHoldInput!], $adjustments: [AllocationAdjustmentInput!]) {
     scoreDealCompliance(dealId: $dealId, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate, holds: $holds, adjustments: $adjustments) {
       rules { id ruleCode ruleName ruleCategory resultUnit limitDirection groupByAttributeCode groupLabel }
-      results { id ruleId anchorEntityId groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
+      results { id ruleId anchorEntityId asOfDate groupByValue numeratorValue denominatorValue computedValue limitDirection softLimitValue hardLimitValue status rankPosition contributingCount }
       dealResultIds
+      nothingSaved
       errors { message }
     }
   }
@@ -309,7 +316,7 @@ export async function loadComplianceScore(run: Run, input: { dealId: string } & 
   const scored = result.data?.scoreDealCompliance;
   const message = result.error?.message || scored?.errors?.[0]?.message;
   if (!result.aborted && !scored) return { error: message || 'Could not score this allocation' };
-  return outcome({ aborted: result.aborted }, () => ({ rules: scored!.rules, results: scored!.results, dealResultIds: scored!.dealResultIds || [] }));
+  return outcome({ aborted: result.aborted }, () => ({ rules: scored!.rules, results: scored!.results, dealResultIds: scored!.dealResultIds || [], nothingSaved: Boolean(scored!.nothingSaved) }));
 }
 
 /** What the tab draws: the fund tree, each fund's results, the deal's tally and the selected fund's rules as filtered and sorted. */
@@ -368,17 +375,20 @@ export function complianceView(input: {
     });
     return visible;
   })();
-  return { branches, fundIds, rules, byFund, dealResults, directionFor, dealTally, selected, selectedResults, selectedTally, rows };
+  const nothingSaved = Boolean(board?.nothingSaved);
+  return { branches, fundIds, rules, byFund, dealResults, directionFor, dealTally, selected, selectedResults, selectedTally, rows, nothingSaved };
 }
 
 /** The tab as the assistant reads it. */
 export function complianceTab(input: { view: ReturnType<typeof complianceView>; hypoRun?: object | null; hypoHowToRead?: string }): SurfaceTab {
   const { hypoRun = null, hypoHowToRead = '' } = input;
-  const { dealTally, selected, rows, rules } = input.view;
+  const { dealTally, selected, rows, rules, nothingSaved } = input.view;
   return {
   ...COMPLIANCE_TAB,
-  howToRead: `tally counts the rules across the deal. rules lists the selected fund only. value is the rule's computed pro forma figure and hardLimit its limit. ${hypoHowToRead}`.trim(),
+  howToRead: `tally counts the rules across the deal. rules lists the selected fund only. value is the rule's computed pro forma figure and hardLimit its limit. When nothingSaved is true no allocation is saved on the deal, so value is the fund as it stands, without the deal. ${hypoHowToRead}`.trim(),
   data: {
+    nothingSaved,
+    note: nothingSaved ? NOTHING_SAVED_NOTE : null,
     hypoRun,
     tally: dealTally,
     selectedFund: selected?.fundName || null,
@@ -396,4 +406,22 @@ export function complianceTab(input: { view: ReturnType<typeof complianceView>; 
     }),
   },
 };
+}
+
+/**
+ * The tab's story, off the page: the Compliance page's Results builder over the deal's pre-trade
+ * score, for the funds it covers, as components/allocation/DealCompliance.tsx publishes it.
+ */
+export async function dealComplianceTab(run: Run, input: { board: Board; fundIds: string[]; asOfDate?: string | null; knowledgeDate?: string | null }): Promise<SurfaceTab> {
+  const { board, fundIds } = input;
+  const ids = [...new Set([...fundIds, ...board.results.map((result) => result.anchorEntityId)])];
+  const loaded = await run<{ complianceTargetBoard: TargetBoard }>(SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, { domainCode: 'FUND', entityIds: ids, includeDescendants: false });
+  const target = loaded.data?.complianceTargetBoard;
+  if (!target) throw new Error(loaded.error?.message || 'The compliance limits could not be loaded.');
+  const nothingSaved = Boolean(board.nothingSaved);
+  return entityComplianceTab({
+    board: boardWithScore(target, board.results, board.rules),
+    results: { asOfDate: input.asOfDate ?? null, knowledgeDate: input.knowledgeDate ?? null, results: board.results },
+    proForma: { nothingSaved, note: nothingSaved ? NOTHING_SAVED_NOTE : null },
+  });
 }

@@ -14,6 +14,26 @@ import {
   DELETE_REFERENCE_LIST_VALUE_MUTATION,
 } from '@/lib/graphql';
 import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
+import { ListPropertiesTab, loadListProperties, type ListProperties } from '@/components/lists/ListPropertiesTab';
+import { useTemporalStore } from '@/lib/store';
+import { usePublishTabs } from '@/lib/view-context';
+
+type ListTab = 'values' | 'properties';
+const LIST_TABS: Record<ListTab, { label: string; purpose: string }> = {
+  values: { label: 'Values', purpose: 'The list’s canonical values with their labels and the synonyms that map to them.' },
+  properties: { label: 'Properties', purpose: 'What each value of the list carries besides its code and label (a rating’s Moody’s rating factor, its ordinal, whether it is in the CCC bucket), dated so As Of and Known read the value that applied.' },
+};
+
+/** The open tab is kept in the URL. */
+function readTab(): ListTab {
+  return new URLSearchParams(window.location.search).get('tab') === 'properties' ? 'properties' : 'values';
+}
+function writeTab(tab: ListTab) {
+  const params = new URLSearchParams(window.location.search);
+  if (tab === 'values') params.delete('tab'); else params.set('tab', tab);
+  const query = params.toString();
+  window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}`);
+}
 
 interface ReferenceListValue {
   id: string;
@@ -135,6 +155,23 @@ export default function ReferenceListDetailPage() {
   const [newSynonyms, setNewSynonyms] = useState('');
 
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [tab, setTabState] = useState<ListTab>('values');
+  useEffect(() => { setTabState(readTab()); }, []);
+  const setTab = (next: ListTab) => { setTabState(next); writeTab(next); };
+  const asOfDate = useTemporalStore((state) => state.asOfDate);
+  const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
+  const [props, setProps] = useState<ListProperties | null>(null);
+  const [propsLoading, setPropsLoading] = useState(false);
+  const [propsError, setPropsError] = useState<string | null>(null);
+  const loadProps = useCallback(async () => {
+    setPropsLoading(true);
+    const r = await loadListProperties(listCode, asOfDate || null, knowledgeDate || null);
+    setPropsLoading(false);
+    setPropsError(r.error);
+    setProps(r.data);
+  }, [listCode, asOfDate, knowledgeDate]);
+  // Properties are few and small: read them with the list, so both tabs publish their data.
+  useEffect(() => { if (listCode) void loadProps(); }, [listCode, loadProps]);
   const draft = useRef({ label: '', synonyms: '' });
 
   const load = useCallback(async () => {
@@ -294,6 +331,19 @@ export default function ReferenceListDetailPage() {
     { colId: 'actions', headerName: '', width: 250, sortable: false, filter: false, cellRenderer: ValueActions },
   ], []);
 
+  const valueById = new Map((list?.values || []).map((v) => [v.id, v]));
+  usePublishTabs({
+    values: { ...LIST_TABS.values, data: !list ? null : {
+      list: list.listName, code: list.listCode, activeValues: list.activeValueCount, synonyms: list.totalSynonymCount, linkedAttributes: list.linkedAttributeCount,
+      values: [...list.values].sort((a, b) => a.displayOrder - b.displayOrder).slice(0, 200).map((v) => ({ code: v.valueCode, label: v.valueLabel, active: v.isActive, synonyms: v.synonyms })),
+    } },
+    properties: { ...LIST_TABS.properties, howToRead: 'Each value is the one in force on the As Of date, as on file at the Knowledge date. A blank is nothing recorded. Calculations (rating factor, CCC flag) read these, so a change reaches every record that reads the list.', data: !props ? null : {
+      list: listCode, asOf: props.asOfDate,
+      properties: props.properties.map((p) => ({ code: p.code, name: p.name, type: p.dataType, description: p.description })),
+      values: Object.entries(props.values).map(([id, cells]) => ({ value: valueById.get(id)?.valueCode ?? id, ...Object.fromEntries(Object.entries(cells).map(([k, c]) => [k, c.value])) })).slice(0, 200),
+    } },
+  });
+
   return (
     <div className="view-fade">
       <div className="crumbs">
@@ -352,6 +402,18 @@ export default function ReferenceListDetailPage() {
             </div>
           </div>
 
+          <div className="da-tabs" role="tablist">
+            {(Object.keys(LIST_TABS) as ListTab[]).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} title={LIST_TABS[t].purpose} onClick={() => setTab(t)}>
+                {LIST_TABS[t].label}{t === 'properties' && props?.properties.length ? ` (${props.properties.length})` : ''}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'properties' ? (
+            <ListPropertiesTab listId={list.id} values={list.values} props={props} loading={propsLoading} error={propsError} onChanged={() => void loadProps()} />
+          ) : (
+          <>
           <div className="data-table" style={{ padding: '18px 20px', marginBottom: '14px' }}>
             <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: '12px' }}>Add canonical value</div>
             <div className="form-grid" style={{ gridTemplateColumns: '180px 1fr 1.4fr' }}>
@@ -398,6 +460,8 @@ export default function ReferenceListDetailPage() {
               layoutKey={`${editingId || ''}:${saving}`}
             />
           </div>
+          </>
+          )}
         </>
       ) : null}
     </div>

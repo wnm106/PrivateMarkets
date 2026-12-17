@@ -1,12 +1,13 @@
 'use client';
 
-import { ChatGlyph, ChatIcon } from './ChatIcon';
+import { ChatGlyph } from './ChatIcon';
 import { usePathname, useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { confirmHeldAction, sendGeminiMessage, ChatMessage, ChatContext, type HeldActionView } from '@/lib/gemini';
 import { applyProgress, type ChatProgressStep } from '@/lib/chat-progress';
 import { ChatWorked, ChatWorking } from '@/components/layout/ChatWorking';
-import { followInternalLink, markdownToHtml, parseChatMessageQuestions } from '@/lib/markdown';
+import { followInternalLink, markdownToHtml, parseChatMessageFollowUps, parseChatMessageQuestions } from '@/lib/markdown';
+import { showRowInPage } from '@/lib/chat-selection';
 import { ChatQuestionChoices } from '@/components/layout/ChatQuestionChoices';
 import { ChatDraftPreview } from '@/components/layout/ChatDraftPreview';
 import { extractProposals, mergedProposal, withoutProposals } from '@/lib/chat-proposals';
@@ -37,6 +38,7 @@ import {
 import {
   getViewContext,
   subscribeViewContext,
+  type PageAssist,
   type ViewFocus,
 } from '@/lib/view-context';
 import {
@@ -95,8 +97,23 @@ interface ChatPanelProps {
 }
 
 
+/** Tab labels the page published, in order, for the empty state's opening line. */
+function publishedTabLabels(pageData: Record<string, unknown> | null): string[] {
+  const tabs = pageData?.tabs;
+  if (!tabs || typeof tabs !== 'object') return [];
+  return Object.values(tabs as Record<string, { label?: unknown }>)
+    .map((tab) => (typeof tab?.label === 'string' ? tab.label : ''))
+    .filter(Boolean);
+}
+
+/** "a, b and c". */
+function listWords(items: string[]): string {
+  if (items.length < 2) return items.join('');
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
 /**
- * The app's single assistant surface: a popout docked to the right edge.
+ * The app's single assistant surface: a column docked beside the page, under the top bar.
  * It answers general questions, explores data and designs reports, and accepts
  * screenshots or reference documents to design against. A right-click on a
  * value slides that attribute's sources over the conversation, inside this panel.
@@ -108,6 +125,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const chatWide = useTemporalStore((state) => state.chatWide);
   const setChatWide = useTemporalStore((state) => state.setChatWide);
   const chatDraft = useTemporalStore((state) => state.chatDraft);
+  const chatSelection = useTemporalStore((state) => state.chatSelection);
+  const setChatSelection = useTemporalStore((state) => state.setChatSelection);
   const clearChatDraft = useTemporalStore((state) => state.clearChatDraft);
   const noteChangeConfirmed = useTemporalStore((state) => state.noteChangeConfirmed);
   const inspect = useDetailDrawer();
@@ -137,6 +156,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
   const [designer, setDesigner] = useState<DesignerBridgeState>(() => getDesignerState());
   const [viewFocus, setViewFocus] = useState<ViewFocus | null>(() => getViewContext().focus);
   const [pageData, setPageData] = useState<Record<string, unknown> | null>(() => getViewContext().pageData);
+  const [pageAssist, setPageAssist] = useState<PageAssist | null>(() => getViewContext().assist);
   const [appliedProposals, setAppliedProposals] = useState<Record<string, boolean>>({});
   const [heldStates, setHeldStates] = useState<Record<string, HeldState>>({});
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
@@ -177,6 +197,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     const unsubscribe = subscribeViewContext((next) => {
       setViewFocus(next.focus);
       setPageData(next.pageData);
+      setPageAssist(next.assist);
     });
     return () => {
       unsubscribe();
@@ -215,20 +236,14 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     : viewFocus
       ? `${viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing'} ${viewFocus.label}${viewFocus.summary ? ` · ${viewFocus.summary}` : ''}`
       : context?.page || 'Contextual MDM copilot';
-  // The same line in parts, so the header can show what the assistant is grounded in as a badge.
-  const screenContext: { verb: string | null; badge: string | null; rest: string | null } = activeDesigner
-    ? { verb: 'Designing', badge: activeDesigner.kind.charAt(0).toUpperCase() + activeDesigner.kind.slice(1), rest: null }
-    : viewFocus
-      ? {
-          verb: viewFocus.activity === 'editing' ? 'Editing' : viewFocus.activity === 'creating' ? 'Creating' : 'Viewing',
-          badge: viewFocus.label,
-          rest: viewFocus.summary || null,
-        }
-      : context?.page
-        ? { verb: 'Viewing', badge: context.page, rest: null }
-        : { verb: null, badge: null, rest: 'Contextual MDM copilot' };
+  // The row picked with Ask Assistant belongs to the page it was picked on.
+  const selection = chatSelection && (!chatSelection.path || chatSelection.path === pathname) ? chatSelection : null;
+  useEffect(() => {
+    if (chatSelection?.path && chatSelection.path !== pathname) setChatSelection(null);
+  }, [chatSelection, pathname, setChatSelection]);
+
   const livePage = useMemo(() => {
-    if (!viewFocus && !pageData) return null;
+    if (!viewFocus && !pageData && !selection) return null;
     const deal = viewFocus?.snapshot && typeof viewFocus.snapshot === 'object' ? viewFocus.snapshot : {};
     return {
       ...(viewFocus ? {
@@ -239,8 +254,30 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
       } : {}),
       ...deal,
       ...(pageData || {}),
+      ...(selection ? { selected: { key: selection.key, label: selection.label, ...(selection.facts || {}) } } : {}),
     };
-  }, [pageData, viewFocus]);
+  }, [pageData, viewFocus, selection]);
+
+  // What the header tag and the empty state call this page.
+  const pageName = activeDesigner
+    ? `${activeDesigner.kind.charAt(0).toUpperCase()}${activeDesigner.kind.slice(1)} designer`
+    : viewFocus?.label || context?.page || null;
+  const tabLabels = publishedTabLabels(pageData);
+  const pageSummary = selection?.summary
+    || pageAssist?.summary
+    || (viewFocus?.summary ? `I can see ${viewFocus.label}: ${viewFocus.summary}.` : '')
+    || (tabLabels.length ? `I can read every tab on this page: ${listWords(tabLabels)}.` : '')
+    || (livePage ? 'I can read the data on this page.' : 'Ask about entities, data quality or lineage, or attach a screenshot to work from.');
+  const suggestions = (selection?.suggestions?.length
+    ? selection.suggestions
+    : pageAssist?.suggestions?.length
+    ? pageAssist.suggestions
+    : [
+        ...tabLabels.slice(0, 2).map((label) => `What stands out on the ${label} tab?`),
+        livePage ? 'What needs my attention on this page?' : 'What needs my attention today?',
+        'How do I use this page?',
+      ]
+  ).slice(0, 4);
 
   const requestContext: ChatContext = useMemo(
     () => ({
@@ -319,6 +356,17 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
       box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' });
     }
   }, [messages, isLoading]);
+
+  // A row of an answer's table that is the selected row is tinted, as the page tags it "In chat".
+  useLayoutEffect(() => {
+    const box = messagesBoxRef.current;
+    if (!box) return;
+    const name = selection?.label.split(' · ').map((part) => part.trim()).filter((part) => part.length > 2).pop()?.toLowerCase() ?? null;
+    box.querySelectorAll<HTMLTableRowElement>('.chat-answer-table tbody tr').forEach((row) => {
+      const on = !!name && Array.from(row.cells).some((cellNode) => (cellNode.textContent || '').trim().toLowerCase() === name);
+      row.classList.toggle('is-selected', on);
+    });
+  }, [messages, selection]);
 
   // The width choice is saved in this browser. Read it after mount so the server
   // render and the first client render agree.
@@ -598,6 +646,20 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
     skillStateRef.current = null;
   };
 
+  // Each Ask Assistant starts its own conversation about the value or row picked,
+  // so its context is not mixed into an earlier thread.
+  const startedForRef = useRef<number | null>(null);
+  useEffect(() => {
+    const started = chatSelection?.startedAt ?? null;
+    if (started == null || started === startedForRef.current) return;
+    startedForRef.current = started;
+    if (isLoading) return;
+    startNewChat();
+    inputRef.current?.focus({ preventScroll: true });
+    // startNewChat reads only setters; it runs once per pick.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chatSelection?.startedAt]);
+
   // A question asked from elsewhere in the app (the home page composer) is put
   // in the box and sent once, as if it had been typed here.
   const sendDraftRef = useRef(false);
@@ -769,34 +831,24 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
       aria-label="tapestr.ai assistant"
     >
       <div className="chat-pane" inert={inspectOpen ? true : undefined} aria-hidden={inspectOpen}>
-      {/* Header */}
+      {/* Header: the panel's name and the page it reads, in the app's light style. */}
       <div className="chat-header">
-        <div className="chat-header-title">
-          <div className="chat-header-copy">
-            <div className="chat-header-name">tapestr.ai Assistant</div>
-            <div className="chat-header-sub" title={screenLabel}>
-              {screenContext.verb && <span className="chat-header-verb">{screenContext.verb}</span>}
-              {screenContext.badge && (livePage ? (
-                <button
-                  type="button"
-                  className="chat-context-badge is-toggle"
-                  onClick={() => setShowPageData((v) => !v)}
-                  aria-expanded={showPageData}
-                  aria-controls="chat-page-data"
-                  title={showPageData ? 'Hide page data' : 'Show page data'}
-                >
-                  <ChatGlyph name="file" size={12} />
-                  <span className="chat-context-badge-text">{screenContext.badge}</span>
-                </button>
-              ) : (
-                <span className="chat-context-badge">
-                  <ChatGlyph name="file" size={12} />
-                  <span className="chat-context-badge-text">{screenContext.badge}</span>
-                </span>
-              ))}
-              {screenContext.rest && <span className="chat-header-rest">{screenContext.rest}</span>}
-            </div>
-          </div>
+        <div className="chat-header-title" title={screenLabel}>
+          <span className="chat-header-name">Assistant</span>
+          {pageName && (livePage ? (
+            <button
+              type="button"
+              className="chat-page-tag is-toggle"
+              onClick={() => setShowPageData((v) => !v)}
+              aria-expanded={showPageData}
+              aria-controls="chat-page-data"
+              title={showPageData ? 'Hide what the assistant reads on this page' : 'Show what the assistant reads on this page'}
+            >
+              {pageName}
+            </button>
+          ) : (
+            <span className="chat-page-tag">{pageName}</span>
+          ))}
         </div>
         <div className="chat-header-actions">
           <button
@@ -822,9 +874,10 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               <ChatGlyph name={chatWide ? 'shrink' : 'expand'} />
             </button>
           )}
+          {/* On a wide screen the top bar's assistant button, right above, closes the panel. */}
           {!fullScreen && (
             <button
-              className="chat-icon-btn"
+              className="chat-icon-btn chat-close-btn"
               onClick={() => setChatOpen(false)}
               title="Close"
               aria-label="Close chat"
@@ -946,7 +999,16 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
         ref={messagesBoxRef}
         className={`chat-messages ${dragActive ? 'drag-active' : ''}`}
         // A citation or record link in an answer opens in the app; the chat stays open.
-        onClick={(e) => followInternalLink(e, onInternalLink || ((href) => router.push(href)))}
+        onClick={(e) => {
+          // "Show in grid" asks the open page to scroll to the row it names.
+          const show = (e.target as Element | null)?.closest?.('[data-show-row]')?.getAttribute('data-show-row');
+          if (show) {
+            e.preventDefault();
+            showRowInPage(show);
+            return;
+          }
+          followInternalLink(e, onInternalLink || ((href) => router.push(href)));
+        }}
         onDragOver={(e) => {
           e.preventDefault();
           setDragActive(true);
@@ -961,30 +1023,46 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
         {dragActive && <div className="chat-dropzone">Drop files to attach</div>}
         {messages.length === 0 && (
           <div className="chat-empty">
-            <ChatIcon className="chat-empty-icon" size={44} />
-            <p>
-              {activeDesigner ? (
-                <>
-                  {guidedSkill?.intro} I will check the real data model before proposing anything you can apply.
-                </>
-              ) : skillView && guidedSkill ? (
-                <>{guidedSkill.intro}</>
-              ) : viewFocus ? (
-                <>
-                  You&apos;re {viewFocus.activity === 'editing' ? 'editing' : viewFocus.activity === 'creating' ? 'creating' : 'viewing'}{' '}
-                  {viewFocus.label}
-                  {viewFocus.summary ? `, ${viewFocus.summary}` : ''}. I can use the data on this page when you ask. Click the page name at the top to see it.
-                </>
-              ) : (
-                <>
-                  Hi! I&apos;m your tapestr.ai MDM assistant
-                  {context?.page ? `, and I can see you're on ${context.page}` : ''}. Ask about entities,
-                  data quality, lineage — or attach a screenshot for me to work from.
-                </>
-              )}
-            </p>
+            {activeDesigner || (skillView && guidedSkill) ? (
+              <>
+                <h3 className="chat-empty-title">{activeDesigner ? `Design with ${pageName}` : guidedSkill?.name}</h3>
+                <p className="chat-empty-summary">
+                  {guidedSkill?.intro}
+                  {activeDesigner ? ' I will check the real data model before proposing anything you can apply.' : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <h3 className="chat-empty-title">Ask about {selection?.summary ? selection.label : pageName || 'tapestr.ai'}</h3>
+                <p className="chat-empty-summary">{pageSummary}</p>
+                {suggestions.length > 0 && (
+                  <div className="chat-suggest" role="group" aria-labelledby="chat-suggest-label">
+                    <div className="chat-suggest-label" id="chat-suggest-label">Suggested</div>
+                    {suggestions.map((question) => (
+                      <button
+                        key={question}
+                        type="button"
+                        className="chat-suggest-item"
+                        disabled={isLoading}
+                        onClick={() => {
+                          setInput(question);
+                          sendDraftRef.current = true;
+                        }}
+                      >
+                        {question}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {!selection?.summary && (
+                  <p className="chat-empty-tip">
+                    Tip: right-click any value and choose <b>Ask Assistant</b> to bring it here.
+                  </p>
+                )}
+              </>
+            )}
             {conversations.length > 0 && (
-              <button className="btn btn-sm" onClick={() => setShowHistory(true)}>
+              <button type="button" className="chat-empty-history" onClick={() => setShowHistory(true)}>
                 Review previous chats ({conversations.length})
               </button>
             )}
@@ -999,12 +1077,8 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
             ref={latestResponse ? responseRowRef : undefined}
             className={`chat-row ${msg.role === 'user' ? 'user' : 'model'}${structured ? ' has-answer' : ''}`}
           >
-            {msg.role === 'user' ? (
-              <span className="chat-row-avatar"><ChatGlyph name="user" size={16} /></span>
-            ) : (
-              <span className="chat-row-avatar"><ChatIcon size={16} /></span>
-            )}
             <div className="chat-row-body">
+              {msg.role === 'user' && <span className="chat-row-who">You</span>}
               {msg.attachments && msg.attachments.length > 0 && (
                 <div className="chat-bubble-attachments">
                   {msg.attachments.map((a, ai) => (
@@ -1031,7 +1105,7 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               )}
               {(msg.text || !msg.attachments?.length) && (
                 <div className="chat-bubble">
-                  {msg.text.trim() && (
+                  {msg.role === 'user' && msg.text.trim() && (
                     <button
                       type="button"
                       className="btn btn-sm chat-copy"
@@ -1078,6 +1152,27 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
                       sendDraftRef.current = true;
                     }}
                   />
+                );
+              })()}
+              {msg.role === 'model' && idx === messages.length - 1 && !isLoading && (() => {
+                const followUps = parseChatMessageFollowUps(msg.text);
+                if (followUps.length === 0 || parseChatMessageQuestions(msg.text).length > 0) return null;
+                return (
+                  <div className="chat-followups" role="group" aria-label="Ask next">
+                    {followUps.map((question) => (
+                      <button
+                        key={question}
+                        type="button"
+                        className="chat-followup"
+                        onClick={() => {
+                          setInput(question);
+                          sendDraftRef.current = true;
+                        }}
+                      >
+                        {question}
+                      </button>
+                    ))}
+                  </div>
                 );
               })()}
               {msg.role === 'model' && msg.usage && msg.usage.calls > 0 && (
@@ -1191,6 +1286,17 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
               })}
               <div className="chat-timestamp">
                 {new Date(msg.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {/* An answer's Copy sits on its time line, so it never covers the answer. */}
+                {msg.role === 'model' && msg.text.trim() && (
+                  <button
+                    type="button"
+                    className="btn btn-sm chat-copy"
+                    aria-label={copiedIndex === idx ? 'Copied' : 'Copy message'}
+                    onClick={() => { void copyMessage(idx, msg.text); }}
+                  >
+                    {copiedIndex === idx ? 'Copied' : 'Copy'}
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -1198,7 +1304,6 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
         })}
         {isLoading && (
           <div className="chat-row model">
-            <span className="chat-row-avatar"><ChatIcon size={16} /></span>
             <div className="chat-row-body">
               {working ? (
                 <ChatWorking steps={working.steps} startedAt={working.startedAt} />
@@ -1269,8 +1374,21 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
         </div>
       )}
 
+      {selection && (
+        <div className="chat-selected" aria-label="Asking about">
+          <span className="chat-selected-chip" title={selection.label}>
+            <span className="chat-selected-kind">Selected:</span>
+            <span className="chat-selected-name">{selection.label}</span>
+            <button type="button" onClick={() => setChatSelection(null)} aria-label={`Stop asking about ${selection.label}`} title="Remove">
+              <ChatGlyph name="close" size={12} />
+            </button>
+          </span>
+        </div>
+      )}
+
       {/* Input Area */}
       <div className="chat-input-area">
+      <div className="chat-input-box">
         <input
           ref={fileInputRef}
           type="file"
@@ -1304,9 +1422,9 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           onPaste={handlePaste}
           placeholder={
             guidedSkill?.placeholder ??
-            (activeDesigner ? 'Describe the design, or attach a reference…' : 'Ask me anything. Type @ to name an entity, attribute or person.')
+            (activeDesigner ? 'Describe the design, or attach a reference…' : selection ? 'Ask about the selected value… @ to name an entity' : 'Ask about this page… @ to name an entity')
           }
-          rows={2}
+          rows={1}
           disabled={isLoading}
         />
         <button
@@ -1316,8 +1434,9 @@ export function ChatPanel({ context, toolContext, fullScreen = false, onInternal
           title="Send"
           aria-label="Send message"
         >
-          {isLoading ? <ChatGlyph name="clock" /> : <ChatGlyph name="send" />}
+          {isLoading ? <ChatGlyph name="clock" size={16} /> : <ChatGlyph name="arrow" size={16} />}
         </button>
+      </div>
       </div>
       </div>
       </div>

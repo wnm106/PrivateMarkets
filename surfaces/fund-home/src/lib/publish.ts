@@ -8,7 +8,7 @@ import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { FigureValue, Home, Position, Rollup } from './data';
 import { select, type Selection } from './tree';
 
-export const TABS = ['overview', 'holdings'] as const;
+export const TABS = ['overview', 'holdings', 'compliance'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRead: string }> = {
@@ -21,6 +21,11 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
     label: 'Holdings',
     purpose: 'Every position under the selected level, with its deal, strategy, holding fund, market value, cost, unrealized, share of NAV and gross IRR, largest first.',
     howToRead: 'Positions are the fund\'s own and its sleeves\' (child funds). Hypothetical (pro forma) positions are left out. dealSharePct is the position\'s market value over all the fund holds in that deal. Rows past the first 60 are counted in more.',
+  },
+  compliance: {
+    label: 'Compliance',
+    purpose: 'Tools > Compliance\'s Results for the fund and the funds under it, whichever level is selected in the tree: each rule they are scored for, with its warning, limit, result, status and capacity.',
+    howToRead: 'Compliance is scored on the fund and its sleeves, not on a strategy, deal or position, so this tab is the same at every level of the tree. See the data\'s own howToRead from the Compliance page.',
   },
 };
 
@@ -75,8 +80,13 @@ function overviewData(home: Home, at: Selection): Record<string, unknown> {
 }
 
 /** Every tab's payload for the node selected (the fund when none is). Null while the book loads. */
-export function buildTabs(input: { home: Home | null; node?: string | null }): Record<TabKey, SurfaceTabPayload> {
-  const { home } = input;
+export function buildTabs(input: {
+  home: Home | null;
+  node?: string | null;
+  /** Tools > Compliance's Results for the fund and its sleeves, as the platform builds it (host.useComplianceResults). */
+  compliance?: SurfaceTabPayload | null;
+}): Record<TabKey, SurfaceTabPayload> {
+  const { home, compliance = null } = input;
   const at = home ? select(home, input.node ?? null) : null;
   const holdings = at ? at.positions : [];
   return {
@@ -88,6 +98,11 @@ export function buildTabs(input: { home: Home | null; node?: string | null }): R
         rows: holdings.slice(0, 60).map((p) => positionRow(p, home)),
         more: Math.max(0, holdings.length - 60),
       } : null,
+    },
+    compliance: {
+      ...TAB_INFO.compliance,
+      howToRead: [TAB_INFO.compliance.howToRead.replace(' See the data\'s own howToRead from the Compliance page.', ''), compliance?.howToRead].filter(Boolean).join(' '),
+      data: compliance?.data ?? null,
     },
   };
 }

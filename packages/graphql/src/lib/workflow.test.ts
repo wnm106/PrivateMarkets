@@ -305,5 +305,8 @@ describe('splits, joins, forms, and outbound steps', () => {
       '"pick" is a choice with nothing to choose from.',
     ]);
     expect(one('form', { fields: [{ key: 'nav' }], external: true })).toEqual(['Say who outside the firm the form goes to.']);
+    expect(one('form', { fields: [{ key: 'passport', type: 'file' }], external: true, externalEmail: 'a@example.com' })[0]).toMatch(/Tick "Sign-in required"/);
+    expect(one('form', { fields: [{ key: 'passport', type: 'file' }], external: true, externalEmail: 'a@example.com', signInRequired: true })).toEqual([]);
+    expect(one('form', { fields: [{ key: 'passport', type: 'file' }] })).toEqual([]);
   });
 });

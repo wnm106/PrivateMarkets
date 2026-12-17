@@ -9,8 +9,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import {
-  approveCashMatch, cashTypeLabel, cents, moveRule, postCashAdjustment, ruleDetail, saveCashRules, total, unmatchCash,
-  type AdjustmentSide, type BankTxnRow, type CashFlowRow, type CashRec, type CashRule,
+  approveCashMatch, cashTypeLabel, cents, postCashAdjustment, total, unmatchCash,
+  type AdjustmentSide, type BankTxnRow, type CashFlowRow, type CashRec,
 } from '../lib/cash-rec';
 import { fmtDay } from '../lib/format';
 import { recordHref } from '../lib/routes';
@@ -85,7 +85,9 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
   const proposals = useMemo(() => rec.matches.filter((m) => m.status === 'PROPOSED').flatMap((match) => {
     const txn = txnById.get(match.bankTxnId);
     const flows = match.flowIds.flatMap((id) => flowById.get(id) ?? []);
-    return txn && flows.length ? [{ match, txn, flows }] : [];
+    // A split: the other bank transactions that settle the same cash flow.
+    const others = (match.bankTxnIds ?? []).filter((id) => id !== match.bankTxnId).flatMap((id) => txnById.get(id) ?? []);
+    return txn && flows.length ? [{ match, txn, flows, others }] : [];
   }).sort((a, b) => b.txn.date.localeCompare(a.txn.date)), [rec.matches, txnById, flowById]);
   const proposedAmount = total(proposals.map((p) => ({ amount: p.match.bankAmount })));
 
@@ -93,9 +95,9 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
     setBusy(what); setError(null);
     try { await work(); await onSaved(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Could not save.'); } finally { setBusy(null); }
   };
-  const approve = (txn: BankTxnRow) => act('approve', () => approveCashMatch(host, rec, txn.id, txn.flowIds));
-  const approveAll = () => act('approveAll', async () => { for (const p of proposals) await approveCashMatch(host, rec, p.txn.id, p.match.flowIds); });
-  const saveRules = (next: CashRule[]) => act('rules', () => saveCashRules(host, rec, next));
+  const approve = (txn: BankTxnRow) => act('approve', () => { const p = proposalOf(txn.id); return p ? approveCashMatch(host, rec, p.txn.id, p.match.flowIds, p.match.bankTxnIds ?? []) : approveCashMatch(host, rec, txn.id, txn.flowIds); });
+  const approveAll = () => act('approveAll', async () => { for (const p of proposals) await approveCashMatch(host, rec, p.txn.id, p.match.flowIds, p.match.bankTxnIds ?? []); });
+  const proposalOf = (txnId: string) => proposals.find((p) => p.txn.id === txnId || p.others.some((o) => o.id === txnId)) ?? null;
 
   const selectTxn = (id: string) => {
     if (id === selectedId) { setSelectedId(null); setChecked([]); return; }
@@ -123,6 +125,12 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
   const adjRows = (side: AdjustmentSide) => rec.adjustments.filter((a) => a.side === side)
     .map((a) => ({ label: a.reason, sub: `Adjustment · ${a.side === 'BANK' ? 'Bank' : 'Position book'}`, value: cents(a.amount), bind: bind(a.id, 'CASH_ADJUSTMENT', 'ADJ_AMOUNT', 'Amount', a.reason) }));
   const residualHow = () => addsUp('Tie-out', s.tied ? 'Tied' : cents(s.residual), 'Positional cash flows plus position book adjustments, less bank transactions plus bank adjustments, for the period. Tied when that is under a cent.', rec.transactions, rec.flows, [...adjRows('POSITION'), ...adjRows('BANK')]);
+  /** What a rule in Shadow would pair with an open bank transaction. */
+  const shadowHow = (txn: BankTxnRow): Derivation => {
+    const row = (rec.shadow ?? []).find((p) => p.bankTxnIds.includes(txn.id));
+    const txns = (row?.bankTxnIds ?? [txn.id]).flatMap((id) => txnById.get(id) ?? []);
+    return addsUp(`Would pair: ${txnName(txn)}`, txn.shadowRule ?? '', `${txn.shadowRule} is in Shadow: it proposes nothing until a controller turns it on on the Match rules tab. This is the pair it would make.`, txns, flowsOf(row?.flowIds ?? []));
+  };
   const pairHow = (txn: BankTxnRow) => addsUp(`Difference: ${txnName(txn)}`, cents(txn.variance ?? txn.amount), 'The bank amount less the cash flows paired to it. An open transaction shows its whole amount.', [txn], flowsOf(txn.flowIds));
 
   const tieRow = (label: string, position: number, bank: number, positionHow: () => Derivation, bankHow: () => Derivation, cls = '') => (
@@ -203,7 +211,8 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
                       <td className="num"><Bound target={txnAmount(t)} value={cents(t.amount)}>{cents(t.amount)}</Bound></td>
                       <td>{t.matchId && t.status === 'APPROVED'
                         ? <Bound target={bind(t.matchId, 'CASH_MATCH', 'MATCH_RULE', 'Rule', txnName(t))!} value={t.ruleName ?? ''}><span className={`da-st ${tone(t.status)}`}>{t.ruleName}</span></Bound>
-                        : <span className={`da-st ${tone(t.status)}`}>{t.ruleName || 'Open'}</span>}</td>
+                        : <span className={`da-st ${tone(t.status)}`}>{t.ruleName || 'Open'}</span>}
+                        {t.shadowRule && <Derived name={`Would pair: ${txnName(t)}`} how={() => shadowHow(t)}><small className="x-shadow">Would pair in shadow: {t.shadowRule}</small></Derived>}</td>
                       <td className={`num ${t.variance == null ? 'muted' : Math.abs(gap) < 0.01 ? 'zero' : 'neg'}`}><Derived name={`Difference: ${txnName(t)}`} how={() => pairHow(t)}>{cents(gap)}</Derived></td>
                     </tr>
                   );
@@ -273,12 +282,14 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
             <table className="cr-grid x-tray">
               <thead><tr><th>Bank transaction</th><th className="num">Bank amount</th><th>Cash flows the rule pairs with it</th><th className="num">Difference</th><th aria-label="Approve" /></tr></thead>
               <tbody>
-                {proposals.map(({ match, txn, flows }) => (
+                {proposals.map(({ match, txn, flows, others }) => (
                   <tr key={match.id} className={txn.id === selectedId ? 'sel' : ''}>
                     <td>
                       <button type="button" className="cr-link" onClick={() => selectTxn(txn.id)}>{txnName(txn)}</button>
                       <small><Bound target={bind(txn.id, 'BANK_TRANSACTION', 'BANK_TXN_DATE', 'Date', txnName(txn))!} value={txn.date}>{txn.date}</Bound> · {txn.accountName}{txn.counterparty ? ` · ${txn.counterparty}` : ''}</small>
+                      {others.map((o) => <small key={o.id}>and <Bound target={txnAmount(o)} value={cents(o.amount)}>{txnName(o)} · {o.date} · {cents(o.amount)}</Bound></small>)}
                       <small><span className="cr-rule">{match.ruleName}</span> {match.confidence}% confidence</small>
+                      {match.explained && <small className="x-explained"><Derived name={`Explained difference: ${txnName(txn)}`} how={() => addsUp(`Explained difference: ${txnName(txn)}`, cents(match.explained!.amount), `The rule explains this difference as ${match.explained!.reason.toLowerCase()}. Approving the pair books it as a bank adjustment with that reason.`, [txn, ...others], flows)}>{match.explained.reason}: {cents(match.explained.amount)}</Derived>, booked on approval</small>}
                     </td>
                     <td className="num"><Bound target={txnAmount(txn)} value={cents(match.bankAmount)}>{cents(match.bankAmount)}</Bound></td>
                     <td>
@@ -293,7 +304,7 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
                       ))}
                     </td>
                     <td className={`num ${Math.abs(match.variance) < 0.01 ? 'zero' : 'neg'}`}><Derived name={`Difference: ${txnName(txn)}`} how={() => addsUp(`Difference: ${txnName(txn)}`, cents(match.variance), 'The bank amount less the proposed cash flows.', [txn], flows)}>{cents(match.variance)}</Derived></td>
-                    <td className="act"><button type="button" className="btn btn-sm btn-primary" disabled={locked} onClick={() => void act('approve', () => approveCashMatch(host, rec, txn.id, match.flowIds))}>Approve</button></td>
+                    <td className="act"><button type="button" className="btn btn-sm btn-primary" disabled={locked} onClick={() => void act('approve', () => approveCashMatch(host, rec, txn.id, match.flowIds, match.bankTxnIds ?? []))}>Approve</button></td>
                   </tr>
                 ))}
               </tbody>
@@ -347,34 +358,6 @@ export function CashRecDesk({ rec, accountId, editable, onSaved }: { rec: CashRe
           </div>
         </section>
 
-        <section className="cr-panel" aria-label="Match rules">
-          <header className="cr-phead">
-            <h2>Match rules</h2>
-            <span className="cr-ready muted">Top to bottom. The first rule that fits wins.</span>
-          </header>
-          <table className="cr-grid cr-rules">
-            <thead><tr><th>#</th><th>Rule</th><th>Window</th><th>On</th><th aria-label="Reorder" /></tr></thead>
-            <tbody>
-              {rec.rules.map((rule, index) => {
-                const target = (code: string, name: string) => (rule.persisted ? bind(rule.id, 'CASH_MATCH_RULE', code, name, rule.name) : null);
-                const windowText = `${rule.dateDays ? `${rule.dateDays} business day${rule.dateDays === 1 ? '' : 's'}` : 'Same date'}${rule.amountTolerance > 0.01 ? ` · ${cents(rule.amountTolerance)}` : ''}`;
-                const days = target('RULE_DATE_DAYS', 'Date Window (business days)');
-                return (
-                  <tr key={rule.id} className={rule.enabled ? '' : 'approved'}>
-                    <th scope="row" className="date">{index + 1}</th>
-                    <td>{rule.name}<small>{ruleDetail(rule)}{rule.persisted ? '' : ' Default rule: saved on the fund the first time the rules change.'}</small></td>
-                    <td>{days ? <Bound target={days} value={windowText}>{windowText}</Bound> : windowText}</td>
-                    <td><input type="checkbox" checked={rule.enabled} disabled={locked} aria-label={`${rule.name} on`} onChange={(event) => void saveRules(rec.rules.map((r) => (r.id === rule.id ? { ...r, enabled: event.target.checked } : r)))} /></td>
-                    <td className="act">
-                      <button type="button" className="btn btn-sm" disabled={locked || index === 0} aria-label={`Move ${rule.name} up`} onClick={() => void saveRules(moveRule(rec.rules, rule.id, -1))}>↑</button>{' '}
-                      <button type="button" className="btn btn-sm" disabled={locked || index === rec.rules.length - 1} aria-label={`Move ${rule.name} down`} onClick={() => void saveRules(moveRule(rec.rules, rule.id, 1))}>↓</button>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </section>
       </div>
     </div>
   );

@@ -26,6 +26,7 @@ import {
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { useTemporalStore } from '@/lib/store';
 import { loadMemo, memoTab, DECISION_CYCLE, DECISION_LABEL, MEMO_TAB, ROLE_LABEL, SECTIONS, STATUS_CYCLE, STATUS_LABEL, STRATEGY, day, nextCode, num, plain, type CapitalItem, type MemoDoc, type MemoPreview, type Period } from '@/lib/deal-tabs/memo';
+import { scrollUnderStick } from '@/components/layout/StickHeight';
 
 export { MEMO_TAB };
 
@@ -216,7 +217,7 @@ export function IcMemo({
 
   const jump = (id: string) => {
     setActive(id);
-    document.getElementById(`icm-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    scrollUnderStick(document.getElementById(`icm-${id}`));
   };
 
   usePublishTab('memo', useMemo(() => memoTab(memo, active), [memo, active]));

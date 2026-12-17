@@ -309,6 +309,13 @@ export function checksOf(plan: WorkflowPlan, view: WorkflowsView): WorkflowCheck
   return out.sort((a, b) => order[a.level] - order[b.level]);
 }
 
+/** The books a plan touches that the reader may not book on, by name: booking needs the right to manage every one. */
+export function booksNotManaged(plan: Pick<WorkflowPlan, 'bookIds' | 'legs'>, view: Pick<WorkflowsView, 'books'>): string[] {
+  const books = new Map(view.books.map((book) => [book.bookId, book]));
+  const named = new Map(plan.legs.filter((leg) => leg.bookId).map((leg) => [leg.bookId as string, leg.bookName]));
+  return plan.bookIds.filter((id) => !books.get(id)?.canManage).map((id) => books.get(id)?.bookName || named.get(id) || id);
+}
+
 /** What this will book: the right-hand summary of a checked plan. */
 export function summaryOf(plan: WorkflowPlan, view: WorkflowsView) {
   const bases = [...new Set(plan.effects.map((effect) => effect.basis))];

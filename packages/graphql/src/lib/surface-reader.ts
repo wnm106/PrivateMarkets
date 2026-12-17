@@ -9,9 +9,14 @@ import { SETUP_TAB_INFO } from './accounting/setup-tabs';
 import { ACCOUNTING_TAB_INFO } from './accounting/tabs';
 import { readAccountingWorkflowTabs } from './accounting/workflow-store';
 import { ALL_WORKFLOW_TAB_INFO } from './accounting/workflow-tabs';
-import { COMPLIANCE_TAB_INFO, coversCompliance, readComplianceTabs } from './compliance-tabs';
+import { readAccountingJournalTabs } from './accounting/journal-store';
+import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
+import { readNoticeDeskTabs } from './accounting/notice-store';
+import { NOTICE_DESK_TAB_INFO } from './accounting/notice-desk';
+import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
+import { DOCUMENTS_TAB_INFO, coversDocuments, readDocumentsTabs } from './documents-tabs';
 import { countEdges } from '../resolvers/entity-resolution';
 import { loadEntityTypeGraph, loadDataFabric } from './data-fabric';
 import { DATA_FABRIC_TAB_INFO, RECORD_GRAPH_TAB_INFO, dataFabricTabs, recordGraphTab } from './data-fabric-model';
@@ -104,12 +109,31 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase, _entityId, { asOfDate }) => readAccountingWorkflowTabs(supabase, asOfDate) as unknown as Record<string, SurfaceTab>,
     covers: (supabase, entityId) => coversBook(supabase, entityId),
   },
-  // The New records page (/onboarding): New security, New deal, New fund and New investor, each tab from its one builder.
+  // The same page with Journals chosen: Inbox, New journal, Adjust a position, Upload, Recurring and History, every tab
+  // from its one builder (journal-desk.ts). Read with a book's id; the desk spans every book the caller reads.
+  ACCOUNTING_JOURNALS: {
+    name: 'Accounting: journals',
+    tabs: JOURNAL_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readAccountingJournalTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The same page with Agent notices chosen: Queue, Add notices and Closed, every tab from its one builder (notice-desk.ts).
+  // Read with a book's id; the queue spans every notice the caller can see. See docs/AGENT_NOTICES.md.
+  ACCOUNTING_NOTICES: {
+    name: 'Accounting: agent notices',
+    tabs: NOTICE_DESK_TAB_INFO,
+    read: async (supabase, _entityId, { asOfDate, knowledgeDate }) => readNoticeDeskTabs(supabase, asOfDate, knowledgeDate) as unknown as Record<string, SurfaceTab>,
+    covers: (supabase, entityId) => coversBook(supabase, entityId),
+  },
+  // The New records page (/onboarding): New security, New deal, New fund, New investor and Unfinished, each tab from its one builder.
   // Standalone: it covers a record that could be picked in a flow (an issuer, a fund, an investor); the catalog is its client's.
   ONBOARDING: {
     name: 'New records',
     tabs: ONBOARDING_TAB_INFO,
-    read: async (supabase, entityId) => onboardingTabs(await readOnboardingViews(supabase, entityId)) as unknown as Record<string, SurfaceTab>,
+    read: async (supabase, entityId, { asOfDate, knowledgeDate }) => {
+      const { views, unfinished } = await readOnboardingViews(supabase, entityId, { asOf: asOfDate, known: knowledgeDate });
+      return onboardingTabs(views, unfinished) as unknown as Record<string, SurfaceTab>;
+    },
     covers: (supabase, entityId) => coversOnboarding(supabase, entityId),
   },
   // The Compliance page (/compliance): Results and Rules. Standalone: it shows a record with a target of its own on a rule.
@@ -119,7 +143,15 @@ const READABLE: Record<string, ReadableSurface> = {
     read: async (supabase, entityId, { asOfDate, knowledgeDate, run }) => readComplianceTabs(supabase, entityId, run, asOfDate, knowledgeDate),
     covers: (supabase, entityId) => coversCompliance(supabase, entityId),
   },
-  // The Data Fabric page under Domains (/data-fabric) and the Data Fabric tab on a record: the entity model's
+  // The Documents page (/documents): Library (the stored documents by type, record, date or name) and Ask (questions asked
+  // across them). Standalone: it covers a record with a document linked to it, read as the page shows it with that record chosen.
+  DOCUMENTS: {
+    name: 'Documents',
+    tabs: DOCUMENTS_TAB_INFO,
+    read: async (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readDocumentsTabs(run, entityId, { asOfDate, knowledgeDate }),
+    covers: (_supabase, entityId, run) => coversDocuments(run, entityId),
+  },
+  // The Data Fabric page under Tools > Domains (/data-fabric) and the Data Fabric tab on a record: the entity model's
   // types, relationships, sources and dates as a graph and as tables, and the record's own links. Standalone: it covers any record that has a link.
   DATA_FABRIC: {
     name: 'Data Fabric',
@@ -156,6 +188,15 @@ const ADDED: Record<string, Record<string, AddedSurfaceTab>> = {};
 export function registerSurfaceTab(code: string, key: string, tab: AddedSurfaceTab): void {
   ADDED[code] = { ...ADDED[code], [key]: tab };
 }
+
+// The fund page's Compliance tab: the Compliance page's Results for the fund and the funds under it,
+// with the builder the panel (components/compliance/EntityCompliance.tsx) publishes.
+registerSurfaceTab('FUND_SURFACE', 'compliance', {
+  info: ENTITY_COMPLIANCE_TAB_INFO,
+  read: (_supabase, entityId, { asOfDate, knowledgeDate, run }) => readEntityComplianceTab(run, {
+    domainCode: 'FUND', entityIds: [entityId], includeDescendants: true, entityId, asOfDate, knowledgeDate,
+  }),
+});
 
 /** A surface with the tabs added to it. */
 export function withAddedTabs(code: string, surface: ReadableSurface): ReadableSurface {

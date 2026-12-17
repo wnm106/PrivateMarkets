@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { sources, qualityColor } from '@/lib/data';
 import { DQ_RECORD_SCORE_QUERY, MERGE_CANDIDATE_PAIRS_QUERY, graphqlQuery } from '@/lib/graphql';
@@ -17,13 +17,14 @@ interface GoldenRecordHeaderProps {
   status: string;
   lastReviewed: string;
   conflicts: number;
-  entityPath: string;
   listPath: string;
   listLabel: string;
   accentColor: string;
   onRename?: (name: string) => Promise<void>;
   mergeHref?: string;
   entityId?: string;
+  /** The page's own actions, shown first in the action row (stays visible when the ribbon is pinned). */
+  actions?: ReactNode;
 }
 
 function formatScore(value: number) {
@@ -42,13 +43,13 @@ export function GoldenRecordHeader({
   status,
   lastReviewed,
   conflicts,
-  entityPath,
   listPath,
   listLabel,
   accentColor,
   onRename,
   mergeHref,
   entityId,
+  actions,
 }: GoldenRecordHeaderProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -221,14 +222,12 @@ export function GoldenRecordHeader({
 
         <div className="gr-header-right">
           <div className="gr-actions">
+            {actions}
             {onRename && !editing && (
               <button className="btn btn-sm" type="button" onClick={() => setEditing(true)}>
                 Rename
               </button>
             )}
-            <Link href={`${entityPath}/lineage`}>
-              <button className="btn btn-sm">View Lineage</button>
-            </Link>
             {mergeHref && duplicates > 0 && (
               <Link href={mergeHref}>
                 <button className="btn btn-sm btn-warn">

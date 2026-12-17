@@ -93,6 +93,10 @@ The result counts what was reverted and what was left alone.
 
 A load never changes a value row in place. To correct a value or end its period it calls `golden_master.supersede_value`, which ends the row as current knowledge and writes a changed copy, so a question asked as of an earlier Knowledge date still gets the answer known then ([BI_TEMPORAL.md](BI_TEMPORAL.md)).
 
+## Records the file leaves out
+
+When the file's map says what its files are complete for (the Completeness tab on Import maps), staging also lists, under **Not in this file**, each record in that scope the file leaves out and what closing it changes. Promote closes them as of the file's As Of, unless a person kept one open or a guardrail held them. Revert takes them back. See [LOAD_ABSENCE.md](LOAD_ABSENCE.md).
+
 ## Not built yet
 
 - The Fund reconciliation template still loads with `load_position_file_table`. The File intake workflow stages, checks and promotes as a guided run: see [WORKFLOWS.md](WORKFLOWS.md#stages).

@@ -44,6 +44,14 @@ jobs:
 
       - run: npm ci
 
+      # The web Worker names this one as its tail consumer, so it must exist first.
+      - name: Deploy the tail Worker
+        working-directory: apps/tail-log
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
       - name: Build and deploy
         working-directory: apps/web
         run: npm run cf:deploy
@@ -55,3 +63,13 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
           NEXT_PUBLIC_APP_URL: ${{ vars.NEXT_PUBLIC_APP_URL }}
           NEXT_PUBLIC_GRAPHQL_ENDPOINT: ${{ vars.NEXT_PUBLIC_GRAPHQL_ENDPOINT }}
+
+      # The job worker (docs/JOBS.md, "Running the worker in production"): a Worker
+      # whose cron keeps a container running packages/worker. Wrangler builds the
+      # image with the runner's Docker. Its secrets are set once on the Worker, not here.
+      - name: Deploy the job worker
+        working-directory: apps/job-worker
+        run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

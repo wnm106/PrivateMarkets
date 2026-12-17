@@ -2,6 +2,9 @@
 
 import Link from 'next/link';
 import {
+  linkShape,
+  linkShapes,
+  linkShapeSentence,
   longDate,
   pointLabel,
   relationshipSentence,
@@ -36,6 +39,13 @@ function typeName(graph: DataFabric, code: string): string {
 
 function cardinalityText(value: string): string {
   return value.replace(/_/g, ' ').toLowerCase();
+}
+
+/** How a relationship type's line ends read on the graph, worked out from its cardinality and any inverse type. */
+function endsText(graph: DataFabric, edge: KgEdge): string {
+  const shape = linkShape(linkShapes(graph.linkTypes), edge.code);
+  const inverse = shape.inverse ? graph.linkTypes.find((type) => type.code === shape.inverse)?.name ?? shape.inverse : undefined;
+  return linkShapeSentence(shape, typeName(graph, edge.parentId), typeName(graph, edge.childId), inverse);
 }
 
 /** How an entity type's sources were worked out, for a right-click on its node. */
@@ -209,6 +219,7 @@ export function TypeEdgeDetail({ graph, edge, index, points, onClose, onJump }: 
         <dt>From</dt><dd><button type="button" className="kg-link" onClick={() => onJump(edge.parentId)}>{typeName(graph, edge.parentId)}</button></dd>
         <dt>To</dt><dd><button type="button" className="kg-link" onClick={() => onJump(edge.childId)}>{typeName(graph, edge.childId)}</button></dd>
         <dt>Cardinality</dt><dd>{cardinalityText(type?.cardinality ?? 'unknown')}</dd>
+        <dt>Ends</dt><dd>{endsText(graph, edge)}</dd>
         <dt>Links on this date</dt>
         <dd><Derived name="Links on this date" how={() => typeEdgeDerivation(graph, edge.id, index)}>{n(counts[index] ?? 0)}</Derived></dd>
         <dt>First link began</dt><dd>{longDate(edge.validFrom)}</dd>

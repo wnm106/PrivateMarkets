@@ -508,6 +508,14 @@ export function industryName(book: OperationsBook, code: string | null): string 
   return book.industryLabels?.[code] ?? code;
 }
 
+/** The kinds of facility test the Concentration limits tab shows, as the rules' own metadata names them. */
+const CONCENTRATION_TESTS = ['CONCENTRATION', 'OBLIGOR', 'INDUSTRY'];
+
+/** The concentration rules among the facility rules: the ones the tab's Results grid is narrowed to. */
+export function concentrationRuleIds(book: OperationsBook): string[] {
+  return book.facilityRules.filter((rule) => CONCENTRATION_TESTS.includes(rule.test)).map((rule) => rule.id);
+}
+
 export function concentrationView(ctx: Ctx, facility: OpsFacility): ConcentrationView {
   const tests = ctx.book.tests.filter((t) => t.facilityId === facility.id);
   const row = (t: OpsTest, text: string): LimitRow => ({ test: t, label: text, sharePct: t.computed, limitPct: t.hard, watchPct: t.soft, excess: groupedExcessOf(t), status: t.status });
@@ -599,6 +607,7 @@ const isSubscription = (f: OpsFacility) => /SUBSCRIPTION|CAPITAL_CALL/i.test(f.t
 const PROJECTED_WORD: Record<ProjectedKind, string> = {
   INTEREST: 'interest', FEE_INCOME: 'commitment fee', AMORTIZATION: 'amortization', MATURITY: 'repaid at maturity', PREPAYMENT: 'prepayment',
   FACILITY_INTEREST: 'interest', FACILITY_FEE: 'unused fee', FACILITY_MATURITY: 'repaid at maturity', MANAGEMENT_FEE: 'management fee', FUND_EXPENSES: 'fund expenses',
+  DIVIDEND: 'dividend', EQUITY_DISTRIBUTION: 'distribution', EQUITY_EXIT: 'exit proceeds', EQUITY_CALL: 'capital call to pay', EXPECTED_IN: 'expected receipt', EXPECTED_OUT: 'expected payment',
 };
 /** The field behind a projected amount: the par, drawn balance or fee term a right-click opens. */
 const PROJECTED_ATTR: Record<ProjectedKind, [string, string]> = {
@@ -606,6 +615,8 @@ const PROJECTED_ATTR: Record<ProjectedKind, [string, string]> = {
   MATURITY: ['FUNDED_PAR_AMOUNT', 'Funded Par'], PREPAYMENT: ['FUNDED_PAR_AMOUNT', 'Funded Par'],
   FACILITY_INTEREST: ['FACILITY_DRAWN', 'Drawn'], FACILITY_FEE: ['FACILITY_UNUSED_FEE_BPS', 'Unused Fee (bps)'], FACILITY_MATURITY: ['FACILITY_MATURITY', 'Maturity'],
   MANAGEMENT_FEE: ['FUND_MGMT_FEE_RATE_PCT', 'Management Fee Rate'], FUND_EXPENSES: ['FUND_EXPENSE_PCT', 'Fund Expenses'],
+  DIVIDEND: ['MARKET_VALUE', 'Market Value'], EQUITY_DISTRIBUTION: ['MARKET_VALUE', 'Market Value'], EQUITY_EXIT: ['MARKET_VALUE', 'Market Value'],
+  EQUITY_CALL: ['UNFUNDED_COMMITMENT_AMOUNT', 'Unfunded Commitment'], EXPECTED_IN: ['MARKET_VALUE', 'Market Value'], EXPECTED_OUT: ['MARKET_VALUE', 'Market Value'],
 };
 
 /** A projected amount as a ladder line: named for its position, facility or fund, opening the field behind it. */
@@ -613,6 +624,13 @@ function projectedLine(ctx: Ctx, pf: ProjectedFlow): FlowLine {
   const position = ctx.position.get(pf.sourceId);
   const facility = ctx.facility.get(pf.sourceId);
   const who = position ? (position.issuer || position.name) : facility ? facility.name : ctx.fundName(pf.sourceId);
+  // An expected flow a person entered opens the cash flow record itself.
+  if (pf.enteredId) {
+    return {
+      label: `${who}: ${PROJECTED_WORD[pf.kind]} (entered)`, amount: pf.amount, kind: PROJECTED_ROW[pf.kind], recordId: pf.enteredId,
+      domain: 'CASH_FLOW', fundId: pf.fundId, attr: ['AMOUNT', 'Amount'],
+    };
+  }
   return {
     label: `${who}: ${PROJECTED_WORD[pf.kind]}`, amount: pf.amount, kind: PROJECTED_ROW[pf.kind], recordId: pf.sourceId,
     domain: position ? 'POSITION' : facility ? 'CREDIT_FACILITY' : 'FUND', fundId: pf.fundId,
@@ -639,7 +657,8 @@ export function flows(ctx: Ctx, scope: Scope, horizonEnd = addDays(weekStart(ctx
     }
     add(row.date, { label: `${row.deal} funding`, amount: -row.amount, kind: 'Deal funding', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
     add(row.date, { label: `${row.deal}: from the leverage line`, amount: row.line, kind: 'Funding from line', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
-    add(row.date, { label: `${row.deal}: from a capital call`, amount: row.call, kind: 'Funding from call', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
+    const plan = ctx.book.fundings.find((x) => x.id === row.id);
+    if (!(plan && callCovering(ctx, plan))) add(row.date, { label: `${row.deal}: from a capital call`, amount: row.call, kind: 'Funding from call', recordId: row.id, domain: 'DEAL_FUNDING_PLAN', fundId: row.fundId, dealId: row.dealId });
   }
   for (const m of ctx.book.facilityMoves) {
     const fac = ctx.facility.get(m.facilityId);
@@ -808,6 +827,63 @@ function surplusOwn(ctx: Ctx, fundId: string): number {
   return Math.min(f.opening, ...f.weeks.map((w) => w.closing)) - f.buffer;
 }
 
+// ---------- who calls capital for a fund ----------
+
+/** Funds with investor commitment records. */
+function fundsWithCommitments(ctx: Ctx): Set<string> {
+  return new Set((ctx.book.commitments ?? []).filter((c) => c.amount > 0).map((c) => c.fundId));
+}
+
+/**
+ * What a fund's investors have committed: its commitment records added up, or, where no fund in its
+ * family or above it records any, the fund's Total Commitments.
+ */
+export function commitTotal(ctx: Ctx, fundId: string): number {
+  const records = (ctx.book.commitments ?? []).filter((c) => c.fundId === fundId);
+  if (records.length) return sum(records, (c) => c.amount);
+  const withRecords = fundsWithCommitments(ctx);
+  const related = [...ctx.family(fundId)];
+  for (let at = ctx.fund.get(fundId)?.parentId ?? null; at && ctx.fund.has(at); at = ctx.fund.get(at)?.parentId ?? null) related.push(at);
+  if (related.some((id) => withRecords.has(id))) return 0;
+  return ctx.fund.get(fundId)?.commitments ?? 0;
+}
+
+/** Funds that call capital from investors: those with commitments of their own (commitTotal above zero). */
+export function callingFunds(ctx: Ctx): string[] {
+  return ctx.book.funds.filter((f) => commitTotal(ctx, f.id) > 0).map((f) => f.id);
+}
+
+/**
+ * Which funds call the capital for an amount that sits on a fund, and each one's share: the fund
+ * itself when it has commitments; else its vehicles that have them, in proportion to what each has
+ * committed; else the nearest fund above it that has them. Empty when no fund in reach has any.
+ */
+export function callersOf(ctx: Ctx, fundId: string): Array<{ fundId: string; share: number }> {
+  if (commitTotal(ctx, fundId) > 0) return [{ fundId, share: 1 }];
+  const below = ctx.family(fundId).filter((id) => id !== fundId).map((id) => ({ id, total: commitTotal(ctx, id) })).filter((x) => x.total > 0);
+  const all = sum(below, (x) => x.total);
+  if (all > 0) return below.map((x) => ({ fundId: x.id, share: x.total / all }));
+  for (let at = ctx.fund.get(fundId)?.parentId ?? null; at && ctx.fund.has(at); at = ctx.fund.get(at)?.parentId ?? null) {
+    if (commitTotal(ctx, at) > 0) return [{ fundId: at, share: 1 }];
+  }
+  return [];
+}
+
+/** A capital call still to come in: issued, scheduled or projected. */
+export const isUpcomingCall = (a: OpsActivity) => a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status);
+
+/**
+ * The capital call that pays a funding plan's call part, when one is recorded: a call of a fund that
+ * calls for the plan's fund, dated from the plan's call notice date to its close date. Its amount
+ * then counts on the ladder, not the plan's call part, so the money is not counted twice.
+ */
+export function callCovering(ctx: Ctx, plan: { fundId: string; callNotice: string; closeDate: string }): OpsActivity | null {
+  if (!plan.callNotice) return null;
+  const callers = new Set(callersOf(ctx, plan.fundId).map((c) => c.fundId));
+  return ctx.book.activities.find((a) => a.kind === 'CAPITAL_CALL' && a.status !== 'CANCELLED' && callers.has(a.fundId)
+    && a.date >= plan.callNotice && (!plan.closeDate || a.date <= plan.closeDate)) ?? null;
+}
+
 // ---------- Investor capital ----------
 
 export interface InvestorView {
@@ -875,11 +951,20 @@ export function paymentsView(ctx: Ctx, scope: Scope): PaymentsView {
 
 // ---------- Cash reconciliation ----------
 
-export interface CashRecView { rows: Array<{ rec: OpsCashRec; fund: string }>; openItems: number; openAmount: number; residual: number; untied: number; proposed: number }
+export interface CashRecView {
+  rows: Array<{ rec: OpsCashRec; fund: string; staleFeed: boolean }>; openItems: number; openAmount: number; residual: number; untied: number; proposed: number;
+  /** Open items dated before the aged cut-off (five business days back), and their size. */
+  aged: number; agedAmount: number;
+  /** Funds whose newest bank transaction is before the prior business day (or that have none). */
+  staleFeeds: number;
+}
 
 export function cashRecView(ctx: Ctx, scope: Scope): CashRecView {
   const funds = ctx.funds(scope);
-  const rows = ctx.book.cashRec.filter((r) => funds.has(r.fundId)).map((rec) => ({ rec, fund: ctx.fundName(rec.fundId) })).sort((a, b) => Number(a.rec.tied) - Number(b.rec.tied) || a.fund.localeCompare(b.fund));
+  const feedCutoff = staleBefore(ctx.asOf);
+  const rows = ctx.book.cashRec.filter((r) => funds.has(r.fundId))
+    .map((rec) => ({ rec, fund: ctx.fundName(rec.fundId), staleFeed: !rec.error && (!rec.lastBankDate || rec.lastBankDate < feedCutoff) }))
+    .sort((a, b) => Number(a.rec.tied) - Number(b.rec.tied) || (b.rec.aged ?? 0) - (a.rec.aged ?? 0) || a.fund.localeCompare(b.fund));
   return {
     rows,
     openItems: sum(rows, (r) => r.rec.openFlows + r.rec.openTxns),
@@ -887,6 +972,9 @@ export function cashRecView(ctx: Ctx, scope: Scope): CashRecView {
     residual: sum(rows, (r) => r.rec.residual),
     untied: rows.filter((r) => !r.rec.tied).length,
     proposed: sum(rows, (r) => r.rec.proposed),
+    aged: sum(rows, (r) => r.rec.aged ?? 0),
+    agedAmount: sum(rows, (r) => r.rec.agedAmount ?? 0),
+    staleFeeds: rows.filter((r) => r.staleFeed).length,
   };
 }
 
@@ -923,10 +1011,14 @@ export const LADDER_ROWS: readonly LadderRow[] = [
   { side: 'in', group: 'Portfolio', kind: 'Amortization', label: 'Scheduled amortization', note: 'Principal repaid on each position\u2019s amortization schedule.' },
   { side: 'in', group: 'Portfolio', kind: 'Maturity', label: 'Repayments at maturity', note: 'Each position\u2019s par, repaid on its maturity date.' },
   { side: 'in', group: 'Portfolio', kind: 'Prepayment', label: 'Prepayments and sweeps', note: 'Mandatory and voluntary prepayments on the contracts.' },
+  { side: 'in', group: 'Portfolio', kind: 'Equity dividends', label: 'Equity dividends', note: 'Dividends on positions with no coupon or maturity: expected dividends entered on the position, else the security\u2019s dividend yield on today\u2019s value, quarterly.' },
+  { side: 'in', group: 'Portfolio', kind: 'Equity distributions', label: 'Equity distributions', note: 'Distributions and other receipts entered as expected on an equity or fund-interest position.' },
+  { side: 'in', group: 'Portfolio', kind: 'Equity exits', label: 'Equity exit proceeds', note: 'Sale or redemption proceeds entered as expected on a position. Nothing is assumed where none is entered.' },
   { side: 'in', group: 'Portfolio', kind: 'Forecast income', label: 'Interest and repayments (fund forecast)', optional: true, note: 'A fund\u2019s quarterly forecast, used only for a fund whose positions could not be projected.' },
   { side: 'in', group: 'Other', kind: 'Transfer in', label: 'Transfers in from affiliates', note: 'Equity transfers into the funds in view from an affiliated entity.' },
   { side: 'out', group: 'Portfolio', kind: 'Deal funding', label: 'New deal fundings', note: 'Each deal funding plan, gross, on the close date. Its line and call parts come in the same day.' },
   { side: 'out', group: 'Portfolio', kind: 'Delayed draw', label: 'Delayed draw and revolver fundings', note: 'Projected draws borrowers make on their unfunded commitments, at our share.' },
+  { side: 'out', group: 'Portfolio', kind: 'Equity calls', label: 'Calls and follow-ons to pay', note: 'Capital calls on fund interests and follow-on purchases entered as expected on a position.' },
   { side: 'out', group: 'Leverage', kind: 'Subscription line repayment', label: 'Subscription line repayments', note: 'Repayments on subscription facilities.' },
   { side: 'out', group: 'Leverage', kind: 'Facility repayment', label: 'Asset-based facility repayments', note: 'Repayments on asset-based and other facilities, and a facility\u2019s drawn balance at its maturity.' },
   { side: 'out', group: 'Leverage', kind: 'Borrowing base cure', label: 'Borrowing base cures', note: 'A borrowing base deficiency repaid within the facility\u2019s cure period.' },
@@ -943,11 +1035,43 @@ export const LADDER_IN = LADDER_ROWS.filter((r) => r.side === 'in').map((r) => r
 export const LADDER_OUT = LADDER_ROWS.filter((r) => r.side === 'out').map((r) => r.kind);
 export const LADDER_LABEL: Record<string, string> = Object.fromEntries(LADDER_ROWS.map((r) => [r.kind, r.label]));
 
+/** What an expected flow on a position can be entered as, with the cash flow type it is saved under. */
+export const EXPECTED_TYPES = [
+  { type: 'DIVIDEND', label: 'Dividend', out: false },
+  { type: 'DISTRIBUTION', label: 'Distribution', out: false },
+  { type: 'SALE', label: 'Exit proceeds', out: false },
+  { type: 'CAPITAL_CALL', label: 'Capital call to pay', out: true },
+] as const;
+const noSchedule = (p: OpsPosition) => !p.coupon && !p.maturity;
+export interface ExpectedRow { id: string; positionId: string; position: string; fundId: string; fund: string; what: string; date: string; amount: number; overdue: boolean }
+/**
+ * The Cash ladder's expected equity flows: the positions in view with no coupon and no maturity (so no
+ * schedule to project), and every expected flow entered on them inside the twelve months, with those
+ * whose date has passed.
+ */
+export function expectedEquityView(ctx: Ctx, scope: Scope) {
+  const funds = ctx.funds(scope);
+  const projection = ctx.book.projection;
+  const named = (id: string) => { const p = ctx.position.get(id); return p ? (p.issuer && !p.name.toLowerCase().startsWith(p.issuer.toLowerCase()) ? `${p.issuer}: ${p.name}` : p.name) : id; };
+  const row = (id: string, positionId: string, fundId: string, kind: ProjectedKind, date: string, amount: number, overdue: boolean): ExpectedRow => ({
+    id, positionId, position: named(positionId), fundId, fund: ctx.fundName(fundId), what: PROJECTED_WORD[kind].replace(/^./, (c) => c.toUpperCase()), date, amount, overdue,
+  });
+  const rows = [
+    ...(projection?.equity?.overdue ?? []).filter((x) => funds.has(x.fundId)).map((x) => row(x.id, x.positionId, x.fundId, x.kind, x.date, x.amount, true)),
+    ...(projection?.flows ?? []).filter((x) => x.enteredId && funds.has(x.fundId)).map((x) => row(x.enteredId!, x.sourceId, x.fundId, x.kind, x.date, x.amount, false)),
+  ];
+  const positions = (ctx.book.positions as OpsPosition[]).filter((p) => funds.has(p.fundId) && noSchedule(p) && ((p.marketValue ?? 0) > 0 || (p.par ?? 0) > 0 || (p.cost ?? 0) > 0 || (p.unfunded ?? 0) > 0))
+    .map((p) => ({ id: p.id, name: named(p.id), fundId: p.fundId, fund: ctx.fundName(p.fundId) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { positions, rows, expectedIn: rows.filter((r) => !r.overdue && r.amount > 0).reduce((n, r) => n + r.amount, 0), expectedOut: rows.filter((r) => !r.overdue && r.amount < 0).reduce((n, r) => n + r.amount, 0), overdue: rows.filter((r) => r.overdue).length };
+}
+
 /** The ladder row a projected amount falls in. */
 export const PROJECTED_ROW: Record<ProjectedKind, string> = {
   INTEREST: 'Interest income', FEE_INCOME: 'Fee income', AMORTIZATION: 'Amortization', MATURITY: 'Maturity', PREPAYMENT: 'Prepayment',
   FACILITY_INTEREST: 'Facility interest', FACILITY_FEE: 'Facility fees', FACILITY_MATURITY: 'Facility repayment',
   MANAGEMENT_FEE: 'Management fee', FUND_EXPENSES: 'Fund expenses',
+  DIVIDEND: 'Equity dividends', EQUITY_DISTRIBUTION: 'Equity distributions', EQUITY_EXIT: 'Equity exits', EQUITY_CALL: 'Equity calls', EXPECTED_IN: 'Equity distributions', EXPECTED_OUT: 'Equity calls',
 };
 
 /** The ladder row an instructed payment not tied to a record falls in, by its kind. */
@@ -1054,6 +1178,10 @@ export interface LadderGaps {
   /** Positions in view the cashflow engine could not project, with their par and why. */
   skippedPositions: Array<{ id: string; par: number; reason: string }>;
   noFeeRate: string[]; noExpenseRatio: string[]; noFacilitySpread: string[];
+  /** Positions with no coupon or maturity, no expected flow entered and no dividend yield: no cash is shown for them. */
+  equityNothingExpected: Array<{ id: string; value: number }>;
+  /** Expected flows entered on a position, dated before As Of and still marked Expected. */
+  equityOverdue: Array<{ id: string; positionId: string; date: string; amount: number }>;
   /** Funds in view with unfunded borrower commitments and no Unfunded Reserve set. */
   noReservePct: string[];
 }
@@ -1151,6 +1279,8 @@ export function ladderView(ctx: Ctx, scope: Scope, exclude?: (flow: FlowLine) =>
     unfundedByFund, unfunded: sum(unfundedByFund, (r) => r.unfunded), reserve: reserveOf(),
     gaps: {
       skippedPositions: (projection?.positions.skipped ?? []).filter((p) => funds.has(p.fundId)).map(({ id, par, reason }) => ({ id, par, reason })),
+      equityNothingExpected: (projection?.equity?.nothingExpected ?? []).filter((p) => funds.has(p.fundId)).map(({ id, value }) => ({ id, value })),
+      equityOverdue: (projection?.equity?.overdue ?? []).filter((p) => funds.has(p.fundId)).map(({ id, positionId, date, amount }) => ({ id, positionId, date, amount })),
       noFeeRate: inView(projection?.gaps.noFeeRate), noExpenseRatio: inView(projection?.gaps.noExpenseRatio),
       noFacilitySpread: (projection?.gaps.noFacilitySpread ?? []).filter((id) => { const f = ctx.facility.get(id); return !!f?.fundId && funds.has(f.fundId); }),
       noReservePct: unfundedByFund.filter((r) => r.reservePct == null).map((r) => r.fundId),
@@ -1315,9 +1445,9 @@ export function calendarView(ctx: Ctx, scope: Scope, opts: { dealId?: string | n
     for (const a of ctx.book.activities) {
       if (!funds.has(a.fundId) || !inWindow(a.date)) continue;
       if (a.kind === 'CAPITAL_CALL' && UPCOMING_CALL.has(a.status)) {
-        events.push({ id: a.id, date: a.date, kind: 'Capital call', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'investors', steps: [noticeStep('Send the capital call notice', a.fundId, CALL_TERM, a.date, a.status === 'ISSUED', 'The call is issued.')] });
+        events.push({ id: a.id, date: a.date, kind: 'Capital call', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'calls', steps: [noticeStep('Send the capital call notice', a.fundId, CALL_TERM, a.date, a.status === 'ISSUED', 'The call is issued.')] });
       } else if (a.kind === 'DISTRIBUTION' && UPCOMING_DIST.has(a.status)) {
-        events.push({ id: a.id, date: a.date, kind: 'Distribution', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'investors', steps: [paymentStep(a.date, a.id)] });
+        events.push({ id: a.id, date: a.date, kind: 'Distribution', title: a.name, fundId: a.fundId, fund: ctx.fundName(a.fundId), dealId: null, amount: a.amount, recordId: a.id, domain: 'CAPITAL_ACTIVITY', tab: 'calls', steps: [paymentStep(a.date, a.id)] });
       }
     }
     for (const m of ctx.book.facilityMoves) {

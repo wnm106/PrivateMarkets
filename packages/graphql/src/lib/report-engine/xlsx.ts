@@ -20,7 +20,7 @@ export async function writeXlsx(book: Workbook, theme: Theme, info: { title: str
   const S = theme.styles;
   const c = theme.colors;
   const wb = new ExcelJS.Workbook();
-  wb.creator = 'Tapestry report builder';
+  wb.creator = 'Tapestrai report builder';
   wb.title = info.title;
   wb.subject = info.subject ?? '';
   wb.created = new Date(0);
@@ -38,8 +38,8 @@ export async function writeXlsx(book: Workbook, theme: Theme, info: { title: str
     ws.columns = sheet.widths.map((w) => ({ width: w }));
     for (const cell of sheet.cells) {
       const x = ws.getCell(cell.r, cell.c);
-      // =TAPESTRY.TAP goes into the file under the name Excel itself saves it as, so Excel ties it to the add-in on open.
-      const formula = cell.f?.split(`${QUALIFIED_FUNCTION}(`).join(`${STORED_FUNCTION}(`).replace(/\bTAPESTRY\.(ROWS|FIELD|COUNT)\(/g, '_xldudf_TAPESTRY_$1(');
+      // =TAPESTRAI.TAP goes into the file under the name Excel itself saves it as, so Excel ties it to the add-in on open.
+      const formula = cell.f?.split(`${QUALIFIED_FUNCTION}(`).join(`${STORED_FUNCTION}(`).replace(/\bTAPESTRAI\.(ALLROWS|ROWFIELD|ROWCOUNT)\(/g, '_xldudf_TAPESTRAI_$1(');
       x.value = formula ? ({ formula, result: cell.v instanceof Date ? cell.v : (cell.v ?? cell.display) } as ExcelJS.CellFormulaValue) : (cell.v as ExcelJS.CellValue);
       if (cell.numFmt) x.numFmt = cell.numFmt;
       x.font = fontFor(cell.style);

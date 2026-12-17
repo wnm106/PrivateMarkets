@@ -38,7 +38,12 @@ export interface ChatTable {
   rows: unknown[][];
   /** Outer dimension. Rows that share this value nest under one total. */
   groupBy?: string;
+  /** How the model asked for the rows to be drawn. Left out, the screen decides from the rows. */
+  layout?: ChatTableLayout;
 }
+
+/** A grid of rows and columns, or one card per row for a few items with sentences in them. */
+export type ChatTableLayout = 'table' | 'cards';
 
 export interface NestedTableGroup {
   label: string;
@@ -68,6 +73,16 @@ export interface ChatQuestion {
   multiple?: boolean;
 }
 
+/**
+ * A button under the answer. href opens a page or record; show asks the open page to
+ * scroll to one of its rows, named by the key the page gave when the row was picked.
+ */
+export interface ChatAction {
+  label: string;
+  href?: string;
+  show?: string;
+}
+
 export interface ChatAnswer {
   prose: string;
   lead: string;
@@ -82,9 +97,15 @@ export interface ChatAnswer {
    * first, then the entries of questions. At most MAX_QUESTIONS.
    */
   questions: ChatQuestion[];
+  /** Up to three buttons: open the rule, show the row in the page's grid. */
+  actions: ChatAction[];
+  /** Up to three short questions the person may ask next, shown as chips. */
+  followUps: string[];
 }
 
 const MAX_QUESTIONS = 4;
+const MAX_ACTIONS = 3;
+const MAX_FOLLOW_UPS = 3;
 
 const CLOSED_FENCE = /```answer\s*([\s\S]*?)```/i;
 const OPEN_FENCE = /```answer\s*([\s\S]*)$/i;
@@ -93,6 +114,8 @@ const MAX_METERS = 8;
 const MAX_CHART = 8;
 const MAX_ROWS = 200;
 const MAX_COLS = 8;
+/** A cell holds a sentence or two whole; a card shows it wrapped. */
+const MAX_CELL = 600;
 
 function text(value: unknown, max = 180): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
@@ -109,11 +132,14 @@ function cell(value: unknown): string | number | null {
   if (value == null || value === '') return null;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'string') return value.trim().slice(0, 200);
+  if (typeof value === 'string') return value.trim().slice(0, MAX_CELL);
   return null;
 }
 
 export type ChatTone = 'up' | 'down' | 'flat';
+
+/** A status cell drawn as a pill: within limit, warning, breach, or neutral information. */
+export type ChatStatus = 'ok' | 'warn' | 'stop' | 'info';
 
 /**
  * A cell the model marked: a tone when the sign and the story do not agree, or
@@ -123,10 +149,39 @@ export interface TonedCell {
   text: string | number | null;
   tone?: ChatTone;
   href?: string;
+  status?: ChatStatus;
 }
 
 export function isTonedCell(value: unknown): value is TonedCell {
-  return !!value && typeof value === 'object' && !Array.isArray(value) && 'text' in value && ('tone' in value || 'href' in value);
+  return !!value && typeof value === 'object' && !Array.isArray(value) && 'text' in value && ('tone' in value || 'href' in value || 'status' in value);
+}
+
+function statusName(value: unknown): ChatStatus | null {
+  return value === 'ok' || value === 'warn' || value === 'stop' || value === 'info' ? value : null;
+}
+
+const STATUS_WORDS: Array<[RegExp, ChatStatus]> = [
+  [/^(hard breach|breach(ed)?|above maximum|below minimum|fail(ed)?|exception|blocked|overdue|rejected|error|not met|default(ed)?)$/i, 'stop'],
+  [/^(warning|soft breach|at risk|late|watch|pending|needs review|near limit)$/i, 'warn'],
+  [/^(within limit|pass(ed)?|ok|met|resolved|done|complete(d)?|on track|approved|clean|matched)$/i, 'ok'],
+  [/^(not scored|no data|no result|n\/a|not applied|disabled|draft|open)$/i, 'info'],
+];
+
+/**
+ * The pill a cell is drawn as, or null for plain text. A status the model set wins;
+ * otherwise a cell in a Status column, or one that reads as a known status word.
+ */
+export function statusFor(header: string, value: unknown): ChatStatus | null {
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    const marked = statusName((value as { status?: unknown }).status);
+    if (marked) return marked;
+  }
+  const shown = isTonedCell(value) ? value.text : value;
+  if (typeof shown !== 'string') return null;
+  const word = shown.trim();
+  if (!word || word.length > 24) return null;
+  for (const [pattern, status] of STATUS_WORDS) if (pattern.test(word)) return status;
+  return /^(status|state|outcome)$/i.test(header.trim()) ? 'info' : null;
 }
 
 /** An href the chat may open: an app path or entity:DOMAIN/<id>. Anything else is dropped. */
@@ -137,6 +192,19 @@ export function answerHref(value: unknown): string | null {
   if (/^entity:[A-Za-z][A-Za-z0-9_]*[/:].+$/.test(href)) return href;
   if (href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/\\')) return href;
   return null;
+}
+
+/**
+ * An href a table cell may open: what answerHref allows, and a public web page a
+ * source is cited from. The chat route unlinks any web address the turn never read.
+ */
+export function cellHref(value: unknown): string | null {
+  const inApp = answerHref(value);
+  if (inApp) return inApp;
+  if (typeof value !== 'string') return null;
+  const href = value.trim();
+  if (href.length > 500 || /[\s"'<>]/.test(href)) return null;
+  return /^https?:\/\/[^/]+\.[^/]+/i.test(href) ? href : null;
 }
 
 /** The text a cell shows, whether it was written plain or marked. */
@@ -185,12 +253,15 @@ export function toneFor(header: string, value: unknown): ChatTone | null {
 
 function storedCell(value: unknown): string | number | null | TonedCell {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown; href?: unknown };
+    const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown; href?: unknown; status?: unknown };
     const tone = toneName(bag.tone);
-    const href = answerHref(bag.href);
+    const href = cellHref(bag.href);
+    const status = statusName(bag.status);
     const inner = bag.text ?? bag.value ?? bag.v;
     const text = cell(inner);
-    if (tone || (href && text != null)) return { text, ...(tone ? { tone } : {}), ...(href && text != null ? { href } : {}) };
+    if (tone || (status && text != null) || (href && text != null)) {
+      return { text, ...(tone ? { tone } : {}), ...(status && text != null ? { status } : {}), ...(href && text != null ? { href } : {}) };
+    }
     return text;
   }
   // A markdown link in a cell survives the cut to 200 characters whole.
@@ -260,7 +331,40 @@ function oneTable(value: unknown): ChatTable | null {
   if (!columns.length || !rows.length) return null;
   const title = text((value as any).title, 80);
   const groupBy = text((value as any).groupBy, 40);
-  return { ...(title ? { title } : {}), ...(groupBy ? { groupBy } : {}), columns, rows };
+  const asked = (value as any).layout;
+  const layout: ChatTableLayout | null = asked === 'cards' || asked === 'table' ? asked : null;
+  return { ...(title ? { title } : {}), ...(groupBy ? { groupBy } : {}), ...(layout ? { layout } : {}), columns, rows };
+}
+
+/** A cell longer than this reads as a sentence, not a value. */
+const PROSE_CHARS = 60;
+/** More rows than this are compared down a column, so they stay a table. */
+const MAX_CARD_ROWS = 8;
+
+/** Whether a column names where a finding came from. */
+export function isSourceColumn(header: string): boolean {
+  return /\b(sources?|citations?|references?|cited)\b/i.test(header);
+}
+
+/**
+ * How a table is drawn. A few rows whose cells are sentences read as one card per
+ * row; figures, many rows and short cells stay a table. The model's own choice wins.
+ */
+export function tableLayout(table: ChatTable): ChatTableLayout {
+  if (table.columns.length < 2 || table.groupBy) return 'table';
+  if (table.layout) return table.layout;
+  if (table.rows.length > MAX_CARD_ROWS) return 'table';
+  let prose = 0;
+  for (let index = 1; index < table.columns.length; index++) {
+    const lengths = table.rows.map((row) => {
+      const shown = cellText(row[index]);
+      return typeof shown === 'string' ? shown.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1').length : 0;
+    });
+    const longest = Math.max(0, ...lengths);
+    const mean = lengths.reduce((sum, length) => sum + length, 0) / Math.max(1, lengths.length);
+    if (longest > PROSE_CHARS && mean > PROSE_CHARS / 2) prose += 1;
+  }
+  return prose >= 1 && prose * 2 >= table.columns.length - 1 - table.columns.slice(1).filter(isSourceColumn).length ? 'cards' : 'table';
 }
 
 function moneyColumn(columns: string[]): number {
@@ -318,6 +422,24 @@ function questionOf(value: unknown): ChatQuestion | null {
   // Need at least 2 choices to show chips; fewer falls back to free-text prompt.
   if (choices.length < 2) return { prompt };
   return { prompt, choices, ...(multiple ? { multiple: true } : {}) };
+}
+
+function actionsOf(value: unknown): ChatAction[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, MAX_ACTIONS).flatMap((item) => {
+    const label = text(item?.label, 40);
+    if (!label) return [];
+    const href = answerHref(item?.href);
+    const show = text(item?.show, 200);
+    if (!href && !show) return [];
+    return [{ label, ...(href ? { href } : {}), ...(show && !href ? { show } : {}) }];
+  });
+}
+
+function followUpsOf(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const labels = value.map((item) => text(item, 120)).filter((item) => item.length > 0);
+  return [...new Set(labels)].slice(0, MAX_FOLLOW_UPS);
 }
 
 /** question and questions together, in order, each prompt once. */
@@ -533,6 +655,8 @@ export function parseChatAnswer(source: string): ChatAnswer | null {
     tables: parsedTables,
     question: parsedQuestion,
     questions: parsedQuestions,
+    actions: actionsOf((parsed as any).actions),
+    followUps: followUpsOf((parsed as any).followUps),
   };
 }
 
@@ -544,9 +668,19 @@ Questions. When you need the user to choose one option before you can continue â
 
 Several questions. When you need more than one answer before you can continue, such as what the team decides and when they decide it, set "questions" to a list of up to 4 questions, each shaped like question. The screen shows each as a card the user answers, and one Send button returns every answer in one message, one line per question: "<prompt> <answer>". A question with choices shows chips (or checkboxes when multiple is true) and a box to type another answer; a question without choices shows a box to type in. Never write a question, or a list of options, in the lead: every question you ask goes in question or questions.
 
+Status. A Status column, or any cell that is a status such as Within limit, Warning or Breach, is drawn as a colored pill. Write the status word as the page shows it. To set the color yourself, set the cell to { "text": "Warning", "status": "warn" }; status is "ok", "warn", "stop" or "info".
+
+The selected row. When the page data has "selected", the person brought that row to the chat with Ask Assistant: "this", "it" and "this row" mean it. Answer about it first, and in a table set its row first.
+
+Buttons and next questions. "actions" is up to 3 buttons under the answer, each { "label": "Open rule", "href": "/compliance/<code>" } to open a page or record, or { "label": "Show in grid", "show": "<key>" } to scroll the page to a row, where <key> is the key of the selected row or a key the page data gives. Use only an href or key the data gave you. "followUps" is up to 3 short questions the person is likely to ask next about what you just showed, each under ten words, written as they would ask it. Leave both out when nothing fits.
+
 Visuals. Color the direction of a move. On a Change, variance, or growth column, write the signed figure ("+3.0%", "-$6.5M"). The screen paints an increase green and a decrease red. When a lower number is the good outcome, such as debt, leverage, or a cost, set the cell to { "text": "-4.4%", "tone": "up" } or "down" so the color follows the story rather than the sign. tone is "up", "down", or "flat".
 
 Links. Every page, workflow, run, review, file or record the answer names is a link the user can click, when the data gave you its href (or its id and domain code). In a table, set that cell to { "text": "Confirm where each column goes", "href": "/workflows/runs/<id>" }, or for a record { "text": "Acme Fund III", "href": "entity:FUND/<id>" }. A kpi card that stands for one place takes "href" too. The lead may carry markdown links: [Acme Fund III](entity:FUND/<id>). Use only an href the data or the app guide gave you; never make one up.
+
+Web sources. A fact from web_search names its source as a link to the page: in a table, the source cell is { "text": "KBRA Research, Nov 2026", "href": "<the url web_search returned for that source>" }; in the lead, a markdown link. The href is a url exactly as a tool result gave it. A web address no tool returned this conversation is removed before the answer is shown, so a source you cannot link is named plainly and described as unlinked; never write a url from memory, and never name a publisher as the source of a fact the search did not return from it.
+
+Table or cards. A table is for figures, short values and many rows that are compared down a column. A few items (eight or fewer) that each carry sentences, such as a risk with what the market shows and where the company stands, are still written as a table, and the screen draws one card per row: the first column is the card's title, each other column a labelled paragraph, and a Source column is shown as the link under the paragraph before it. So put the Source column straight after the finding it supports, keep a cell to one or two sentences (600 characters at most), and keep headers short. Set "layout": "cards" or "layout": "table" on the table only to overrule the screen's choice.
 
 A plot is a chart, not a second copy of the same points. When the user asks to plot, chart, graph, or show a metric over quarters or time, set chart. Use chartType "line" for a trend and "bar" for a few periods side by side. labels are the periods in order. Each series is one metric, with one value per label. At most eight points and three series. Do not repeat the plotted points as bullets or as another table.
 

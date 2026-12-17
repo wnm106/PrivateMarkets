@@ -25,7 +25,7 @@ The rule the engine keeps: **an agent proposes, a person approves, a fixed step 
 | Checklist | `packages/graphql/src/lib/workflow-checklist.ts`, `apps/web/components/workflows/RunChecklist.tsx` | Every decision a run needs, numbered in order, and the screen for the open one |
 | Step by step | `packages/graphql/src/lib/workflow-story.ts`, `packages/graphql/src/lib/workflow-step-detail.ts`, `apps/web/components/workflows/RunChecklist.tsx`, `apps/web/components/workflows/StepPane.tsx` | What each step of a run did, in a line and a few figures, what a step shows when it is opened, and what the run leaves open |
 | Tasks | `packages/graphql/src/lib/workflow-tasks.ts`, `apps/web/lib/tasks.ts`, `apps/web/components/layout/TaskCenter.tsx` | The decisions waiting on you, counted once, in the top bar, the inbox, the sidebar and the tab |
-| Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `packages/worker/src/workflow/outbound.ts`, `apps/web/app/portal` | Ask for information, the portal, one run per record, Call a connection, Send a message |
+| Forms, split runs, outbound | `supabase/migrations/20261117070000_workflow_forms_and_outbound.sql`, `20270450100000_portal_sign_in.sql`, `packages/worker/src/workflow/outbound.ts`, `packages/worker/src/portal-code.ts`, `apps/web/app/portal`, `apps/web/app/api/workflows/form-files` | Ask for information, the portal, one run per record, Call a connection, Send a message |
 | Analytics | `supabase/migrations/20261117080000_workflow_analytics.sql`, `apps/web/app/workflows/analytics` | How each workflow is doing |
 | Triggers | `supabase/migrations/20261117030000_workflow_triggers.sql`, `apps/web/components/workflows/WorkflowTriggers.tsx` | Starting a workflow when a feed event arrives or a data quality scan finds new failures |
 | Data quality reviewer | `supabase/migrations/20261129210000_dq_reviewer.sql`, `packages/mcp-server/src/tools/dq-reviewer-tools.ts`, `packages/graphql/src/resolvers/dq-reviewer.ts`, `apps/web/components/quality/DqReviewerPanel.tsx` | The agent on the data quality screen, where an attribute is used, and rule suggestions. See [The data quality reviewer](#the-data-quality-reviewer) |
@@ -195,7 +195,7 @@ Fund reconciliation's reconciling step may show the two reconciliation views, an
 
 ### Keeping write-ups
 
-Some tools only write something down and decide nothing: a suggestion beside a review item (`suggest_rec_decision`), a finding raised on a close (`raise_rec_finding`), or a period's notes (`save_reconciliation_notes`). Such a tool is marked `writeUp: true` in its definition. An apply step with no review step and `source` set to an agent step keeps that agent's proposals of write-up tools without a person: each runs as the person who started the run, and the run's events say "Kept:" or "Could not keep:". Any other proposed change is refused with "a person reviews it first". The editor refuses a `source` that is not an agent step upstream. The NAV reconciliation workflow uses this, so its run ends with the write-ups kept and a person clears the breaks on the reconciliation page (docs/NAV_REPORTS.md).
+Some tools only write something down and decide nothing: a suggestion beside a review item (`suggest_rec_decision`), a finding raised on a close (`raise_rec_finding`), or a period's notes (`save_reconciliation_notes`). Such a tool is marked `writeUp: true` in its definition. An apply step with no review step and `source` set to an agent step keeps that agent's proposals of write-up tools without a person: each runs as the person who started the run, and the run's events say "Kept:" or "Could not keep:". Any other proposed change is refused with "a person reviews it first". The editor refuses a `source` that is not an agent step upstream. The NAV reconciliation workflow uses this, so its run ends with the write-ups kept and a person clears the breaks on the reconciliation page (docs/NAV_REPORTS.md). The Cash rule review keeps the rules its agent proposes the same way; a controller decides them on the Operations hub's Match rules tab (docs/CASH_RULES.md).
 
 **Required fields are checked by the engine, not left to the agent.** When a change creates a record, the engine reads what that record's template requires. Each required attribute the agent did not supply becomes a question on the change, marked "required for this type of record".
 
@@ -381,9 +381,24 @@ The reviewer opens from **Reviewer** in the page header, beside **Rules**, which
   - with nothing failing, the first 25 records of the type in scope.
 
   An optional question becomes the run's focus. When an open review (queued, running or waiting for a person) already covers the same records, nothing starts: the card says so and links to it, with **Ask again anyway**.
-- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, started as the person who ticked it.
-- **Recent reviews** lists the last six runs: where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
+- **Review everything** starts a full pass (`startDqFullReview`). It first works out what the pass would send and roughly what it costs (`dqFullReviewPreview`), and nothing starts until the person chooses **Start**. See [The full pass](#the-full-pass).
+- **Review new failures automatically** saves a `DQ_FAILURES` trigger on the workflow: after each data quality scan, the records that began failing are reviewed in one run, with the required values those records miss, started as the person who ticked it.
+- **Recent reviews** lists the last six runs, and any older run still waiting for a person (a full pass's): where each stands, its fixes (and how many are confident) and rule changes, its summary, and a link to the review.
 - **Suggestions for shared rules** lists the open suggestions, with the decisions for a tenant admin, and the decided ones on request.
+
+### The full pass
+
+One run takes at most 12 groups, so that its agent can decide them in one session. A full pass covers every group in scope: it splits them, most valuable first, into runs of 12 and starts them all. The job worker does them in the background, and each run ends in a review of its own, which the card lists under Recent reviews and the screen marks beside the records. The card's Full pass line says how many groups the finished runs covered (`fullPassOf` in `packages/graphql/src/lib/dq-reviewer.ts`, from each run's `input.pass`).
+
+The reviewer remembers what it was given (`data_quality.reviewer_seen`, migration `20270520100000_dq_reviewer_seen.sql`): one row per group and record, with a fingerprint of the failing value and the run it went to. A pass sends only the delta (`passDelta` in `packages/graphql/src/lib/dq-review-plan.ts`):
+
+- A record the reviewer has seen with its current value is left out, whatever came of the review: a proposal still open, no proposal, or one a person rejected. An approved fix changes the value, so the record leaves the group by itself.
+- A record new to a group, or whose failing value changed, is sent. Its run's plan step narrows the group to those records (`passId` and `passRun` on `get_dq_review_plan` and `get_dq_group_members`), and `propose_group_change` covers only them.
+- A group with nothing new is not sent, and a group an open run already holds is left to that run.
+- Rows of a run that failed or was cancelled do not count, so its records go again.
+- **Look again at everything** sends every record whatever was seen.
+
+The cost shown before Start is for what would be sent: about 15 cents a run and 10 cents a group. Narrowing needs the reviewer's latest workflow; when the published one is older and a group is only partly new, Start asks for **Update the reviewer** first. Until the migration is applied the pass still runs, with every record counted as new. A run started with **Ask the reviewer** is not remembered: it covers the groups ticked, whole.
 
 Every figure on the card and on the rest of the data quality screen answers right-click (`components/detail/DerivedValue.tsx`):
 
@@ -614,7 +629,6 @@ A review opened before this was added keeps the rules it was opened under: open 
 | **Tasks** in the top bar | How many tasks are yours, red when any is overdue. It opens the inbox |
 | The inbox | Your tasks, overdue first, then the soonest due, then the longest waiting. Each says what it is, which workflow, its place on the run's checklist ("Decision 2 of 3"), what it holds, and when it is due. A task new since you last opened the inbox is marked New. A review whose every change is ready can be approved there. Below, the decisions you can see that someone else has to make |
 | Workflows in the sidebar | The same count. When the tools are folded away, it shows on Tools |
-| The browser tab | The count in front of the page title, "(3) Home" |
 | A note in the corner | When a task arrives while you are in the app, unless you are already on its run. It closes itself after ten seconds |
 | Needs you on the home page | Reviews, and now forms and screens |
 
@@ -669,14 +683,25 @@ Approving records the decision and the run continues down its `approved` path. R
 
 ## Asking for information
 
-**Ask for information** puts a form in front of a person and waits. A field is text, long text, number, date, a choice, or yes or no, and can be required. Later steps read the answers as `{{steps.<step>.answers.<key>}}`. The step has two outcomes, submitted and declined; a decline needs a note.
+**Ask for information** puts a form in front of a person and waits. A field is text, long text, number, date, a choice, yes or no, or a file, and can be required. Later steps read the answers as `{{steps.<step>.answers.<key>}}`. The step has two outcomes, submitted and declined; a decline needs a note.
 
 | Who answers | How |
 |---|---|
 | People or roles in the client | The form shows under Forms waiting on `/workflows` and on the run's page, for those people. Blank means anyone with `workflow.review` |
 | Someone outside the firm | A private link to `/portal/<token>`, emailed to the address the step names when the worker can send email. Otherwise the link is kept in the run's history for someone in the firm to pass on. Someone who manages workflows can also answer for them |
 
-The portal needs no sign-in: the link is the key. Its token is random, only its SHA-256 is stored, it expires in 14 days, and it stops working once the form is answered. It shows the form's title, instructions, fields, due date, and the client's name, and nothing else. Answers are checked against the fields in the page and again in the database. Cancelling the run closes its forms.
+The portal needs no account: the link is the key. Its token is random, only its SHA-256 is stored, it expires in 14 days, and it stops working once the form is answered. It shows the form's title, instructions, fields, due date, and the client's name, and nothing else. Answers are checked against the fields in the page and again in the database. Cancelling the run closes its forms.
+
+**Sign-in required.** A form sent outside can also require sign-in (`signInRequired` on the step; the editor's "Sign-in required" box). Then the link shows only the title, the sender, the due date and the masked mailbox (a***@example.com) until the person proves they hold that mailbox:
+
+1. They choose **Email me a code**. The portal records the ask and queues `workflow.portal_code`; at most one a minute and 10 a form.
+2. The worker makes a six-digit code, hands the database only its SHA-256 (`workflow_worker_portal_code`), and emails the code to the form's address through Resend. The code is never stored in plain text, in the job or the form.
+3. They type it. A right code (`workflow_portal_verify_code`) gives a session token for the form, kept by the browser for that tab, whose SHA-256 is stored; it lasts two hours. Five wrong tries spend the code.
+4. With the session the form shows its instructions and fields, files can be uploaded, and it can be answered. Without it every portal call is refused.
+
+Signing in, asking for a code and spending one are written to the run's history. A form kept inside the firm never requires sign-in.
+
+**File fields.** A field of type `file` takes uploads (`app/api/workflows/form-files`). Each file is stored like any document, in the client's own folder, with the field's `documentType` (default Form upload) and linked to the records the field's `links` name (placeholders are filled from the run, such as `[{ "entityId": "{{input.investorId}}" }]`). The form remembers what was uploaded for which field (`ops.workflow_form_files`), and an answer may name only those documents. Later steps read the answer as the list of document ids. A form sent outside that has a file field must require sign-in; publishing refuses one that does not, so an identity document is never uploaded by whoever a link was forwarded to. Someone in the firm who answers a form (or answers for the person outside) uploads the same way.
 
 ## Stages
 

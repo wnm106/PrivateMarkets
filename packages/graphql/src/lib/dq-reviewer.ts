@@ -347,3 +347,87 @@ export function openSuggestions(runRows: Row[], ruleNames?: ReadonlyMap<string, 
   }
   return { reviews, items };
 }
+
+/** One run of a full pass, as the screen lists it. */
+export interface DqPassRun {
+  id: string;
+  /** Its place in the pass, from 1. */
+  run: number;
+  groups: number;
+  /** QUEUED, RUNNING, WAITING (for a person's review), DONE or STOPPED. */
+  state: 'QUEUED' | 'RUNNING' | 'WAITING' | 'DONE' | 'STOPPED';
+}
+
+/** The latest full pass: every group in scope split into runs, and how far its runs have got. */
+export interface DqFullPass {
+  id: string;
+  startedAt: string;
+  /** Runs the pass was split into, and how many of them started. */
+  plannedRuns: number;
+  runs: DqPassRun[];
+  groups: number;
+  queued: number;
+  running: number;
+  waiting: number;
+  done: number;
+  stopped: number;
+  /** Groups in runs the agent has finished (waiting for review or done). */
+  groupsReviewed: number;
+  /** No run is queued or running. */
+  finished: boolean;
+}
+
+function passState(row: Row): DqPassRun['state'] {
+  const status = String(row.status || '').toUpperCase();
+  if (status === 'FAILED' || status === 'CANCELLED') return 'STOPPED';
+  if (Number(row.open_reviews) > 0 || status === 'WAITING') return 'WAITING';
+  if (status === 'QUEUED') return 'QUEUED';
+  if (status === 'RUNNING') return 'RUNNING';
+  return 'DONE';
+}
+
+/** The latest full pass among workflow_runs_list rows (newest first), or null when none was started. */
+export function fullPassOf(rows: Row[]): DqFullPass | null {
+  const latest = rows.find((row) => text(row.input?.pass?.id));
+  if (!latest) return null;
+  const id = String(latest.input.pass.id);
+  const mine = rows.filter((row) => row.input?.pass?.id === id);
+  const runs: DqPassRun[] = mine
+    .map((row) => ({ id: String(row.id), run: Number(row.input.pass.run) || 0, groups: Array.isArray(row.input.groups) ? row.input.groups.length : 0, state: passState(row) }))
+    .sort((a, b) => a.run - b.run);
+  const count = (state: DqPassRun['state']) => runs.filter((run) => run.state === state).length;
+  return {
+    id,
+    startedAt: String(latest.input.pass.startedAt || latest.created_at || ''),
+    plannedRuns: Math.max(Number(latest.input.pass.of) || 0, runs.length),
+    runs,
+    groups: runs.reduce((sum, run) => sum + run.groups, 0),
+    queued: count('QUEUED'),
+    running: count('RUNNING'),
+    waiting: count('WAITING'),
+    done: count('DONE'),
+    stopped: count('STOPPED'),
+    groupsReviewed: runs.filter((run) => run.state === 'WAITING' || run.state === 'DONE').reduce((sum, run) => sum + run.groups, 0),
+    finished: runs.every((run) => run.state !== 'QUEUED' && run.state !== 'RUNNING'),
+  };
+}
+
+/**
+ * The groups a new full pass still has to start: those in scope that no open
+ * run over the same records already holds (queued, running, or waiting for a
+ * person). Order is kept, most valuable first.
+ */
+export function passGroupsLeft(keys: readonly string[], rows: Row[], filters: { entityIds?: string[] | null; domainCode?: string | null }): string[] {
+  const same = (input: Row) =>
+    JSON.stringify([...((input.filters?.entityIds as string[] | undefined) || [])].map(String).sort()) === JSON.stringify([...(filters.entityIds || [])].map(String).sort()) &&
+    (input.filters?.domainCode || null) === (filters.domainCode || null);
+  const held = new Set<string>();
+  for (const row of rows) {
+    const state = passState(row);
+    if (state === 'DONE' || state === 'STOPPED') continue;
+    const input: Row = row.input && typeof row.input === 'object' ? row.input : {};
+    if (!same(input)) continue;
+    for (const key of Array.isArray(input.groups) ? input.groups : []) held.add(String(key).toUpperCase());
+  }
+  return keys.filter((key) => !held.has(key.toUpperCase()));
+}

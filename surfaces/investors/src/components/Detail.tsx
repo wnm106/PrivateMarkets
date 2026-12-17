@@ -1,6 +1,6 @@
 'use client';
 
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import { SurfaceLink, useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { ChartFrame, labelStride } from '@tapestrai/ui';
 import type { ProfileLists } from '../lib/data';
@@ -10,7 +10,7 @@ import {
   industryBind, pooledIrrHow, positionBind, profileBind, quarterHow, ratioHow, rollHow, shareHow, sourceHow, statementBind, sumHow, totalRatioHow,
   PROFILE_ATTR, type CapitalField,
 } from '../lib/how';
-import type { DocumentRow, Group, Holding, Investor, LookBar, Statement, TabKey } from '../lib/types';
+import type { DocumentRow, Group, Holding, Investor, LookBar, Statement } from '../lib/types';
 import { Bound, Derived, Editable, Empty, Figure, ShareBar } from './common';
 
 /** One profile value changed in place: which attribute, the value to store, and how it reads. */
@@ -18,8 +18,10 @@ export interface ProfileEdit { key: keyof typeof PROFILE_ATTR; value: string; la
 
 // ---------- ribbon ----------
 
-export function Ribbon({ investor, owner, lists, editable, onEdit }: {
+export function Ribbon({ investor, owner, lists, editable, onEdit, kycFacts }: {
   investor: Investor;
+  /** The KYC standing, risk and next review, read-only, for someone who may read KYC. Replaces the hand-kept KYC status. */
+  kycFacts?: ReactNode;
   owner: string | null;
   lists: ProfileLists | null;
   editable: boolean;
@@ -61,7 +63,8 @@ export function Ribbon({ investor, owner, lists, editable, onEdit }: {
         </div>
         <div><dt>Private markets target</dt><dd><Editable bind={profileBind(p, 'pmTarget')} shown={p.pmTargetPct == null ? '' : pct(p.pmTargetPct)} raw={p.pmTargetPct == null ? '' : String(p.pmTargetPct)} editable={editable} kind="percent" placeholder="e.g. 15" parse={(text) => { const v = parsePercent(text); return v == null ? null : String(v); }} onCommit={edit('pmTarget')} /></dd></div>
         <div><dt>Investor since</dt><dd><Editable bind={profileBind(p, 'since')} shown={day(p.since)} raw={p.since || ''} editable={editable} kind="date" parse={parseDate} onCommit={edit('since')} /></dd></div>
-        <div><dt>KYC</dt><dd><Editable bind={profileBind(p, 'kyc')} shown={p.kycStatusLabel || ''} raw={p.kycStatusCode || ''} editable={editable && !!lists} kind="list" options={lists?.kyc} parse={inList(lists?.kyc)} onCommit={edit('kyc')} /></dd></div>
+        {/* KYC status is never typed in: only an approved case or an administrator's report writes it. */}
+        {kycFacts || <div><dt>KYC</dt><dd><Bound {...profileBind(p, 'kyc')} value={p.kycStatusLabel || ''}>{p.kycStatusLabel || <span className="x-nil">No KYC status</span>}</Bound></dd></div>}
         <div><dt>Consultant</dt><dd><Editable bind={profileBind(p, 'consultant')} shown={p.consultant || ''} raw={p.consultant || ''} editable={editable} kind="text" placeholder="Firm name" parse={(text) => text.trim() || null} onCommit={edit('consultant')} /></dd></div>
         <div><dt>Covered by</dt><dd>{owner || <a href={host.href(`/investors/${p.id}`)}>Assign on the record</a>}</dd></div>
       </dl>
@@ -650,15 +653,4 @@ export function StructureTab({ investor }: { investor: Investor }) {
       </div>
     </section>
   );
-}
-
-export function tabCount(investor: Investor, tab: TabKey): string | null {
-  if (tab === 'investments') return String(investor.holdings.length);
-  if (tab === 'statements') return String(investor.statements.length);
-  if (tab === 'lookthrough') return investor.lookthrough.positions ? String(investor.lookthrough.positions) : null;
-  if (tab === 'structure') {
-    const gaps = investor.profile.gaps.length + investor.holdings.filter((holding) => holding.gaps.length > 0).length;
-    return gaps ? `${gaps} to fix` : null;
-  }
-  return null;
 }

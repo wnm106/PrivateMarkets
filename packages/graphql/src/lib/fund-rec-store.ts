@@ -12,11 +12,11 @@ import {
 } from './fund-surface';
 import {
   buildReview, cashflowBucket, FINDING_PREFIX, parseCitations, periodEndOnOrBefore, priorPeriodEnd,
-  type CapitalModel, type FlowBucket, type Frequency, type MgmtFeeBasis, type PerfFeeBasis, type RecBind, type RecDisposition, type RecInput, type RecSuggestion,
+  type CapitalModel, type FlowBucket, type Frequency, type MgmtFeeBasis, type PerfFeeBasis, type RecBind, type RecDisposition, type RecFill, type RecInput, type RecSuggestion,
   type RecLine, type RecPosition, type RecReview, type RecRoll, type RecTxn, type RecSourceCheck, type StepState,
 } from './fund-rec';
 import {
-  FUND_ADMIN_SOURCE, INTERNAL_SOURCE, loadNavLineAttributes, readSourceAmounts, sourceAmount, sourceText,
+  FUND_ADMIN_SOURCE, INTERNAL_SOURCE, MANUAL_SOURCE, loadNavLineAttributes, readSourceAmounts, sourceAmount, sourceKey, sourceText,
   type SourceValue,
 } from './nav-statement-lines';
 import { certificationAt } from './certification-store';
@@ -162,6 +162,20 @@ function dateOnly(value: string): string {
   return match ? match[0] : '';
 }
 
+const fillNumber = (value: number | string | null | undefined): number | null => {
+  if (value == null || value === '') return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+/** Display names of the people who wrote values, by user id. */
+async function personNames(supabase: SupabaseClient, ids: string[]): Promise<Map<string, string>> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return new Map();
+  const { data } = await supabase.schema('tenancy').from('profiles').select('id, display_name').in('id', unique);
+  return new Map((data || []).map((row: { id: string; display_name: string | null }) => [row.id, row.display_name || 'A person']));
+}
+
 async function funds(supabase: SupabaseClient): Promise<Named[]> {
   const { data, error } = await supabase
     .from('master_entities')
@@ -288,10 +302,48 @@ export async function loadFundRecInput(
   const positionAttrIds = positionCodes.map((code) => facts.attributeId(code)).filter((id): id is string => Boolean(id));
   const [positionNow, positionThen] = positionIds.length && positionAttrIds.length
     ? await Promise.all([
-      readSourceAmounts(supabase, positionIds, positionAttrIds, [FUND_ADMIN_SOURCE, INTERNAL_SOURCE], periodEnd, knowledge),
+      // Hand-entered values (Manual Entry) are read as a source of their own, at the same As Of and Known.
+      readSourceAmounts(supabase, positionIds, positionAttrIds, [FUND_ADMIN_SOURCE, INTERNAL_SOURCE, MANUAL_SOURCE], periodEnd, knowledge),
       readSourceAmounts(supabase, positionIds, positionAttrIds, [FUND_ADMIN_SOURCE, INTERNAL_SOURCE], previous, knowledge),
     ])
     : [new Map(), new Map()];
+  // Fee and waterfall terms entered by hand on the fund.
+  const termCodes = ['FUND_MGMT_FEE_RATE_PCT', 'FUND_TOTAL_COMMITMENTS', 'FUND_PREF_RETURN_PCT', 'FUND_CARRY_PCT'] as const;
+  const termAttrIds = termCodes.map((code) => facts.attributeId(code)).filter((id): id is string => Boolean(id));
+  const fundManual = termAttrIds.length
+    ? await readSourceAmounts(supabase, [fund.id], termAttrIds, [MANUAL_SOURCE], periodEnd, knowledge)
+    : new Map<string, SourceValue>();
+  const enteredBy = await personNames(supabase, [...positionNow.values(), ...fundManual.values()]
+    .filter((row) => row.created_by).map((row) => String(row.created_by)));
+  const fillOf = (
+    rows: Map<string, SourceValue>, entityId: string, entityName: string, code: string, label: string, fileSource: string | null,
+  ): RecFill | null => {
+    const attributeId = facts.attributeId(code);
+    if (!attributeId) return null;
+    const row = rows.get(sourceKey(entityId, attributeId, MANUAL_SOURCE));
+    if (!row) return null;
+    const value = row.golden_value_numeric != null ? Number(row.golden_value_numeric) : (row.golden_value ?? '');
+    return {
+      valueId: row.id ?? null,
+      entityId,
+      entityName,
+      code,
+      label,
+      value,
+      validFrom: row.valid_from ? String(row.valid_from).slice(0, 10) : null,
+      enteredBy: row.created_by ? enteredBy.get(String(row.created_by)) ?? null : null,
+      enteredAt: row.system_from ?? null,
+      reason: row.override_reason ?? null,
+      replacedBy: fileSource ? sourceAmount(rows, entityId, attributeId, fileSource) : null,
+    };
+  };
+  const termLabels: Record<(typeof termCodes)[number], string> = {
+    FUND_MGMT_FEE_RATE_PCT: 'Management fee rate', FUND_TOTAL_COMMITMENTS: 'Total commitments',
+    FUND_PREF_RETURN_PCT: 'Preferred return', FUND_CARRY_PCT: 'Carried interest',
+  };
+  const termFills = termCodes
+    .map((code) => fillOf(fundManual, fund.id, fund.entity_name, code, termLabels[code], null))
+    .filter((fill): fill is RecFill => Boolean(fill));
   const booked = (rows: Map<string, SourceValue>, entityId: string, code: (typeof positionCodes)[number]) => {
     const attributeId = facts.attributeId(code);
     if (!attributeId) return { amount: null as number | null, source: null as string | null };
@@ -380,8 +432,11 @@ export async function loadFundRecInput(
       const agentId = facts.attributeId('POSITION_AGENT_MARK');
       const strategy = (strategyCode ? sourceText(positionNow, entity.id, strategyCode, INTERNAL_SOURCE) : '')
         || facts.str(entity.id, 'POSITION_STRATEGY');
-      const mark = markId ? sourceAmount(positionNow, entity.id, markId, FUND_ADMIN_SOURCE) : null;
-      const agentMark = agentId ? sourceAmount(positionNow, entity.id, agentId, INTERNAL_SOURCE) : null;
+      const markFill = fillOf(positionNow, entity.id, entity.entity_name, 'POSITION_MARK', 'Administrator mark', FUND_ADMIN_SOURCE);
+      const agentMarkFill = fillOf(positionNow, entity.id, entity.entity_name, 'POSITION_AGENT_MARK', 'Agent mark', INTERNAL_SOURCE);
+      // The file's own mark is used when there is one; a hand entry fills the gap only until it arrives.
+      const mark = (markId ? sourceAmount(positionNow, entity.id, markId, FUND_ADMIN_SOURCE) : null) ?? fillNumber(markFill?.value);
+      const agentMark = (agentId ? sourceAmount(positionNow, entity.id, agentId, INTERNAL_SOURCE) : null) ?? fillNumber(agentMarkFill?.value);
       const hits = flowsByPosition.get(entity.id) ?? [];
       const accruedNow = booked(positionNow, entity.id, 'ACCRUED_CASH_INTEREST_AMOUNT');
       let roll = rollId ? toRoll(rollId) : null;
@@ -420,6 +475,8 @@ export async function loadFundRecInput(
         group: POSITION_STRATEGY[strategy] || strategy || 'Other',
         mark: mark ?? facts.num(entity.id, 'POSITION_MARK'),
         agentMark: agentMark ?? facts.num(entity.id, 'POSITION_AGENT_MARK'),
+        markFill,
+        agentMarkFill,
         marketValue: nowBook.amount,
         bookSource: nowBook.source,
         priorBookSource: priorBook.source,
@@ -650,6 +707,7 @@ export async function loadFundRecInput(
       carryPct: facts.num(fund.id, 'FUND_CARRY_PCT'),
       catchUpPct: facts.num(fund.id, 'FUND_CATCH_UP_PCT'),
       netIrr: facts.num(fund.id, 'FUND_NET_IRR'),
+      termFills,
       hasFacility: facilityRels.length > 0,
       // One facility's terms; a fund with several is not costed line by line.
       facility: facilityEntity

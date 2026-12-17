@@ -58,12 +58,12 @@ function modelHelp(config: Record<string, unknown>): string {
 const OP_LABEL: Record<string, string> = {
   truthy: 'has a value',
   empty: 'is empty',
-  eq: 'equals',
-  ne: 'does not equal',
-  gt: 'is greater than',
-  gte: 'is at least',
-  lt: 'is less than',
-  lte: 'is at most',
+  eq: '=',
+  ne: '<>',
+  gt: '>',
+  gte: '>=',
+  lt: '<',
+  lte: '<=',
 };
 
 /** A JSON box that keeps what was typed until it parses, so a half-typed object is not thrown away. */
@@ -387,7 +387,7 @@ export function NodeInspector({ graph, node, tools, problems, readOnly, clientId
           </Field>
           <Field
             name="Fields"
-            help='As { "fields": [{ "key": "nav", "label": "NAV", "type": "number", "required": true }] }. type is text, longtext, number, date, choice (with "options"), or yesno. Later steps read the answers as {{steps.this.answers.key}}.'
+            help='As { "fields": [{ "key": "nav", "label": "NAV", "type": "number", "required": true }] }. type is text, longtext, number, date, choice (with "options"), yesno, or file (an upload; "documentType" names its document type and "links": [{ "entityId": "{{input.investorId}}" }] the records it is filed under). Later steps read the answers as {{steps.this.answers.key}}; a file answer is the list of documents uploaded.'
           >
             <JsonField value={{ fields: Array.isArray(config.fields) ? config.fields : [] }} onChange={(value) => set({ fields: Array.isArray(value.fields) ? value.fields : [] })} rows={8} />
           </Field>
@@ -396,9 +396,15 @@ export function NodeInspector({ graph, node, tools, problems, readOnly, clientId
             <span>Send it to someone outside the firm, by a private link. The link works once and expires in 14 days.</span>
           </label>
           {config.external === true ? (
-            <Field name="Their email" help="Or a placeholder such as {{input.adminEmail}}. The link is emailed when the worker can send email; otherwise it is kept in the run's history to pass on.">
-              <input className="text-input" style={full} value={String(config.externalEmail || '')} onChange={(event) => set({ externalEmail: event.target.value })} />
-            </Field>
+            <>
+              <Field name="Their email" help="Or a placeholder such as {{input.adminEmail}}. The link is emailed when the worker can send email; otherwise it is kept in the run's history to pass on.">
+                <input className="text-input" style={full} value={String(config.externalEmail || '')} onChange={(event) => set({ externalEmail: event.target.value })} />
+              </Field>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12 }}>
+                <input type="checkbox" style={{ marginTop: 2 }} checked={config.signInRequired === true} onChange={(event) => set({ signInRequired: event.target.checked })} />
+                <span><b>Sign-in required.</b> The link shows only the title until they type a code emailed to this address. Needed for a form that asks for files, such as identity documents.</span>
+              </label>
+            </>
           ) : (
             <div style={{ display: 'grid', gap: 4 }}>
               <span style={label}>Who fills it in</span>

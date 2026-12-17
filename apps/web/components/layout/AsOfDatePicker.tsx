@@ -40,7 +40,7 @@ export function AsOfDatePicker() {
       <CommittedDateInput
         id="as-of-date"
         value={asOfDate}
-        title="Choosing a day applies it when the calendar closes. Press Enter or click away after stepping the fields."
+        title="Typed dates apply when you press Enter or leave the field; Escape undoes. Choosing a day in the calendar applies it at once."
         onCommit={(value) => {
           if (/^\d{4}-\d{2}-\d{2}$/.test(value)) setAsOfDate(value);
         }}
@@ -50,7 +50,7 @@ export function AsOfDatePicker() {
         id="knowledge-date"
         type="datetime-local"
         value={knowledgeValue}
-        title="Blank means what we know now. Choosing a time applies it when the calendar closes."
+        title="Blank means what we know now. Typed times apply when you press Enter or leave the field; Escape undoes."
         onCommit={(value) => setKnowledgeDate(value || currentKnowledgeDate())}
       />
       {(isNotToday || !knowledgeIsCurrent) && today && (

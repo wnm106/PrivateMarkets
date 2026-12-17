@@ -78,3 +78,27 @@ export class Batcher<Req, Res> {
     }
   }
 }
+
+/**
+ * Send requests that carry their own Known date: the server takes one Known per call,
+ * so requests are sent in one call per Known, and the answers come back in the order asked.
+ */
+export async function sendByKnown<Req extends { knowledgeDate?: string | null }, Res>(
+  requests: Req[],
+  send: (requests: Array<Omit<Req, 'knowledgeDate'>>, knowledgeDate: string | null) => Promise<Res[]>,
+): Promise<Res[]> {
+  const groups = new Map<string, number[]>();
+  requests.forEach((request, index) => {
+    const known = request.knowledgeDate || '';
+    groups.set(known, [...(groups.get(known) ?? []), index]);
+  });
+  const out: Res[] = new Array(requests.length);
+  await Promise.all([...groups].map(async ([known, indexes]) => {
+    const answers = await send(indexes.map((i) => {
+      const { knowledgeDate: _known, ...rest } = requests[i];
+      return rest;
+    }), known || null);
+    indexes.forEach((i, n) => { out[i] = answers[n]; });
+  }));
+  return out;
+}

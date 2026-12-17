@@ -1,5 +1,6 @@
 import type Anthropic from '@anthropic-ai/sdk';
 import { fitScreenJson } from '@/lib/screen-fit';
+import { selectedValueBlock, splitSelected } from '@/lib/chat-selected';
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { QUERY_DATA_GUIDE } from '@tapestrai/mcp-server/src/tools/query-data';
@@ -33,6 +34,7 @@ import {
   supabaseAnonKey,
   supabaseUrl,
 } from '@/lib/chat-server';
+import { chatStepLog } from '@/lib/chat-steps';
 import {
   ATTACHMENT_COLUMNS,
   CHAT_ATTACHMENT_BUCKET,
@@ -41,7 +43,7 @@ import {
 } from '@/lib/chat-attachments';
 import { chatVoiceInstruction, userInstructionBlock } from '@/lib/chat-voice';
 import { callerClientId } from '@/lib/agent-audit';
-import { bindAgentContext, invokeAgent, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
+import { currentAgentContext, invokeAgent, runWithAgentContext, takeAgentAudits, usageForClient, type AgentAudit } from '@tapestrai/mcp-server/src/agent/harness';
 import { geminiAnswerText } from '@tapestrai/mcp-server/src/agent/usage';
 import { BASICS_GUIDE, guideAsText, guideForPath } from '@tapestrai/graphql/src/lib/app-guide';
 import { callClaude, claudeAnswerText, claudeFor, claudeToolCalls, toClaudeMessages } from '@/lib/chat-claude';
@@ -51,6 +53,7 @@ import { cleanViewScopePick, readCallerViewScope } from '@tapestrai/graphql/src/
 import { setViewScopePickFor } from '@tapestrai/graphql/src/lib/run-as-caller';
 import { toolStepLabel, type ChatProgressEvent } from '@/lib/chat-progress';
 import { streamGemini } from '@/lib/gemini-stream';
+import { KnownLinks, unlinkUnread } from '@/lib/chat-links';
 
 const geminiApiKey =
   process.env.GEMINI_API_KEY ||
@@ -100,11 +103,11 @@ function asStruct(result: any): Record<string, any> {
   return { result };
 }
 
-// Keep tool output within a sane size for the model context.
-function clampResult(result: Record<string, any>, maxChars = 24000): Record<string, any> {
+// Keep tool output within a sane size for the model context. Also says how big it was.
+function clampResult(result: Record<string, any>, maxChars = 24000): { value: Record<string, any>; chars: number } {
   const s = JSON.stringify(result);
-  if (s.length <= maxChars) return result;
-  return { truncated: true, note: 'Result truncated for size', preview: s.slice(0, maxChars) };
+  if (s.length <= maxChars) return { value: result, chars: s.length };
+  return { value: { truncated: true, note: 'Result truncated for size', preview: s.slice(0, maxChars) }, chars: s.length };
 }
 
 /**
@@ -188,7 +191,7 @@ async function loadAttachments(
 const PROPOSING_CHANGES = `\n\n## Proposing changes\n- Propose everything the request needs in this one reply. Call every change before you answer; each is held and shown together. Never propose the first and wait for it to be confirmed before proposing the rest.\n- Write for a business user. Use names, not record codes, attribute codes, tool names, ids or JSON.\n- Say what will be set up, how any figure will be calculated, where each term came from, and anything you assumed or could not set up.\n- Set a thing up whole: if it is tested or calculated, its calculation is part of the same request.`;
 
 function heldNote(serverName: string): string {
-  return `Not run. The user is shown this change${serverName === 'Tapestry' ? '' : ` in ${serverName}`} with a Confirm button below your reply, and it runs only if they press it. If the request needs any other change, call it now, before you reply; do not wait for this one to be confirmed, and do not repeat this one. Then, in plain business words with no codes or tool names, say what will change and anything to check, and ask them to confirm below. Do not say it is done.`;
+  return `Not run. The user is shown this change${serverName === 'Tapestrai' ? '' : ` in ${serverName}`} with a Confirm button below your reply, and it runs only if they press it. If the request needs any other change, call it now, before you reply; do not wait for this one to be confirmed, and do not repeat this one. Then, in plain business words with no codes or tool names, say what will change and anything to check, and ask them to confirm below. Do not say it is done.`;
 }
 
 /** House vocabulary. It applies on every page, with or without the screen data. */
@@ -201,7 +204,7 @@ const DOMAIN_GLOSSARY = `\n\n## House terms\n- A portfolio is a top-level fund. 
  * Where an answer about one record comes from. A record's surface is the story the app
  * tells about it, so the assistant reads that before it rebuilds one from attributes.
  */
-const FROM_THE_WEB = `\n\n## From the web\nFor public facts Tapestry does not hold (news, a public company or sponsor, market rates, a regulation), call web_search. Say which parts of an answer come from the web, link each source you use, and give its date. Never send the client's own figures or people's personal details in a search unless the user asked for exactly that search. Tapestry's records win over the web for anything Tapestry holds; when the two disagree, show both.`;
+const FROM_THE_WEB = `\n\n## From the web\nFor public facts Tapestrai does not hold (news, a public company or sponsor, market rates, a regulation), call web_search. Say which parts of an answer come from the web, link each source you use, and give its date. Never send the client's own figures or people's personal details in a search unless the user asked for exactly that search. Tapestrai's records win over the web for anything Tapestrai holds; when the two disagree, show both.`;
 
 const WHERE_ANSWERS_COME_FROM =`\n\n## Where answers come from\n1. The current screen, when the question is about it.\n2. For a question about one record that is not on screen (how a fund is doing, what stands out, risks, whether it is on plan or within limits), find the record with search_entities and read its surface with read_surface, asking for the tabs that answer the question. Quote its figures as the surface gives them, and read each tab's purpose and howToRead first. A surface's tests and measures are the compliance engine's own results, so do not evaluate or recompute what it already reports.\n3. Other tools only for what the surface does not cover, to go below one of its figures, or for questions across many records. Say when an answer comes from saved records rather than a surface.`;
 
@@ -284,19 +287,23 @@ function screenContextBlock(context: Record<string, any> | null | undefined): st
   }
 
   const view = context.view;
+  // The right-clicked value goes to the model on its own, so the screen's size cut never drops it.
+  let selected: Record<string, unknown> | null = null;
   if (view && typeof view === 'object') {
     const activity = view.activity || 'viewing';
     lines.push(`Focus: ${activity} ${view.kind || 'item'} "${view.label || ''}"`.trim());
     if (view.summary) lines.push(`Summary: ${view.summary}`);
     if (view.id) lines.push(`Focus id: ${view.id}`);
-    if (view.snapshot && typeof view.snapshot === 'object') {
-      const { json, trimmed } = fitScreenJson(view.snapshot, MAX_SCREEN_JSON);
+    if (view.snapshot && typeof view.snapshot === 'object' && !Array.isArray(view.snapshot)) {
+      const split = splitSelected(view.snapshot);
+      selected = split.selected;
+      const { json, trimmed } = fitScreenJson(split.rest, MAX_SCREEN_JSON);
       lines.push(`Details${trimmed ? ' (long text and deep detail shortened for size; every list item is kept unless marked left out)' : ''}: ${json}`);
     }
   }
 
-  if (!lines.length) return '';
-  return `\n\n## Current screen\nThe user is working in the app as described below. When their question is about this page, record, or configuration, answer from the Details below first, and quote its figures as shown. Those are the numbers on their screen, and they can differ from what is saved in the database. Call a tool only when Details does not contain what you need, or is marked truncated, and then say that the answer comes from saved data and not from the screen. Use these identifiers (entity id, domain, attribute, as-of date) when you call tools. If the question is about something else, do not assume they mean this screen.\n${lines.join('\n')}`;
+  if (!lines.length) return selectedValueBlock(selected);
+  return `${selectedValueBlock(selected)}\n\n## Current screen\nThe user is working in the app as described below. When their question is about this page, record, or configuration, answer from the Details below first, and quote its figures as shown. Those are the numbers on their screen, and they can differ from what is saved in the database. Call a tool only when Details does not contain what you need, or is marked truncated, and then say that the answer comes from saved data and not from the screen. Use these identifiers (entity id, domain, attribute, as-of date) when you call tools. If the question is about something else, do not assume they mean this screen.\n${lines.join('\n')}`;
 }
 
 /**
@@ -343,7 +350,7 @@ export async function POST(request: NextRequest) {
 
 async function answer(request: NextRequest, body: any, emit?: (event: ChatProgressEvent) => void): Promise<Response> {
   // The client's own MCP servers, connected on first use this turn and closed when it ends.
-  let externalToolset: ExternalToolset | null = null;
+  let externalToolset = null as ExternalToolset | null;
   try {
     // The assistant is for signed-in users only. Nothing is read, no model is
     // called, and no tool runs for a request without a valid session.
@@ -359,7 +366,9 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     const requestedAttachmentIds: string[] = Array.isArray(attachmentIds) ? attachmentIds : [];
 
     const clientId = await callerClientId(auth.supabase);
-    bindAgentContext({ userId: auth.userId, clientId, feature: 'chat', activity: 'chat.turn' });
+    // The rest of the turn runs inside the caller's context, so a tool that calls a model keeps
+    // their user and client. run(), not enterWith(): Cloudflare's Worker runtime has no enterWith().
+    return await runWithAgentContext({ userId: auth.userId, clientId, feature: 'chat', activity: 'chat.turn' }, async () => {
     const audits: AgentAudit[] = [];
     /** Outside writes the model asked for this turn. Each runs only if the person presses Confirm. */
     const heldActions: HeldAction[] = [];
@@ -540,7 +549,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     // Outside systems the client has connected. Offered only to a signed-in
     // caller, in a context that allows them, and not while a guided skill runs.
     // The client id comes from the caller's own session. A server that cannot
-    // be loaded leaves the assistant with Tapestry's own tools.
+    // be loaded leaves the assistant with Tapestrai's own tools.
     if (auth && clientId && !skill && isCategoryAllowed('external', toolContext)) {
       try {
         // Only the connection loader holds the service role, for this one read: the
@@ -574,9 +583,20 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       systemInstruction += `\n\n${NARRATIVE_COMPOSE_GUIDE}\nIn this chat you have a limited number of tool steps. For a full multi-section report, prefer a saved narrative: tell the user it can be generated from the record's page (Dashboards & Narratives), and answer the parts you can with the tools.`;
     }
     const executedCalls: Array<{ name: string; args: any }> = [];
+    /**
+     * Web addresses this turn has read: the conversation so far, and each tool result as it
+     * arrives. Only the addresses are kept, never the results. An answer may link to these only.
+     */
+    const knownLinks = new KnownLinks();
+    for (const message of history.length ? history : incoming) knownLinks.add((message as any)?.content ?? (message as any)?.text);
+    knownLinks.add(rawUserText);
     const successfulTools = new Set<string>();
-    /** Results already produced this turn, so an identical repeat is not re-run. */
-    const callCache = new Map<string, { ok: boolean; value?: any; error?: string }>();
+    /**
+     * Calls already made this turn, so an identical repeat is not re-run. Only whether each
+     * worked is kept, never its result: a repeat is refused, not served, and holding every
+     * result for the whole turn spent the Worker's memory on a long turn.
+     */
+    const callCache = new Map<string, { ok: boolean; error?: string }>();
 
     /** Records the assistant turn and returns the thread id when persistence is on. */
     const persistAssistantTurn = async (text: string): Promise<string | null> => {
@@ -601,7 +621,12 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       return conversation.id;
     };
 
-    const finish = (text: string) => {
+    const finish = (raw: string) => {
+      // A web link to a page no tool returned is removed; its text stays.
+      knownLinks.add(systemInstruction);
+      const checked = unlinkUnread(raw, knownLinks);
+      if (checked.removed.length) console.warn('[Chat API] Removed web links the turn never read:', checked.removed.length);
+      const text = checked.text;
       if (!skill || !skillState) return { text, skill: null as SkillView | null };
       const done = completeAssistantTurn(
         skill,
@@ -624,16 +649,35 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
 
     type ToolOutcome = { ok: boolean; value?: any; error?: string };
     let stepCount = 0;
-    /** Runs one tool call and tells a streaming panel it started and how it ended. */
+    /** Each step is kept as it starts and ends, so a turn that stops midway still shows what it ran. */
+    const steps = chatStepLog(auth.supabase, {
+      turnId: String(currentAgentContext()?.metadata?.turnId ?? '') || null,
+      conversationId: (conversation?.id ?? conversationId ?? null) as string | null,
+      clientId,
+    });
+    /**
+     * Runs one tool call, keeps the step, and tells a streaming panel it started and how it ended.
+     * The result is cut to what the model is sent here, so no full result outlives its step.
+     */
     const runTool = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
-      if (!emit) return runToolCall(name, rawArgs);
       const id = ++stepCount;
       const label = toolStepLabel(name, rawArgs);
-      emit({ type: 'tool', id, label, state: 'running' });
+      emit?.({ type: 'tool', id, label, state: 'running' });
+      await steps.start(id, name, rawArgs);
       const outcome = await runToolCall(name, rawArgs);
       const held = outcome.ok && outcome.value?.status === 'awaiting_user_confirmation';
-      emit({ type: 'tool', id, label, state: held ? 'held' : outcome.ok ? 'done' : 'error' });
-      return outcome;
+      const state = held ? 'held' : outcome.ok ? 'done' : 'error';
+      let sent: ToolOutcome = outcome;
+      let resultChars: number | null = null;
+      if (outcome.ok) {
+        const clamped = clampResult(asStruct(outcome.value));
+        resultChars = clamped.chars;
+        sent = { ok: true, value: clamped.value };
+        knownLinks.add(clamped.value);
+      }
+      await steps.end(id, name, state, outcome.ok ? null : outcome.error ?? null, resultChars);
+      emit?.({ type: 'tool', id, label, state });
+      return sent;
     };
     /** The model's thought summary for one call, for a streaming panel. */
     const thoughtsFor = (round: number) => (emit ? (delta: string) => emit({ type: 'thinking', round, delta }) : undefined);
@@ -641,7 +685,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     const runToolCall = async (name: string, rawArgs: any): Promise<ToolOutcome> => {
       const args = withGlobalDates(name, rawArgs, context);
       executedCalls.push({ name, args: args || {} });
-      /** A Tapestry change in the person's words, for its confirmation card. */
+      /** A Tapestrai change in the person's words, for its confirmation card. */
       let summary: ChangeSummary | undefined;
 
       // A model that re-requests an identical call gains nothing, so serve the
@@ -670,15 +714,14 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
         if (!externalToolset?.has(name) && toolRegistry.effectOf(name) === 'write') {
           // Checked and worded before it is held: a call that cannot be made is not offered.
           summary = (await toolRegistry.reviewChange(name, args || {}, toolSupabase)) ?? undefined;
-          throw new ConfirmationRequired(name, 'Tapestry', 'internal');
+          throw new ConfirmationRequired(name, 'Tapestrai', 'internal');
         }
         const value = externalToolset?.has(name)
           ? await externalToolset.execute(name, args || {})
           : await toolRegistry.executeTool(name, args || {}, toolSupabase);
-        const outcome = { ok: true, value };
         successfulTools.add(name);
-        callCache.set(cacheKey, outcome);
-        return outcome;
+        callCache.set(cacheKey, { ok: true });
+        return { ok: true, value };
       } catch (error: any) {
         // An outside write: held for the person, never run here.
         if (error instanceof ConfirmationRequired && clientId) {
@@ -751,7 +794,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
           results.push({
             type: 'tool_result',
             tool_use_id: call.id,
-            content: JSON.stringify(outcome.ok ? clampResult(asStruct(outcome.value)) : { error: outcome.error ?? 'Tool did not run' }),
+            content: JSON.stringify(outcome.ok ? outcome.value : { error: outcome.error ?? 'Tool did not run' }),
             ...(outcome.ok ? {} : { is_error: true }),
           });
         }
@@ -814,7 +857,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
           functionResponse: {
             name,
             response: outcome?.ok
-              ? clampResult(asStruct(outcome.value))
+              ? outcome.value
               : { error: outcome?.error ?? 'Tool did not run' },
           },
         };
@@ -861,6 +904,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       toolCalls: executedCalls,
       conversationId: exhaustedConversationId,
       conversation,
+    });
     });
   } catch (error: any) {
     console.error('[Chat API] Error:', error);

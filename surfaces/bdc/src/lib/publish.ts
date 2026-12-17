@@ -6,7 +6,7 @@
 import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Portfolio, Quarter } from './data';
 
-export const TABS = ['quarter', 'earnings', 'dividends', 'returns', 'exposure', 'liquidity', 'tax', 'capital'] as const;
+export const TABS = ['quarter', 'earnings', 'dividends', 'returns', 'exposure', 'liquidity', 'tax', 'capital', 'compliance'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRead: string }> = {
@@ -50,6 +50,11 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
     purpose: 'How the BDC is financed: every facility, note, securitization, SBA debenture and preferred share, the stack from secured debt to common equity, leverage and 1940 Act asset coverage with the room left under it, cost, mix and the maturity ladder.',
     howToRead: 'Instruments are those outstanding at the As Of date; net assets and cash are from the latest quarter filed. Debt to equity includes SBA debentures; asset coverage leaves them out (SEC exemptive relief) and counts preferred stock in the numerator. debtCapacity is the debt that could be added before asset coverage reaches the minimum; navCushionPct is how far NAV could fall first. reportedDifference is debt on the instruments less debt the latest quarter reported. Amounts are dollars.',
   },
+  compliance: {
+    label: 'Compliance',
+    purpose: 'Tools > Compliance\'s Results for the BDC and the funds under it: every rule they are scored for (the RIC and BDC tests, concentration limits and any other), with its warning, limit, result, status and capacity.',
+    howToRead: 'The same grid as the Compliance page and every other surface\'s Compliance tab, filtered to this fund and its sleeves. Tax & RIC reads the RIC and BDC tests from these results and adds the distribution requirement. See the data\'s own howToRead from the Compliance page.',
+  },
 };
 
 const r = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d);
@@ -67,7 +72,12 @@ function release(q: Quarter) {
   };
 }
 
-export function buildTabs(input: { book: Book | null; portfolio?: Portfolio | null }): Record<TabKey, SurfaceTabPayload> {
+export function buildTabs(input: {
+  book: Book | null;
+  portfolio?: Portfolio | null;
+  /** Tools > Compliance's Results for the fund and its sleeves, as the platform builds it (host.useComplianceResults). */
+  compliance?: SurfaceTabPayload | null;
+}): Record<TabKey, SurfaceTabPayload> {
   const { book } = input;
   const pf = input.portfolio ?? null;
   const ready = Boolean(book?.fund?.isBdc && book.latest);
@@ -192,5 +202,11 @@ export function buildTabs(input: { book: Book | null; portfolio?: Portfolio | nu
         leverageByQuarter: qs.map((x) => ({ quarter: x.label, debt: usd(x.debt), netAssets: usd(x.netAssets), debtToEquity: r(x.leverage.debtToEquity), assetCoveragePct: r(x.leverage.assetCoverage, 0), costOfDebtPct: r(x.yields.costOfDebt, 2) })).reverse(),
       };
     })()),
+
+    compliance: {
+      ...TAB_INFO.compliance,
+      howToRead: [TAB_INFO.compliance.howToRead.replace(' See the data\'s own howToRead from the Compliance page.', ''), input.compliance?.howToRead].filter(Boolean).join(' '),
+      data: input.compliance?.data ?? null,
+    },
   };
 }

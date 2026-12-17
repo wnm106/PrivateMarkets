@@ -62,14 +62,15 @@ export function postAmounts(
   for (const rule of rules) {
     const value = amounts[rule.amountKey];
     if (value == null || cents(value) === 0) continue;
-    const account = resolver.account(rule.role, basis, event.bookId);
+    const role = event.roleSwap?.[rule.role] || rule.role;
+    const account = resolver.account(role, basis, event.bookId);
     if (!account) {
-      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `No account is mapped for ${rule.role} on ${basis}.` });
+      flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `No account is mapped for ${role} on ${basis}.` });
       return { lines: [], flags };
     }
     lines.push({
       account: account.code,
-      role: rule.role,
+      role,
       amount: money(rule.side === 'DEBIT' ? value : -value),
       positionId: event.positionId,
       lotId,
@@ -83,21 +84,30 @@ export function postAmounts(
   return { lines, flags };
 }
 
-/** A manual journal's lines, as written. A control account is refused: only a subledger posts there. */
+/**
+ * A manual journal's lines, as written. A control account is refused: only a subledger posts there.
+ * A line kept to one basis (`basis`) is left out on every other; a journal with no line for this
+ * basis posts nothing here. A position adjustment's line on a control account carries `subledger`
+ * and the position whose balance it moves (a reclass names two).
+ */
 export function postManual(event: AccountingEvent, resolver: AccountResolver, basis: string): Posted {
   const flags: LedgerFlag[] = [];
   const lines: JournalLine[] = [];
-  for (const given of event.lines || []) {
+  const kept = (event.lines || []).filter((line) => !line.basis || line.basis === basis);
+  if (!kept.length) return { lines, flags };
+  for (const given of kept) {
     const account = resolver.account(given.role, basis, event.bookId) || resolver.get(given.role);
     if (!account) {
       flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `No account is mapped for ${given.role} on ${basis}.` });
       return { lines: [], flags };
     }
-    if (account.isControl) {
+    // A position adjustment's line names its position, so the subledger still ties; the database allowed the account.
+    const position = given.subledger ? given.position || event.positionId || null : null;
+    if (account.isControl && !position) {
       flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_ACCOUNT', message: `${account.code} ${account.name} is a control account; only the subledger posts to it.` });
       return { lines: [], flags };
     }
-    lines.push({ account: account.code, role: given.role, amount: money(given.amount), positionId: event.positionId || null, lotId: null, cause: 'MANUAL' });
+    lines.push({ account: account.code, role: given.role, amount: money(given.amount), positionId: position || event.positionId || null, lotId: null, cause: 'MANUAL' });
   }
   if (!lines.length || !balances(lines)) {
     flags.push({ eventId: event.id, positionId: event.positionId, kind: 'UNBALANCED', message: 'The manual journal does not balance.' });

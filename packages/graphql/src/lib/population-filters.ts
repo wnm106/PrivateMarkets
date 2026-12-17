@@ -61,8 +61,8 @@ export function normalizePopulationFilter(raw: any): { value: PopulationFilterIn
 }
 
 const OPERATOR_WORDS: Record<string, string> = {
-  equals: 'equals', not_equals: 'does not equal', gt: 'is greater than', gte: 'is at least', lt: 'is less than',
-  lte: 'is at most', in: 'is one of', not_in: 'is not one of', is_null: 'is blank', is_not_null: 'is present',
+  equals: '=', not_equals: '<>', gt: '>', gte: '>=', lt: '<',
+  lte: '<=', in: 'is one of', not_in: 'is not one of', is_null: 'is blank', is_not_null: 'is present',
 };
 
 /**

@@ -9,7 +9,7 @@
   <body>
     <main>
       <h1>TAP in Excel</h1>
-      <p><code>=TAP(attribute, record, [as_of])</code> returns one attribute of one Tapestry record, as of a date.</p>
+      <p><code>=TAP(attribute, record, [as_of])</code> returns one attribute of one Tapestrai record, as of a date. <code>=TAPESTRAI.TAP(attribute, record, [as_of], [known])</code> also takes a Known date: what Tapestrai knew at the end of that day. Blank is what it knows now.</p>
       <ul>
         <li><strong>attribute</strong>: an attribute code such as <code>"NAV"</code>, a stored alias such as <code>"Ending NAV"</code>, or the attribute's name. <code>"ENTITY_NAME"</code> and <code>"ENTITY_CODE"</code> are the record's own name and code.</li>
         <li><strong>record</strong>: the record's code, its name, or another name stored for it.</li>
@@ -17,22 +17,25 @@
       </ul>
       <p>Matching ignores case but is otherwise exact. When two records share a name, the one whose entity type has the attribute is used; if that still leaves more than one, the cell shows <code>#N/A</code> and lists the codes to use instead.</p>
       <p>Numbers come back as numbers, true/false as TRUE/FALSE, and dates as text in YYYY-MM-DD, which Excel can still use in date arithmetic.</p>
-      <p><code>=TAP</code> is a workbook name the add-in adds, which calls <code>=TAPESTRY.TAP</code>. Both work while the add-in is installed.</p>
+      <p><code>=TAP</code> is a workbook name the add-in adds, which calls <code>=TAPESTRAI.TAP</code>. Both work while the add-in is installed.</p>
+      <h2>Running a report</h2>
+      <p>Under <strong>Report</strong> in the Tapestrai pane, pick a report (grouped by the entity type it is for), search for the <strong>Record</strong> to run it for, set <strong>As of</strong> and <strong>Known</strong>, and click <strong>Run for</strong> the record. A workbook with no report gets the report's sheets. A workbook that already holds the same report has its sheets replaced; your own sheets stay. A workbook holding another report opens the run as a new workbook: open the Tapestrai pane there once so its figures stay live.</p>
+      <p>A report's figures read the <strong>As of</strong> and <strong>Known</strong> cells on its Live settings sheet. Known is the date Tapestrai's knowledge is read as at; blank reads what Tapestrai knows now.</p>
       <h2>Tables that follow a record</h2>
       <p>A report workbook that follows its record reads the record named in <strong>Record</strong> on its Live settings sheet. Type another record's name or code there and every figure and table reads that record.</p>
       <ul>
-        <li><code>=TAPESTRY.FIELD(query, field, n, record, as_of, template)</code>: the nth row of a report template's query for the record. Blank past the last row.</li>
-        <li><code>=TAPESTRY.ROWS(query, field, record, as_of, template, [across])</code>: every row's field, spilled down, or across with TRUE.</li>
-        <li><code>=TAPESTRY.COUNT(query, record, as_of, template)</code>: how many rows the query has.</li>
+        <li><code>=TAPESTRAI.ROWFIELD(query, field, n, record, as_of, template, [known])</code>: the nth row of a report template's query for the record. Blank past the last row.</li>
+        <li><code>=TAPESTRAI.ALLROWS(query, field, record, as_of, template, [across], [known])</code>: every row's field, spilled down, or across with TRUE.</li>
+        <li><code>=TAPESTRAI.ROWCOUNT(query, record, as_of, template, [known])</code>: how many rows the query has.</li>
       </ul>
       <p><strong>template</strong> is the Template id cell on Live settings; <strong>query</strong> is one of that template's queries, such as <code>"tranches"</code>.</p>
       <h2>Overriding a value</h2>
-      <p>Select cells with TAP formulas, open the Tapestry pane and choose <strong>Override selected cells</strong>. Type new values, choose <strong>Check</strong>, give a reason, then <strong>Save</strong>. Each value is saved as a manual entry, as on the record screen: it wins over every other source from its date until it is cleared in Tapestry. Values that have not changed are skipped. A formula never writes; only the pane does, when you save.</p>
+      <p>Select cells with TAP formulas, open the Tapestrai pane and choose <strong>Override selected cells</strong>. Type new values, choose <strong>Check</strong>, give a reason, then <strong>Save</strong>. Each value is saved as a manual entry, as on the record screen: it wins over every other source from its date until it is cleared in Tapestrai. Values that have not changed are skipped. A formula never writes; only the pane does, when you save.</p>
       <h2>Sign-in</h2>
-      <p>Each person signs in with their own Tapestry account from the Tapestry pane. Formulas show only what that account can see. Signing out of Excel does not sign you out of Tapestry in your browser, and signing out of the browser does not sign Excel out.</p>
+      <p>Each person signs in with their own Tapestrai account from the Tapestrai pane. Formulas show only what that account can see. Signing out of Excel does not sign you out of Tapestrai in your browser, and signing out of the browser does not sign Excel out.</p>
       <h2>Errors</h2>
       <ul>
-        <li><code>#N/A</code> with "Sign in to Tapestry": open the Tapestry pane and sign in.</li>
+        <li><code>#N/A</code> with "Sign in to Tapestrai": open the Tapestrai pane and sign in.</li>
         <li><code>#N/A</code>: the attribute or record was not found, more than one matched, or the record has no value on that date. Hover over the cell for the reason.</li>
         <li><code>#VALUE!</code>: an argument is missing, or the as-of is not a date.</li>
       </ul>

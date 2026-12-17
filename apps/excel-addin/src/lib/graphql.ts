@@ -39,7 +39,7 @@ export class GraphQLClient {
           body: JSON.stringify({ query, variables }),
         });
       } catch {
-        throw new GraphQLRequestError('Tapestry could not be reached.');
+        throw new GraphQLRequestError('Tapestrai could not be reached.');
       }
       const body = await response.json().catch(() => null) as { data?: T; errors?: Array<{ message?: string }> } | null;
       if (notAuthenticated(response.status, body?.errors)) {
@@ -48,11 +48,11 @@ export class GraphQLClient {
         if (!token) break;
         continue;
       }
-      if (!response.ok && !body?.data) throw new GraphQLRequestError(`Tapestry returned ${response.status}.`);
-      if (body?.errors?.length) throw new GraphQLRequestError(body.errors.map((error) => error.message).filter(Boolean).join('; ') || 'Tapestry returned an error.');
-      if (!body?.data) throw new GraphQLRequestError('Tapestry returned no data.');
+      if (!response.ok && !body?.data) throw new GraphQLRequestError(`Tapestrai returned ${response.status}.`);
+      if (body?.errors?.length) throw new GraphQLRequestError(body.errors.map((error) => error.message).filter(Boolean).join('; ') || 'Tapestrai returned an error.');
+      if (!body?.data) throw new GraphQLRequestError('Tapestrai returned no data.');
       return body.data;
     }
-    throw new SignedOutError('Your Tapestry sign-in has ended. Open the Tapestry pane and sign in again.');
+    throw new SignedOutError('Your Tapestrai sign-in has ended. Open the Tapestrai pane and sign in again.');
   }
 }

@@ -1,6 +1,6 @@
 import { SignedOutError } from './auth';
-import { Batcher } from './batcher';
-import { parseAsOf } from './excel-date';
+import { Batcher, sendByKnown } from './batcher';
+import { parseAsOf, parseKnown } from './excel-date';
 import type { GraphQLClient } from './graphql';
 
 /** What the server answers for one TAP request (the TapValue GraphQL type). */
@@ -26,6 +26,8 @@ export interface TapRequest {
   attribute: string;
   entity: string;
   asOfDate: string | null;
+  /** The Known date, YYYY-MM-DD; null or absent reads what Tapestrai knows now. */
+  knowledgeDate?: string | null;
 }
 
 /** A cell's result: a value, or an Excel error with a message (#VALUE! or #N/A). */
@@ -33,8 +35,8 @@ export type CellResult =
   | { ok: true; value: number | string | boolean }
   | { ok: false; error: 'value' | 'na'; message: string };
 
-export const TAP_VALUES_QUERY = `query TapValues($requests: [TapRequestInput!]!) {
-  tapValues(requests: $requests) {
+export const TAP_VALUES_QUERY = `query TapValues($requests: [TapRequestInput!]!, $knowledgeDate: DateTime) {
+  tapValues(requests: $requests, knowledgeDate: $knowledgeDate) {
     attribute entity asOfDate attributeCode attributeName dataType entityCode entityName domainCode
     value valueType validFrom error message candidates
   }
@@ -49,14 +51,18 @@ function text(value: unknown): string {
 }
 
 /** Turn the function's arguments into a request, or the cell's error. */
-export function tapRequestFromArguments(attribute: unknown, entity: unknown, asOf: unknown): { ok: true; request: TapRequest } | { ok: false; result: CellResult } {
+export function tapRequestFromArguments(attribute: unknown, entity: unknown, asOf: unknown, known?: unknown): { ok: true; request: TapRequest } | { ok: false; result: CellResult } {
   const attributeText = text(attribute);
   const entityText = text(entity);
   if (!attributeText) return { ok: false, result: { ok: false, error: 'value', message: 'An attribute code is required, such as "NAV".' } };
   if (!entityText) return { ok: false, result: { ok: false, error: 'value', message: 'A record code or name is required.' } };
   const date = parseAsOf(asOf);
   if (!date.ok) return { ok: false, result: { ok: false, error: 'value', message: date.message } };
-  return { ok: true, request: { attribute: attributeText, entity: entityText, asOfDate: date.date } };
+  const knownDate = parseKnown(known);
+  if (!knownDate.ok) return { ok: false, result: { ok: false, error: 'value', message: knownDate.message } };
+  const request: TapRequest = { attribute: attributeText, entity: entityText, asOfDate: date.date };
+  if (knownDate.date) request.knowledgeDate = knownDate.date;
+  return { ok: true, request };
 }
 
 export function cellResult(answer: TapValue): CellResult {
@@ -73,12 +79,12 @@ export function cellResult(answer: TapValue): CellResult {
 
 export function errorResult(error: unknown): CellResult {
   if (error instanceof SignedOutError) return { ok: false, error: 'na', message: error.message };
-  const message = error instanceof Error ? error.message : 'Tapestry could not answer.';
+  const message = error instanceof Error ? error.message : 'Tapestrai could not answer.';
   return { ok: false, error: 'na', message };
 }
 
 export function requestKey(request: TapRequest): string {
-  return `${request.attribute.toLowerCase()}\u0000${request.entity.toLowerCase()}\u0000${request.asOfDate || ''}`;
+  return `${request.attribute.toLowerCase()}\u0000${request.entity.toLowerCase()}\u0000${request.asOfDate || ''}\u0000${request.knowledgeDate || ''}`;
 }
 
 /** Batches TAP calls from every cell into tapValues requests. */
@@ -87,10 +93,10 @@ export class TapClient {
 
   constructor(private readonly graphql: Pick<GraphQLClient, 'request'>) {
     this.batcher = new Batcher(
-      async (requests) => {
-        const data = await this.graphql.request<{ tapValues: TapValue[] }>(TAP_VALUES_QUERY, { requests });
+      (requests) => sendByKnown(requests, async (group, knowledgeDate) => {
+        const data = await this.graphql.request<{ tapValues: TapValue[] }>(TAP_VALUES_QUERY, knowledgeDate ? { requests: group, knowledgeDate } : { requests: group });
         return data.tapValues;
-      },
+      }),
       { key: requestKey, maxBatch: MAX_BATCH, delayMs: 40 },
     );
   }
@@ -99,8 +105,8 @@ export class TapClient {
     return this.batcher.request(request);
   }
 
-  async cell(attribute: unknown, entity: unknown, asOf: unknown): Promise<CellResult> {
-    const parsed = tapRequestFromArguments(attribute, entity, asOf);
+  async cell(attribute: unknown, entity: unknown, asOf: unknown, known?: unknown): Promise<CellResult> {
+    const parsed = tapRequestFromArguments(attribute, entity, asOf, known);
     if (!parsed.ok) return parsed.result;
     try {
       return cellResult(await this.value(parsed.request));

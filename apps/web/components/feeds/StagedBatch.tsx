@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AbsentRecords } from '@/components/feeds/AbsentRecords';
 import { BatchChecks, countOf as count } from '@/components/feeds/BatchChecks';
 import { ConfirmButton } from '@/components/feeds/ConfirmButton';
 import { EntityResolutionStep } from '@/components/feeds/EntityResolutionStep';
@@ -55,13 +56,15 @@ export function StagedBatch({
   onPromoted: () => void;
 }) {
   const [batch, setBatch] = useState<BatchDetail | null>(null);
-  const [last, setLast] = useState<BatchSummary | null>(null);
+  const [last, setLast] = useState<BatchSummary | BatchDetail | null>(null);
   const [canPromote, setCanPromote] = useState(false);
   const [stagedKey, setStagedKey] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [resolutions, setResolutions] = useState<EntityResolution[]>([]);
   const [override, setOverride] = useState('');
+  /** A reason to close records left out of the file even though a guardrail holds them. */
+  const [closeAnyway, setCloseAnyway] = useState('');
   /** A stage or promote queued for the worker, until it finishes. */
   const [job, setJob] = useState<LoadJob | null>(null);
   const seenSignal = useRef(stageSignal);
@@ -74,7 +77,12 @@ export function StagedBatch({
       // A load of this file still running: follow it.
       setJob(data.load || null);
       const staged = data.batches.find((item) => item.status === 'STAGED');
-      setLast(data.batches.find((item) => item.status === 'PROMOTED' || item.status === 'FAILED' || item.status === 'REVERTED') || null);
+      const previous = data.batches.find((item) => item.status === 'PROMOTED' || item.status === 'FAILED' || item.status === 'REVERTED') || null;
+      setLast(previous);
+      // A promoted batch may hold closures a guardrail kept back: read it whole to show them.
+      if (previous?.status === 'PROMOTED') {
+        call<{ batch: BatchDetail }>(`/api/feeds/batches/${previous.id}`).then((detail) => setLast(detail.batch), () => undefined);
+      }
       if (staged) {
         const detail = await call<{ batch: BatchDetail }>(`/api/feeds/batches/${staged.id}`);
         setBatch(detail.batch);
@@ -149,10 +157,11 @@ export function StagedBatch({
         setJob(data.job);
         return;
       }
-      setBatch(data.batch.status === 'STAGED' ? data.batch : null);
+      if (target === batch?.id) setBatch(data.batch.status === 'STAGED' ? data.batch : null);
       setLast(data.batch.status === 'DISCARDED' ? last : data.batch);
       setOverride('');
-      if (action === 'promote' || action === 'revert') onPromoted();
+      if (action === 'promote') setCloseAnyway('');
+      if (action === 'promote' || action === 'revert' || action === 'apply-absent') onPromoted();
     } catch (err: any) {
       setError(err?.message || 'That could not be done');
     } finally {
@@ -194,6 +203,18 @@ export function StagedBatch({
       clearTimeout(timer);
     };
   }, [job, load, onPromoted]);
+
+  async function keepAbsent(absenceId: string, keep: boolean, reason: string) {
+    if (!batch) return;
+    setError(null);
+    try {
+      const data = await call<{ batch: BatchDetail }>(`/api/feeds/batches/${batch.id}`, { action: 'keep-absent', absenceId, keep, reason });
+      setBatch(data.batch);
+    } catch (err: any) {
+      setError(err?.message || 'That could not be saved');
+      throw err;
+    }
+  }
 
   async function correct(valueId: string, value: string, reason: string) {
     if (!batch) return;
@@ -253,6 +274,7 @@ export function StagedBatch({
             </p>
           )}
           <BatchChecks batch={batch} busy={locked} onCorrect={correct} />
+          <AbsentRecords batch={batch} busy={locked} canPromote={canPromote} closeAnyway={closeAnyway} onCloseAnyway={setCloseAnyway} onKeep={keepAbsent} />
 
           {blocking > 0 && canPromote && (
             <label className="load-sub" style={{ display: 'grid', gap: 4, margin: 0 }}>
@@ -266,7 +288,7 @@ export function StagedBatch({
               type="button"
               className="load-btn"
               disabled={!canPromote || stale || locked || (blocking > 0 && !override.trim())}
-              onClick={() => act('promote', { overrideReason: override })}
+              onClick={() => act('promote', { overrideReason: override, closeAbsentAnyway: closeAnyway })}
             >
               {busy === 'promote' || job?.jobType === 'load.promote' ? 'Promoting...' : 'Promote to live records'}
             </button>
@@ -292,6 +314,9 @@ export function StagedBatch({
             <>{' '}<ConfirmButton disabled={locked} confirmLabel="Yes, take it back" title="Takes back what this batch wrote. Anything changed since is left alone." onConfirm={() => void act('revert', {}, last.id)}>{busy === 'revert' ? 'Reverting...' : 'Revert this batch'}</ConfirmButton></>
           )}
         </p>
+      )}
+      {last && 'absence' in last && last.absence && last.absence.records.some((row) => row.state === 'HELD' || row.state === 'APPLIED') && (
+        <AbsentRecords batch={last} busy={locked} canPromote={canPromote} onApplyHeld={(reason) => act('apply-absent', { reason }, last.id)} />
       )}
     </section>
   );

@@ -3,13 +3,14 @@
 import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import type { Group } from '../lib/data';
 import { fmtDay, fmtUsd, words } from '../lib/format';
-import { dealStory, type DealStory, type PortfolioGroupBy, type PortfolioStory } from '../lib/stories';
-import { fundLabel, fundOfShare, vehicleDeals, type Ctx, type DealNode } from '../lib/view';
-import { Empty, RecordLink } from './common';
+import { dealStory, portfolioStory, type DealStory, type PortfolioGroupBy, type PortfolioStory, type UnmeasuredDeal } from '../lib/stories';
+import type { OverviewScope, ScopeNode } from '../lib/scope';
+import { ScopeTree } from './ScopeTree';
+import { dealSecurities, fundLabel, fundVehicles, fundOfShare, sectorDealSecurities, vehicleDealSecurities, vehiclesOf, type Ctx, type DealSecurities } from '../lib/view';
+import { Empty, Loading, RecordLink } from './common';
 import { Caret, Counted, Metric, ShareOf } from './cells';
 import { Badge, Col, Section, Seg, Tile } from './ui';
 
-const VEHICLES_SHOWN = 3;
 
 /** Paid in through DPI, the columns every row of the portfolio shows. */
 export function FigureCells({ ctx, group }: { ctx: Ctx; group: Group }) {
@@ -28,8 +29,12 @@ export function FigureCells({ ctx, group }: { ctx: Ctx; group: Group }) {
 
 const FIGURE_HEADS = ['Paid in', 'Distributed', 'Value', 'Gain', 'Gross IRR', 'MOIC', 'DPI'];
 
-function FirmShare({ group, total }: { group: Group; total: number }) {
-  return <ShareOf name={`Share of firm value, ${group.label}`} part={group.gross?.closing} whole={total} partLabel={`Value, ${group.label}`} wholeLabel="Firm value" />;
+/** What the share column divides by: the firm's value, or the family's or fund's being measured. */
+const wholeOf = (scope: OverviewScope) => (scope.level === 'firm' ? 'firm' : scope.noun);
+
+function FirmShare({ group, total, scope }: { group: Group; total: number; scope: OverviewScope }) {
+  const whole = wholeOf(scope);
+  return <ShareOf name={`Share of ${whole} value, ${group.label}`} part={group.gross?.closing} whole={total} partLabel={`Value, ${group.label}`} wholeLabel={scope.level === 'firm' ? 'Firm value' : `Value, ${scope.name}`} />;
 }
 
 function useOpen(initial: string[] = []) {
@@ -39,97 +44,215 @@ function useOpen(initial: string[] = []) {
 }
 
 const matches = (needle: string, ...hay: Array<string | null | undefined>) => !needle || hay.some((h) => (h || '').toLowerCase().includes(needle));
+const nil = <span className="x-nil">—</span>;
+const LEVEL_CLASS = ['x-parent', 'x-child', 'x-child x-grandchild'];
+const INDENT_CLASS = ['', 'x-indent-1', 'x-indent-2'];
 
-/** Every deal across the vehicles that hold it, down to each instrument; or by vehicle, or by sector. */
-export function PortfolioTab({ ctx, story, groupBy, onGroupBy, onDeal, onFund }: { ctx: Ctx; story: PortfolioStory; groupBy: PortfolioGroupBy; onGroupBy: (g: PortfolioGroupBy) => void; onDeal: (id: string) => void; onFund: (id: string) => void }) {
+/** One row of the portfolio tree: a caret when it has rows under it, its name, two text columns and the figures. */
+function TreeRow({ ctx, scope, group, total, level, name, second, count, caret }: { ctx: Ctx; scope: OverviewScope; group: Group; total: number; level: 0 | 1 | 2; name: ReactNode; second: ReactNode; count: ReactNode; caret?: { open: boolean; onToggle: () => void; label: string } | null }) {
+  return (
+    <tr className={LEVEL_CLASS[level]}>
+      <td className={INDENT_CLASS[level] || undefined}><div className="x-namerow">{caret ? <Caret {...caret} /> : level < 2 && <span className="x-sp" />}{name}</div></td>
+      <td>{second}</td>
+      <td className="num">{count}</td>
+      <FigureCells ctx={ctx} group={group} />
+      <td className="num"><FirmShare group={group} total={total} scope={scope} /></td>
+    </tr>
+  );
+}
+
+/** Which vehicles a deal or security row's positions sit in. Right-click lists them. */
+function HeldIn({ ctx, group, name }: { ctx: Ctx; group: Group; name: string }) {
+  const vehicles = vehiclesOf(ctx, group);
+  if (!vehicles.length) return nil;
+  return <Counted name={`Vehicles holding ${name}`} value={vehicles.length === 1 ? vehicles[0] : `${vehicles.length} vehicles`} formula="The vehicles whose measured positions make up this row." rows={vehicles.map((v) => ({ label: v, value: '' }))} />;
+}
+
+/** A deal under a vehicle or a sector, then each of its securities. */
+function DealBranch({ ctx, scope, d, total, open, toggle, keyPrefix, second, onDeal }: { ctx: Ctx; scope: OverviewScope; d: DealSecurities; total: number; open: Set<string>; toggle: (k: string) => void; keyPrefix: string; second: (row: Group, name: string) => ReactNode; onDeal: (id: string) => void }) {
+  const key = `${keyPrefix}|${d.dealId}`;
+  const isOpen = open.has(key);
+  return (
+    <>
+      <TreeRow ctx={ctx} scope={scope} group={d.group} total={total} level={1}
+        caret={d.securities.length ? { open: isOpen, onToggle: () => toggle(key), label: `securities of ${d.name}` } : null}
+        name={<button type="button" className="acct-linkbtn" onClick={() => onDeal(d.dealId)}>{d.name}</button>}
+        second={second(d.group, d.name)}
+        count={<Counted name={`Securities, ${d.name}`} value={String(d.securities.length)} formula="Securities of this deal held in this row, each measured on its own." rows={d.securities.map((s) => ({ label: s.name, value: fmtUsd(s.group.gross?.closing) }))} />}
+      />
+      {isOpen && d.securities.map((s) => (
+        <TreeRow key={s.group.key} ctx={ctx} scope={scope} group={s.group} total={total} level={2}
+          name={s.trancheId ? <span>{s.name}</span> : <RecordLink path={`/positions/${s.group.key}`}>{s.name}</RecordLink>}
+          second={second(s.group, s.name)} count={nil} />
+      ))}
+    </>
+  );
+}
+
+/** A position on no deal, under its vehicle or sector. */
+function LooseRow({ ctx, scope, p, total, second }: { ctx: Ctx; scope: OverviewScope; p: Group; total: number; second: ReactNode }) {
+  return <TreeRow ctx={ctx} scope={scope} group={p} total={total} level={1} name={<RecordLink path={`/positions/${p.key}`}>{ctx.position.get(p.key)?.name || p.label}</RecordLink>} second={second} count={nil} />;
+}
+
+const TITLES: Record<PortfolioGroupBy, { title: string; name: string; second: string; count: string; find: string }> = {
+  deal: { title: 'deal → security', name: 'Deal / security', second: 'Sector', count: 'Securities', find: 'Deal or security' },
+  fund: { title: 'vehicle → deal → security', name: 'Vehicle / deal / security', second: 'Strategy / sector', count: 'Deals / securities', find: 'Vehicle, deal or security' },
+  sector: { title: 'sector → deal → security', name: 'Sector / deal / security', second: 'Held in', count: 'Deals / securities', find: 'Sector, deal or security' },
+};
+
+/** Deals on file in the funds measured with nothing put in during the period: one collapsed group under the measured rows. */
+function NotMeasuredRows({ list, scope, needle }: { list: UnmeasuredDeal[]; scope: OverviewScope; needle: string }) {
+  const [isOpen, setOpen] = useState(false);
+  const shown = list.filter((d) => matches(needle, d.name));
+  if (!shown.length) return null;
+  const where = scope.level === 'firm' ? 'these funds' : scope.name;
+  const reason = (d: UnmeasuredDeal) => [d.valueOnly ? `${d.valueOnly} with a value but nothing put in` : '', d.empty ? `${d.empty} with no cash flow or value` : ''].filter(Boolean).join(', ');
+  return (
+    <>
+      <tr className="x-parent x-unmeasured">
+        <td><div className="x-namerow"><Caret open={isOpen} onToggle={() => setOpen(!isOpen)} label="deals not measured in this period" /><span>Not measured in this period</span></div></td>
+        <td className="acct-muted">On file in {where}, no money put in</td>
+        <td className="num"><Counted name="Deals not measured in this period" value={String(shown.length)} formula={`Deals with positions in ${where} whose positions had no money put in during the period, so no return can be measured. They are in no figure on this tab.`} rows={shown.map((d) => ({ label: d.name, value: reason(d) }))} /></td>
+        <td colSpan={FIGURE_HEADS.length + 1} className="acct-muted">Left out of every figure</td>
+      </tr>
+      {isOpen && shown.map((d) => (
+        <tr key={d.dealId} className="x-child x-unmeasured">
+          <td className="x-indent-1"><RecordLink path={`/deals/${d.dealId}`}>{d.name}</RecordLink></td>
+          <td className="acct-muted">Positions: {reason(d)}</td>
+          <td className="num"><Counted name={`Positions, ${d.name}`} value={String(d.valueOnly + d.empty)} formula="Positions on this deal in the funds measured, none with money put in during the period." rows={[{ label: 'Value but nothing put in', value: String(d.valueOnly) }, { label: 'No cash flow or value', value: String(d.empty) }]} /></td>
+          <td colSpan={FIGURE_HEADS.length + 1} />
+        </tr>
+      ))}
+    </>
+  );
+}
+
+/** Every deal down to each security; or by vehicle, then deal, then security; or by sector, then deal, then security; measured over the funds picked in the tree. */
+export function PortfolioTab({ tree, selected, onScope, scope, loading, ctx, groupBy, onGroupBy, onDeal, onFund }: {
+  tree: ScopeNode[];
+  selected: string | null;
+  onScope: (key: string | null) => void;
+  scope: OverviewScope;
+  /** The chosen scope is being measured: its figures are not in yet. */
+  loading: boolean;
+  ctx: Ctx | null;
+  groupBy: PortfolioGroupBy;
+  onGroupBy: (g: PortfolioGroupBy) => void;
+  onDeal: (id: string) => void;
+  onFund: (id: string) => void;
+}) {
+  const story = useMemo(() => (ctx ? portfolioStory(ctx) : null), [ctx]);
+  return (
+    <div className="x-scope-layout">
+      <ScopeTree tree={tree} selected={selected} onSelect={onScope} />
+      {ctx && story
+        ? <PortfolioPanel ctx={ctx} story={story} scope={scope} groupBy={groupBy} onGroupBy={onGroupBy} onDeal={onDeal} onFund={onFund} />
+        : <div className="acct-tab">{loading ? <Loading text="Measuring the funds you picked…" /> : <Empty>Nothing came back for this pick.</Empty>}</div>}
+    </div>
+  );
+}
+
+function PortfolioPanel({ ctx, story, scope, groupBy, onGroupBy, onDeal, onFund }: { ctx: Ctx; story: PortfolioStory; scope: OverviewScope; groupBy: PortfolioGroupBy; onGroupBy: (g: PortfolioGroupBy) => void; onDeal: (id: string) => void; onFund: (id: string) => void }) {
   const [find, setFind] = useState('');
   const needle = find.trim().toLowerCase();
   const deals = story.deals;
   const { open, toggle } = useOpen(deals[0] ? [deals[0].deal.key] : []);
-  const [more, setMore] = useState<Set<string>>(new Set());
   const total = story.valueTotal;
-  const unmapped = ctx.book.positions.filter((p) => !p.sector).length;
+  const unmapped = story.unmapped;
+  const measuredPositions = ctx.window.total.gross?.legs ?? 0;
+  const dealHit = (d: DealSecurities) => matches(needle, d.name, ...d.securities.map((s) => s.name));
 
   let body: ReactNode;
   if (groupBy === 'deal') {
-    const shown = deals.filter((d) => matches(needle, d.deal.label, d.sector, ...d.vehicles.map((v) => v.share.label), ...d.tranches.map((t) => t.name)));
-    body = shown.map((d) => <DealRows key={d.deal.key} ctx={ctx} node={d} total={total} open={open} toggle={toggle} showAll={more.has(d.deal.key) || Boolean(needle)} onMore={() => setMore((s) => new Set([...s, d.deal.key]))} onDeal={onDeal} onFund={onFund} />);
+    body = deals.map((node) => ({ node, securities: dealSecurities(ctx, node), name: ctx.deal.get(node.deal.key)?.name || node.deal.label }))
+      .filter((x) => matches(needle, x.name, x.node.sector, ...x.securities.map((s) => s.name)))
+      .map(({ node, securities, name }) => {
+        const d = node.deal;
+        const isOpen = open.has(d.key);
+        // The issuer is shown under the deal only where it says something the deal's name does not.
+        const issuers = [...new Set(d.positionIds.map((id) => ctx.position.get(id)?.issuerName).filter((n): n is string => Boolean(n) && n!.trim().toLowerCase() !== name.trim().toLowerCase()))];
+        return (
+          <Fragment key={d.key}>
+            <TreeRow ctx={ctx} scope={scope} group={d} total={total} level={0}
+              caret={securities.length ? { open: isOpen, onToggle: () => toggle(d.key), label: `securities of ${name}` } : null}
+              name={<div className="x-namebox"><button type="button" className="acct-linkbtn x-strong" onClick={() => onDeal(d.key)}>{name}</button>{issuers.length > 0 && <small>{issuers.slice(0, 2).join(', ')}{issuers.length > 2 ? ` +${issuers.length - 2}` : ''}</small>}</div>}
+              second={node.sector || nil}
+              count={<Counted name={`Securities, ${name}`} value={String(securities.length)} formula={`Securities of this deal with a measured position in ${scope.level === 'firm' ? 'any vehicle' : scope.name}, each pooled across every vehicle that holds it.`} rows={securities.map((s) => ({ label: s.name, value: fmtUsd(s.group.gross?.closing) }))} />}
+            />
+            {isOpen && securities.map((s) => (
+              <TreeRow key={s.group.key} ctx={ctx} scope={scope} group={s.group} total={total} level={1}
+                name={s.trancheId ? <span>{s.name}</span> : <RecordLink path={`/positions/${s.group.key}`}>{s.name}</RecordLink>}
+                second={nil} count={nil} />
+            ))}
+          </Fragment>
+        );
+      });
   } else if (groupBy === 'fund') {
-    const vehicles = ctx.window.groups.filter((g) => g.dimension === 'FUND' && g.gross?.legs).sort((a, b) => (b.gross?.closing ?? 0) - (a.gross?.closing ?? 0));
-    body = vehicles.filter((v) => matches(needle, v.label)).map((v) => {
-      const { deals: fd } = vehicleDeals(ctx, v.key);
-      const isOpen = open.has(`F|${v.key}`);
-      return (
-        <Fragment key={v.key}>
-          <tr className="x-parent">
-            <td><div className="x-namerow"><Caret open={isOpen} onToggle={() => toggle(`F|${v.key}`)} label={`deals in ${v.label}`} /><button type="button" className="acct-linkbtn" onClick={() => onFund(v.key)}>{fundLabel(ctx, v.key, v.label)}</button></div></td>
-            <td>{words(ctx.fund.get(v.key)?.strategy) || <span className="x-nil">—</span>}</td>
-            <td className="num"><Counted name={`Deals, ${v.label}`} value={String(fd.length)} formula="Deals with a measured position in this vehicle." /></td>
-            <FigureCells ctx={ctx} group={v} />
-            <td className="num"><FirmShare group={v} total={total} /></td>
-          </tr>
-          {isOpen && fd.map((d) => (
-            <tr key={d.share.key} className="x-child">
-              <td className="x-indent"><button type="button" className="acct-linkbtn" onClick={() => onDeal(d.dealId)}>{d.name}</button>{d.tranches.length > 0 && <small className="acct-sub">{d.tranches.map((t) => t.name).join(' · ')}</small>}</td>
-              <td>{d.sector || <span className="x-nil">—</span>}</td>
-              <td className="num"><span className="x-nil">—</span></td>
-              <FigureCells ctx={ctx} group={d.share} />
-              <td className="num"><FirmShare group={d.share} total={total} /></td>
-            </tr>
-          ))}
-        </Fragment>
-      );
-    });
+    body = fundVehicles(ctx).map((v) => ({ v, tree: vehicleDealSecurities(ctx, v.key), name: fundLabel(ctx, v.key, v.label) }))
+      .filter(({ tree, name }) => matches(needle, name) || tree.deals.some(dealHit))
+      .map(({ v, tree, name }) => {
+        const key = `F|${v.key}`;
+        const isOpen = open.has(key);
+        const shownDeals = needle && !matches(needle, name) ? tree.deals.filter(dealHit) : tree.deals;
+        return (
+          <Fragment key={v.key}>
+            <TreeRow ctx={ctx} scope={scope} group={v} total={total} level={0}
+              caret={{ open: isOpen, onToggle: () => toggle(key), label: `deals in ${name}` }}
+              name={<button type="button" className="acct-linkbtn" onClick={() => onFund(v.key)}>{name}</button>}
+              second={words(ctx.fund.get(v.key)?.strategy) || nil}
+              count={<Counted name={`Deals, ${name}`} value={String(tree.deals.length)} formula="Deals with a measured position in this vehicle." rows={tree.deals.map((d) => ({ label: d.name, value: fmtUsd(d.group.gross?.closing) }))} />}
+            />
+            {isOpen && shownDeals.map((d) => <DealBranch key={d.group.key} ctx={ctx} scope={scope} d={d} total={total} open={open} toggle={toggle} keyPrefix={`F|${v.key}`} second={(row) => (row === d.group ? d.sector || nil : nil)} onDeal={onDeal} />)}
+            {isOpen && !needle && tree.loose.map((p) => <LooseRow key={p.key} ctx={ctx} scope={scope} p={p} total={total} second={<span className="acct-muted">No deal</span>} />)}
+          </Fragment>
+        );
+      });
   } else {
-    body = story.sectors.filter((s) => matches(needle, s.label)).map((s) => {
-      const isOpen = open.has(`S|${s.key}`);
-      const positions = s.positionIds.map((id) => ctx.group('POSITION', id)).filter((g): g is Group => Boolean(g)).sort((a, b) => (b.gross?.closing ?? 0) - (a.gross?.closing ?? 0));
-      return (
-        <Fragment key={s.key}>
-          <tr className="x-parent">
-            <td><div className="x-namerow"><Caret open={isOpen} onToggle={() => toggle(`S|${s.key}`)} label={`positions in ${s.label}`} /><b>{s.label}</b></div></td>
-            <td><span className="x-nil">—</span></td>
-            <td className="num"><Counted name={`Positions, ${s.label}`} value={String(positions.length)} formula="Measured positions whose issuer has this industry." /></td>
-            <FigureCells ctx={ctx} group={s} />
-            <td className="num"><FirmShare group={s} total={total} /></td>
-          </tr>
-          {isOpen && positions.slice(0, 60).map((p) => {
-            const pos = ctx.position.get(p.key);
-            return (
-              <tr key={p.key} className="x-child">
-                <td className="x-indent"><RecordLink path={`/positions/${p.key}`}>{p.label}</RecordLink><small className="acct-sub">{[ctx.fund.get(pos?.fundId ?? '')?.name, pos?.issuerName].filter(Boolean).join(' · ')}</small></td>
-                <td>{pos?.dealId ? <button type="button" className="acct-linkbtn" onClick={() => onDeal(pos.dealId!)}>{ctx.deal.get(pos.dealId)?.name}</button> : <span className="x-nil">—</span>}</td>
-                <td className="num"><span className="x-nil">—</span></td>
-                <FigureCells ctx={ctx} group={p} />
-                <td className="num"><FirmShare group={p} total={total} /></td>
-              </tr>
-            );
-          })}
-          {isOpen && positions.length > 60 && <tr className="x-child"><td className="x-indent acct-muted" colSpan={11}>{positions.length - 60} more positions: narrow with Find.</td></tr>}
-        </Fragment>
-      );
-    });
+    body = story.sectors.map((s) => ({ s, tree: sectorDealSecurities(ctx, s.key) }))
+      .filter(({ s, tree }) => matches(needle, s.label) || tree.deals.some(dealHit))
+      .map(({ s, tree }) => {
+        const key = `S|${s.key}`;
+        const isOpen = open.has(key);
+        const shownDeals = needle && !matches(needle, s.label) ? tree.deals.filter(dealHit) : tree.deals;
+        return (
+          <Fragment key={s.key}>
+            <TreeRow ctx={ctx} scope={scope} group={s} total={total} level={0}
+              caret={{ open: isOpen, onToggle: () => toggle(key), label: `deals in ${s.label}` }}
+              name={<b>{s.label}</b>}
+              second={<HeldIn ctx={ctx} group={s} name={s.label} />}
+              count={<Counted name={`Deals, ${s.label}`} value={String(tree.deals.length)} formula="Deals with a measured position whose issuer has this industry." rows={tree.deals.map((d) => ({ label: d.name, value: fmtUsd(d.group.gross?.closing) }))} />}
+            />
+            {isOpen && shownDeals.map((d) => <DealBranch key={d.group.key} ctx={ctx} scope={scope} d={d} total={total} open={open} toggle={toggle} keyPrefix={`S|${s.key}`} second={(row, name) => <HeldIn ctx={ctx} group={row} name={name} />} onDeal={onDeal} />)}
+            {isOpen && !needle && tree.loose.map((p) => <LooseRow key={p.key} ctx={ctx} scope={scope} p={p} total={total} second={<HeldIn ctx={ctx} group={p} name={p.label} />} />)}
+          </Fragment>
+        );
+      });
   }
 
-  const second = groupBy === 'deal' ? 'Sector' : groupBy === 'fund' ? 'Strategy' : 'Deal';
-  const count = groupBy === 'deal' ? 'Vehicles' : groupBy === 'fund' ? 'Deals' : 'Positions';
+  const t = TITLES[groupBy];
   return (
     <div className="acct-tab">
-      <Section
-        title={`Portfolio: ${groupBy === 'deal' ? 'deal → vehicle → instrument' : groupBy === 'fund' ? 'vehicle → deal' : 'sector → position'}`}
-        aside={`${deals.length} deals · ${ctx.window.groups.filter((g) => g.dimension === 'POSITION').length} positions · gross, ${ctx.window.startDate ? `${fmtDay(ctx.window.startDate)} to` : 'inception to'} ${fmtDay(ctx.window.endDate)}`}
-      >
+      <div className="x-scope-head">
+        <h2 className="x-scope-name">{scope.level === 'firm' ? 'All funds' : scope.name}</h2>
+        <span className="acct-muted">
+          <Counted name={`Deals measured, ${scope.name}`} value={`${deals.length} deal${deals.length === 1 ? '' : 's'}`} formula="Deals with at least one position that had money put in during the period." rows={deals.map((d) => ({ label: ctx.deal.get(d.deal.key)?.name || d.deal.label, value: fmtUsd(d.deal.gross?.closing) }))} />
+          {' · '}
+          <Counted name={`Positions measured, ${scope.name}`} value={`${measuredPositions.toLocaleString('en-US')} position${measuredPositions === 1 ? '' : 's'} measured`} formula="Positions pooled into the figures: money put in during the period. The same count as Coverage on Overview." />
+          {' · '}gross, {ctx.window.startDate ? `${fmtDay(ctx.window.startDate)} to` : 'inception to'} {fmtDay(ctx.window.endDate)}
+        </span>
+      </div>
+      <Section title={`Portfolio: ${t.title}`}>
         <div className="x-toolbar">
           <Seg label="Group by" value={groupBy} onChange={onGroupBy} options={[{ key: 'deal', label: 'Deal' }, { key: 'fund', label: 'Fund' }, { key: 'sector', label: 'Sector' }]} />
-          <label>Find <input className="x-search" type="search" value={find} placeholder="Deal, vehicle or instrument" onChange={(e) => setFind(e.target.value)} /></label>
-          {unmapped > 0 && <Badge tone="warn" title="Positions whose issuer has no MOODYS_INDUSTRY_CODE">Industry not mapped on {unmapped} positions</Badge>}
+          <label>Find <input className="x-search" type="search" value={find} placeholder={t.find} onChange={(e) => setFind(e.target.value)} /></label>
+          {unmapped > 0 && <Badge tone="warn" title="Measured positions whose issuer has no MOODYS_INDUSTRY_CODE; they sit under Unclassified">Industry not mapped on {unmapped} measured position{unmapped === 1 ? '' : 's'}</Badge>}
         </div>
         <div className="acct-tablewrap">
           <table className="acct-table x-table">
-            <thead><tr><th>{groupBy === 'deal' ? 'Deal / vehicle / instrument' : groupBy === 'fund' ? 'Vehicle / deal' : 'Sector / position'}</th><th>{second}</th><th className="num">{count}</th>{FIGURE_HEADS.map((h) => <th key={h} className="num">{h}</th>)}<th className="num">% of firm</th></tr></thead>
-            <tbody>{body}</tbody>
+            <thead><tr><th>{t.name}</th><th>{t.second}</th><th className="num">{t.count}</th>{FIGURE_HEADS.map((h) => <th key={h} className="num">{h}</th>)}<th className="num">% of {wholeOf(scope)}</th></tr></thead>
+            <tbody>{body}<NotMeasuredRows list={story.notMeasured} scope={scope} needle={needle} /></tbody>
             <tfoot>
-              <tr><th>Firm total</th><th /><th className="num" />
+              <tr><th>{scope.level === 'firm' ? 'Total, all funds' : `Total, ${scope.name}`}</th><th /><th className="num" />
                 <FigureCells ctx={ctx} group={story.total} />
                 <th className="num">100%</th>
               </tr>
@@ -137,60 +260,9 @@ export function PortfolioTab({ ctx, story, groupBy, onGroupBy, onDeal, onFund }:
           </table>
         </div>
         {!deals.length && <Empty>No deal has a measured position in this period.</Empty>}
-        {story.noDeal.count > 0 && <p className="acct-muted">{story.noDeal.count} measured positions ({fmtUsd(story.noDeal.value)} of value) sit on no deal tranche: they are in the firm total and under Fund and Sector, not under a deal.</p>}
+        {story.noDeal.count > 0 && <p className="acct-muted">{story.noDeal.count} measured position{story.noDeal.count === 1 ? '' : 's'} ({fmtUsd(story.noDeal.value)} of value) {story.noDeal.count === 1 ? 'sits' : 'sit'} on no deal: they are in the total and listed under their vehicle (Fund) and sector (Sector), not under a deal.</p>}
       </Section>
     </div>
-  );
-}
-
-function DealRows({ ctx, node, total, open, toggle, showAll, onMore, onDeal, onFund }: { ctx: Ctx; node: DealNode; total: number; open: Set<string>; toggle: (k: string) => void; showAll: boolean; onMore: () => void; onDeal: (id: string) => void; onFund: (id: string) => void }) {
-  const d = node.deal;
-  const isOpen = open.has(d.key);
-  const vehicles = showAll ? node.vehicles : node.vehicles.slice(0, VEHICLES_SHOWN);
-  const hidden = node.vehicles.slice(vehicles.length);
-  const issuers = [...new Set(d.positionIds.map((id) => ctx.position.get(id)?.issuerName).filter(Boolean))];
-  return (
-    <>
-      <tr className="x-parent">
-        <td>
-          <div className="x-namerow">
-            <Caret open={isOpen} onToggle={() => toggle(d.key)} label={`vehicles holding ${d.label}`} />
-            <div className="x-namebox"><button type="button" className="acct-linkbtn x-strong" onClick={() => onDeal(d.key)}>{d.label}</button>{issuers.length > 0 && <small>{issuers.slice(0, 2).join(', ')}{issuers.length > 2 ? ` +${issuers.length - 2}` : ''}</small>}</div>
-          </div>
-        </td>
-        <td>{node.sector || <span className="x-nil">—</span>}</td>
-        <td className="num"><Counted name={`Vehicles, ${d.label}`} value={String(node.vehicles.length)} formula="Vehicles with a measured position on one of the deal's tranches." rows={node.vehicles.map((v) => ({ label: v.share.label, value: fmtUsd(v.share.gross?.closing) }))} /></td>
-        <FigureCells ctx={ctx} group={d} />
-        <td className="num"><FirmShare group={d} total={total} /></td>
-      </tr>
-      {isOpen && vehicles.map((v) => {
-        const key = `V|${v.share.key}`;
-        const vOpen = open.has(key);
-        return (
-          <Fragment key={v.share.key}>
-            <tr className="x-child">
-              <td className="x-indent-1"><div className="x-namerow">{v.instruments.length ? <Caret open={vOpen} onToggle={() => toggle(key)} label={`instruments of ${d.label} in ${v.share.label}`} /> : <span className="x-sp" />}<button type="button" className="acct-linkbtn" onClick={() => onFund(fundOfShare(v.share))}>{v.share.label}</button></div></td>
-              <td><span className="x-nil">—</span></td>
-              <td className="num"><span className="x-nil">—</span></td>
-              <FigureCells ctx={ctx} group={v.share} />
-              <td className="num"><FirmShare group={v.share} total={total} /></td>
-            </tr>
-            {vOpen && v.instruments.map((i) => (
-              <tr key={i.share.key} className="x-child x-grandchild">
-                <td className="x-indent-2">{i.name}</td>
-                <td><span className="x-nil">—</span></td>
-                <td className="num"><span className="x-nil">—</span></td>
-                <FigureCells ctx={ctx} group={i.share} />
-                <td className="num"><FirmShare group={i.share} total={total} /></td>
-              </tr>
-            ))}
-          </Fragment>
-        );
-      })}
-      {isOpen && hidden.length > 0 && (
-        <tr className="x-child"><td className="x-indent-1" colSpan={11}><button type="button" className="acct-linkbtn" onClick={onMore}>Show {hidden.length} more vehicle{hidden.length === 1 ? '' : 's'}</button> <span className="acct-muted">({fmtUsd(hidden.reduce((s, v) => s + (v.share.gross?.closing ?? 0), 0))} of value)</span></td></tr>
-      )}
-    </>
   );
 }
 
@@ -199,7 +271,7 @@ function DealRows({ ctx, node, total, open, toggle, showAll, onMore, onDeal, onF
 export type DealLayout = 'tranche' | 'fund' | 'matrix';
 
 /** One deal consolidated: its tranches and the funds that hold them, checked against each other. */
-export function DealView({ ctx, dealId, layout, onLayout, onFund }: { ctx: Ctx; dealId: string; layout: DealLayout; onLayout: (l: DealLayout) => void; onFund: (id: string) => void }) {
+export function DealView({ ctx, scope, dealId, layout, onLayout, onFund }: { ctx: Ctx; scope: OverviewScope; dealId: string; layout: DealLayout; onLayout: (l: DealLayout) => void; onFund: (id: string) => void }) {
   const story = useMemo(() => dealStory(ctx, dealId), [ctx, dealId]);
   const { open, toggle } = useOpen((story?.node.tranches ?? []).map((t) => t.tranche.key).concat((story?.node.vehicles ?? []).map((v) => v.share.key)));
   if (!story) return <Empty>This deal has no measured position in this period.</Empty>;
@@ -213,10 +285,10 @@ export function DealView({ ctx, dealId, layout, onLayout, onFund }: { ctx: Ctx; 
         <span className="acct-muted">{[issuers.join(', '), node.sector].filter(Boolean).join(' · ')} · held in {node.vehicles.length} vehicle{node.vehicles.length === 1 ? '' : 's'} across {node.families} fund famil{node.families === 1 ? 'y' : 'ies'} · consolidated, gross</span>
       </div>
       <div className="acct-tiles">
-        <Tile label="Deal paid in" sub="all funds, all tranches"><Metric ctx={ctx} group={d} basis="gross" k="paidIn" /></Tile>
+        <Tile label="Deal paid in" sub={scope.level === 'firm' ? 'all funds, all tranches' : `${scope.name}, all tranches`}><Metric ctx={ctx} group={d} basis="gross" k="paidIn" /></Tile>
         <Tile label="Distributed" sub={<>DPI <Metric ctx={ctx} group={d} basis="gross" k="dpi" /></>}><Metric ctx={ctx} group={d} basis="gross" k="distributed" /></Tile>
         <Tile label="Value" sub={fmtDay(ctx.window.endDate)}><Metric ctx={ctx} group={d} basis="gross" k="closing" /></Tile>
-        <Tile label="Gain" sub={<><ShareOf name={`Share of firm value, ${d.label}`} part={d.gross?.closing} whole={ctx.window.total.gross?.closing} partLabel={`Value, ${d.label}`} wholeLabel="Firm value" /> of firm value</>}><Metric ctx={ctx} group={d} basis="gross" k="gain" /></Tile>
+        <Tile label="Gain" sub={<><FirmShare group={d} total={ctx.window.total.gross?.closing ?? 0} scope={scope} /> of {wholeOf(scope)} value</>}><Metric ctx={ctx} group={d} basis="gross" k="gain" /></Tile>
         <Tile label="Deal gross IRR" sub="pooled cash flows"><Metric ctx={ctx} group={d} basis="gross" k="irr" toned /></Tile>
         <Tile label="Deal MOIC" sub={`${node.tranches.length} tranche${node.tranches.length === 1 ? '' : 's'}`}><Metric ctx={ctx} group={d} basis="gross" k="moic" /></Tile>
       </div>

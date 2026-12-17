@@ -6,7 +6,7 @@
 
 /** What an event does to a position. Each event type names one; posting rules turn its amounts into lines. */
 export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUAL' | 'VALUE' | 'ACCRUED' | 'COMMITMENT_INCREASE' | 'COMMITMENT_DECREASE'
-  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN';
+  | 'UPFRONT_FEE' | 'EXIT_FEE' | 'BORROWING' | 'INTEREST_BOUGHT' | 'INTEREST_SOLD' | 'CARRY_OUT' | 'CARRY_IN' | 'CASH_SETTLED' | 'RETURN_OF_CAPITAL' | 'UNITS';
 
 /**
  * VALUE is a mark: the position's fair value on a day, posted as the change in unrealized.
@@ -15,8 +15,9 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * COMMITMENT_INCREASE and COMMITMENT_DECREASE change what the borrower may still draw. They post
  * nothing: an unfunded commitment is a memo balance, kept beside the books (accounting.commitment_segments).
  * UPFRONT_FEE is a fee received when a loan is made (OID, closing or origination fee). What a basis's rules
- * defer (DEFERRED_FEE_INCOME) goes into the cost of the position's lots, so it accretes over the life;
- * a basis that takes it as income (Cash) leaves the lots alone.
+ * defer (DEFERRED_FEE_INCOME) goes into the cost of the position's lots, so it accretes over the life on
+ * a basis that amortizes, and is realized when principal is repaid on one that does not (the standard
+ * OID event type defers on Cash too); a basis that takes it as income leaves the lots alone.
  * EXIT_FEE is a fee paid when principal is repaid. On a basis that amortizes, lots accrete to face plus
  * the exit fee rate on file, and a same-day sale or paydown takes the fee into its proceeds; otherwise
  * its own rules post it.
@@ -28,7 +29,7 @@ export type EventEffect = 'BUY' | 'SELL' | 'PAYDOWN' | 'INCOME' | 'PIK' | 'MANUA
  * amortization, unrealized); the in side, which names the out event, opens lots with the same, from the
  * same trade dates. Each basis carries its own figures, so the books need no price.
  */
-export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN'];
+export const EVENT_EFFECTS: readonly EventEffect[] = ['BUY', 'SELL', 'PAYDOWN', 'INCOME', 'PIK', 'MANUAL', 'VALUE', 'ACCRUED', 'COMMITMENT_INCREASE', 'COMMITMENT_DECREASE', 'UPFRONT_FEE', 'EXIT_FEE', 'BORROWING', 'INTEREST_BOUGHT', 'INTEREST_SOLD', 'CARRY_OUT', 'CARRY_IN', 'CASH_SETTLED', 'RETURN_OF_CAPITAL', 'UNITS'];
 
 export type CoverageMode = 'REPORTING_ONLY' | 'SHADOW' | 'BOOK_OF_RECORD';
 
@@ -79,8 +80,8 @@ export interface AccountingEvent {
   /** Face moved, when the source gives it. Without it a buy or sale is taken at par, and that is flagged. */
   face: number | null;
   currency: string;
-  /** For a manual journal: its lines as roles and signed amounts (debit positive). */
-  lines?: Array<{ role: string; amount: number }>;
+  /** For a manual journal: its lines as roles and signed amounts (debit positive), each kept to one basis or (none) every basis, with a memo. */
+  lines?: Array<{ role: string; amount: number; basis?: string | null; memo?: string | null; position?: string | null; subledger?: boolean | null }>;
   /** For a sale relieved by specific lots. */
   lotIds?: string[];
   /** The settle date came with the trade; without it a bond trade settles the security's settlement cycle after the trade date. */
@@ -90,7 +91,21 @@ export interface AccountingEvent {
   /** A carry in: the carry out event it takes its lots from, and the share of them (1 when absent). */
   carryFrom?: string | null;
   carryShare?: number | null;
+  /**
+   * An approved cash rec pair (CASH_SETTLED): what the bank paid and what the cash flows in the pair expected,
+   * each signed as cash into the book, the earliest of the flows' dates, and each flow's position and cash.
+   */
+  settlement?: CashSettlement | null;
+  /** Roles this event posts to in place of the rules' own: a cash flow's Cash waits for the bank (docs/CASH_POSTING.md). */
+  roleSwap?: Readonly<Record<string, string>> | null;
   source: { kind: string; id: string | null; label?: string | null };
+}
+
+export interface CashSettlement {
+  bank: number;
+  expected: number;
+  earliestFlow: string;
+  flows: Array<{ id: string; positionId: string; amount: number; date: string }>;
 }
 
 export interface PostingRule {
@@ -120,6 +135,8 @@ export interface Account {
   isControl: boolean;
   /** A heading in the chart that groups accounts and takes no postings itself. */
   isHeader?: boolean;
+  /** The NAV chart line (a NAV_STATEMENT attribute code) the account reports on in the fund's statements. */
+  statementLine?: string | null;
 }
 
 export interface JournalLine {
@@ -203,7 +220,7 @@ export interface LedgerFlag {
     | 'DRAW_OVER_COMMITMENT' | 'COMMITMENT_BELOW_FUNDED' | 'UNDRAWN_DIFFERS' | 'NO_FEE_RATE'
     | 'NO_FX_RATE' | 'FX_RATE_STALE' | 'FEE_DEFERRED'
     | 'BORROWING_NO_RATE' | 'BORROWING_NO_TERMS' | 'BORROWING_OVER_COMMITMENT' | 'BORROWING_BELOW_ZERO' | 'BORROWING_PAST_MATURITY'
-    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED';
+    | 'ACCRUED_INTEREST_BY_ENGINE' | 'ACCRUED_INTEREST_DIFFERS' | 'CARRY_MISSING' | 'CARRY_OVER_SHARED' | 'BANK_WAIT_SPLIT';
   message: string;
 }
 
@@ -237,7 +254,7 @@ export interface FaceMove {
   /** Cost that moved with the face: paid on a purchase, capitalized with PIK, relieved on a sale or paydown, taken off by an up-front fee. */
   cost?: number;
   /** FEE moves cost only: an up-front fee taken into the lot's cost. */
-  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT';
+  cause: 'OPENING' | 'PURCHASE' | 'SALE' | 'PAYDOWN' | 'PIK' | 'FEE' | 'TRANSFER_IN' | 'TRANSFER_OUT' | 'RETURN_OF_CAPITAL' | 'UNITS';
   /** The lot's currency. */
   currency?: string;
   /** A trade that settles after the day it is booked: the face accrues interest from (or stops on) this day. */

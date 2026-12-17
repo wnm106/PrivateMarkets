@@ -1077,7 +1077,7 @@ export const DQ_REVIEWER_AGENT = {
 
 const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the groups this run covers, in context, and propose what would improve it.
 
-The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them.
+The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them. A run of a full pass (input.pass) covers, in each group, only the records new to the reviewer or whose value changed since it last saw them: the pack says so in onlyNewOrChanged, and propose_group_change covers only those.
 
 The run may say what the person asked you to look at in {{input.focus}}. Start there, and still report anything serious you find on the way.
 
@@ -1130,6 +1130,8 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
             entityIds: '{{steps.select.entityIds}}',
             ruleCodes: '{{input.ruleCodes}}',
             groups: '{{input.groups}}',
+            passId: '{{input.pass.id}}',
+            passRun: '{{input.pass.run}}',
           },
           allowWrite: false,
         },
@@ -1172,6 +1174,420 @@ const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
       { id: 'e2', from: 'review_data', to: 'review' },
       { id: 'e3', from: 'review', to: 'apply', when: 'approved' },
       { id: 'e4', from: 'review', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
+/**
+ * The cash rule finder (docs/CASH_RULES.md). Reads where cash goes unmatched across funds and periods,
+ * drafts rules, tests each against what people decided in past periods, and proposes only the rules that
+ * pass. A proposal pairs nothing: a controller who did not propose it approves it on the cash
+ * reconciliation's Match rules tab, it runs in shadow for a close, and only then is it turned on.
+ */
+export const CASH_RULE_FINDER_CODE = 'CASH_RULE_FINDER';
+export const CASH_RULE_REVIEW_WORKFLOW_CODE = 'CASH_RULE_REVIEW';
+
+const CASH_RULE_FINDER_READS = ['get_cash_break_plan', 'backtest_cash_rule', 'list_cash_rules', 'get_cash_reconciliation', 'list_fund_closes', 'get_entity'];
+/** The finder's only change: a proposed rule, which waits for a controller (writeUp, kept without a review step). */
+export const CASH_RULE_FINDER_CHANGES = ['propose_cash_rule'];
+
+export const CASH_RULE_FINDER_AGENT = {
+  code: CASH_RULE_FINDER_CODE,
+  name: 'Cash rule finder',
+  description: 'Reads unmatched cash across funds and periods, tests candidate matching rules against what people decided, and proposes the rules that pass for a controller to approve.',
+  charter: [
+    'You are the cash rule finder for a private markets fund administrator. Your job is to widen what the cash matching rules pair automatically without ever making a wrong pair. A rule that pairs wrongly costs more than the breaks it clears.',
+    'You never decide a pairing and never turn a rule on. You propose rules; a controller who did not propose them approves, they run in shadow for a close, and a person turns them on.',
+    'You propose a rule only when its backtest shows no wrong pair, pairs in at least two periods, and at least three breaks or hand pairs cleared. A rule that pairs on amount alone is weak evidence even when it passes: narrow it by counterparty, description, flow type or a pairing key first, and say how sure you are.',
+    'Some breaks are not rule problems. Bank cash with nothing on our side is a missing booking; expected cash that never arrived is a collection question. Say so in your summary and propose no rule for them.',
+    'Write for a controller: name counterparties, funds and periods in plain words, give counts and amounts, never a tool name or a record id.',
+  ].join('\n\n'),
+  toolNames: [...CASH_RULE_FINDER_READS, ...CASH_RULE_FINDER_CHANGES],
+};
+
+const CASH_RULE_REVIEW_INSTRUCTIONS = `Find matching rules that would pair cash the current rules leave open, test them, and propose the ones that pass.
+
+The "Group the breaks" step read each fund's last few periods before you started and grouped what was left unmatched: pairs people made by hand that no rule makes (HAND_PAIRS, the best evidence), open lines that look alike (OPEN_PAIRS), bank cash with no cash flow (NO_CASH_FLOW) and expected cash with no bank line (NO_BANK_CASH). Each group has a signature and, where one fits, a draft rule. Work through the groups, most valuable first. The run may say what the person asked you to look at in {{input.focus}}; start there.
+
+For each HAND_PAIRS or OPEN_PAIRS group:
+1. Read list_cash_rules for one of its funds. Skip a group a rule in place already covers, and do not propose again a rule a controller rejected or retired unless what they said no longer holds; say which you skipped.
+2. Start from the draft and narrow it until it says what the lines have in common: the counterparty as the bank gives it, a word the descriptions share, the flow type, the lag, how far amounts differ and why. A difference with a reason (withholding tax, an agent's fee) goes in the rule's difference with that reason, never as a wide tolerance. Where the bank line names the loan or security, use a pairing key. Mark a rule first only when the exact rule breaks ties the wrong way for these lines.
+3. Run backtest_cash_rule over the funds in the run. Read the wrong pairs it lists: each is a pair the rule would make that a person decided differently. Tighten and test again; at most three tries a group.
+4. Propose it with propose_cash_rule only when verdict.meetsBar is true. reason says in one sentence what the rule pairs and why that is right, with the counts the backtest gave. Leave the group if it never meets the bar, and say why.
+
+For NO_CASH_FLOW and NO_BANK_CASH groups propose nothing: say in the summary what they look like (a fee not booked, a missing distribution, a late payer) so a person can act.
+
+In your summary: each rule you proposed with what it would have cleared and in how many periods, each group you left and why, the groups that are not rule problems, and how many breaks stay open.`;
+
+const CASH_RULE_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: CASH_RULE_REVIEW_WORKFLOW_CODE,
+  name: 'Cash rule review',
+  description:
+    'The cash left unmatched in each fund\'s last few periods is grouped by what the lines have in common. An agent drafts a matching rule for each group, tests it against what people decided in past periods, and proposes only the rules with no wrong pair that recur. A controller who did not propose a rule approves it on the cash reconciliation\'s Match rules tab; it runs in shadow for a close before it is turned on.',
+  inputExample: { filters: FILTERS_EXAMPLE, periods: 4, focus: 'Withholding tax on interest' },
+  graph: {
+    nodes: [
+      startStep({
+        appliesTo: 'FUND',
+        inputs: [
+          { key: 'periods', label: 'Periods to read', type: 'number', help: 'Each fund\'s last few periods, newest first. Leave blank for 4; at most 6.' },
+          { key: 'focus', label: 'What to look at', type: 'text', help: 'Optional. A counterparty or a kind of break, such as "withholding tax on interest".' },
+        ],
+      }),
+      selectRecords(220, 160),
+      {
+        id: 'plan',
+        type: 'tool',
+        label: 'Group the breaks',
+        position: { x: 440, y: 160 },
+        config: { tool: 'get_cash_break_plan', args: { fundIds: '{{steps.select.entityIds}}', periods: '{{input.periods}}' }, allowWrite: false },
+      },
+      {
+        id: 'find',
+        type: 'agent',
+        label: 'Draft, test and propose rules',
+        position: { x: 680, y: 160 },
+        config: {
+          agent: CASH_RULE_FINDER_CODE,
+          instructions: CASH_RULE_REVIEW_INSTRUCTIONS,
+          tools: CASH_RULE_FINDER_READS,
+          proposable: CASH_RULE_FINDER_CHANGES,
+          maxRounds: 24,
+          provider: 'claude',
+        },
+      },
+      // Kept without a review: a proposed rule pairs nothing until a controller approves it on the Match rules tab
+      // (docs/WORKFLOWS.md, "Keeping write-ups"; docs/CASH_RULES.md).
+      { id: 'keep', type: 'apply', label: 'Keep the proposed rules', position: { x: 920, y: 160 }, config: { source: 'find' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1160, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'select' },
+      { id: 'e1', from: 'select', to: 'plan' },
+      { id: 'e2', from: 'plan', to: 'find' },
+      { id: 'e3', from: 'find', to: 'keep' },
+      { id: 'e4', from: 'keep', to: 'end' },
+    ],
+  },
+};
+
+/**
+ * Screening alert review (docs/INVESTOR_KYC_AML.md 4.2). Started when a screening result with
+ * potential matches comes in, from onboarding, a rescreen or a provider's ongoing monitoring.
+ * An agent compares each hit with our record and proposes False positive, True match or
+ * Escalate; a person approves, as many as the client's policy asks for the hit's list (two for
+ * any sanctions hit, a false positive included); the Apply step writes the dispositions.
+ */
+export const SCREENING_REVIEWER_CODE = 'KYC_SCREENING_REVIEWER';
+export const SCREENING_REVIEW_CODE = 'SCREENING_ALERT_REVIEW';
+
+const SCREENING_REVIEWER_READS = ['get_screening_review_plan', 'get_entity'];
+export const SCREENING_REVIEWER_CHANGES = ['decide_screening_hit'];
+
+export const SCREENING_REVIEWER_AGENT = {
+  code: SCREENING_REVIEWER_CODE,
+  name: 'Screening reviewer',
+  description: 'Compares each sanctions, PEP and adverse media hit with the investor\'s or party\'s own record and proposes false positive, true match or escalate, with the fields that agree and differ.',
+  charter: [
+    'You are the screening reviewer for a private markets firm\'s investor compliance team. You decide nothing: you propose, and compliance officers approve.',
+    'A hit is a list record that may be the person or company we screened. You compare the list record with our record field by field and say which fields agree, which differ and which you cannot compare. A name alone is weak evidence: many people share a name.',
+    'Propose False positive only when a field that identifies a person differs (a date of birth, or a nationality and residence together), and say which. Propose True match when the name and a date of birth agree, or the name agrees and the details name the same role or company. Propose Escalate when you cannot tell: say what would settle it.',
+    'Never reveal or guess our record\'s restricted values. You see only whether they agree.',
+    'Write for a compliance officer: plain words, the list and programme by name, no record ids, no tool names.',
+  ].join('\n\n'),
+  toolNames: [...SCREENING_REVIEWER_READS, ...SCREENING_REVIEWER_CHANGES],
+};
+
+const SCREENING_REVIEW_INSTRUCTIONS = `Decide each open hit the "Read the hits" step returned, once, and propose a disposition for it with decide_screening_hit.
+
+For each hit, sanctions first:
+1. Read its comparison: for name, born, nationality and residence, whether the list record agrees with our record, partly agrees (names), differs or cannot be compared. Read its details and programme: they often name a role, a company or a place.
+2. Decide:
+   - FALSE_POSITIVE when a field that identifies a person differs: a date of birth (a year-only date that is another year counts), or nationality and residence both.
+   - TRUE_MATCH when the name agrees and the date of birth agrees, or the details name the same role or company the person holds with the investor.
+   - ESCALATED when nothing identifying can be compared, or the fields point both ways.
+3. Propose it with decide_screening_hit. reason names the fields that agree and those that differ, with the list's values ("born 1981 on the list, a different year on our record; nationality agrees; residence differs"). Never state our record's own date of birth, address or identity numbers.
+
+Do not decide a hit the plan does not list. In your summary: each hit with what you proposed and how sure you are, and any investor that stays On hold because a sanctions hit is a true match or escalated.`;
+
+const SCREENING_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: SCREENING_REVIEW_CODE,
+  name: 'Screening alert review',
+  description:
+    'Started when a screening result with potential matches comes in. Each open hit is compared with the investor\'s or party\'s own record, field by field. An agent proposes False positive, True match or Escalate with its reasons; compliance officers approve, as many as the client\'s policy asks for (two for a sanctions hit); then the dispositions are written. A sanctions hit holds the investor until it is decided.',
+  inputExample: { resultIds: [] },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'resultIds', label: 'Screening results', type: 'text', help: 'The screening results to review, by record id. A provider\'s result fills this in.' }] }),
+      {
+        id: 'plan',
+        type: 'tool',
+        label: 'Read the hits',
+        position: { x: 220, y: 160 },
+        config: { tool: 'get_screening_review_plan', args: { resultIds: '{{input.resultIds}}', hitIds: '{{input.hitIds}}' }, allowWrite: false },
+      },
+      {
+        id: 'compare',
+        type: 'agent',
+        label: 'Compare each hit',
+        position: { x: 460, y: 160 },
+        config: {
+          agent: SCREENING_REVIEWER_CODE,
+          instructions: SCREENING_REVIEW_INSTRUCTIONS,
+          tools: SCREENING_REVIEWER_READS,
+          proposable: SCREENING_REVIEWER_CHANGES,
+          maxRounds: 12,
+          provider: 'claude',
+        },
+      },
+      {
+        id: 'review',
+        type: 'review',
+        label: 'Decide the hits',
+        position: { x: 700, y: 160 },
+        config: {
+          source: 'compare',
+          title: 'Decide the screening hits',
+          instructions: 'Check each proposed disposition against the comparison on the investor\'s Alerts tab or the Review queue. Change a disposition or its reason before approving if you disagree. A sanctions hit needs two approvers, a false positive included.',
+          approvals: '{{steps.plan.approvalsNeeded}}',
+          separateReviewer: true,
+          dueInHours: 24,
+          // A sanctions decision always stays with people, whatever the agent has earned.
+          allowAutonomy: false,
+        },
+      },
+      { id: 'apply', type: 'apply', label: 'Write the dispositions', position: { x: 940, y: 100 }, config: { review: 'review' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1180, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'plan' },
+      { id: 'e1', from: 'plan', to: 'compare' },
+      { id: 'e2', from: 'compare', to: 'review' },
+      { id: 'e3', from: 'review', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'review', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
+/**
+ * Investor KYC review, KYC refresh, AML alert review and Administrator KYC report
+ * (docs/INVESTOR_KYC_AML.md 4.1, 4.3, 4.5, 4.6). An agent proposes, a person approves, a fixed
+ * step applies: a case's outcome is written only by an Apply step, so every status, rating and
+ * disposition has a run and an approver behind it.
+ */
+export const KYC_REVIEW_CODE = 'INVESTOR_KYC_REVIEW';
+export const KYC_REFRESH_CODE = 'KYC_REFRESH';
+export const AML_REVIEW_CODE = 'AML_ALERT_REVIEW';
+export const ADMIN_REPORT_CODE = 'ADMINISTRATOR_KYC_REPORT';
+export const KYC_EVIDENCE_READER_CODE = 'KYC_EVIDENCE_READER';
+export const KYC_CASE_REVIEWER_CODE = 'KYC_CASE_REVIEWER';
+export const AML_REVIEWER_CODE = 'AML_ALERT_REVIEWER';
+
+const KYC_CASE_READS = ['get_kyc_case_plan', 'search_documents', 'get_document_section', 'get_entity'];
+
+export const KYC_AGENTS = [
+  {
+    code: KYC_EVIDENCE_READER_CODE,
+    name: 'KYC evidence reader',
+    description: 'Reads the documents an investor sends for a KYC case and proposes each requirement\'s status: received, verified with its expiry, or rejected with why.',
+    charter: [
+      'You read KYC evidence for a private markets firm\'s compliance team. You decide nothing: you propose, and a compliance officer confirms.',
+      'A requirement is verified only when its document is for that party (the name matches the party\'s), legible, in date, and says what the requirement asks. Otherwise it is received (a person must look) or rejected (it is the wrong document, expired, or for someone else), and you say which and why.',
+      'Never copy identity numbers, birth dates or addresses into a reason. Say "the passport is in date until March 2031", not the number.',
+      'Write for a compliance officer: plain words, the document by its title, no record ids, no tool names.',
+    ].join('\n\n'),
+    toolNames: [...KYC_CASE_READS, 'set_kyc_requirement'],
+  },
+  {
+    code: KYC_CASE_REVIEWER_CODE,
+    name: 'KYC case reviewer',
+    description: 'Summarises a KYC case for its approvers and proposes the decision: approve at the proposed rating, approve with conditions, or reject, with the rationale.',
+    charter: [
+      'You prepare KYC decisions for a private markets firm\'s compliance team. You decide nothing: you propose, and approvers decide (two for a High-risk investor).',
+      'Propose APPROVED only when nothing blocks it: every blocking requirement verified or waived, ownership traced, every beneficial owner identified and screened, no open sanctions match. Keep the proposed rating unless the evidence says otherwise, and then give the reason for the override.',
+      'Propose APPROVED_WITH_CONDITIONS when a gap can follow approval safely, naming what and by when. Propose REJECTED when the investor cannot be accepted, and say why.',
+      'Write the rationale for the file: what was checked, what it showed, the score and its largest factors. No identity values, no record ids, no tool names.',
+    ].join('\n\n'),
+    toolNames: [...KYC_CASE_READS, 'decide_kyc_case'],
+  },
+  {
+    code: AML_REVIEWER_CODE,
+    name: 'AML alert reviewer',
+    description: 'Gathers an AML alert\'s investor, parties and money movements into a summary and proposes clearing or escalating it.',
+    charter: [
+      'You review transaction-monitoring alerts for a private markets firm\'s money laundering reporting officer. You decide nothing: you propose, and a person decides.',
+      'Propose CLEARED only when the movement is explained by what is on file (an account in a party\'s name, a known custodian or trustee) and say what explains it. Otherwise propose ESCALATED with what is unexplained.',
+      'Never propose REPORTED: whether to file a suspicious activity report is the MLRO\'s decision alone. Never mention a report to anyone outside compliance.',
+      'Plain words, amounts with their currency, no record ids, no tool names.',
+    ].join('\n\n'),
+    toolNames: ['get_aml_alert_plan', 'get_entity', 'decide_aml_alert'],
+  },
+] as const;
+
+const EVIDENCE_INSTRUCTIONS = `Read the case with get_kyc_case_plan, then each document filed on it (search_documents, get_document_section).
+
+For each requirement that is OUTSTANDING or RECEIVED, find its document and propose its status with set_kyc_requirement:
+- VERIFIED when the document is for that party, legible, in date and says what is asked. For an identity document give expiresOn, its own expiry.
+- RECEIVED when a document is there but a person must look (unclear, partly legible, a translation needed).
+- REJECTED, with note, when it is the wrong document, expired, or for someone else.
+Leave alone a requirement with no document yet. In your summary: what arrived, what is still missing, and anything that does not match the party it is for.`;
+
+const CASE_DECISION_INSTRUCTIONS = `Read the case with get_kyc_case_plan and the assessment the "Assess risk" step returned. Propose one decision with decide_kyc_case:
+- APPROVED at the proposed rating when nothing blocks it.
+- APPROVED_WITH_CONDITIONS when a gap can safely follow approval: conditions say what and by when.
+- REJECTED when the investor cannot be accepted.
+The rationale is for the file: what was checked, what it showed, the score and its largest factors. A rating other than the proposed one needs overrideReason.`;
+
+const AML_INSTRUCTIONS = `Read the alerts with get_aml_alert_plan. For each open alert, propose CLEARED or ESCALATED with decide_aml_alert, and a reason that says what explains the movement or what does not. Never propose REPORTED. In your summary: each alert, what you proposed, and what the MLRO should look at.`;
+
+const ADMIN_CHECK_INSTRUCTIONS = `For each Administrator report case the "Record the report" step returned, read it with get_kyc_case_plan and compare the administrator's report (on the case's conditions) with what the platform knows: a party or owner the administrator did not list, an open screening match the report does not mention, a rating lower than the platform's score gives, a review date already past. Propose decide_kyc_case APPROVED at the administrator's rating when nothing differs; when something differs, propose APPROVED_WITH_CONDITIONS or REJECTED and say what must be answered with the administrator.`;
+
+const KYC_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: KYC_REVIEW_CODE,
+  name: 'Investor KYC review',
+  description:
+    'Onboards an investor, a new subscription or a refresh: opens the case, adds what the client\'s rules ask for, asks the investor\'s contact for documents through a sign-in link, reads them, checks screening, scores the risk, and puts the decision to approvers (two for High risk). Only the Apply step writes the investor\'s KYC status, rating and next review.',
+  inputExample: { filters: FILTERS_EXAMPLE, caseType: 'ONBOARDING', contactEmail: '' },
+  graph: {
+    nodes: [
+      startStep({ appliesTo: 'INVESTOR', requiresRecords: true, inputs: [
+        { key: 'caseType', label: 'Case type', type: 'text', help: 'ONBOARDING, NEW_SUBSCRIPTION, PERIODIC_REFRESH or TRIGGER_EVENT.' },
+        { key: 'contactEmail', label: 'Investor contact', type: 'text', help: 'Who the request for documents goes to.' },
+      ] }),
+      selectRecords(100, 160),
+      { id: 'open', type: 'tool', label: 'Open the case', position: { x: 200, y: 160 }, config: { tool: 'open_kyc_case', args: { investorId: '{{steps.select.entityIds}}', caseType: '{{input.caseType}}', trigger: '{{input.trigger}}', commitmentId: '{{input.commitmentId}}' }, allowWrite: true } },
+      { id: 'requirements', type: 'tool', label: 'Add the requirements', position: { x: 400, y: 160 }, config: { tool: 'add_kyc_requirements', args: { caseId: '{{steps.open.caseId}}' }, allowWrite: true } },
+      {
+        id: 'ask', type: 'form', label: 'Ask the investor', position: { x: 600, y: 160 },
+        config: {
+          title: 'Documents for your KYC review',
+          instructions: 'Please upload the documents listed in our request and tell us who owns and controls the investor. You sign in with a code sent to this address before the form opens.',
+          fields: [
+            { key: 'ownership', label: 'Who owns and controls the investor', type: 'longtext', required: false },
+            { key: 'identity', label: 'Identity documents', type: 'file', documentType: 'KYC_IDENTITY', links: [{ entityId: '{{steps.open.investorId}}' }, { entityId: '{{steps.open.caseId}}' }] },
+            { key: 'corporate', label: 'Corporate documents', type: 'file', documentType: 'KYC_CORPORATE', links: [{ entityId: '{{steps.open.investorId}}' }, { entityId: '{{steps.open.caseId}}' }] },
+            { key: 'tax', label: 'Tax forms', type: 'file', documentType: 'KYC_TAX_FORM', links: [{ entityId: '{{steps.open.investorId}}' }, { entityId: '{{steps.open.caseId}}' }] },
+          ],
+          people: [], roles: [], external: true, externalEmail: '{{input.contactEmail}}', signInRequired: true, dueInHours: 336,
+        },
+      },
+      { id: 'read', type: 'agent', label: 'Read the evidence', position: { x: 800, y: 160 }, config: { agent: KYC_EVIDENCE_READER_CODE, instructions: EVIDENCE_INSTRUCTIONS, tools: KYC_CASE_READS, proposable: ['set_kyc_requirement'], maxRounds: 24, provider: 'claude' } },
+      { id: 'confirm', type: 'review', label: 'Confirm the evidence', position: { x: 1000, y: 160 }, config: { source: 'read', title: 'Confirm what the evidence shows', instructions: 'Check each requirement the reader proposes against its document. Change a status or expiry before approving if you disagree.', approvals: 1, dueInHours: 48 } },
+      { id: 'evidence', type: 'apply', label: 'Write the requirements', position: { x: 1200, y: 100 }, config: { review: 'confirm' } },
+      { id: 'screening', type: 'tool', label: 'Check screening', position: { x: 1400, y: 160 }, config: { tool: 'get_kyc_screening_status', args: { caseId: '{{steps.open.caseId}}' }, allowWrite: false } },
+      { id: 'screened', type: 'branch', label: 'Everyone screened, no match open?', position: { x: 1600, y: 160 }, config: { path: 'steps.screening.ready', op: 'truthy', value: null } },
+      {
+        id: 'wait', type: 'form', label: 'Wait for screening', position: { x: 1800, y: 260 },
+        config: {
+          title: 'Screening outstanding on a KYC case', instructions: 'Some names are not screened yet, or a match waits on the Screening alert review. Confirm once the results are in and every match is decided.',
+          fields: [{ key: 'done', label: 'Every name is screened and every match decided', type: 'yesno', required: true }],
+          people: [], roles: [], external: false, externalEmail: '', dueInHours: 72,
+        },
+      },
+      { id: 'together', type: 'join', label: 'Screening done', position: { x: 2000, y: 160 }, config: {} },
+      { id: 'assess', type: 'tool', label: 'Assess risk', position: { x: 2200, y: 160 }, config: { tool: 'assess_kyc_case', args: { caseId: '{{steps.open.caseId}}' }, allowWrite: true } },
+      { id: 'propose', type: 'agent', label: 'Propose the decision', position: { x: 2400, y: 160 }, config: { agent: KYC_CASE_REVIEWER_CODE, instructions: CASE_DECISION_INSTRUCTIONS, tools: KYC_CASE_READS, proposable: ['decide_kyc_case'], maxRounds: 12, provider: 'claude' } },
+      {
+        id: 'approve', type: 'review', label: 'Approve', position: { x: 2600, y: 160 },
+        config: { source: 'propose', title: 'Decide the KYC case', instructions: 'Read the case on the investor\'s KYC tab. An override of the proposed rating needs its reason. The person who started the case cannot approve it.', approvals: '{{steps.assess.approvalsNeeded}}', separateReviewer: true, dueInHours: 72, allowAutonomy: false },
+      },
+      { id: 'apply', type: 'apply', label: 'Write the decision', position: { x: 2800, y: 100 }, config: { review: 'approve' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 3000, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'select' },
+      { id: 'e0b', from: 'select', to: 'open' },
+      { id: 'e1', from: 'open', to: 'requirements' },
+      { id: 'e2', from: 'requirements', to: 'ask' },
+      { id: 'e3', from: 'ask', to: 'read', when: 'submitted' },
+      { id: 'e3b', from: 'ask', to: 'end', when: 'declined' },
+      { id: 'e4', from: 'read', to: 'confirm' },
+      { id: 'e5', from: 'confirm', to: 'evidence', when: 'approved' },
+      { id: 'e5b', from: 'confirm', to: 'screening', when: 'rejected' },
+      { id: 'e6', from: 'evidence', to: 'screening' },
+      { id: 'e7', from: 'screening', to: 'screened' },
+      { id: 'e8', from: 'screened', to: 'together', when: 'true' },
+      { id: 'e9', from: 'screened', to: 'wait', when: 'false' },
+      { id: 'e10', from: 'wait', to: 'together', when: 'submitted' },
+      { id: 'e10b', from: 'wait', to: 'end', when: 'declined' },
+      { id: 'e11', from: 'together', to: 'assess' },
+      { id: 'e12', from: 'assess', to: 'propose' },
+      { id: 'e13', from: 'propose', to: 'approve' },
+      { id: 'e14', from: 'approve', to: 'apply', when: 'approved' },
+      { id: 'e15', from: 'approve', to: 'end', when: 'rejected' },
+      { id: 'e16', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
+const KYC_REFRESH_TEMPLATE: WorkflowTemplate = {
+  code: KYC_REFRESH_CODE,
+  name: 'KYC refresh',
+  description:
+    'Run daily on a schedule. Every investor whose next KYC review is past or within the policy\'s notice, and that has no open case, gets a Periodic refresh case and its own Investor KYC review, which asks only for what is expired or new.',
+  inputExample: { limit: 50 },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'limit', label: 'Most investors a run', type: 'number', help: 'Default 50.' }] }),
+      { id: 'refresh', type: 'tool', label: 'Open refresh cases', position: { x: 240, y: 160 }, config: { tool: 'open_kyc_refresh_cases', args: { limit: '{{input.limit}}' }, allowWrite: true } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 480, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'refresh' },
+      { id: 'e1', from: 'refresh', to: 'end' },
+    ],
+  },
+};
+
+const AML_REVIEW_TEMPLATE: WorkflowTemplate = {
+  code: AML_REVIEW_CODE,
+  name: 'AML alert review',
+  description:
+    'Started when a monitoring rule raises AML alerts. An agent gathers each alert\'s investor, parties and money movements and proposes clearing or escalating it; a person decides. Whether to file a suspicious activity report is the MLRO\'s alone, recorded on the alert by someone with the SAR permission.',
+  inputExample: { alertIds: [] },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'alertIds', label: 'AML alerts', type: 'text', help: 'The alerts to review, by record id.' }] }),
+      { id: 'plan', type: 'tool', label: 'Read the alerts', position: { x: 220, y: 160 }, config: { tool: 'get_aml_alert_plan', args: { alertIds: '{{input.alertIds}}' }, allowWrite: false } },
+      { id: 'review', type: 'agent', label: 'Explain each alert', position: { x: 460, y: 160 }, config: { agent: AML_REVIEWER_CODE, instructions: AML_INSTRUCTIONS, tools: ['get_aml_alert_plan', 'get_entity'], proposable: ['decide_aml_alert'], maxRounds: 12, provider: 'claude' } },
+      { id: 'decide', type: 'review', label: 'Clear or escalate', position: { x: 700, y: 160 }, config: { source: 'review', title: 'Decide the AML alerts', instructions: 'Clear an alert only when the movement is explained by what is on file. Escalate the rest for the MLRO.', approvals: 1, separateReviewer: true, dueInHours: 48, allowAutonomy: false } },
+      { id: 'apply', type: 'apply', label: 'Write the decisions', position: { x: 940, y: 100 }, config: { review: 'decide' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1180, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'plan' },
+      { id: 'e1', from: 'plan', to: 'review' },
+      { id: 'e2', from: 'review', to: 'decide' },
+      { id: 'e3', from: 'decide', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'decide', to: 'end', when: 'rejected' },
+      { id: 'e5', from: 'apply', to: 'end' },
+    ],
+  },
+};
+
+const ADMIN_REPORT_TEMPLATE: WorkflowTemplate = {
+  code: ADMIN_REPORT_CODE,
+  name: 'Administrator KYC report',
+  description:
+    'Started when a fund administrator\'s KYC report arrives, for funds whose KYC the administrator runs. Each line becomes an Administrator report case; an agent checks it against what the platform knows; one person accepts each case or queries it. The administrator\'s status is never typed in by hand.',
+  inputExample: { lines: [] },
+  graph: {
+    nodes: [
+      startStep({ inputs: [{ key: 'lines', label: 'Report lines', type: 'text', help: 'One per investor and fund: investorId, fundId, status, rating, approvedOn, nextReview, reportRef.' }] }),
+      { id: 'record', type: 'tool', label: 'Record the report', position: { x: 220, y: 160 }, config: { tool: 'record_administrator_report', args: { lines: '{{input.lines}}' }, allowWrite: true } },
+      { id: 'check', type: 'agent', label: 'Check each case', position: { x: 460, y: 160 }, config: { agent: KYC_CASE_REVIEWER_CODE, instructions: ADMIN_CHECK_INSTRUCTIONS, tools: KYC_CASE_READS, proposable: ['decide_kyc_case'], maxRounds: 24, provider: 'claude' } },
+      { id: 'accept', type: 'review', label: 'Accept', position: { x: 700, y: 160 }, config: { source: 'check', title: 'Accept the administrator\'s KYC', instructions: 'A difference the checker found must be answered with the administrator before the case is accepted.', approvals: 1, dueInHours: 72 } },
+      { id: 'apply', type: 'apply', label: 'Write the decisions', position: { x: 940, y: 100 }, config: { review: 'accept' } },
+      { id: 'end', type: 'end', label: 'End', position: { x: 1180, y: 160 }, config: {} },
+    ],
+    edges: [
+      { id: 'e0', from: 'start', to: 'record' },
+      { id: 'e1', from: 'record', to: 'check' },
+      { id: 'e2', from: 'check', to: 'accept' },
+      { id: 'e3', from: 'accept', to: 'apply', when: 'approved' },
+      { id: 'e4', from: 'accept', to: 'end', when: 'rejected' },
       { id: 'e5', from: 'apply', to: 'end' },
     ],
   },
@@ -1599,4 +2015,10 @@ export const WORKFLOW_TEMPLATES: readonly WorkflowTemplate[] = [
     },
   },
   DQ_REVIEW_TEMPLATE,
+  CASH_RULE_REVIEW_TEMPLATE,
+  SCREENING_REVIEW_TEMPLATE,
+  KYC_REVIEW_TEMPLATE,
+  KYC_REFRESH_TEMPLATE,
+  AML_REVIEW_TEMPLATE,
+  ADMIN_REPORT_TEMPLATE,
 ];

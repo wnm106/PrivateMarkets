@@ -116,7 +116,7 @@ Narrative rules: instructions should say exactly what to analyse and how, refere
   'general': {
     name: 'general',
     description: 'Full access to all tools (admin users)',
-    allowedCategories: ['domain-read', 'domain-write', 'domain-admin', 'lineage', 'override', 'dq', 'dq-admin', 'import', 'compliance', 'workflow', 'intersection', 'reporting', 'narrative', 'external', 'web'],
+    allowedCategories: ['domain-read', 'domain-write', 'domain-admin', 'lineage', 'override', 'dq', 'dq-admin', 'import', 'compliance', 'workflow', 'intersection', 'reporting', 'narrative', 'accounting', 'external', 'web'],
     systemInstruction: `You are a general-purpose assistant for the tapestr.ai MDM system with full access to all tools. You can help with entity management, compliance rules, data quality, imports, lineage, and overrides. Adapt your focus based on what the user needs.`,
   },
 };

@@ -666,11 +666,13 @@ async function runForm(node: WorkflowNode, ctx: StepContext): Promise<StepOutcom
   const form = await store.openForm(ctx.run.id, node.id, {
     title: config.title || node.label,
     instructions: config.instructions || '',
-    fields: fieldsOf(node),
+    // Placeholders in a field are filled from the run too, such as the records a file field links its uploads to.
+    fields: resolveTemplates(fieldsOf(node), ctx.scope),
     people: Array.isArray(config.people) ? config.people : [],
     roles: Array.isArray(config.roles) ? config.roles : [],
     external: node.config.external === true,
     externalEmail: config.externalEmail || '',
+    signInRequired: node.config.external === true && node.config.signInRequired === true,
     dueInHours: config.dueInHours ?? null,
   });
   if (form.created && form.token && form.externalEmail) {
@@ -688,6 +690,7 @@ async function runForm(node: WorkflowNode, ctx: StepContext): Promise<StepOutcom
           `Open the form: ${link}`,
           '',
           'The link works once and expires in 14 days.',
+          ...(node.config.signInRequired === true ? ['When you open it, ask for a sign-in code: it is emailed to this address, and the form opens once you type it.'] : []),
         ].join('\n'));
         sent = true;
       } catch (error) {

@@ -13,9 +13,13 @@ import type { NavStatementRead } from '@tapestrai/graphql/src/lib/accounting/nav
 import type { BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import type { AccountingBookSummary, AccountingBookView, accountingTabs, bookParts } from '@tapestrai/graphql/src/lib/accounting/tabs';
 import type { lotTabs } from '@tapestrai/graphql/src/lib/accounting/lot-tabs';
-import type { AccountingSetupView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
+import type { AccountingSetupView, EngineView, setupTabs } from '@tapestrai/graphql/src/lib/accounting/setup-tabs';
 import type { WorkflowsView } from '@tapestrai/graphql/src/lib/accounting/workflow-tabs';
 import type { Holding, WorkflowPlan } from '@tapestrai/graphql/src/lib/accounting/workflows';
+import type { JournalDeskView, journalDeskTabs } from '@tapestrai/graphql/src/lib/accounting/journal-desk';
+import type { NoticeCorrections, NoticeDeskView, NoticeView, noticeDeskTabs, noticeTabs } from '@tapestrai/graphql/src/lib/accounting/notice-desk';
+import { supabaseBrowserClient } from '@/lib/supabase-browser';
+import { storageFileName } from '@/lib/support';
 
 export type AccountingTabs = ReturnType<typeof accountingTabs>;
 export type PositionTabs = ReturnType<typeof positionTabs>;
@@ -37,6 +41,7 @@ const FACILITY = `query AccountingFacility($securityId: ID!, $basis: String, $fr
 /** The top bar's dates: As Of ends the period read, Known says which version of the books is read. */
 export interface AccountingDates { asOfDate: string; knowledgeDate: string }
 const SETUP = `query AccountingSetup { accountingSetup }`;
+const ENGINE = `query AccountingEngine($knowledge: String) { accountingEngine(knowledge: $knowledge) }`;
 const FUNDS = `query AccountingFunds { funds(pagination: { first: 500 }) { edges { node { id entityCode entityName } } } }`;
 
 const RESULT = `ok data errors { message code }`;
@@ -150,6 +155,12 @@ export async function loadAccountingSetup(): Promise<{ view: AccountingSetupView
   return { view: result.data?.accountingSetup?.view || null, tabs: result.data?.accountingSetup?.tabs || null, error: problem(result.error) };
 }
 
+/** The client's accounting engine as known at the Known date: shown as a banner on every Accounting screen while it is off. */
+export async function loadAccountingEngine(knowledge: string | null): Promise<EngineView | null> {
+  const result = await graphqlQuery<{ accountingEngine: EngineView | null }>(ENGINE, { knowledge }, 'network-only');
+  return result.data?.accountingEngine || null;
+}
+
 interface EntityResult { entity: { id: string } | null; errors: Array<{ message: string }> }
 
 /**
@@ -199,8 +210,8 @@ export const runAccounting = (bookId: string, basis: string | null) => change(RU
 /** One step of a month's close: SUBMIT, RETURN, CLOSE or REOPEN. */
 export const closeAccountingPeriod = (bookId: string, basis: string, periodEnd: string, action: 'SUBMIT' | 'RETURN' | 'CLOSE' | 'REOPEN', note: string | null) =>
   change(CLOSE_PERIOD, 'closeAccountingPeriod', { bookId, basis, periodEnd, action, note });
-const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID) {
-  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId) { ${RESULT} }
+const MANUAL_POST = `mutation($bookId: ID!, $date: Date!, $description: String!, $lines: JSON!, $positionId: ID, $options: JSON) {
+  postManualJournal(bookId: $bookId, date: $date, description: $description, lines: $lines, positionId: $positionId, options: $options) { ${RESULT} }
 }`;
 const MANUAL_DECIDE = `mutation($bookId: ID!, $key: String!, $approve: Boolean!, $note: String) {
   decideManualJournal(bookId: $bookId, key: $key, approve: $approve, note: $note) { ${RESULT} }
@@ -232,6 +243,9 @@ const HOLDING_SET = `mutation($bookId: ID!, $investeeId: ID!, $method: String!, 
 const PICKUP_POST = `mutation($bookId: ID!, $investeeId: ID!, $basis: String!, $from: Date!, $to: Date!, $capital: Float) { postEntityPickup(bookId: $bookId, investeeId: $investeeId, basis: $basis, from: $from, to: $to, capital: $capital) { ${RESULT} } }`;
 /** Records or changes what a book holds in another entity; share is a fraction. */
 export const setEntityHolding = (bookId: string, investeeId: string, method: string, share: number, startsOn: string, note: string | null) => change(HOLDING_SET, 'setEntityHolding', { bookId, investeeId, method, share, startsOn, note });
+const SELL_DOWN_SET = `mutation($bookId: ID!, $interestCode: String!, $fraction: Float!, $dueOn: Date, $toName: String, $bridge: Boolean, $note: String) { setSellDownPlan(bookId: $bookId, interestCode: $interestCode, fraction: $fraction, dueOn: $dueOn, toName: $toName, bridge: $bridge, note: $note) { ${RESULT} } }`;
+/** Records or changes the plan to sell part of an owner's interest on; fraction is the part still to sell, and 0 ends the plan. */
+export const setSellDownPlan = (bookId: string, interestCode: string, fraction: number, dueOn: string | null, toName: string | null, bridge: boolean, note: string | null) => change(SELL_DOWN_SET, 'setSellDownPlan', { bookId, interestCode, fraction, dueOn, toName, bridge, note });
 /** Books the period's pickup from an entity the book holds. */
 const READY_PICKUPS_POST = `mutation($bookId: ID!, $basis: String!, $from: Date!, $to: Date!) { postReadyPickups(bookId: $bookId, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
 /** Books every pickup in the fund's family that is ready for the period. */
@@ -264,6 +278,13 @@ export const postFundAccrual = (bookId: string, kind: 'MANAGEMENT_FEE' | 'CARRY'
 /** Cancels a capital event with a reason. */
 export const cancelCapitalEvent = (bookId: string, key: string, reason: string) => change(CAPITAL_CANCEL, 'cancelCapitalEvent', { bookId, key, reason });
 export const lockAccountingDay = (bookId: string, basis: string, through: string, note: string | null) => change(LOCK, 'lockAccountingDay', { bookId, basis, through, note });
+
+const SET_ENGINE = `mutation SetAccountingEngine($on: Boolean!, $note: String!, $cashWaitsForBankFrom: Date) {
+  setAccountingEngine(on: $on, note: $note, cashWaitsForBankFrom: $cashWaitsForBankFrom) { ${RESULT} }
+}`;
+/** Turns the client's accounting engine on or off, with a reason, and sets from which day cash waits for the bank. */
+export const setAccountingEngine = (variables: { on: boolean; note: string; cashWaitsForBankFrom: string | null }) =>
+  change(SET_ENGINE, 'setAccountingEngine', variables);
 
 /** Sets a policy on a basis from a day, for the client, a book, a facility or a position. The books take it at their next run. */
 export const setAccountingPolicy = (variables: { basis: string; key: string; value: string; bookId?: string | null; positionId?: string | null; validFrom?: string | null; securityId?: string | null }) =>
@@ -322,4 +343,116 @@ export type { Holding as WorkflowHolding };
 export async function loadWorkflowHoldings(filter: { bookId?: string | null; securityId?: string | null }, asOfDate: string): Promise<{ holdings: Holding[]; error: string }> {
   const result = await graphqlQuery<{ accountingWorkflowHoldings: Holding[] | null }>(WORKFLOW_HOLDINGS, { bookId: filter.bookId || null, securityId: filter.securityId || null, asOfDate }, 'network-only');
   return { holdings: result.data?.accountingWorkflowHoldings || [], error: problem(result.error) };
+}
+
+// Journals (docs/JOURNALS.md): every posting a person makes by hand, across the books.
+export type JournalTabs = ReturnType<typeof journalDeskTabs>;
+export type { JournalDeskView };
+const JOURNALS = `query AccountingJournals($asOfDate: Date, $knowledgeDate: DateTime) { accountingJournals(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+export async function loadAccountingJournals(dates: AccountingDates): Promise<{ view: JournalDeskView | null; tabs: JournalTabs | null; error: string }> {
+  const result = await graphqlQuery<{ accountingJournals: { view: JournalDeskView; tabs: JournalTabs } | null }>(JOURNALS, dates, 'network-only');
+  return { view: result.data?.accountingJournals?.view || null, tabs: result.data?.accountingJournals?.tabs || null, error: problem(result.error) };
+}
+export type JournalLineInput = { account: string; amount: number; memo?: string; position?: string; subledger?: boolean };
+export interface JournalOptions { basis?: string | null; reversesOn?: string | null; reversalOf?: string | null; draftId?: string | null; templateKey?: string | null; adjustment?: boolean; currency?: string | null }
+/** Books a journal from Accounting > Journals, with its options (basis, reversal day, the draft it came from). */
+export const postJournal = (bookId: string, date: string, description: string, lines: JournalLineInput[], options: JournalOptions) =>
+  change(MANUAL_POST, 'postManualJournal', { bookId, date, description, lines, positionId: null, options: Object.fromEntries(Object.entries(options).filter(([, value]) => value !== null && value !== undefined && value !== '')) });
+const POST_MANY = `mutation($bookId: ID!, $journals: JSON!, $file: JSON) { postManualJournals(bookId: $bookId, journals: $journals, file: $file) { ${RESULT} } }`;
+export const postJournals = (bookId: string, journals: unknown[], file: { name: string }) => change(POST_MANY, 'postManualJournals', { bookId, journals, file });
+const REVERSE = `mutation($bookId: ID!, $key: String!, $date: Date!, $reason: String!) { reverseManualJournal(bookId: $bookId, key: $key, date: $date, reason: $reason) { ${RESULT} } }`;
+export const reverseJournal = (bookId: string, key: string, date: string, reason: string) => change(REVERSE, 'reverseManualJournal', { bookId, key, date, reason });
+const SAVE_JOURNAL_DRAFT = `mutation($id: ID, $bookId: ID!, $date: Date, $description: String, $lines: JSON!, $options: JSON) { saveJournalDraft(id: $id, bookId: $bookId, date: $date, description: $description, lines: $lines, options: $options) { ${RESULT} } }`;
+export const saveJournalDraft = (input: { id: string | null; bookId: string; date: string | null; description: string; lines: unknown[]; options: Record<string, unknown> }) => change(SAVE_JOURNAL_DRAFT, 'saveJournalDraft', input);
+const DISCARD_JOURNAL_DRAFT = `mutation($id: ID!) { discardJournalDraft(id: $id) { ${RESULT} } }`;
+export const discardJournalDraft = (id: string) => change(DISCARD_JOURNAL_DRAFT, 'discardJournalDraft', { id });
+const SAVE_TEMPLATE = `mutation($clientId: ID!, $bookId: ID, $name: String!, $description: String, $lines: JSON!, $options: JSON) { saveJournalTemplate(clientId: $clientId, bookId: $bookId, name: $name, description: $description, lines: $lines, options: $options) { ${RESULT} } }`;
+export const saveJournalTemplate = (input: { clientId: string; bookId: string | null; name: string; description: string; lines: unknown[]; options: Record<string, unknown> }) => change(SAVE_TEMPLATE, 'saveJournalTemplate', input);
+const RETIRE_TEMPLATE = `mutation($id: ID!) { retireJournalTemplate(id: $id) { ${RESULT} } }`;
+export const retireJournalTemplate = (id: string) => change(RETIRE_TEMPLATE, 'retireJournalTemplate', { id });
+const ADD_DOCUMENT = `mutation($bookId: ID!, $key: String, $draftId: ID, $storagePath: String!, $fileName: String!, $contentType: String, $sizeBytes: Float) {
+  addJournalDocument(bookId: $bookId, key: $key, draftId: $draftId, storagePath: $storagePath, fileName: $fileName, contentType: $contentType, sizeBytes: $sizeBytes) { ${RESULT} }
+}`;
+const MAX_DOCUMENT_BYTES = 20 * 1024 * 1024;
+/** Uploads supporting documents to the book's folder and records each against a journal or a draft. Returns the names that failed, with why. */
+export async function attachJournalDocuments(target: { clientId: string; bookId: string; key?: string | null; draftId?: string | null }, files: File[]): Promise<string[]> {
+  const failed: string[] = [];
+  const storage = supabaseBrowserClient().storage.from('accounting-support');
+  for (const file of files) {
+    if (file.size > MAX_DOCUMENT_BYTES) { failed.push(`${file.name} (larger than 20 MB)`); continue; }
+    const path = `${target.clientId}/${target.bookId}/${crypto.randomUUID().slice(0, 8)}-${storageFileName(file.name)}`;
+    const uploaded = await storage.upload(path, file, { contentType: file.type || undefined, upsert: false });
+    if (uploaded.error) { failed.push(`${file.name} (${uploaded.error.message})`); continue; }
+    const recorded = await change(ADD_DOCUMENT, 'addJournalDocument', {
+      bookId: target.bookId, key: target.key || null, draftId: target.draftId || null, storagePath: path, fileName: file.name, contentType: file.type || null, sizeBytes: file.size,
+    });
+    if (recorded.error) failed.push(`${file.name} (${recorded.error})`);
+  }
+  return failed;
+}
+/** A link to open a journal's document, good for a minute. */
+export async function journalDocumentLink(storagePath: string): Promise<string | null> {
+  const { data } = await supabaseBrowserClient().storage.from('accounting-support').createSignedUrl(storagePath, 60);
+  return data?.signedUrl || null;
+}
+const APPROVAL_OVER = `mutation($clientId: ID!, $amount: Float) { setJournalApprovalOver(clientId: $clientId, amount: $amount) { ${RESULT} } }`;
+export const setJournalApprovalOver = (clientId: string, amount: number | null) => change(APPROVAL_OVER, 'setJournalApprovalOver', { clientId, amount });
+const SET_SCHEDULE = `mutation($bookId: ID!, $name: String!, $kind: String!, $debitAccount: String!, $creditAccount: String!, $amount: Float!, $frequency: String!, $startsOn: Date!, $endsOn: Date, $options: JSON) {
+  setJournalSchedule(bookId: $bookId, name: $name, kind: $kind, debitAccount: $debitAccount, creditAccount: $creditAccount, amount: $amount, frequency: $frequency, startsOn: $startsOn, endsOn: $endsOn, options: $options) { ${RESULT} }
+}`;
+export const setJournalSchedule = (input: { bookId: string; name: string; kind: 'FIXED' | 'AMORTIZE'; debitAccount: string; creditAccount: string; amount: number; frequency: 'MONTHLY' | 'QUARTERLY'; startsOn: string; endsOn: string | null; options: Record<string, unknown> }) =>
+  change(SET_SCHEDULE, 'setJournalSchedule', input);
+const DECIDE_SCHEDULE = `mutation($id: ID!, $approve: Boolean!, $note: String) { decideJournalSchedule(id: $id, approve: $approve, note: $note) { ${RESULT} } }`;
+export const decideJournalSchedule = (id: string, approve: boolean, note: string | null) => change(DECIDE_SCHEDULE, 'decideJournalSchedule', { id, approve, note });
+const END_SCHEDULE = `mutation($id: ID!, $endsOn: Date!, $reason: String!) { endJournalSchedule(id: $id, endsOn: $endsOn, reason: $reason) { ${RESULT} } }`;
+export const endJournalSchedule = (id: string, endsOn: string, reason: string) => change(END_SCHEDULE, 'endJournalSchedule', { id, endsOn, reason });
+const BOOK_DUE = `mutation($bookId: ID, $through: Date) { bookDueSchedules(bookId: $bookId, through: $through) { ${RESULT} } }`;
+export const bookDueSchedules = (bookId: string | null, through: string | null) => change(BOOK_DUE, 'bookDueSchedules', { bookId, through });
+const DECIDE_PENDING = `mutation($id: ID!, $action: String!, $note: String) { decidePendingPosting(id: $id, action: $action, note: $note) { ${RESULT} } }`;
+export const decidePendingPosting = (id: string, action: 'APPROVE' | 'REJECT' | 'WITHDRAW', note: string | null) => change(DECIDE_PENDING, 'decidePendingPosting', { id, action, note });
+
+// Agent notices (docs/AGENT_NOTICES.md): notices from loan agents read, matched to a facility and drafted into a workflow.
+export type NoticeDeskTabsShape = ReturnType<typeof noticeDeskTabs>;
+export type NoticeTabsShape = ReturnType<typeof noticeTabs>;
+const AGENT_NOTICES = `query AccountingAgentNotices($asOfDate: Date, $knowledgeDate: DateTime) { accountingAgentNotices(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+export async function loadAgentNotices(dates: AccountingDates): Promise<{ view: NoticeDeskView | null; tabs: NoticeDeskTabsShape | null; error: string }> {
+  const result = await graphqlQuery<{ accountingAgentNotices: { view: NoticeDeskView; tabs: NoticeDeskTabsShape } | null }>(AGENT_NOTICES, dates, 'network-only');
+  return { view: result.data?.accountingAgentNotices?.view || null, tabs: result.data?.accountingAgentNotices?.tabs || null, error: problem(result.error) };
+}
+const AGENT_NOTICE = `query AccountingAgentNotice($id: ID!, $asOfDate: Date, $knowledgeDate: DateTime) { accountingAgentNotice(id: $id, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+export async function loadAgentNotice(id: string, dates: AccountingDates): Promise<{ view: NoticeView | null; tabs: NoticeTabsShape | null; error: string }> {
+  const result = await graphqlQuery<{ accountingAgentNotice: { view: NoticeView; tabs: NoticeTabsShape } | null }>(AGENT_NOTICE, { id, ...dates }, 'network-only');
+  return { view: result.data?.accountingAgentNotice?.view || null, tabs: result.data?.accountingAgentNotice?.tabs || null, error: problem(result.error) || (result.data && !result.data.accountingAgentNotice ? 'There is no such notice, or you cannot see it.' : '') };
+}
+const CONFIRM_NOTICE = `mutation($id: ID!, $securityId: ID) { confirmAgentNoticeFacility(id: $id, securityId: $securityId) { ${RESULT} } }`;
+export const confirmAgentNoticeFacility = (id: string, securityId: string | null) => change(CONFIRM_NOTICE, 'confirmAgentNoticeFacility', { id, securityId });
+const CORRECT_NOTICE = `mutation($id: ID!, $corrections: JSON!, $note: String) { correctAgentNotice(id: $id, corrections: $corrections, note: $note) { ${RESULT} } }`;
+export const correctAgentNotice = (id: string, corrections: NoticeCorrections, note: string | null = null) => change(CORRECT_NOTICE, 'correctAgentNotice', { id, corrections, note });
+const DECIDE_NOTICE = `mutation($id: ID!, $status: String!, $note: String) { decideAgentNotice(id: $id, status: $status, note: $note) { ${RESULT} } }`;
+export const decideAgentNotice = (id: string, status: 'FILED' | 'REJECTED' | 'RECEIVED', note: string | null) => change(DECIDE_NOTICE, 'decideAgentNotice', { id, status, note });
+const DRAFT_NOTICE = `mutation($id: ID!, $asOfDate: Date, $knowledgeDate: DateTime) { draftFromAgentNotice(id: $id, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) { ${RESULT} } }`;
+export async function draftFromAgentNotice(id: string, dates: AccountingDates): Promise<{ batch: WorkflowBatchShape | null; error: string }> {
+  const result = await change(DRAFT_NOTICE, 'draftFromAgentNotice', { id, ...dates });
+  return { batch: (result.data as { batch?: WorkflowBatchShape } | null)?.batch || null, error: result.error };
+}
+type WorkflowBatchShape = WorkflowsView['batches'][number];
+
+/** Sends notice files, or pasted words, to be read and queued. Each file answers on its own. */
+export async function receiveAgentNotices(input: { files?: File[]; text?: string }): Promise<{ received: Array<{ fileName: string; id: string | null; duplicate: boolean; error: string | null }>; error: string }> {
+  const form = new FormData();
+  for (const file of input.files || []) form.append('files', file);
+  if (input.text) form.append('text', input.text);
+  try {
+    const response = await fetch('/api/accounting/agent-notices', { method: 'POST', body: form });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) return { received: [], error: body.error || `The notices were not received (${response.status}).` };
+    return { received: body.received || [], error: '' };
+  } catch (error) {
+    return { received: [], error: error instanceof Error ? error.message : 'The notices were not received.' };
+  }
+}
+/** A link to open a notice's kept file, good for a minute. */
+export async function agentNoticeFileLink(storagePath: string): Promise<string | null> {
+  const { data } = await supabaseBrowserClient().storage.from('documents').createSignedUrl(storagePath, 60);
+  return data?.signedUrl || null;
 }

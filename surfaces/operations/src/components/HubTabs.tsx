@@ -4,11 +4,11 @@ import { useMemo } from 'react';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { SurfaceGridColumn } from '@tapestrai/surface-sdk';
 import {
-  cashRecView, cashView, financingView, fundingView, investorView, paymentsView, positionsView,
-  type CashRow, type Ctx, type FacilityView, type FundingRow, type PaymentRow, type PositionRow, type Scope,
+  cashRecView, cashView, financingView, paymentsView, positionsView, staleBefore,
+  type CashRow, type Ctx, type FacilityView, type PaymentRow, type PositionRow, type Scope,
 } from '../lib/view';
 import { fmtCount, fmtDay, fmtPct, fmtUsd, label } from '../lib/format';
-import { Bound, BoundOr, Derived, Facts, Flag, Money, Nil, Spinner, Status, Table, bind, sumHow, type Derivation } from './common';
+import { Bound, BoundOr, Derived, Facts, Flag, gridHeight, Money, Nil, Section, Spinner, Status, Table, bind, sumHow, type Derivation } from './common';
 import { CashRecDesk } from './CashRecDesk';
 import type { CashRec } from '../lib/cash-rec';
 import { CommitmentsSection } from './PlanningTabs';
@@ -109,59 +109,6 @@ export function PositionsTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
   );
 }
 
-// ---------- Funding ----------
-
-export function FundingTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
-  const host = useSurfaceHost();
-  const v = useMemo(() => fundingView(ctx, scope), [ctx, scope]);
-  const sumRows = (list: FundingRow[]) => list.map((r) => ({ label: `${r.deal} (${r.kind === 'NEW_DEAL' ? 'deal funding' : 'delayed draw'})`, sub: `${r.fund} · ${fmtDay(r.date)}`, amount: r.amount, bind: r.kind === 'NEW_DEAL' ? bind(r.id, 'DEAL_FUNDING_PLAN', 'FUNDING_CASH_AMOUNT', 'From Cash') : bind(r.id.split('|')[0], 'EXPECTED_DRAW', 'DRAW_AMOUNT', 'Our Share') }));
-  const within = (days: number) => v.rows.filter((r) => r.date && r.date >= ctx.asOf && daysTo(ctx.asOf, r.date) <= days);
-  const plan = (r: FundingRow, code: string, name: string) => (r.kind === 'NEW_DEAL' ? bind(r.id, 'DEAL_FUNDING_PLAN', code, name) : null);
-  const columns: SurfaceGridColumn<FundingRow>[] = [
-    { id: 'date', header: 'Date', value: (r) => r.date || null, minWidth: 110, cell: (r) => (r.date ? <BoundOr target={r.kind === 'NEW_DEAL' ? bind(r.dealId, 'DEAL', 'DEAL_TARGET_CLOSE_DATE', 'Target Close Date') : bind(r.id.split('|')[0], 'EXPECTED_DRAW', 'DRAW_DATE', 'Date')} value={r.date} shown={fmtDay(r.date)} /> : <Nil why="No close date" />) },
-    { id: 'deal', header: 'Deal', value: (r) => r.deal, searchText: (r) => r.fund, minWidth: 200, flex: 2, cell: (r) => (
-      <span className="x-name">{r.dealId ? <a className="x-rec" href={host.href(`/deals/${r.dealId}`)}>{r.deal}</a> : <b>{r.deal}</b>}<small>{r.kind === 'NEW_DEAL' ? 'Deal funding' : `Delayed draw, ${fmtPct((r.share ?? 0) * 100, 0)} of our hold`} · {r.fund}</small></span>
-    ) },
-    { id: 'amount', header: 'Amount', kind: 'number', value: (r) => r.amount, cell: (r) => (r.kind === 'NEW_DEAL'
-      ? <Derived name={`Funding of ${r.deal}`} how={() => ({ title: `${r.deal}: ${r.fund}`, value: fmtUsd(r.amount), formula: 'Cash plus leverage line plus capital call on the funding plan.', rows: [
-        { label: 'From cash', value: fmtUsd(r.cash), bind: plan(r, 'FUNDING_CASH_AMOUNT', 'From Cash') },
-        { label: 'From leverage line', value: fmtUsd(r.line), bind: plan(r, 'FUNDING_LINE_AMOUNT', 'From Leverage Line') },
-        { label: 'From capital call', value: fmtUsd(r.call), bind: plan(r, 'FUNDING_CALL_AMOUNT', 'From Capital Call') },
-      ] })}>{fmtUsd(r.amount)}</Derived>
-      : <Derived name={`Delayed draw share of ${r.deal}`} how={() => ({ title: `${r.deal}: ${r.fund}`, value: fmtUsd(r.amount), formula: 'Our share of the projected draw times this fund’s share of what our funds hold in the tranche.', rows: [{ label: 'Projected draw, our share', value: fmtUsd(r.amount / (r.share || 1)), bind: bind(r.id.split('|')[0], 'EXPECTED_DRAW', 'DRAW_AMOUNT', 'Our Share') }, { label: 'This fund’s share', value: fmtPct((r.share ?? 0) * 100, 1) }] })}>{fmtUsd(r.amount)}</Derived>) },
-    { id: 'cash', header: 'From cash', kind: 'number', value: (r) => r.cash, cell: (r) => (r.kind === 'NEW_DEAL' ? <Money target={plan(r, 'FUNDING_CASH_AMOUNT', 'From Cash')} value={r.cash} /> : <Derived name="Delayed draw from cash" how={() => ({ title: 'Delayed draw from cash', value: fmtUsd(r.cash), formula: 'A delayed draw is funded from cash.' })}>{fmtUsd(r.cash)}</Derived>) },
-    { id: 'line', header: 'From line', kind: 'number', value: (r) => r.line, cell: (r) => (r.line ? <Money target={plan(r, 'FUNDING_LINE_AMOUNT', 'From Leverage Line')} value={r.line} /> : <Nil why="None from the line" />) },
-    { id: 'call', header: 'From call', kind: 'number', value: (r) => r.call, cell: (r) => (r.call ? <Money target={plan(r, 'FUNDING_CALL_AMOUNT', 'From Capital Call')} value={r.call} /> : <Nil why="None from a call" />) },
-    { id: 'status', header: 'Status', value: (r) => label(r.status), cell: (r) => <Status code={r.status} target={r.kind === 'NEW_DEAL' ? plan(r, 'FUNDING_STATUS', 'Status') : bind(r.id.split('|')[0], 'EXPECTED_DRAW', 'DRAW_STATUS', 'Status')} tone={r.status === 'DRAFT' ? 'na' : 'ok'} /> },
-    { id: 'ready', header: 'Ready', value: (r) => (r.ready ? 'Ready' : 'Not ready'), minWidth: 150, cell: (r) => (
-      <Flag ok={r.ready} yes="Ready" no={r.stale ? 'Past close date' : `${r.checks.filter((c) => !c.ok).length} to do`} name={`Readiness of ${r.deal}`} how={() => ({ title: `Is ${r.deal} ready to fund?`, value: r.ready ? 'Ready' : 'Not ready', formula: 'Every check must pass.', rows: r.checks.map((c) => ({ label: c.label, sub: c.note, value: c.ok ? 'Pass' : 'Fail' })) })} />
-    ) },
-  ];
-  return (
-    <>
-      <Facts items={[
-        { label: 'Next 7 days', value: <Derived name="Fundings in 7 days" how={() => sumHow('Fundings in the next 7 days', v.due7, 'Fundings dated within 7 days of the As Of date.', sumRows(within(7)))}>{fmtUsd(v.due7)}</Derived> },
-        { label: 'Next 30 days', value: <Derived name="Fundings in 30 days" how={() => sumHow('Fundings in the next 30 days', v.due30, 'Fundings dated within 30 days of the As Of date.', sumRows(within(30)))}>{fmtUsd(v.due30)}</Derived> },
-        { label: 'Next 90 days', value: <Derived name="Fundings in 90 days" how={() => sumHow('Fundings in the next 90 days', v.due90, 'Fundings dated within 90 days of the As Of date.', sumRows(within(90)))}>{fmtUsd(v.due90)}</Derived> },
-        { label: 'Committed', value: <Derived name="Committed fundings" how={() => sumHow('Committed fundings', v.committed, 'Approved and traded funding plans, and projected delayed draws.', sumRows(v.rows.filter((r) => r.kind === 'DELAYED_DRAW' || r.status !== 'DRAFT')))}>{fmtUsd(v.committed)}</Derived>, note: <>Planned <Derived name="Planned fundings" how={() => sumHow('Planned fundings', v.planned, 'Funding plans still in draft.', sumRows(v.rows.filter((r) => r.kind === 'NEW_DEAL' && r.status === 'DRAFT')))}>{fmtUsd(v.planned)}</Derived></> },
-        { label: 'Not ready', tone: v.notReady ? 'dn' : null, value: <Derived name="Fundings not ready" how={() => ({ title: 'Fundings not ready', value: fmtCount(v.notReady), formula: 'Fundings with at least one check failing.', rows: v.rows.filter((r) => !r.ready && !r.stale).map((r) => ({ label: r.deal, sub: r.checks.filter((c) => !c.ok).map((c) => c.label).join(', '), value: fmtDay(r.date) })) })}>{fmtCount(v.notReady)}</Derived> },
-        { label: 'Past close date', tone: v.stale ? 'dn' : null, value: <Derived name="Stale funding plans" how={() => ({ title: 'Past close date, not funded', value: fmtCount(v.stale), formula: 'Funding plans whose close date passed more than 14 days ago and are not funded, withdrawn or cancelled. They are left out of the totals and the forecast.', rows: v.rows.filter((r) => r.stale).map((r) => ({ label: `${r.deal} (${r.fund})`, value: fmtDay(r.date), bind: bind(r.id, 'DEAL_FUNDING_PLAN', 'FUNDING_STATUS', 'Status') })) })}>{fmtCount(v.stale)}</Derived> },
-      ]} />
-      <CommitmentsSection ctx={ctx} scope={scope} />
-      <host.Grid<FundingRow>
-        rows={v.rows}
-        columns={columns}
-        rowId={(r) => r.id}
-        search={{ placeholder: 'Search deals and funds', noun: ['funding', 'fundings'] }}
-        rowHeight={52}
-        height="calc(100vh - 360px)"
-        emptyMessage="Nothing to fund in view."
-      />
-    </>
-  );
-}
-
-const daysTo = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
 /** The attribute a flow's amount is read from, by the record type it comes from. */
 export function amountAttr(domain: string): [string, string] {
@@ -174,35 +121,6 @@ export function amountAttr(domain: string): [string, string] {
     case 'PAYMENT': return ['PAYMENT_AMOUNT', 'Amount'];
     default: return ['FORECAST_INTEREST', 'Interest Income'];
   }
-}
-
-// ---------- Investor capital ----------
-
-export function InvestorsTab({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
-  const host = useSurfaceHost();
-  const v = useMemo(() => investorView(ctx, scope), [ctx, scope]);
-  const act = (id: string, code: string, name: string) => bind(id, 'CAPITAL_ACTIVITY', code, name);
-  const actRows = (pred: (r: typeof v.rows[number]) => boolean, pick: (r: typeof v.rows[number]) => number | null, attr: [string, string] = ['ACTIVITY_AMOUNT', 'Amount']) => v.rows.filter(pred).map((r) => ({ label: r.activity.name, sub: `${r.fund} · ${fmtDay(r.activity.date)}`, amount: pick(r), bind: act(r.activity.id, ...attr) }));
-  return (
-    <>
-      <Facts items={[
-        { label: 'Called to date', value: <Derived name="Called to date" how={() => ({ title: 'Called to date', value: fmtUsd(v.called), formula: 'Funded capital calls dated on or before the As Of date, across the funds in view.' })}>{fmtUsd(v.called)}</Derived> },
-        { label: 'Outstanding', tone: v.outstanding ? 'dn' : null, value: <Derived name="Outstanding from investors" how={() => sumHow('Outstanding from investors', v.outstanding, 'The part of funded calls investors have not paid.', actRows((r) => (r.activity.outstanding ?? 0) > 0, (r) => r.activity.outstanding, ['ACTIVITY_OUTSTANDING', 'Outstanding']))}>{fmtUsd(v.outstanding)}</Derived> },
-        { label: 'Upcoming calls', value: <Derived name="Upcoming calls" how={() => sumHow('Upcoming calls', v.upcomingCalls, 'Calls issued, scheduled or projected after the As Of date.', actRows((r) => r.activity.kind === 'CAPITAL_CALL' && r.activity.date >= ctx.asOf && r.activity.status !== 'FUNDED', (r) => r.activity.amount))}>{fmtUsd(v.upcomingCalls)}</Derived> },
-        { label: 'Distributed to date', value: <Derived name="Distributed to date" how={() => ({ title: 'Distributed to date', value: fmtUsd(v.distributed), formula: 'Paid distributions dated on or before the As Of date.' })}>{fmtUsd(v.distributed)}</Derived> },
-        { label: 'Declared', value: <Derived name="Declared distributions" how={() => sumHow('Declared distributions', v.declared, 'Distributions declared, scheduled or projected after the As Of date.', actRows((r) => r.activity.kind === 'DISTRIBUTION' && r.activity.date >= ctx.asOf && r.activity.status !== 'PAID', (r) => r.activity.amount))}>{fmtUsd(v.declared)}</Derived> },
-      ]} />
-      <Table head={['Date', 'Call or distribution', 'Fund', 'Status', 'Amount', 'Outstanding']} numeric={[4, 5]} empty="No capital activity in view in the last six months."
-        rows={v.rows.slice(0, 80).map((r) => [
-          <BoundOr key="d" target={act(r.activity.id, 'ACTIVITY_DATE', 'Activity Date')} value={r.activity.date} shown={fmtDay(r.activity.date)} />,
-          <a key="n" className="x-rec" href={host.href(recordHref('CAPITAL_ACTIVITY', r.activity.id))}>{r.activity.name}</a>,
-          r.fund,
-          <Status key="s" code={r.activity.status} target={act(r.activity.id, 'ACTIVITY_STATUS', 'Status')} tone={r.pastDue ? 'breach' : r.activity.status === 'FUNDED' || r.activity.status === 'PAID' ? 'ok' : 'na'} text={r.pastDue ? 'Past due' : undefined} />,
-          <Money key="a" target={act(r.activity.id, 'ACTIVITY_AMOUNT', 'Amount')} value={r.activity.amount} />,
-          r.activity.outstanding ? <Money key="o" target={act(r.activity.id, 'ACTIVITY_OUTSTANDING', 'Outstanding')} value={r.activity.outstanding} className="x-dn" /> : <Nil key="o" why="Nothing outstanding" />,
-        ])} />
-    </>
-  );
 }
 
 // ---------- Financing ----------
@@ -296,33 +214,38 @@ export function CashRecTab({ ctx, scope, recFund, rec, recError, editable, onSel
   ctx: Ctx; scope: Scope; recFund: string | null; rec: CashRec | null; recError: string | null; editable: boolean;
   onSelectFund: (fundId: string) => void; onSaved: () => Promise<void>; onRetry: () => void;
 }) {
+  const host = useSurfaceHost();
   const v = useMemo(() => cashRecView(ctx, scope), [ctx, scope]);
   if (recFund) {
     if (recError && !rec) return <div className="x-error" role="alert">Could not read the cash reconciliation: {recError} <button className="btn btn-sm" onClick={onRetry}>Try again</button></div>;
     if (!rec || rec.fundId !== recFund) return <div className="x-empty" role="status"><Spinner /> Reading {ctx.fundName(recFund)}’s cash reconciliation…</div>;
     return <CashRecDesk rec={rec} accountId={scope.kind === 'account' ? scope.id : null} editable={editable} onSaved={onSaved} />;
   }
-  const recHow = (r: typeof v.rows[number], what: string, value: string): Derivation => ({ title: `${r.fund}: ${what}`, value, formula: `From the fund’s cash reconciliation for the period ending ${fmtDay(r.rec.periodEnd)}. Choose the fund to see the records behind it.` });
+  type R = typeof v.rows[number];
+  const recHow = (r: R, what: string, value: string): Derivation => ({ title: `${r.fund}: ${what}`, value, formula: `From the fund’s cash reconciliation for the period ending ${fmtDay(r.rec.periodEnd)}. Choose the fund to see the records behind it.` });
+  const columns: SurfaceGridColumn<R>[] = [
+    { id: 'fund', header: 'Fund', value: (r) => r.fund, minWidth: 200, flex: 2, cell: (r) => <span className="x-name"><button type="button" className="x-linkbtn" onClick={() => onSelectFund(r.rec.fundId)} title="Work this fund’s cash reconciliation">{r.fund}</button>{r.rec.error ? <small className="x-dn">{r.rec.error}</small> : <small>Period ending {fmtDay(r.rec.periodEnd)}</small>}</span> },
+    { id: 'tied', header: 'Tied', value: (r) => (r.rec.tied ? 'Tied' : 'Not tied'), minWidth: 100, cell: (r) => <Flag ok={r.rec.tied} yes="Tied" no="Not tied" name={`${r.fund} tied`} how={() => recHow(r, 'tied', r.rec.tied ? 'Tied' : 'Not tied')} /> },
+    { id: 'residual', header: 'Residual', kind: 'number', value: (r) => r.rec.residual, cell: (r) => <Derived name={`${r.fund} residual`} className={Math.abs(r.rec.residual) > 0.005 ? 'x-dn' : undefined} how={() => recHow(r, 'residual', fmtUsd(r.rec.residual))}>{fmtUsd(r.rec.residual)}</Derived> },
+    { id: 'proposed', header: 'To review', kind: 'number', value: (r) => r.rec.proposed, cell: (r) => <Derived name={`${r.fund} proposed`} how={() => recHow(r, 'proposed pairs to review', fmtCount(r.rec.proposed))}>{fmtCount(r.rec.proposed)}</Derived> },
+    { id: 'open', header: 'Open items', kind: 'number', value: (r) => r.rec.openFlows + r.rec.openTxns, cell: (r) => <Derived name={`${r.fund} open items`} how={() => ({ title: `${r.fund}: open items`, value: fmtCount(r.rec.openFlows + r.rec.openTxns), formula: 'Cash flows and bank transactions with no pair yet.', rows: [{ label: 'Open cash flows', value: `${fmtCount(r.rec.openFlows)} (${fmtUsd(r.rec.openFlowAmount)})` }, { label: 'Open bank transactions', value: `${fmtCount(r.rec.openTxns)} (${fmtUsd(r.rec.openTxnAmount)})` }] })}>{fmtCount(r.rec.openFlows + r.rec.openTxns)}</Derived> },
+    { id: 'aged', header: 'Open over 5 days', kind: 'number', value: (r) => r.rec.aged ?? 0, cell: (r) => <Derived name={`${r.fund} aged items`} className={(r.rec.aged ?? 0) > 0 ? 'x-dn' : undefined} how={() => ({ title: `${r.fund}: open over five business days`, value: fmtCount(r.rec.aged ?? 0), formula: `Open items dated before ${fmtDay(r.rec.agedCutoff ?? '')}, five business days before the As Of date. Their size, ignoring sign: ${fmtUsd(r.rec.agedAmount ?? 0)}.` })}>{fmtCount(r.rec.aged ?? 0)}</Derived> },
+    { id: 'oldest', header: 'Oldest open', value: (r) => r.rec.oldestOpen ?? null, minWidth: 120, cell: (r) => (r.rec.oldestOpen ? <Derived name={`${r.fund} oldest open item`} how={() => ({ title: `${r.fund}: oldest open item`, value: fmtDay(r.rec.oldestOpen), formula: 'The date of the oldest cash flow or bank transaction with no pair.' })}>{fmtDay(r.rec.oldestOpen)}</Derived> : <Nil why="Nothing open" />) },
+    { id: 'feed', header: 'Last bank item', value: (r) => r.rec.lastBankDate ?? null, minWidth: 130, cell: (r) => (r.rec.lastBankDate ? <Derived name={`${r.fund} last bank item`} className={r.staleFeed ? 'x-dn' : undefined} how={() => ({ title: `${r.fund}: newest bank transaction`, value: fmtDay(r.rec.lastBankDate), formula: `The newest bank transaction loaded for the fund’s accounts. Before ${fmtDay(staleBefore(ctx.asOf))}, the prior business day, the bank feed may be behind.` })}>{fmtDay(r.rec.lastBankDate)}</Derived> : <Nil why="No bank transaction loaded" />) },
+  ];
   return (
     <>
       <Facts items={[
-        { label: 'Open items', tone: v.openItems ? 'dn' : null, value: <Derived name="Open reconciliation items" how={() => ({ title: 'Open items', value: fmtCount(v.openItems), formula: 'Cash flows and bank transactions not yet paired, across the funds in view.', rows: v.rows.map((r) => ({ label: r.fund, value: fmtCount(r.rec.openFlows + r.rec.openTxns) })) })}>{fmtCount(v.openItems)}</Derived> },
-        { label: 'Proposed to review', value: <Derived name="Proposed pairs" how={() => ({ title: 'Proposed pairs', value: fmtCount(v.proposed), formula: 'Pairs a match rule proposed that no one has approved.', rows: v.rows.map((r) => ({ label: r.fund, value: fmtCount(r.rec.proposed) })) })}>{fmtCount(v.proposed)}</Derived> },
-        { label: 'Residual', tone: Math.abs(v.residual) > 1 ? 'dn' : null, value: <Derived name="Reconciliation residual" how={() => sumHow('Residual', v.residual, 'What is left between the books and the bank after matches and adjustments.', v.rows.map((r) => ({ label: r.fund, amount: r.rec.residual })))}>{fmtUsd(v.residual)}</Derived> },
         { label: 'Funds not tied', tone: v.untied ? 'dn' : null, value: <Derived name="Funds not tied" how={() => ({ title: 'Funds not tied', value: fmtCount(v.untied), formula: 'Funds whose books and bank do not agree for the period.', rows: v.rows.filter((r) => !r.rec.tied).map((r) => ({ label: r.fund, value: fmtUsd(r.rec.residual) })) })}>{fmtCount(v.untied)}</Derived> },
+        { label: 'Residual', tone: Math.abs(v.residual) > 1 ? 'dn' : null, value: <Derived name="Reconciliation residual" how={() => sumHow('Residual', v.residual, 'What is left between the books and the bank after matches and adjustments.', v.rows.map((r) => ({ label: r.fund, amount: r.rec.residual })))}>{fmtUsd(v.residual)}</Derived> },
+        { label: 'To review', value: <Derived name="Proposed pairs" how={() => ({ title: 'Proposed pairs', value: fmtCount(v.proposed), formula: 'Pairs a match rule proposed that no one has approved.', rows: v.rows.map((r) => ({ label: r.fund, value: fmtCount(r.rec.proposed) })) })}>{fmtCount(v.proposed)}</Derived> },
+        { label: 'Open over 5 days', tone: v.aged ? 'dn' : null, value: <Derived name="Aged open items" how={() => ({ title: 'Open over five business days', value: fmtCount(v.aged), formula: `Open cash flows and bank transactions dated more than five business days before the As Of date. Their size, ignoring sign: ${fmtUsd(v.agedAmount)}.`, rows: v.rows.filter((r) => (r.rec.aged ?? 0) > 0).map((r) => ({ label: r.fund, sub: r.rec.oldestOpen ? `Oldest ${fmtDay(r.rec.oldestOpen)}` : undefined, value: fmtCount(r.rec.aged ?? 0) })) })}>{fmtCount(v.aged)}</Derived> },
+        { label: 'Bank feeds behind', tone: v.staleFeeds ? 'dn' : null, value: <Derived name="Bank feeds behind" how={() => ({ title: 'Bank feeds behind', value: fmtCount(v.staleFeeds), formula: `Funds whose newest bank transaction is before ${fmtDay(staleBefore(ctx.asOf))}, the prior business day, or that have none.`, rows: v.rows.filter((r) => r.staleFeed).map((r) => ({ label: r.fund, value: r.rec.lastBankDate ? fmtDay(r.rec.lastBankDate) : 'None' })) })}>{fmtCount(v.staleFeeds)}</Derived> },
       ]} />
       {scope.kind === 'fund' && <p className="x-note">{ctx.fundName(scope.id)} has no bank account of its own. Its vehicles’ reconciliations are below; choose one to work it.</p>}
-      <Table head={['Fund', 'Period end', 'Matched', 'Proposed', 'Open cash flows', 'Open bank items', 'Residual', 'Tied']} numeric={[2, 3, 4, 5, 6]} empty="No fund in view has a bank account to reconcile."
-        rows={v.rows.map((r) => [
-          <span key="f" className="x-name"><button type="button" className="x-linkbtn" onClick={() => onSelectFund(r.rec.fundId)} title="Work this fund’s cash reconciliation">{r.fund}</button>{r.rec.error && <small className="x-dn">{r.rec.error}</small>}</span>,
-          fmtDay(r.rec.periodEnd),
-          <Derived key="m" name={`${r.fund} matched`} how={() => recHow(r, 'matched pairs', fmtCount(r.rec.matched))}>{fmtCount(r.rec.matched)}</Derived>,
-          <Derived key="p" name={`${r.fund} proposed`} how={() => recHow(r, 'proposed pairs', fmtCount(r.rec.proposed))}>{fmtCount(r.rec.proposed)}</Derived>,
-          <Derived key="o" name={`${r.fund} open cash flows`} how={() => recHow(r, 'open cash flows', `${fmtCount(r.rec.openFlows)} (${fmtUsd(r.rec.openFlowAmount)})`)}>{fmtCount(r.rec.openFlows)}</Derived>,
-          <Derived key="t" name={`${r.fund} open bank items`} how={() => recHow(r, 'open bank transactions', `${fmtCount(r.rec.openTxns)} (${fmtUsd(r.rec.openTxnAmount)})`)}>{fmtCount(r.rec.openTxns)}</Derived>,
-          <Derived key="r" name={`${r.fund} residual`} how={() => recHow(r, 'residual', fmtUsd(r.rec.residual))}>{fmtUsd(r.rec.residual)}</Derived>,
-          <Flag key="tied" ok={r.rec.tied} yes="Tied" no="Not tied" name={`${r.fund} tied`} how={() => recHow(r, 'tied', r.rec.tied ? 'Tied' : 'Not tied')} />,
-        ])} />
+      <Section title="Every fund’s tie-out">
+        <host.Grid<R> rows={v.rows} columns={columns} rowId={(r) => r.rec.fundId} rowHeight={48} height={gridHeight(v.rows.length, 48, 'min(560px, calc(100vh - 380px))')} emptyMessage="No fund in view has a bank account to reconcile." />
+      </Section>
     </>
   );
 }

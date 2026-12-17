@@ -3,12 +3,16 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { ChartFrame, labelStride } from '@tapestrai/ui';
 import {
-  addDays, calendarView, commitmentsView, forecastView, LADDER_GRAINS, ladderView, weekStart, type LadderGrain, type LadderRow,
+  addDays, calendarView, commitmentsView, expectedEquityView, EXPECTED_TYPES, forecastView, LADDER_GRAINS, ladderView, weekStart, type ExpectedRow, type LadderGrain, type LadderRow,
   type Bucket, type CalEvent, type CalStep, type CommitmentMonth, type Ctx, type FlowLine, type Scope,
 } from '../lib/view';
 import { fmtCount, fmtDay, fmtShortDay, fmtUsd, fmtX } from '../lib/format';
 import { TAB_INFO, type TabKey } from '../lib/tab-info';
-import { bind, Derived, Facts, Nil, Section, useShowDerivation, type Derivation } from './common';
+import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
+import type { SurfaceGridColumn } from '@tapestrai/surface-sdk';
+import { recordHref } from '../lib/routes';
+import { bind, Bound, Derived, Facts, gridHeight, Money, Nil, Section, Spinner, useShowDerivation, type Derivation } from './common';
+import { addExpectedFlow } from '../lib/ops-writes';
 import { TransferForm } from './TransferForm';
 import { amountAttr } from './HubTabs';
 
@@ -31,7 +35,7 @@ const flowRow = (l: FlowLine & { date: string }) => ({
   label: l.label,
   sub: l.basis && l.basis.rate != null && l.basis.years != null
     ? `${fmtDay(l.date)}: ${fmtUsd(l.basis.balance)} at ${pct(l.basis.rate)} for ${l.basis.years.toFixed(3)} of a year`
-    : l.basis ? `${fmtDay(l.date)}: ${fmtUsd(l.basis.balance)} repaid` : fmtDay(l.date),
+    : l.basis ? `${fmtDay(l.date)}: ${fmtUsd(l.basis.balance)} repaid` : l.domain === 'CASH_FLOW' ? `${fmtDay(l.date)}: entered as expected on the position` : fmtDay(l.date),
   value: fmtUsd(l.amount),
   bind: l.recordId && l.domain ? bind(l.recordId, l.domain, ...(l.attr ?? amountAttr(l.domain))) : null,
 });
@@ -91,6 +95,16 @@ export function CashLadderTab({ ctx, scope, editable, onSaved }: { ctx: Ctx; sco
       title: 'Positions the cashflow engine could not project', value: String(g.skippedPositions.length),
       formula: 'A position with par but no coupon or terms, past its maturity, or on non-accrual adds no interest, fees or principal. One repaid in full is not listed.',
       rows: g.skippedPositions.slice(0, 40).map((p) => ({ label: ctx.position.get(p.id)?.name ?? p.id, sub: p.reason, value: fmtUsd(p.par), bind: bind(p.id, 'POSITION', 'FUNDED_PAR_AMOUNT', 'Funded Par') })),
+    }));
+    if (kind === 'Equity dividends') return flag(g.equityNothingExpected.length, 'positions with nothing expected', () => ({
+      title: 'Positions with no cash expected', value: String(g.equityNothingExpected.length),
+      formula: 'A position with no coupon and no maturity has no schedule. With no expected flow entered on it and no dividend yield on its security, the ladder shows no cash for it. Enter an expected flow under Expected equity flows, below the ladder.',
+      rows: g.equityNothingExpected.slice(0, 40).map((p) => ({ label: ctx.position.get(p.id)?.name ?? p.id, sub: 'Nothing entered, no dividend yield', value: fmtUsd(p.value), bind: bind(p.id, 'POSITION', 'MARKET_VALUE', 'Market Value') })),
+    }));
+    if (kind === 'Equity distributions') return flag(g.equityOverdue.length, 'expected flows overdue', () => ({
+      title: 'Expected flows past their date', value: String(g.equityOverdue.length),
+      formula: 'An expected flow dated before As Of and still marked Expected is late, or arrived and was not recorded. It is left out of the ladder until its date is moved or it is marked received.',
+      rows: g.equityOverdue.slice(0, 40).map((p) => ({ label: ctx.position.get(p.positionId)?.name ?? p.positionId, sub: fmtDay(p.date), value: fmtUsd(p.amount), bind: bind(p.id, 'CASH_FLOW', 'AMOUNT', 'Amount') })),
     }));
     if (kind === 'Management fee') return flag(g.noFeeRate.length, 'funds with no fee rate', () => ({ title: 'Funds with no management fee rate', value: String(g.noFeeRate.length), formula: 'A fund with no parent charges the fee; with no Management Fee Rate on file, none is projected for it.', rows: names(g.noFeeRate, (id) => ctx.fundName(id)).map((r, i) => ({ ...r, bind: bind(g.noFeeRate[i], 'FUND', 'FUND_MGMT_FEE_RATE_PCT', 'Management Fee Rate') })) }));
     if (kind === 'Fund expenses') return flag(g.noExpenseRatio.length, 'funds with no expense ratio', () => ({ title: 'Funds with no expense ratio', value: String(g.noExpenseRatio.length), formula: 'With no Fund Expenses ratio on file, no expenses are projected for the fund.', rows: names(g.noExpenseRatio, (id) => ctx.fundName(id)).map((r, i) => ({ ...r, bind: bind(g.noExpenseRatio[i], 'FUND', 'FUND_EXPENSE_PCT', 'Fund Expenses') })) }));
@@ -189,6 +203,7 @@ export function CashLadderTab({ ctx, scope, editable, onSaved }: { ctx: Ctx; sco
             </ul>
           </details>
         )}
+        <ExpectedEquity ctx={ctx} scope={scope} editable={editable} onSaved={onSaved} />
       </Section>
       {f.suggestions.length > 0 && (
         <Section title="To cover the shortfalls" aside={<span>The Calendar tab has the date each must start by</span>}>
@@ -206,9 +221,62 @@ export function CashLadderTab({ ctx, scope, editable, onSaved }: { ctx: Ctx; sco
   );
 }
 
+/**
+ * Expected flows on positions with no schedule (equity, fund interests): what is entered, and a form to
+ * enter one. Drawn only when the funds in view hold such a position.
+ */
+function ExpectedEquity({ ctx, scope, editable, onSaved }: { ctx: Ctx; scope: Scope; editable: boolean; onSaved: () => void }) {
+  const host = useSurfaceHost();
+  const v = useMemo(() => expectedEquityView(ctx, scope), [ctx, scope]);
+  const [positionId, setPositionId] = useState('');
+  const [type, setType] = useState<string>(EXPECTED_TYPES[0].type);
+  const [date, setDate] = useState('');
+  const [amount, setAmount] = useState('');
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!v.positions.length && !v.rows.length) return null;
+  const chosen = EXPECTED_TYPES.find((t) => t.type === type) ?? EXPECTED_TYPES[0];
+  const columns: SurfaceGridColumn<ExpectedRow>[] = [
+    { id: 'position', header: 'Position', value: (r: ExpectedRow) => r.position, minWidth: 260, flex: 2, cell: (r: ExpectedRow) => <span className="x-name"><a className="x-rec" href={host.href(recordHref('POSITION', r.positionId))}>{r.position}</a><small>{r.fund}</small></span> },
+    { id: 'what', header: 'Expected', value: (r: ExpectedRow) => r.what, minWidth: 160, flex: 1, cell: (r: ExpectedRow) => <Bound target={bind(r.id, 'CASH_FLOW', 'CASHFLOW_TYPE', 'Cash Flow Type')!} value={r.what}>{r.what}</Bound> },
+    { id: 'date', header: 'Date', value: (r: ExpectedRow) => r.date, minWidth: 130, cell: (r: ExpectedRow) => <Bound target={bind(r.id, 'CASH_FLOW', 'CASHFLOW_DATE', 'Cash Flow Date')!} value={r.date}>{fmtDay(r.date)}</Bound> },
+    { id: 'amount', header: 'Amount', value: (r: ExpectedRow) => r.amount, minWidth: 140, kind: 'number', cell: (r: ExpectedRow) => <Money target={bind(r.id, 'CASH_FLOW', 'AMOUNT', 'Amount')} value={r.amount} className={r.amount < 0 ? 'x-dn' : 'x-up'} /> },
+    { id: 'standing', header: 'Standing', value: (r: ExpectedRow) => (r.overdue ? 'Past its date' : 'In the ladder'), minWidth: 150, cell: (r: ExpectedRow) => (
+      <Derived name={`Standing of ${r.position} ${r.what}`} how={() => ({ title: `${r.position}: ${r.what}`, value: r.overdue ? 'Past its date' : 'In the ladder', formula: r.overdue ? 'Its date is before As Of and it is still marked Expected, so the ladder leaves it out. Move its date or mark it received on the cash flow record.' : 'It is marked Expected and dated on or after As Of, so the ladder shows it on its date. The books leave it out until it is marked received.', rows: [{ label: 'Date', value: fmtDay(r.date) }, { label: 'As Of', value: fmtDay(ctx.asOf) }] })} className={r.overdue ? 'x-dn' : undefined}>{r.overdue ? 'Past its date' : 'In the ladder'}</Derived>
+    ) },
+  ];
+  return (
+    <details className="x-assume x-expected">
+      <summary>Expected equity flows</summary>
+      <p>Positions with no coupon or maturity have no schedule. A flow entered here shows in the ladder on its date and wins over the dividend yield. Nothing is booked.</p>
+      {v.rows.length > 0
+        ? <host.Grid<ExpectedRow> rows={v.rows} columns={columns} rowId={(r) => r.id} rowHeight={44} height={gridHeight(v.rows.length, 44, 'min(360px, calc(100vh - 380px))')} emptyMessage="No expected flow is entered." />
+        : <p className="x-empty">No expected flow is entered on these positions. A dividend is shown only where the security has a dividend yield.</p>}
+      {v.positions.length > 0 && (
+        <div className="x-toolbar x-callopts">
+          <label>Position <select value={positionId} disabled={!editable} onChange={(e) => setPositionId(e.target.value)}><option value="">Choose a position</option>{v.positions.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.fund})</option>)}</select></label>
+          <label>Expected <select value={type} disabled={!editable} onChange={(e) => setType(e.target.value)}>{EXPECTED_TYPES.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}</select></label>
+          <label>Date <input type="date" value={date} min={ctx.asOf} disabled={!editable} onChange={(e) => setDate(e.target.value)} /></label>
+          <label>Amount <input type="text" inputMode="decimal" value={amount} disabled={!editable} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" /></label>
+          <button className="btn btn-sm" disabled={!editable || saving || !positionId || !date || !(Number(amount.replace(/,/g, '')) > 0)} onClick={async () => {
+            const value = Number(amount.replace(/,/g, ''));
+            setSaving(true); setMessage(null);
+            const failed = await addExpectedFlow(host, ctx, { positionId, type: chosen.type, label: chosen.label, date, amount: value });
+            setSaving(false);
+            if (failed) setMessage({ ok: false, text: failed });
+            else { setMessage({ ok: true, text: `${chosen.label} of ${fmtUsd(value)} expected on ${fmtDay(date)} is entered. ${chosen.out ? 'It goes out' : 'It comes in'} on that date in the ladder.` }); setAmount(''); onSaved(); }
+          }}>{saving ? <><Spinner />Saving…</> : 'Add expected flow'}</button>
+          {!editable && <small>You can read this; entering a flow needs edit rights.</small>}
+        </div>
+      )}
+      {message && <p className={message.ok ? 'x-note' : 'x-error'} role={message.ok ? 'status' : 'alert'}>{message.text}</p>}
+    </details>
+  );
+}
+
 function LadderChart({ buckets, buffer, picked, onPick }: { buckets: Bucket[]; buffer: number; picked: number | null; onPick: (i: number) => void }) {
   return (
-    <ChartFrame className="x-chart" label="Closing free cash by day, week and month against the buffer" ratio={0.22} min={200} max={260}>
+    <div className="x-chart"><ChartFrame label="Closing free cash by day, week and month against the buffer" ratio={0.22} min={200} max={260}>
       {({ width, height }) => {
         const pad = { l: 64, r: 56, t: 12, b: 28 };
         const values = [...buckets.map((b) => b.closing), buffer, 0];
@@ -242,7 +310,7 @@ function LadderChart({ buckets, buffer, picked, onPick }: { buckets: Bucket[]; b
           </g>
         );
       }}
-    </ChartFrame>
+    </ChartFrame></div>
   );
 }
 
@@ -271,7 +339,7 @@ export function CommitmentsSection({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
       {v.later > 0 && <><span> · after the year </span><Derived name="Fundings after 12 months" how={() => ({ title: 'Fundings dated after the 12 months', value: fmtUsd(v.later), formula: 'Fundings dated after the last month shown.' })}>{fmtUsd(v.later)}</Derived></>}
       {v.undated > 0 && <><span> · undated </span><Derived name="Undated fundings" how={() => ({ title: 'Fundings with no date', value: fmtUsd(v.undated), formula: 'Funding plans whose deal has no target close date.' })}>{fmtUsd(v.undated)}</Derived></>}
     </>}>
-      <ChartFrame className="x-chart" label="Fundings by month and source" ratio={0.2} min={180} max={240}>
+      <div className="x-chart"><ChartFrame label="Fundings by month and source" ratio={0.2} min={180} max={240}>
         {({ width, height }) => {
           const pad = { l: 64, r: 16, t: 12, b: 28 };
           const hi = Math.max(1, ...v.months.map((m) => m.total));
@@ -302,7 +370,7 @@ export function CommitmentsSection({ ctx, scope }: { ctx: Ctx; scope: Scope }) {
             </g>
           );
         }}
-      </ChartFrame>
+      </ChartFrame></div>
       <div className="x-legend">
         {PARTS.map((p) => (
           <span key={p.key}><i style={{ background: p.color }} />{p.label}{' '}

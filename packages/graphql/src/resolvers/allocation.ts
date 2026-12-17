@@ -9,15 +9,17 @@ import {
 import type { AllocationAdjustment } from '../lib/allocation-engine';
 import { storeDealPerformance } from '../lib/deal-performance-store';
 import { loadPerformanceBook } from '../lib/performance-store';
+import { loadPerformanceIncome } from '../lib/performance-income';
 import { loadPeriodReturns } from '../lib/period-returns';
-import { activeCertification } from '../lib/certification-store';
+import { activeCertification, noteCertifiedChange, proceedRefusal } from '../lib/certification-store';
 import { ALLOCATION_STAGE, CONFIRMED_STAGE, bookingSummary, isBookedStage, syncDealPositions } from '../lib/deal-bookings';
 import { writeManualOverride } from '../lib/source-write';
 import { DealStageError, loadDealStage, setDealStage } from '../lib/deal-stage';
 import { loadEntities, valuesFor } from '../lib/fund-surface';
 
-/** The certification process a deal's allocation is certified under (golden_master.certification_processes). */
-export const ALLOCATION_PROCESS = 'DEAL_ALLOCATION';
+import { ALLOCATION_PROCESS, allocationFigures } from '../lib/allocation-figures';
+
+export { ALLOCATION_PROCESS };
 
 /** GraphQL adjustment inputs as engine adjustments. `saved` is kept so a saved amount is not read as an override. */
 export function adjustments(input: any[] | null | undefined): AllocationAdjustment[] | null {
@@ -85,6 +87,16 @@ export const allocationResolvers = {
       args: { fundIds: string[]; windows?: any[] | null; filter?: any | null; asOfDate?: string | null; knowledgeDate?: string | null },
       context: Context,
     ) => loadPerformanceBook(context.supabase, args),
+    performanceIncome: async (
+      _: unknown,
+      args: { fundIds: string[]; from?: string | null; to?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+      context: Context,
+    ) => loadPerformanceIncome(context.supabase, {
+      fundIds: args.fundIds,
+      from: args.from || null,
+      to: args.to || args.asOfDate || new Date().toISOString().slice(0, 10),
+      knowledgeDate: args.knowledgeDate || null,
+    }),
     dealStage: async (
       _: unknown,
       args: { dealId: string; asOfDate?: string | null; knowledgeDate?: string | null },
@@ -121,6 +133,9 @@ export const allocationResolvers = {
           context.user?.id ?? null,
         );
         const committed = await commitAllocation(context.supabase, draft, context.user?.id ?? null);
+        // Each commit is kept as a saved version with its key figures, and says who made the last
+        // change: a client that asks for a second person does not let that person certify it.
+        await noteCertifiedChange(context.supabase, ALLOCATION_PROCESS, args.dealId, allocationFigures(committed));
         // The stored performance figures follow the committed allocation, refreshed after the
         // save has answered: nothing on the page waits for them. A failure does not undo the commit.
         const refresh = () => storeDealPerformance(context.supabase, args.dealId, args.asOfDate, context.user?.id ?? null)
@@ -149,6 +164,10 @@ export const allocationResolvers = {
         const stage = String(current.get(`${deal.id}|${attribute.id}`)?.golden_value || '').toUpperCase();
         // Confirm moves a deal not yet at Closing to Closing; Step back moves a confirmed one to
         // Allocation. A deal already where it is asked to be only has its positions brought in line.
+        if (args.confirm && !isBookedStage(stage)) {
+          const refusal = await proceedRefusal(context.supabase, ALLOCATION_PROCESS, deal.id, 'The allocation');
+          if (refusal) return failed(`${refusal} Certify the allocation, then confirm it.`);
+        }
         if (args.confirm !== isBookedStage(stage)) {
           await writeManualOverride(context.supabase, {
             entityId: deal.id,

@@ -6,6 +6,7 @@ import {
   approveCashMatch, certifyRecClose, postCashAdjustment, recordRecDecision, saveCashRules, submitRecReview, today, unmatchCash, withdrawRecReview,
 } from '../lib/rec-actions';
 import { loadPackIntake, submitNavPack } from '../lib/rec-pack-intake';
+import { fillRecInput, withdrawRecFill } from '../lib/rec-fills';
 import { STAGES } from '../lib/rec-stages';
 import { callerClientId } from './jobs';
 
@@ -63,12 +64,19 @@ export const fundRecResolvers = {
       if (!clientId) throw new Error('Choose a client before submitting a pack.');
       return submitNavPack(context.supabase, { clientId, fundId: args.fundId, fileId: args.fileId, periodEnd: args.periodEnd, fileName: args.fileName, startNow: args.startNow });
     },
+    // A value the pack left out, entered by hand on the close: a Manual Entry value with who, when and why.
+    fillRecInput: (
+      _: unknown,
+      args: { fundId: string; periodEnd: string; inputKey: string; entityId: string; attributeCode: string; value: string; reason: string },
+      context: Context,
+    ) => fillRecInput(context.supabase, args),
+    withdrawRecFill: (_: unknown, args: { valueId: string }, context: Context) => withdrawRecFill(context.supabase, args.valueId),
     // The Operations hub's cash reconciliation writes through the same actions as the assistant.
     approveCashMatch: async (
       _: unknown,
-      args: { fundId: string; periodEnd: string; bankTxnId: string; flowIds: string[]; asOfDate?: string | null },
+      args: { fundId: string; periodEnd: string; bankTxnId: string; flowIds: string[]; bankTxnIds?: string[] | null; asOfDate?: string | null },
       context: Context,
-    ) => approveCashMatch(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, bankTxnId: args.bankTxnId, flowIds: args.flowIds }, args.asOfDate || today()),
+    ) => approveCashMatch(context.supabase, { fundId: args.fundId, periodEnd: args.periodEnd, bankTxnId: args.bankTxnId, flowIds: args.flowIds, bankTxnIds: args.bankTxnIds ?? [] }, args.asOfDate || today()),
     unmatchCash: async (
       _: unknown,
       args: { fundId: string; periodEnd: string; matchId: string; asOfDate?: string | null },
