@@ -603,7 +603,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The cards and rows show only suggestions for the records in view. Change Domain or turn off My Records to see those for other records.',
           'Open the row. On Availability the records are listed under each kind of suggestion: one value for one reason, such as Set to US Dollar with Why: SOFR-priced line, so USD. The heading shows the reason once and how many records it covers; the same value for another reason is a separate heading. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
           'Each suggestion also sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
-          'Changes to rules are listed under Rule suggestions at the top of Quality.',
+          'The Quality card counts the two kinds apart: value fixes for records failing a rule, and rule changes. Changes to rules are listed under Rule suggestions at the top of Quality.',
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
         ],
       },
