@@ -13,6 +13,7 @@ import { duration, freeCode, readExport } from '@/lib/workflow-versions';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import {
+  CANCEL_RUN,
   KIND_STYLE,
   SAVE_WORKFLOW,
   WORKFLOW_HUB_QUERY,
@@ -164,6 +165,15 @@ export default function WorkflowsPage() {
     }
     router.push(`/workflows/${data.saveWorkflow.workflow.id}`);
   };
+
+  // Stops a queued, running or waiting run from the list; changes already applied stay.
+  const cancelRun = useCallback(async (run: RunSummary) => {
+    if (!window.confirm('Cancel this run? Changes already applied stay. Nothing further will run.')) return;
+    const { data, error } = await graphqlMutation<{ cancelWorkflowRun: { run: { id: string } | null; errors: MutationErrors } }>(CANCEL_RUN, { id: run.id });
+    const problem = error?.message || data?.cancelWorkflowRun.errors[0]?.message;
+    if (problem) setMessage(problem);
+    else await load();
+  }, [load]);
 
   const createFrom = (template: WorkflowTemplateOption) => {
     const blank = template.code === 'BLANK';
@@ -335,7 +345,34 @@ export default function WorkflowsPage() {
       autoHeight: true,
       cellClass: 'wf-error',
     },
-  ], []);
+    {
+      colId: 'cancel',
+      headerName: '',
+      width: 100,
+      minWidth: 100,
+      pinned: 'right',
+      sortable: false,
+      filter: false,
+      floatingFilter: false,
+      cellRenderer: (params: ICellRendererParams<RunSummary>) => {
+        const run = params.data;
+        if (!run || !['QUEUED', 'RUNNING', 'WAITING'].includes(run.status)) return null;
+        return (
+          <button
+            type="button"
+            className="btn btn-sm"
+            aria-label={`Cancel the ${run.workflowName || 'workflow'} run`}
+            onClick={(event) => {
+              event.stopPropagation();
+              cancelRun(run);
+            }}
+          >
+            Cancel
+          </button>
+        );
+      },
+    },
+  ], [cancelRun]);
 
   const workflowColumns = useMemo<ColDef<WorkflowSummary>[]>(() => [
     {
