@@ -1,5 +1,5 @@
 /**
- * The hypos kept for a CLO (public.clo_hypos, supabase/migrations/20270460100000_clo_hypos.sql): a name
+ * The hypos kept for a CLO (public.clo_hypos, supabase/migrations/20270580100000_clo_hypos.sql): a name
  * and the trades as typed. Read and written as the caller, so RLS keeps each client to its own.
  * The pro forma is not kept: loadCloHypo scores the trades again each time a hypo is opened.
  */
