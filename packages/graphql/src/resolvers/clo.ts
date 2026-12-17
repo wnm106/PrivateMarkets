@@ -1,5 +1,6 @@
 import type { Context } from '../context';
 import { chooseMatrixPoint, loadCloBook, loadCloDrift, loadCloOpportunities } from '../lib/clo-book-store';
+import { loadCloHypo, type HypoTradeInput } from '../lib/clo-hypo-store';
 import { loadCloModel, reshapeCloModel, saveCloModelBaseline, type TargetChange } from '../lib/clo-model-store';
 
 type Dates = { asOfDate?: string | null; knowledgeDate?: string | null };
@@ -12,6 +13,8 @@ export const cloResolvers = {
       loadCloDrift(context.supabase, args),
     cloOpportunities: async (_: unknown, args: { fundId: string; limit?: number | null } & Dates, context: Context) =>
       loadCloOpportunities(context.supabase, args),
+    cloHypo: async (_: unknown, args: { fundId: string; trades: HypoTradeInput[] } & Dates, context: Context) =>
+      loadCloHypo(context.supabase, args),
     cloModel: async (_: unknown, args: { fundId: string; baselineId?: string | null } & Dates, context: Context) =>
       loadCloModel(context.supabase, args),
   },

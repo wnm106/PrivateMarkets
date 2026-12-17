@@ -70,6 +70,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's Hypo tab: trades live on the page, so read off it the tab says where they are entered.
+    name: 'clo hypo',
+    question: 'What would Cedar Point CLO 2027-1 look like if we added a what-if trade, and where do I enter one?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
     name: 'clo model',
     question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',

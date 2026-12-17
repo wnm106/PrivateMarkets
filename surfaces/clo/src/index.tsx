@@ -5,7 +5,7 @@ import { defineSurface } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { manifest } from './manifest';
 import { CLO_CSS } from './styles';
-import { loadBook, loadDrift, loadOpportunities, type Book, type Drift, type Opportunities, type Vehicle } from './lib/data';
+import { loadBook, loadDrift, loadOpportunities, type Book, type Drift, type Opportunities, type Opportunity, type Vehicle } from './lib/data';
 import { buildTabs, TAB_INFO, TABS, type TabKey } from './lib/publish';
 import { recordPath } from './lib/binds';
 import { fmtDay } from './lib/format';
@@ -21,6 +21,10 @@ import { OpportunitiesTab } from './components/OpportunitiesTab';
 import { MatrixTab } from './components/MatrixTab';
 import { MODEL_VIEWS, ModelTab, type ModelView } from './components/ModelTab';
 import { loadModel, type CloModel } from './lib/model';
+import { HypoTab, type ChatMessage } from './components/HypoTab';
+import { loadHypo, type Hypo, type HypoTrade } from './lib/hypo';
+import { fmtPar, parseChat, tradeKey } from './lib/hypo-parse';
+import { summaryText } from './lib/hypo-view';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -56,6 +60,16 @@ function CloManager() {
   const [oppsOpened, setOppsOpened] = useState(false);
   const [kpisOpened, setKpisOpened] = useState(false);
   const run = useRef(0);
+  // The Hypo: trades typed in the chat or promoted from an idea, and the pro forma scored for them.
+  // They live here so they stay while another tab is open. Nothing is saved.
+  const [trades, setTrades] = useState<HypoTrade[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [hypo, setHypo] = useState<{ data: Hypo | null; loading: boolean; error: string | null }>({ data: null, loading: false, error: null });
+  const resolved = useRef<Record<string, string>>({});
+  const hypoRun = useRef(0);
+  const replyNext = useRef(false);
+  const msgId = useRef(0);
+  const say = useCallback((from: ChatMessage['from'], text: string) => setMessages((m) => [...m, { id: ++msgId.current, from, text }]), []);
 
   const load = useCallback(async () => {
     if (!fundId) return;
@@ -73,6 +87,7 @@ function CloManager() {
   }, [host, fundId]);
 
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate, fundId]);
+  useEffect(() => { setTrades([]); setMessages([]); setHypo({ data: null, loading: false, error: null }); resolved.current = {}; }, [fundId]);
 
   const vehicle = useMemo(() => book?.vehicles.find((x) => x.id === fundId) ?? null, [book, fundId]);
   // The Model tab shows only for a CLO with a model portfolio, and opens first while it warehouses or ramps up.
@@ -115,6 +130,61 @@ function CloManager() {
   useEffect(() => { if (vehicle && oppsOpened && opps.key !== vehicle.id) void fetchOpps(vehicle.id); }, [vehicle, oppsOpened, opps.key, fetchOpps]);
   useEffect(() => { if (vehicle && kpisOpened && peers.key !== vehicle.id) void fetchPeers(vehicle.id); }, [vehicle, kpisOpened, peers.key, fetchPeers]);
 
+  // The pro forma is scored again whenever a trade changes (or the dates do), a moment after the last change.
+  const hypoFund = vehicle?.id ?? null;
+  useEffect(() => {
+    if (!hypoFund) return;
+    if (!trades.length) { hypoRun.current += 1; setHypo({ data: null, loading: false, error: null }); return; }
+    const ticket = ++hypoRun.current;
+    setHypo((h) => ({ ...h, loading: true, error: null }));
+    const timer = setTimeout(async () => {
+      const r = await loadHypo(host, hypoFund, trades, resolved.current);
+      if (ticket !== hypoRun.current) return;
+      for (const l of r.hypo?.legs ?? []) if (l.key && l.securityId) resolved.current[l.key] = l.securityId;
+      setHypo({ data: r.hypo ?? null, loading: false, error: r.error });
+      if (replyNext.current) {
+        replyNext.current = false;
+        say('hypo', r.hypo ? summaryText(r.hypo) : `Could not score the trades: ${r.error}`);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [trades, hypoFund, book?.asOfDate, book?.knowledgeDate, host, say]);
+
+  const addTrades = useCallback((added: HypoTrade[]) => {
+    setTrades((cur) => {
+      // One trade per security: a new one replaces the earlier one, by name or by the security it resolved to.
+      const sameSecurity = (a: HypoTrade, b: HypoTrade) => a.key === b.key || Boolean((a.securityId ?? resolved.current[a.key]) && (a.securityId ?? resolved.current[a.key]) === (b.securityId ?? resolved.current[b.key]));
+      return [...cur.filter((t) => !added.some((n) => sameSecurity(t, n))), ...added];
+    });
+  }, []);
+  const onHypoSend = useCallback((text: string) => {
+    say('you', text.trim());
+    const p = parseChat(text);
+    if (p.command?.kind === 'clear') { setTrades([]); say('hypo', 'Cleared every trade.'); return; }
+    if (p.command?.kind === 'undo') {
+      if (!trades.length) { say('hypo', 'There is nothing to undo.'); return; }
+      setTrades((cur) => cur.slice(0, -1)); say('hypo', `Removed ${trades[trades.length - 1].query}.`); return;
+    }
+    if (p.command?.kind === 'remove') {
+      const key = tradeKey(p.command.query);
+      const hit = trades.filter((t) => tradeKey(t.query).includes(key) || (hypo.data?.legs.find((l) => l.key === t.key)?.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '').includes(key));
+      if (!hit.length) { say('hypo', `No trade in the list matches “${p.command.query}”.`); return; }
+      setTrades((cur) => cur.filter((t) => !hit.includes(t))); say('hypo', `Removed ${hit.map((t) => t.query).join(', ')}.`); return;
+    }
+    if (!p.trades.length) { say('hypo', p.problems.join(' ') || 'No trade found.'); return; }
+    addTrades(p.trades.map((t) => ({ key: tradeKey(t.query), query: t.query, securityId: null, par: t.par, max: t.max, price: t.price, from: 'chat' as const })));
+    replyNext.current = true;
+    say('hypo', `Added ${p.trades.map((t) => `${t.max ? 'max buy' : t.par! > 0 ? `buy ${fmtPar(t.par!)}` : `sell ${fmtPar(-t.par!)}`} @${t.query}`).join(', ')}. Scoring…${p.problems.length ? ` Could not read: ${p.problems.join(' ')}` : ''}`);
+  }, [trades, hypo.data, say, addTrades]);
+  const setTradeSize = useCallback((key: string, par: number | null, max: boolean) => setTrades((cur) => cur.map((t) => (t.key === key ? { ...t, par, max } : t))), []);
+  const removeTrade = useCallback((key: string) => setTrades((cur) => cur.filter((t) => t.key !== key)), []);
+  const pickSecurity = useCallback((key: string, securityId: string) => { resolved.current[key] = securityId; setTrades((cur) => cur.map((t) => (t.key === key ? { ...t, securityId } : t))); }, []);
+  // An idea from the Opportunities tab: a max buy, or an explicit par, added to the hypo.
+  const promote = useCallback((o: Opportunity, size: { par: number } | { max: true }) => {
+    addTrades([{ key: `sec:${o.securityId}`, query: o.name, securityId: o.securityId, par: 'par' in size ? size.par : null, max: 'max' in size, price: null, from: 'idea' }]);
+    say('hypo', `Added ${'max' in size ? 'max buy' : `buy ${fmtPar(size.par)}`} of ${o.name} from the ideas.`);
+  }, [addTrades, say]);
+
   const driftData = vehicle && drift.key === vehicle.id ? drift.data : null;
   const oppsData = vehicle && opps.key === vehicle.id ? opps.data : null;
   const peersData = vehicle && peers.key === vehicle.id ? peers.data : null;
@@ -134,8 +204,8 @@ function CloManager() {
     },
   } : null);
   const tabs = useMemo(
-    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened, model: modelData }),
-    [book, vehicle, peersData, driftData, oppsData, oppsOpened, modelData],
+    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened, model: modelData, hypo: { trades, result: hypo.data } }),
+    [book, vehicle, peersData, driftData, oppsData, oppsOpened, modelData, trades, hypo.data],
   );
   host.usePublishTabs(tabs);
 
@@ -184,7 +254,16 @@ function CloManager() {
         {tab === 'matrix' && <MatrixTab key={vehicle.id} v={vehicle} asOf={book.asOfDate} onChanged={() => void load()} />}
         {tab === 'drift' && <DriftTab v={vehicle} drift={driftData} loading={drift.loading} error={drift.error} onRetry={() => void fetchDrift(vehicle.id)} />}
         {tab === 'liabilities' && <LiabilitiesTab v={vehicle} asOf={book.asOfDate} />}
-        {tab === 'opportunities' && <OpportunitiesTab v={vehicle} asOf={book.asOfDate} data={oppsData} loading={opps.loading} error={opps.error} onRetry={() => void fetchOpps(vehicle.id)} />}
+        {tab === 'opportunities' && <OpportunitiesTab v={vehicle} asOf={book.asOfDate} data={oppsData} loading={opps.loading} error={opps.error} onRetry={() => void fetchOpps(vehicle.id)}
+          hypo={trades} onPromote={promote} onDrop={(id) => removeTrade(`sec:${id}`)} onOpenHypo={() => setTabParam('hypo')} />}
+        {tab === 'hypo' && (
+          <HypoTab
+            v={vehicle} trades={trades} hypo={hypo.data} loading={hypo.loading} error={hypo.error} messages={messages}
+            onSend={onHypoSend} onSet={setTradeSize} onRemove={removeTrade} onPick={pickSecurity}
+            onClear={() => { setTrades([]); say('hypo', 'Cleared every trade.'); }}
+            onRetry={() => setTrades((cur) => [...cur])}
+          />
+        )}
       </>
     );
   }

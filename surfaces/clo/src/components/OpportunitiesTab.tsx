@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import type { HypoTrade } from '../lib/hypo';
+import { fmtPar, parseAmount } from '../lib/hypo-parse';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { Capacity, MetricChange, Opportunities, Opportunity, Vehicle } from '../lib/data';
 import { ATTR, loadCapacity } from '../lib/data';
@@ -63,7 +65,38 @@ function SizeIt({ v, asOf, o }: { v: Vehicle; asOf: string; o: Opportunity }) {
   );
 }
 
-export function OpportunitiesTab({ v, asOf, data, loading, error, onRetry }: { v: Vehicle; asOf: string; data: Opportunities | null; loading: boolean; error: string | null; onRetry: () => void }) {
+/** Promote an idea into the hypo: a number you set (the ticket to start) or the most the tests allow. */
+function ToHypo({ o, trade, onPromote, onDrop, onOpenHypo }: {
+  o: Opportunity; trade: HypoTrade | undefined; onPromote: (o: Opportunity, size: { par: number } | { max: true }) => void; onDrop: (securityId: string) => void; onOpenHypo: () => void;
+}) {
+  const [text, setText] = useState(fmtPar(o.ticket).replace('$', ''));
+  const par = parseAmount(text);
+  if (trade) {
+    return (
+      <span className="x-parbox">
+        <Derived name={`${o.name} in the hypo`} how={() => countHow(`${o.name} · In the hypo`, trade.max ? 'Max buy' : fmtPar(trade.par ?? 0), 'This idea is a trade in the Hypo tab. A max buy is sized there as the most the tests allow with the other trades in place; a number is the par you set.')}>
+          <span className="x-st ok">{trade.max ? 'Max buy' : `Buy ${fmtPar(trade.par ?? 0)}`}</span>
+        </Derived>
+        <button className="x-chip" onClick={onOpenHypo}>Open Hypo</button>
+        <button className="x-chip" onClick={() => onDrop(o.securityId)}>Remove</button>
+      </span>
+    );
+  }
+  return (
+    <span className="x-parbox">
+      <Derived name={`${o.name} par to add`} how={() => countHow(`${o.name} · Par to add`, fmtPar(par ?? o.ticket), 'Starts at the ticket: the CLO’s average holding par, rounded to $250,000, capped at the size offered. Change it to any par, such as 2M or 750K.', [{ label: 'Ticket', value: fmtUsd(o.ticket) }, { label: 'Size offered', value: fmtUsd(o.offerSize) }])}>
+        <input value={text} aria-label={`Par to add for ${o.name}`} size={7} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && par != null && par > 0) onPromote(o, { par }); }} />
+      </Derived>
+      <button className="x-chip" disabled={par == null || par <= 0} title="Add a buy of this par to the Hypo" onClick={() => par != null && par > 0 && onPromote(o, { par })}>Add</button>
+      <button className="x-chip" title="Add a buy of the most the tests allow, given the other trades in the Hypo" onClick={() => onPromote(o, { max: true })}>Max</button>
+    </span>
+  );
+}
+
+export function OpportunitiesTab({ v, asOf, data, loading, error, onRetry, hypo, onPromote, onDrop, onOpenHypo }: {
+  v: Vehicle; asOf: string; data: Opportunities | null; loading: boolean; error: string | null; onRetry: () => void;
+  hypo: HypoTrade[]; onPromote: (o: Opportunity, size: { par: number } | { max: true }) => void; onDrop: (securityId: string) => void; onOpenHypo: () => void;
+}) {
   if (error && !data) return <ErrorPanel message={`Could not score the offered loans: ${error}`} onRetry={onRetry} />;
   if (!data) return <Loading text={loading ? `Scoring each offered loan as a buy for ${v.name}. The engine runs every test with and without each loan; this takes a few seconds.` : 'Offered loans are scored when this tab is opened.'} />;
   if (!data.opportunities.length) return <Empty>No loan is offered in the market that this CLO does not already hold. A loan is offered when its security has a market status of Offered.</Empty>;
@@ -91,6 +124,7 @@ export function OpportunitiesTab({ v, asOf, data, loading, error, onRetry }: { v
               {cols.map((c) => <th key={c.key} className="num">{c.label}</th>)}
               <th className="num" title="Each measure's gain as a share of its cushion, added up">Score</th>
               <th>Size</th>
+              <th>Hypo</th>
             </tr>
           </thead>
           <tbody>
@@ -118,13 +152,14 @@ export function OpportunitiesTab({ v, asOf, data, loading, error, onRetry }: { v
                 {cols.map((c) => <td key={c.key} className="num"><ChangeCell o={o} c={c.pick(o)} /></td>)}
                 <td className="num">{o.score ? <Derived name={`${o.name} score`} how={() => countHow(`${o.name} · Composition score`, fmtNum(o.score!.compositionScore, 1), 'Each tracked measure’s gain as a share of its cushion before the buy, each held to plus or minus 100, added up. Positive means the buy leaves the CLO further inside its limits overall.', o.score!.changes.map((c) => ({ label: c.label, value: c.gainPctOfCushion == null ? '—' : `${fmtNum(c.gainPctOfCushion, 1)}%` })))}>{fmtNum(o.score.compositionScore, 1)}</Derived> : <span className="x-nil">—</span>}</td>
                 <td><SizeIt v={v} asOf={asOf} o={o} /></td>
+                <td><ToHypo o={o} trade={hypo.find((t) => t.securityId === o.securityId)} onPromote={onPromote} onDrop={onDrop} onOpenHypo={onOpenHypo} /></td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
       {data.errors.length > 0 && <p className="x-note">{data.errors.length} loan{data.errors.length === 1 ? '' : 's'} could not be scored: {data.errors.slice(0, 2).join('; ')}</p>}
-      <p className="x-note">A proposal, not a trade: buying goes through the allocation and pre-trade flow. <StatusPill status="PASS" /> here means the engine found no test this buy would push past its limit.</p>
+      <p className="x-note">Add puts a buy of the par shown into the Hypo tab; Max adds the most the tests allow, sized there with the other trades in place. A proposal, not a trade: buying goes through the allocation and pre-trade flow. <StatusPill status="PASS" /> here means the engine found no test this buy would push past its limit.</p>
     </>
   );
 }

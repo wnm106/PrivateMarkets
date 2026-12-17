@@ -5569,6 +5569,8 @@ type Query {
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
   cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """A hypothetical set of trades for one CLO, scored together by the compliance engine's pro forma. Each trade is {key, securityId or query (a name as typed after an @), par (signed: positive buys, negative sells) or max (the most the tests allow given the other trades), price}. Returns the legs resolved to securities, the tracked measures before and after, every test that moves or is not passing, cash, collateral and the industry and rating split before and after. Writes nothing."""
+  cloHypo(fundId: ID!, trades: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline."""
   cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""

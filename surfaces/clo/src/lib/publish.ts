@@ -8,15 +8,17 @@ import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, by
 import { orderOpenFirst } from './view';
 import { COMPARE_VIEW_LABEL, compareRows, type CompositionView } from './compare';
 import { driftSeries, improvement, opportunityColumns } from './series';
-import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
+import { COLLATERAL_TAB, DRIFT_TAB, HYPO_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
+import type { Hypo, HypoTrade } from './hypo';
+import { hypoStory } from './hypo-view';
 import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
 
-export const TABS = ['model', 'indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities'] as const;
+export const TABS = ['model', 'indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities', 'hypo'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   model: MODEL_TAB, indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB, matrix: MATRIX_TAB,
-  drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB,
+  drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB, hypo: HYPO_TAB,
 };
 
 const UNITS = 'WARF is a Moody’s rating factor (lower is better). WAS is basis points over the benchmark (higher is better). WAL is years (lower is better). WARR is percent (higher is better). Coverage tests (OC, IC) and concentrations are percent. A test for a class covers every class ranked with or above it.';
@@ -89,8 +91,10 @@ export function buildTabs(input: {
   drift: Drift | null; opportunities: Opportunities | null; opportunitiesOpened: boolean;
   /** The CLO's model portfolio (cloModel), read with the book when the CLO has one. */
   model?: CloModel | null;
+  /** The Hypo tab's trades and the pro forma scored for them. Absent when the tab is read off the page: the trades live only on the page. */
+  hypo?: { trades: HypoTrade[]; result: Hypo | null };
 }): Record<TabKey, SurfaceTabPayload> {
-  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened, model } = input;
+  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened, model, hypo } = input;
   const ready = Boolean(book && v);
   const base = (key: TabKey, data: Record<string, unknown> | null, howToRead?: string): SurfaceTabPayload => ({ ...TAB_INFO[key], howToRead, data });
   const openClo = v ? { clo: v.name, asOf: book!.asOfDate } : {};
@@ -171,5 +175,8 @@ export function buildTabs(input: {
         changes: opportunityColumns(v!).map((c) => { const m = c.pick(o); return m ? { measure: c.label, before: r1(m.before), after: r1(m.after) } : null; }).filter(Boolean),
       })),
     }, 'Ranked: buys the compliance engine approves first (no test pushed into breach or made worse while failing), then the most failing tests cured, then the composition score: each measure’s gain as a share of its cushion, each held to ±100, added up. A ranking is a proposal; buying goes through the allocation and pre-trade flow.'),
+
+    hypo: base('hypo', !ready ? null : !hypo ? { ...openClo, note: 'The hypo is built on the page from trades the user types or promotes from an idea; none is saved, so it cannot be read off the page.' } : hypoStory(hypo.trades, hypo.result),
+      'Trades are typed as @Name and a signed par: positive buys, negative sells; max buys the most the compliance engine allows with the other trades in the package. Price is the quote typed, else the CLO’s own price, else the offer, else 100 (priceFrom). Cash is par at price: positive pays out for a buy, negative comes in from a sale. verdict is the engine’s: approved when no test is pushed into breach or made worse while failing; blocked otherwise. measures are the tracked tests before and after; gainBetterIsPositive is signed so positive is better. tests lists every test that moves or is not passing, then the ungrouped tests (testsTotal is how many the engine scored); verdict per test is NEW_BREACH, DETERIORATES, CURED, IMPROVES or unchanged. industryAfter and ratingAfter are the biggest movers in share of collateral par. A trade with a problem is left out of the pro forma and says why. It is a what-if: nothing is booked.'),
   };
 }

@@ -144,8 +144,8 @@ export interface CloBook {
 
 interface Register { id: string; code: string; name: string; section: string; order: number; dataType: string; domain: string }
 
-const day = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
-const truthy = (row: ValueRow | undefined) => /^(true|t|1|yes)$/i.test(text(row));
+export const day = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+export const truthy = (row: ValueRow | undefined) => /^(true|t|1|yes)$/i.test(text(row));
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 async function register(supabase: SupabaseClient): Promise<Register[]> {
@@ -276,7 +276,7 @@ const group = (pairs: Array<{ from: string; to: string }>) => {
   for (const pair of pairs) map.set(pair.from, [...(map.get(pair.from) || []), pair.to]);
   return map;
 };
-const first = (pairs: Array<{ from: string; to: string }>) => {
+export const first = (pairs: Array<{ from: string; to: string }>) => {
   const map = new Map<string, string>();
   for (const pair of pairs) if (!map.has(pair.from)) map.set(pair.from, pair.to);
   return map;
