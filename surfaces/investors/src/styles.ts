@@ -132,6 +132,7 @@ export const INVESTOR_CSS = `
 .inv .x-kyctree button.on { border-left-color: var(--accent-2); background: var(--bg-alt); }
 .inv .x-kyctree button b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
 .inv .x-kyctree button span { display: block; font-size: 12px; color: var(--ink-3); }
+.inv .x-kyctree button span span { display: inline; font-size: inherit; }
 .inv .x-kycgap { display: block; padding: 6px 8px; border: 1px dashed var(--amber); border-radius: 4px; font-size: 12px; color: var(--amber); }
 .inv .x-kycbo { color: var(--gold); }
 .inv .x-kycpanel { min-width: 0; }
@@ -164,6 +165,35 @@ export const INVESTOR_CSS = `
 .inv .x-rtools { --p-on: #fff; --p-hover: var(--surface-2); margin: 12px 0 8px; }
 .inv .x-rtools .pipe-chip .x-derived, .inv .x-rtools .pipe-chip .x-bound { color: inherit; font-weight: 600; }
 .inv .x-hold { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 0; padding: 8px 14px; border: 1px solid var(--red); border-left-width: 4px; border-radius: 6px; background: var(--surface); font-size: 13px; font-weight: 600; color: var(--red); }
+
+/* ---- Campaigns: the timeline of one campaign, newest first ---- */
+.inv .x-tl { margin: 8px 0 0; padding: 0; list-style: none; }
+.inv .x-tl li { display: grid; grid-template-columns: 104px 76px minmax(0, 1fr); gap: 4px 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--line); }
+.inv .x-tl li:first-child { border-top: 0; }
+.inv .x-tl-day { font-size: 12px; color: var(--ink-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.inv .x-tl-kind { justify-self: start; padding: 0 7px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; white-space: nowrap; color: var(--ink-2); background: var(--surface); }
+.inv .x-tl-change .x-tl-kind { border-style: dashed; color: var(--accent-2); border-color: var(--accent-2); }
+.inv .x-tl-body { min-width: 0; }
+.inv .x-tl-body b { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.inv .x-tl-body small { display: block; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
+.inv .x-tl-body .x-tl-said { color: var(--ink-2); }
+
+/* ---- Waterfall: figures across the funds run, and one fund's tiers ---- */
+.inv .x-wfacts { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); margin: 12px 0 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.inv .x-wfacts .da-fact { padding: 9px 14px; }
+.inv .x-chartbox { margin: 8px 0 10px; }
+.inv .x-seg-bg { fill: var(--bg-alt); }
+.inv .t-cap { fill: var(--accent-2); }
+.inv .t-pref { fill: var(--green); }
+.inv .t-cu { fill: var(--amber); }
+.inv .t-split { fill: var(--gold); }
+.inv .x-seg-gp { fill: var(--red); fill-opacity: 0.75; }
+.inv .x-sw { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: -1px; }
+.inv .x-sw.t-cap { background: var(--accent-2); }
+.inv .x-sw.t-pref { background: var(--green); }
+.inv .x-sw.t-cu { background: var(--amber); }
+.inv .x-sw.t-split { background: var(--gold); }
+.inv .x-sw.x-seg-gp { background: var(--red); opacity: 0.75; }
 
 @media (max-width: 1100px) {
   .inv .x-decide { grid-template-columns: minmax(0, 1fr); }

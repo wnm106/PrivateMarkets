@@ -104,7 +104,7 @@ function fail(error: { message: string } | null | undefined, what: string): neve
   throw new Error(`${what}${error?.message ? ` ${error.message}` : ''}`);
 }
 
-async function loadLists(supabase: SupabaseClient): Promise<Record<string, CrmListValue[]>> {
+export async function loadLists(supabase: SupabaseClient): Promise<Record<string, CrmListValue[]>> {
   const meta = supabase.schema('metadata_register');
   const lists = await meta.from('reference_lists').select('id, list_code').in('list_code', [...LISTS]);
   if (lists.error) fail(lists.error, 'The CRM lists could not be read.');

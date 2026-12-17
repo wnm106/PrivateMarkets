@@ -1,5 +1,7 @@
 import type { Context } from '../context';
 import { loadInvestorPipeline, loadInvestorSurface } from '../lib/investor-surface';
+import { loadInvestorCampaigns } from '../lib/investor-campaigns';
+import { loadInvestorWaterfall } from '../lib/investor-waterfall';
 import { loadInvestorKyc } from '../lib/kyc';
 import { loadKycRegister } from '../lib/kyc-register';
 import { hitReview, loadKycQueue, SCREENING_FEED_MAPS } from '../lib/kyc-screening';
@@ -64,6 +66,21 @@ export const investorSurfaceResolvers = {
         return { investor: await loadInvestorSurface(context.supabase, args.investorId, args.asOfDate, args.knowledgeDate), errors: [] };
       } catch (error) {
         return { investor: null, ...failure('investorId', error, 'Could not load the investor') };
+      }
+    },
+    // Errors come back as { error } so the tab can say what failed while the other tabs draw.
+    investorCampaigns: async (_: unknown, args: Dates & { investorId: string }, context: Context) => {
+      try {
+        return { campaigns: await loadInvestorCampaigns(context.supabase, args.investorId, args.asOfDate, args.knowledgeDate), error: null };
+      } catch (error) {
+        return { campaigns: null, error: error instanceof Error ? error.message : 'Could not load the investor\'s campaigns' };
+      }
+    },
+    investorWaterfall: async (_: unknown, args: Dates & { investorId: string }, context: Context) => {
+      try {
+        return { waterfall: await loadInvestorWaterfall(context.supabase, args.investorId, args.asOfDate, args.knowledgeDate), error: null };
+      } catch (error) {
+        return { waterfall: null, error: error instanceof Error ? error.message : 'Could not run the investor\'s waterfall' };
       }
     },
     investorKyc: async (_: unknown, args: Dates & { investorId: string }, context: Context) => {

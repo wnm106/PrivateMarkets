@@ -930,6 +930,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund interest',
   },
   {
+    // The investor surface's Waterfall tab: each fund's European waterfall run for this investor, from the same build as Fund > Waterfall.
+    name: 'investor waterfall',
+    question: "How would Northgate Teachers' Retirement get its capital back in Halyard Senior Credit Fund II: how much carry does it bear and what would it receive on a liquidation today?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The investor surface's Campaigns tab: the CRM raises the investor is in, its stage and target, and the tagged activity timeline.
+    name: 'investor campaigns',
+    question: "Which fundraising campaigns is Northgate Teachers' Retirement in, what target have we set for it, and what happened with it most recently?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

@@ -70,6 +70,7 @@ import { REPORT_TAB_INFO, reportTabs } from '@tapestrai/graphql/src/lib/report-t
 import { buildTabs as buildInvestorTabs, PANE as INVESTOR_PANE, TAB_INFO as INVESTOR_TAB_INFO } from '../../../../surfaces/investors/src/lib/publish';
 import { loadDocuments as loadInvestorDocuments, loadInvestor, loadKyc as loadInvestorKyc, loadOwners as loadInvestorOwners, loadPipeline as loadInvestorPipeline, loadQueue as loadKycQueue, loadRegister as loadKycRegister } from '../../../../surfaces/investors/src/lib/data';
 import { manifest as investorsManifest } from '../../../../surfaces/investors/src/manifest';
+import { loadCampaigns as loadInvestorCampaigns, loadWaterfall as loadInvestorWaterfall } from '../../../../surfaces/investors/src/lib/campaigns';
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
 
@@ -354,7 +355,7 @@ function serverHost(run: RunQuery, dates: { asOfDate?: string | null; knowledgeD
 
 /**
  * The investor surface (/s/investors), read on the server. It shows an investor: the investor
- * tabs (Investments, Capital, Look-through, Statements, Structure) and, for a caller who may read
+ * tabs (Investments, Capital, Waterfall, Look-through, Statements, Structure, Campaigns) and, for a caller who may read
  * KYC, its KYC, Alerts and Parties tabs; and the views that span every investor (Investor
  * pipeline, Review queue, KYC register). Every tab is built by the surface's own builder from the
  * surface's own loaders, run through a server host, so the assistant reads what the page draws at
@@ -375,7 +376,7 @@ registerReadableSurface(investorsManifest.code, {
     const kycReader = permissions.includes('kyc.read');
     const record = (await loadEntities(supabase, [investorId]))[0];
     const isInvestor = record?.domain_code === 'INVESTOR';
-    const [pipeline, investor, documents, owners, kyc, queue, register] = await Promise.all([
+    const [pipeline, investor, documents, owners, kyc, queue, register, campaigns, waterfall] = await Promise.all([
       loadInvestorPipeline(host),
       isInvestor ? loadInvestor(host, investorId) : Promise.resolve(null),
       isInvestor ? loadInvestorDocuments(host, investorId) : Promise.resolve(null),
@@ -383,6 +384,9 @@ registerReadableSurface(investorsManifest.code, {
       kycReader && isInvestor && (wants('kyc') || wants('alerts') || wants('parties')) ? loadInvestorKyc(host, investorId) : Promise.resolve(null),
       kycReader && wants('review') ? loadKycQueue(host) : Promise.resolve(null),
       kycReader && requested?.has('register') ? loadKycRegister(host) : Promise.resolve(null),
+      isInvestor && wants('campaigns') ? loadInvestorCampaigns(host, investorId) : Promise.resolve(null),
+      // Each fund's waterfall reads that fund's books, so it is read only when it is asked for or every tab is.
+      isInvestor && wants('waterfall') ? loadInvestorWaterfall(host, investorId) : Promise.resolve(null),
     ]);
     return buildInvestorTabs({
       pipeline: pipeline.data,
@@ -395,6 +399,8 @@ registerReadableSurface(investorsManifest.code, {
       kyc: kycReader ? { data: kyc?.data ?? null, failed: kyc?.error ?? null } : null,
       queue: kycReader ? { data: queue?.data ?? null, failed: queue?.error ?? null } : null,
       register: kycReader ? { data: register?.data ?? null, failed: register?.error ?? null } : null,
+      campaigns: { data: campaigns?.data ?? null, failed: campaigns?.error ?? null },
+      waterfall: { data: waterfall?.data ?? null, failed: waterfall?.error ?? null },
     });
   },
 });
