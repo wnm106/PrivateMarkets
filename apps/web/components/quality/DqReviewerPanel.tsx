@@ -384,6 +384,7 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
                     >
                       {plural(preview.groups, 'group')}, {plural(preview.records, 'record')}
                     </Derived>{' '}
+                    {preview.patternGroups ? <>({preview.patternGroups} of them data patterns no rule checks yet) </> : null}
                     in {plural(preview.runs, 'run')}, roughly ${preview.cost.toFixed(2)}. {passLeftOut(preview)}
                   </span>
                 )}
@@ -526,7 +527,9 @@ export function DqReviewerPanel({ domainCode, entityId, entityName, openRule, ru
                               value: group.records.toLocaleString(),
                               formula: group.kind === 'RULE'
                                 ? `Records of this type failing the rule, of ${group.checked.toLocaleString()} it checks.`
-                                : `Records of this type without the attribute, of ${group.checked.toLocaleString()} that require it.`,
+                                : group.kind === 'PATTERN'
+                                  ? `Records the data profile found with this pattern, where no rule checks yet. ${group.patternSummary || ''}`.trim()
+                                  : `Records of this type without the attribute, of ${group.checked.toLocaleString()} that require it.`,
                               rows: group.values.map((row) => ({ label: row.value, value: row.count.toLocaleString() })),
                             })}
                           >

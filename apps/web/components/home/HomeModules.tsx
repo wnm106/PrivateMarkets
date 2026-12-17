@@ -323,7 +323,7 @@ export function NeedsYouQueue({
                 aria-pressed={filter === entry.key}
                 onClick={() => setFilter(entry.key)}
               >
-                {entry.label} <span className="hx-filter-count">{entry.count}</span>
+                {entry.label}
               </button>
             ))}
           </div>

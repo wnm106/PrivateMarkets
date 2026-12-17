@@ -94,6 +94,13 @@ export const CASES: PerfCase[] = [
     params: (f) => [f.clientId],
   },
   {
+    name: 'dq_profile_findings',
+    why: 'The Patterns tab of the Data quality page and the reviewer\'s plan read the latest data profile and every finding, members cut to 8 (20270570100000)',
+    signedIn: true,
+    sql: `SELECT jsonb_array_length(public.dq_profile_findings('ALL', $1) -> 'findings')`,
+    params: (f) => [f.clientId],
+  },
+  {
     name: 'preference_decision_page',
     why: 'The golden-source waterfall every value write runs, for a page of records and attributes. 20261227100000 adds the data quality gate: an attribute no gating rule checks must cost what it did before',
     signedIn: false,

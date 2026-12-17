@@ -9,6 +9,7 @@ import { registerDocumentTools } from '@tapestrai/mcp-server/src/tools/document-
 import { registerDomainTools } from '@tapestrai/mcp-server/src/tools/domain-tools';
 import { registerDqCheckTools } from '@tapestrai/mcp-server/src/tools/dq-check-tools';
 import { registerDqReviewerTools } from '@tapestrai/mcp-server/src/tools/dq-reviewer-tools';
+import { registerDqProfileTools } from '@tapestrai/mcp-server/src/tools/dq-profile-tools';
 import { registerDQRuleTools } from '@tapestrai/mcp-server/src/tools/dq-rule-tools';
 import { registerDQTools } from '@tapestrai/mcp-server/src/tools/dq-tools';
 import { registerImportMapTools } from '@tapestrai/mcp-server/src/tools/import-map-tools';
@@ -112,6 +113,7 @@ export function buildRegistry(): ToolRegistry {
   registerDqCheckTools(registry);
   registerDQRuleTools(registry);
   registerDqReviewerTools(registry);
+  registerDqProfileTools(registry);
   registerRecTools(registry);
   registerCashRuleTools(registry);
   registerKycTools(registry);

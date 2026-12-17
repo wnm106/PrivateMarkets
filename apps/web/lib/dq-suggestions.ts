@@ -192,12 +192,18 @@ export function undecided(items: readonly Suggestion[]): Suggestion[] {
   return items.filter((item) => !item.choice);
 }
 
-/** "3 suggested · 1 needs you" for a row's marker. */
-export function markLabel(items: readonly Suggestion[]): string {
+/** What a marker counts, when it says so: "value fix" / "value fixes". */
+export interface MarkNoun { one: string; many: string }
+export const FIX_NOUN: MarkNoun = { one: 'value fix', many: 'value fixes' };
+export const RULE_NOUN: MarkNoun = { one: 'rule change', many: 'rule changes' };
+
+/** "3 suggested · 1 needs you" for a row's marker; with a noun, "3 value fixes · 1 needs you". */
+export function markLabel(items: readonly Suggestion[], noun?: MarkNoun): string {
   const open = undecided(items);
-  if (open.length === 0) return `${items.length} decided`;
+  if (open.length === 0) return noun ? `${items.length} ${items.length === 1 ? noun.one : noun.many} decided` : `${items.length} decided`;
   const flagged = open.filter((item) => item.needsReview).length;
-  return `${open.length} suggested${flagged > 0 ? ` · ${flagged} ${flagged === 1 ? 'needs' : 'need'} you` : ''}`;
+  const head = noun ? `${open.length} ${open.length === 1 ? noun.one : noun.many}` : `${open.length} suggested`;
+  return `${head}${flagged > 0 ? ` · ${flagged} ${flagged === 1 ? 'needs' : 'need'} you` : ''}`;
 }
 
 export function confidenceWord(confidence: string): string {

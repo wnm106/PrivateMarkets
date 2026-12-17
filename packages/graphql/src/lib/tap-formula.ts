@@ -7,6 +7,11 @@
  * =TAP("NAV", "FUND-1"). Everything the add-in writes is =TAP when that name is in the
  * workbook and =TAPESTRAI.TAP when it is not (another TAP name, or an Excel without LAMBDA).
  *
+ * The table functions have short names too, each a LAMBDA over the function with the
+ * same arguments: =TAPROW(...) for TAPESTRAI.ROWFIELD, =TAPROWS(...) for ALLROWS and
+ * =TAPCOUNT(...) for ROWCOUNT. Once a workbook has the names, every call in it is
+ * written under them (withShortNames), so a report reads =TAP... throughout.
+ *
  * Until December 2026 the namespace was TAPESTRY. An add-in has one namespace, so
  * TAPESTRY.* calls in older workbooks are rewritten to TAPESTRAI.* when the pane opens
  * (withCurrentNamespace), and every reader here accepts both.
@@ -35,6 +40,63 @@ export const STORED_FUNCTION = `_xldudf_${FUNCTION_NAMESPACE}_${FUNCTION_ID}`;
 export const SHORT_NAME_FORMULA =
   `=LAMBDA(attribute, entity, [as_of], [known], ${QUALIFIED_FUNCTION}(attribute, entity, IF(ISOMITTED(as_of), "", as_of), IF(ISOMITTED(known), "", known)))`;
 export const SHORT_NAME_COMMENT = 'Tapestrai: =TAP(attribute, record, [as_of], [known]). Added by the Tapestrai add-in.';
+
+/** The add-in's functions that have a short workbook name, and the name. */
+export type TapFunction = (typeof FUNCTION_NAMES)[number];
+
+export interface ShortName {
+  /** The workbook name a person writes: =TAP(...), =TAPROW(...). */
+  name: string;
+  /** The add-in function it calls, under TAPESTRAI. */
+  fn: TapFunction;
+  /** The LAMBDA the name stands for. */
+  formula: string;
+  comment: string;
+}
+
+const KNOWN_ARG = 'IF(ISOMITTED(known), "", known)';
+
+/**
+ * Every short name the add-in adds, TAP first. Each takes the function's own arguments
+ * in the same order, optional where the function's are, so a call keeps its arguments
+ * when it is written under the short name.
+ */
+export const SHORT_NAMES: readonly ShortName[] = [
+  { name: SHORT_NAME, fn: 'TAP', formula: SHORT_NAME_FORMULA, comment: SHORT_NAME_COMMENT },
+  {
+    name: 'TAPROW',
+    fn: 'ROWFIELD',
+    formula: `=LAMBDA(query, field, n, record, as_of, template, [known], ${FUNCTION_NAMESPACE}.ROWFIELD(query, field, n, record, as_of, template, ${KNOWN_ARG}))`,
+    comment: 'Tapestrai: =TAPROW(query, field, n, record, as_of, template, [known]), the nth row of a report query. Added by the Tapestrai add-in.',
+  },
+  {
+    name: 'TAPROWS',
+    fn: 'ALLROWS',
+    formula: `=LAMBDA(query, field, record, as_of, template, [across], [known], ${FUNCTION_NAMESPACE}.ALLROWS(query, field, record, as_of, template, IF(ISOMITTED(across), FALSE, across), ${KNOWN_ARG}))`,
+    comment: 'Tapestrai: =TAPROWS(query, field, record, as_of, template, [across], [known]), every row of a report query, spilled. Added by the Tapestrai add-in.',
+  },
+  {
+    name: 'TAPCOUNT',
+    fn: 'ROWCOUNT',
+    formula: `=LAMBDA(query, record, as_of, template, [known], ${FUNCTION_NAMESPACE}.ROWCOUNT(query, record, as_of, template, ${KNOWN_ARG}))`,
+    comment: 'Tapestrai: =TAPCOUNT(query, record, as_of, template, [known]), how many rows a report query has. Added by the Tapestrai add-in.',
+  },
+];
+
+/**
+ * What a workbook's name is, for one of the add-in's short names (TAP by default):
+ * 'current' when it is the add-in's LAMBDA as it is now, 'older' when an earlier add-in
+ * wrote it (to be rewritten), 'other' when the workbook uses the name for something else.
+ */
+export function shortNameStateFor(name: string, formula: unknown): 'current' | 'older' | 'other' {
+  if (name.toUpperCase() === SHORT_NAME) return shortNameState(formula);
+  const short = SHORT_NAMES.find((item) => item.name === name.toUpperCase());
+  if (!short) return 'other';
+  const text = String(formula ?? '').toUpperCase().replace(/_XLFN\.|_XLPM\./g, '').replace(/\s+/g, '');
+  if (!text.includes('LAMBDA(')) return 'other';
+  if (text.includes(`${FUNCTION_NAMESPACE}.${short.fn}(`)) return /\[KNOWN\]|ISOMITTED\(KNOWN\)/.test(text) ? 'current' : 'older';
+  return text.includes(`${LEGACY_FUNCTION_NAMESPACE}.${short.fn}(`) ? 'older' : 'other';
+}
 
 /**
  * What a workbook's TAP name is, read from its formula as Excel gives it back:
@@ -210,4 +272,53 @@ export function withCurrentNamespace(formula: string): string {
     (whole: string, before: string, name: string) =>
       before + (whole.slice(before.length).startsWith('_') ? `_xldudf_${FUNCTION_NAMESPACE}_` : `${FUNCTION_NAMESPACE}.`) + name.toUpperCase(),
   ))).join('');
+}
+
+/**
+ * A call to one of the add-in's functions, in any form a cell can hold it: typed
+ * (TAPESTRAI.ROWFIELD), as Excel stores it in a file (_xldudf_TAPESTRAI_ROWFIELD, maybe
+ * behind 'FUNCRES.XLAM'!), with the implicit @ Excel shows before a file's call, and
+ * under the old TAPESTRY namespace.
+ */
+const ANY_CALL = new RegExp(
+  `(^|[^\\w.])@?\\s*(?:(?:'[^']*'|[\\w.]+)!)?(?:TAPESTR(?:AI|Y)\\.|_xldudf_TAPESTR(?:AI|Y)_)(${FUNCTION_NAMES.join('|')})(?=\\s*\\()`,
+  'gi',
+);
+
+/**
+ * The formula with every call to the add-in's functions written under its short name
+ * when the workbook has that name as the add-in wrote it (shortNames), else as
+ * TAPESTRAI.X. Stored forms, the implicit @ and the old namespace all go. Text inside
+ * quotes is left as it is. The same string when there is nothing to change.
+ */
+export function withShortNames(formula: string, shortNames: ReadonlySet<string>): string {
+  if (!/TAPESTR/i.test(formula)) return formula;
+  return formula.split(/("(?:[^"]|"")*")/).map((part, index) => (index % 2 === 1 ? part : part.replace(
+    ANY_CALL,
+    (_whole: string, before: string, fn: string) => {
+      const short = SHORT_NAMES.find((item) => item.fn === fn.toUpperCase());
+      return before + (short && shortNames.has(short.name) ? short.name : `${FUNCTION_NAMESPACE}.${fn.toUpperCase()}`);
+    },
+  ))).join('');
+}
+
+/**
+ * The formula with every call under a short name the workbook lacks (one not in
+ * shortNames) written as the function itself, TAPESTRAI.X. Used only for a cell that
+ * shows #NAME?: a working cell may call a TAP name of the workbook's own.
+ */
+export function withoutMissingShortNames(formula: string, shortNames: ReadonlySet<string>): string {
+  const missing = SHORT_NAMES.filter((item) => !shortNames.has(item.name));
+  if (!missing.length) return formula;
+  const call = new RegExp(`(^|[^\\w.])@?\\s*(${missing.map((item) => item.name).join('|')})(?=\\s*\\()`, 'gi');
+  return formula.split(/("(?:[^"]|"")*")/).map((part, index) => (index % 2 === 1 ? part : part.replace(
+    call,
+    (_whole: string, before: string, name: string) => `${before}${FUNCTION_NAMESPACE}.${SHORT_NAMES.find((item) => item.name === name.toUpperCase())!.fn}`,
+  ))).join('');
+}
+
+/** True when the formula calls one of the add-in's functions, under any of its names. */
+export function callsTapFunction(formula: string): boolean {
+  const names = [...FUNCTION_NAMES.map((fn) => `TAPESTR(?:AI|Y)[._]${fn}`), ...SHORT_NAMES.map((item) => item.name)].join('|');
+  return new RegExp(`(^|[^\\w.])(?:_xldudf_)?(?:${names})\\s*\\(`, 'i').test(formula);
 }

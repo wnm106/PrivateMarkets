@@ -15,6 +15,7 @@ import { registerOverrideTools } from './tools/override-tools';
 import { registerDQTools } from './tools/dq-tools';
 import { registerDQRuleTools } from './tools/dq-rule-tools';
 import { registerDqReviewerTools } from './tools/dq-reviewer-tools';
+import { registerDqProfileTools } from './tools/dq-profile-tools';
 import { registerCashRuleTools } from './tools/cash-rule-tools';
 import { registerKycTools } from './tools/kyc-tools';
 import { registerWorkflowTools } from './tools/workflow-tools';
@@ -55,6 +56,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerDQTools(registry);
   registerDQRuleTools(registry);
   registerDqReviewerTools(registry);
+  registerDqProfileTools(registry);
   registerCashRuleTools(registry);
   registerKycTools(registry);
   registerWorkflowTools(registry);

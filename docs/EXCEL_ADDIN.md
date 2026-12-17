@@ -57,7 +57,7 @@ Excel custom functions always carry a namespace, so the function is `TAPESTRAI.T
 
 The name is added when the person signs in, opens the pane while signed in, or inserts a formula. It is never added silently on open, so opening a workbook does not mark it changed. A `TAP` name the workbook already uses for something else is left alone, and the builder then writes `=TAPESTRAI.TAP(...)`. `LAMBDA` names need Excel for Microsoft 365. Both forms work wherever the add-in is installed. A workbook opened without the add-in shows `#NAME?`.
 
-Excel can read a TAP cell before the add-in has loaded: a file written outside Excel (the report builder's workbooks), or one opened before the add-in started. Such a cell shows `#NAME?`, or `=@TAPESTRAI.TAP(...)` or `_xldudf_TAPESTRAI_TAP` in the formula bar, and recalculating does not fix it; typing into it again does. So opening the pane while signed in, and **Refresh TAP formulas**, write each such cell again with the same arguments, as `=TAP(...)` when the workbook has the name (`reenterTapCells` in `office/workbook.ts`). Cells that already work are left alone. Files the report builder writes store the call as `_xldudf_TAPESTRAI_TAP(...)`, the name Excel itself saves an add-in function under.
+Excel can read a TAP cell before the add-in has loaded: a file written outside Excel (the report builder's workbooks), or one opened before the add-in started. Such a cell shows `#NAME?`, or `=@TAPESTRAI.TAP(...)` or `_xldudf_TAPESTRAI_TAP` in the formula bar, and recalculating does not fix it; typing into it again does. So opening the pane while signed in, and **Refresh TAP formulas**, write each such cell again with the same arguments, as `=TAP(...)` when the workbook has the name (`reenterTapCells` in `office/workbook.ts`). Since December 17, 2026 working cells are written again too: once the workbook has the short names, every call to `TAPESTRAI.TAP` and the table functions, alone or inside a larger formula, is written under its short name (`withShortNames` in `packages/graphql/src/lib/tap-formula.ts`), so a report and an older workbook read `=TAP...` throughout. Without the names (no `LAMBDA`, or the workbook uses one of the names for something else) the cell keeps `TAPESTRAI.X`. Files the report builder writes store the call as `_xldudf_TAPESTRAI_TAP(...)`, the name Excel itself saves an add-in function under.
 
 ### The old TAPESTRY namespace
 
@@ -280,12 +280,14 @@ A report workbook whose template sets `followRecord` (the Company tear sheet doe
 Three functions do it. Each reads one query of the report template: the curated path the report itself reads (company to deals to facilities, company to reported quarters), named by its key.
 
 ```
-=TAPESTRAI.ROWFIELD(query, field, n, record, as_of, template, [known])     the nth row's field; "" past the last row
-=TAPESTRAI.ALLROWS(query, field, record, as_of, template, [across], [known])  every row's field, as an array: spills down, or across with TRUE
-=TAPESTRAI.ROWCOUNT(query, record, as_of, template, [known])               how many rows the query matched
+=TAPROW(query, field, n, record, as_of, template, [known])          the nth row's field; "" past the last row
+=TAPROWS(query, field, record, as_of, template, [across], [known])  every row's field, as an array: spills down, or across with TRUE
+=TAPCOUNT(query, record, as_of, template, [known])                  how many rows the query matched
 ```
 
-The names are not FIELD, ROWS and COUNT: a custom function may not share a name with a built-in Excel function, and Excel refuses to register the add-in's functions when one does.
+Like `=TAP`, these are workbook names the add-in adds, each a `LAMBDA` over the function itself, with the same arguments in the same order: `TAPESTRAI.ROWFIELD`, `TAPESTRAI.ALLROWS` and `TAPESTRAI.ROWCOUNT` (`SHORT_NAMES` in `packages/graphql/src/lib/tap-formula.ts`). The add-in adds all four names together and writes every report cell under them; the functions themselves work too, and are what a workbook without the names keeps.
+
+The functions are not named FIELD, ROWS and COUNT: a custom function may not share a name with a built-in Excel function, and Excel refuses to register the add-in's functions when one does.
 
 | Argument | Is |
 | --- | --- |
@@ -299,9 +301,9 @@ The names are not FIELD, ROWS and COUNT: a custom function may not share a name 
 - **Values.** Numbers as numbers and dates as Excel dates (unlike =TAP, which gives dates as text). A coded value the template prints as words, such as a strategy, comes as those words. Quarters are worked out in the cell: `"Q"&INT((MONTH(x)+2)/3)&" "&YEAR(x)`.
 - **One read per query.** Every cell that names the same query, record and dates shares one `tapRows` request, so a table of sixty cells is one read. The server returns at most 500 rows of a query.
 - **Tables keep room.** A plain table keeps `reserve` rows (the template's, else the query's `limit`, else 10). A record with fewer rows leaves the rest blank, and totals sit below the kept rows, so they never move. A record with more rows than that shows a note under the table: raise `reserve` in the template. In a table ordered oldest first (quarters), the latest row is at the bottom and the blanks are at the top, so "the last four quarters" stays the last four rows.
-- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPESTRAI.ALLROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
+- **Worked-out cells.** A column worked out from others is wrapped in `IFERROR(…,"")`, so a blank row stays blank. Cards read the query directly, for example `SUM(TAPROWS("ltm","STATEMENT_REVENUE",…))`. Headings and text with fields in them become text formulas when each field can be read that way; otherwise they keep the run's words.
 - **What does not follow.** A table with groups or subtotals, its own filter or limit, or an order other than its query's keeps the run's records as =TAP cells, with a note saying so. In the tear sheet that is the covenant tests and Our positions by security. Running the report again from Report rebuilds those too.
-- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRAI_ROWFIELD(…)` and so on, as for =TAP, and the pane writes them again on open (`reenteredTableFormula`).
+- **Files from the report builder.** The functions are stored as `_xldudf_TAPESTRAI_ROWFIELD(…)` and so on, as for =TAP, and the pane writes them again on open as `=TAPROW(…)`, `=TAPROWS(…)` and `=TAPCOUNT(…)` (`tapCellsToReenter`).
 - **Each person's own access.** Reads run as the signed-in person, in the client they signed in to (`resolveTapRows` in `packages/graphql/src/lib/tap-rows.ts`).
 
 ## Deploying
