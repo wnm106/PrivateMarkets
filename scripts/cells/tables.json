@@ -129,6 +129,7 @@
     "ops.connections": "client",
     "ops.feeds": "client",
     "ops.home_layouts": "client",
+    "ops.home_widget_templates": "client",
     "ops.inbound_messages": "client",
     "ops.job_runs": "client",
     "ops.job_schedules": "client",

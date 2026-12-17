@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 278 | 134 |
-| Mutations | 360 | 158 |
+| Queries | 279 | 135 |
+| Mutations | 362 | 160 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -238,6 +238,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   What the caller follows, each with its latest change.
 - `homeLayout: HomeLayout!`  
   Where the caller's home page differs from their role default, for the client in this session.
+- `homeWidgetTemplates: [HomeWidgetTemplate!]!`  
+  Every role profile in the caller's client with its home template (role.manage).
 - `icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!`
 - `identifierSuggestions(domainCode: String!): IdentifierSuggestionsResult!`
 - `importMap(id: ID!): ImportMap`
@@ -780,6 +782,10 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `saveFeedConnection(input: SaveFeedConnectionInput!): FeedConnectionResult!`
 - `saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!`  
   Saves the caller's home page choices. Null for a list returns it to the default.
+- `saveHomeWidgets(widgets: [HomeWidgetInput!]): SaveHomeLayoutResult!`  
+  Saves the caller's home widgets. Null returns them to the role profile template, else the default.
+- `saveHomeWidgetTemplate(roleId: ID!, widgets: [HomeWidgetInput!]): SaveHomeWidgetTemplateResult!`  
+  Sets the home widgets a role profile opens with (role.manage). Null removes the template.
 - `saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!`
 - `saveJournalDraft(id: ID, bookId: ID!, date: Date, description: String, lines: JSON!, options: JSON): AccountingResult!`  
   Saves a journal the person has not booked yet (id to change one already saved). Needs accounting.manage.

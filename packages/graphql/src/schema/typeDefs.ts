@@ -5802,6 +5802,8 @@ type Query {
   assistantFollows: [AssistantFollow!]!
   """Where the caller's home page differs from their role default, for the client in this session."""
   homeLayout: HomeLayout!
+  """Every role profile in the caller's client with its home template (role.manage)."""
+  homeWidgetTemplates: [HomeWidgetTemplate!]!
   """Recent changes to what the caller follows, newest first."""
   homeActivity(days: Int, first: Int): [HomeActivityItem!]!
   """The caller's latest assistant brief, and whether the assistant is on."""
@@ -6603,6 +6605,10 @@ type Mutation {
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
+  """Saves the caller's home widgets. Null returns them to the role profile template, else the default."""
+  saveHomeWidgets(widgets: [HomeWidgetInput!]): SaveHomeLayoutResult!
+  """Sets the home widgets a role profile opens with (role.manage). Null removes the template."""
+  saveHomeWidgetTemplate(roleId: ID!, widgets: [HomeWidgetInput!]): SaveHomeWidgetTemplateResult!
 }
 
 # Root Subscription Type
@@ -9838,7 +9844,47 @@ type HomeLayout {
   hiddenModules: [String!]
   """Place keys the caller pinned, in order. Null means every place they can open."""
   pinnedPlaces: [String!]
+  """The caller's own widgets, in order. Null means their role profile's template, else the built-in default."""
+  widgets: [HomeWidget!]
+  """The template set for one of the caller's role profiles, when one is."""
+  template: HomeWidgetTemplate
+  """Whether the caller may set role profile templates (role.manage)."""
+  canEditTemplates: Boolean!
   updatedAt: DateTime
+}
+
+"""One widget on the home page."""
+type HomeWidget {
+  """Unique within the list, so the same kind can be added twice with different scopes."""
+  id: String!
+  """The kind of widget, such as brief, needs-you or funds."""
+  widget: String!
+  """S, M or L."""
+  size: String!
+  """A view scope pinned to this widget (a scope id, ALL or MY_FOLLOWS). Null follows the top bar's scope."""
+  scope: String
+}
+
+input HomeWidgetInput {
+  id: String!
+  widget: String!
+  size: String!
+  scope: String
+}
+
+"""The home widgets one role profile opens with in the client."""
+type HomeWidgetTemplate {
+  roleId: ID!
+  roleCode: String
+  roleName: String!
+  """Null when no template is set for the profile."""
+  widgets: [HomeWidget!]
+  updatedAt: DateTime
+}
+
+type SaveHomeWidgetTemplateResult {
+  template: HomeWidgetTemplate
+  errors: [MutationError!]!
 }
 
 input SaveHomeLayoutInput {
