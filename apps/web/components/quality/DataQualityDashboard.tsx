@@ -1577,7 +1577,7 @@ export function DataQualityDashboard({
                 </button>
                 {open && (
                   <div className="dq-detail">
-                    <GroupDecisions items={forRule(suggestionIndex, rule)} />
+                    <GroupDecisions items={forRule(suggestionIndex, rule)} records={(groupItems) => <GroupRecords items={groupItems} failing={rule.failingEntities} />} />
                     {rule.ruleDescription && <p>{rule.ruleDescription}</p>}
                     {!rule.evaluated && <div className="dq-empty">{rule.evaluationMessage || 'This expression is not evaluated automatically.'}</div>}
                     {rule.evaluated && rule.failingEntities.length === 0 && rule.acceptedEntities.length === 0 && (
@@ -2271,6 +2271,101 @@ function allChanges(dashboard: Dashboard | null) {
 /** The overrides one record shows under the chosen scope. */
 function recordMatches(dashboard: Dashboard | null, recordId: string, scope: 'ready' | 'all') {
   return (dashboard?.overrideMatches ?? []).filter((match) => match.id === recordId && (scope === 'all' || match.ready));
+}
+
+/**
+ * The records one grouped decision covers: each with its value now and the value
+ * the reviewer proposes, and its own Approve and Reject, so a record can be left
+ * out before Approve all. The grid scrolls in its own frame and draws only the
+ * rows in view, so a group of thousands stays usable.
+ */
+export function GroupRecords({ items, failing }: { items: Suggestion[]; failing: ReadonlyArray<{ id: string; actualValue: string | null }> }) {
+  const { choose, saving, reviews, asOf } = useSuggestions();
+  const current = useMemo(() => new Map(failing.map((entity) => [entity.id, entity.actualValue] as const)), [failing]);
+  const attributeCode = items[0]?.attributeCode ?? '';
+  const shown = useMemo(() => items.slice().sort((a, b) => (a.entityName || '').localeCompare(b.entityName || '')), [items]);
+  const values = useAttributeText(useMemo(
+    () => shown.slice(0, 400).flatMap((item) => [{ attributeCode, value: item.value }, { attributeCode, value: current.get(item.entityId || '') ?? null }]),
+    [shown, current, attributeCode],
+  ));
+  const bindOf = (item: Suggestion) => valueBind({ id: item.entityId || '', entityName: item.entityName || '', domainCode: item.domainCode || '' }, item.attributeCode || attributeCode, item.attributeCode || attributeCode, asOf);
+  const columns = useMemo<ColDef<Suggestion>[]>(() => [
+    {
+      colId: 'record',
+      headerName: 'Record',
+      flex: 1.4,
+      minWidth: 220,
+      valueGetter: (params) => params.data?.entityName || '',
+      cellRenderer: (params: any) => (
+        <div className="dqs-rec-name">
+          {params.data.entityId && params.data.domainCode
+            ? <Link href={entityHref(params.data.domainCode, params.data.entityId)}>{params.data.entityName}</Link>
+            : params.data.entityName}
+          {params.data.entityId && <RecordWithin id={params.data.entityId} name={params.data.entityName || ''} inline />}
+        </div>
+      ),
+    },
+    {
+      colId: 'now',
+      headerName: 'Current value',
+      flex: 1,
+      minWidth: 160,
+      valueGetter: (params) => values.text(attributeCode, current.get(params.data?.entityId || '') ?? null),
+      cellRenderer: (params: any) => (
+        <Value bind={bindOf(params.data)} value={current.get(params.data.entityId || '') ?? null}>{params.value || '—'}</Value>
+      ),
+    },
+    {
+      colId: 'proposed',
+      headerName: 'Proposed value',
+      flex: 1,
+      minWidth: 160,
+      valueGetter: (params) => values.text(attributeCode, params.data?.value ?? null),
+      cellRenderer: (params: any) => (
+        <Value bind={bindOf(params.data)} value={params.data.value}><strong>{params.value || '—'}</strong></Value>
+      ),
+    },
+    {
+      colId: 'choice',
+      headerName: 'Decision',
+      width: 110,
+      valueGetter: (params) => (params.data?.choice === 'APPROVE' ? 'Approved' : params.data?.choice === 'REJECT' ? 'Rejected' : 'To choose'),
+    },
+    {
+      colId: 'act',
+      headerName: '',
+      width: 190,
+      sortable: false,
+      filter: false,
+      cellRenderer: (params: any) => {
+        const item: Suggestion = params.data;
+        const review = reviews.get(item.reviewId);
+        const blocked = review ? !review.canReview : false;
+        const busy = saving.has(itemKey(item));
+        return item.choice ? (
+          <button type="button" className="btn btn-sm dq-cta" disabled={busy || blocked} onClick={() => choose(item, null)}>Undo</button>
+        ) : (
+          <span className="dqs-rec-actions">
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy || blocked} onClick={() => choose(item, 'APPROVE')}>Approve</button>
+            <button type="button" className="btn btn-sm dq-cta" title="Leave this record out of Approve all" disabled={busy || blocked} onClick={() => choose(item, 'REJECT')}>Reject</button>
+          </span>
+        );
+      },
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [values.version, current, attributeCode, reviews, saving, choose, asOf]);
+  return (
+    <AppGrid
+      rows={shown}
+      columns={columns}
+      getRowId={(row) => itemKey(row)}
+      layoutKey={values.version}
+      autoHeight={shown.length <= 8}
+      height={Math.min(360, 64 + shown.length * 36)}
+      suppressContextMenu
+      emptyMessage="No records."
+    />
+  );
 }
 
 /** A short grid grows with its rows. A longer one scrolls in its own frame, so its header stays in view. */
