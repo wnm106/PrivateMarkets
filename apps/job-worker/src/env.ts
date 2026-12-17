@@ -47,3 +47,18 @@ export function missingSettings(env: WorkerSettings): string[] {
   const present = containerEnv(env);
   return REQUIRED_SETTINGS.filter((name) => !present[name]);
 }
+
+/**
+ * A short fingerprint of what the container is started with, never the values.
+ * The container keeps the settings it was started with, so when the Worker's
+ * settings change (a new var, a rotated key) the running container is stale
+ * until it is restarted. The cron compares fingerprints to know when.
+ */
+export async function settingsFingerprint(settings: Record<string, string>): Promise<string> {
+  const text = Object.keys(settings)
+    .sort()
+    .map((name) => `${name}=${settings[name]}`)
+    .join('\n');
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].slice(0, 12).map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
