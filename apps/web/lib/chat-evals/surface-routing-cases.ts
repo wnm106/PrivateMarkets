@@ -78,6 +78,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's Overrides tab: values the manager set for this CLO in place of the global ones, read when the page is closed.
+    name: 'clo overrides',
+    question: 'Has the manager of Cedar Point CLO 2027-1 classified any issuer differently from the global industry, and why?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
     name: 'clo model',
     question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',

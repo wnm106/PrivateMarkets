@@ -33,6 +33,26 @@ function Flags({ h }: { h: Holding }) {
   );
 }
 
+/**
+ * An issuer attribute as this CLO reads it. When the manager has set their own value it shows that value, marked,
+ * and right-click says what the global value is, why it was replaced and by whom; else the attribute's own sources.
+ */
+function IssuerValue({ h, code, name, value }: { h: Holding; code: string; name: string; value: string | null }) {
+  const o = h.overrides[code];
+  if (!o) return <BoundOr bind={onIssuer(h, code, name)} value={value} shown={value || ''} />;
+  const shown = value || o.value;
+  return (
+    <Derived name={`${name}, overridden`} how={() => countHow(`${h.issuer} · ${name}`, shown, `The manager of this CLO has set their own ${name.toLowerCase()} for ${h.issuer}. The compliance engine reads it in place of the global value for this CLO only, so the tests, pro forma and reports use it too.`, [
+      { label: 'Global value', value: o.globalValue ?? '—', bind: onIssuer(h, code, name) ?? undefined },
+      { label: 'This CLO reads', value: shown },
+      { label: 'Reason', value: o.reason },
+      { label: 'Set by', value: o.by || '—', sub: `from ${fmtDay(o.validFrom)}` },
+    ])}>
+      {shown} <span className="x-chip x-ovtag" title={`Overridden for this CLO: the global value is ${o.globalValue ?? 'not recorded'}`}>override</span>
+    </Derived>
+  );
+}
+
 /** Every holding, in the platform grid: search, sort, a filter under each header, totals over the rows left. */
 function HoldingsGrid({ v, sort }: { v: Vehicle; sort: [string | null, (value: string | null) => void] }) {
   const host = useSurfaceHost();
@@ -55,9 +75,9 @@ function HoldingsGrid({ v, sort }: { v: Vehicle; sort: [string | null, (value: s
     {
       id: 'group', header: 'Obligor group', kind: 'text', minWidth: 160, flex: 1,
       value: (h) => h.obligorGroup,
-      cell: (h) => <BoundOr bind={onIssuer(h, ATTR.obligorGroup, 'Obligor group')} value={h.obligorGroup} shown={h.obligorGroup || ''} />,
+      cell: (h) => <IssuerValue h={h} code={ATTR.obligorGroup} name="Obligor group" value={h.obligorGroup} />,
     },
-    { id: 'industry', header: 'Industry', kind: 'text', minWidth: 170, flex: 1, value: (h) => h.industry, cell: (h) => <BoundOr bind={onIssuer(h, ATTR.industry, 'Moody’s industry')} value={h.industry} shown={h.industry || ''} /> },
+    { id: 'industry', header: 'Industry', kind: 'text', minWidth: 170, flex: 1, value: (h) => h.industry, cell: (h) => <IssuerValue h={h} code={ATTR.industry} name="Moody’s industry" value={h.industry} /> },
     {
       id: 'par', header: 'Par', kind: 'number', minWidth: 110, value: (h) => h.par,
       cell: (h) => <Bound {...onPosition(h, ATTR.par, 'Funded par')} value={fmtUsd(h.par)}>{fmtUsd(h.par)}</Bound>,

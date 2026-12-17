@@ -5573,6 +5573,8 @@ type Query {
   cloHypo(fundId: ID!, trades: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The hypos kept for one CLO, most recently changed first: each a name and its trades as typed ({key, query, securityId, par, max, price, from}). The pro forma is not kept; cloHypo scores the trades again."""
   cloHypos(fundId: ID!): JSON!
+  """The attributes a manager may override per portfolio, and the overrides in force for one CLO at the As Of and Knowledge dates."""
+  cloOverrides(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline."""
   cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""
@@ -6246,6 +6248,10 @@ type Mutation {
   cloSaveHypo(fundId: ID!, hypoId: ID, name: String, trades: JSON): JSON!
   """Deletes a CLO hypo. Returns whether one was deleted."""
   cloDeleteHypo(hypoId: ID!): Boolean!
+  """Set a CLO's own value for a record's attribute (an issuer's industry) from a date, with a reason. The compliance engine reads it in place of the global value for that CLO only. Returns cloOverrides."""
+  cloSetOverride(fundId: ID!, entityId: ID!, attributeCode: String!, value: String!, reason: String!, validFrom: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """End a CLO's override from a date: the global value reads again from then. Returns cloOverrides."""
+  cloClearOverride(fundId: ID!, entityId: ID!, attributeCode: String!, from: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""

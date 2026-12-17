@@ -166,6 +166,13 @@ export const CLO_CSS = `
 .clo .x-chip { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
 .clo .x-chip.on { background: #0b5d73; border-color: #0b5d73; color: #fff; }
 .clo .x-chip:disabled { opacity: 0.5; cursor: default; }
+.clo .x-ovtag { padding: 0 6px; border-color: #b7791f; background: #fdf3e0; color: #7a4a05; font-size: 12px; cursor: inherit; }
+.clo .x-ovform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin: 0 0 8px; }
+.clo .x-ovform label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--ink-2); min-width: 180px; }
+.clo .x-ovform label.x-ovwide { flex: 1 1 320px; }
+.clo .x-ovform select, .clo .x-ovform input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.clo .x-ovform .x-error { flex-basis: 100%; margin: 0; }
+.clo .x-wrap { white-space: normal; max-width: 320px; }
 .clo .x-cands { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .clo .x-table tr.x-out td { background: #fdf3f2; }
 .clo .x-table td.x-why { white-space: normal; min-width: 200px; font-size: 13px; }

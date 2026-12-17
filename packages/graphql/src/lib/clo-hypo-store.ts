@@ -13,6 +13,7 @@ import { defsFor, inChunks, neighbours, values } from './performance-store';
 import { ComplianceEngine } from './compliance-engine';
 import { fetchEntitySearchHits } from './entity-search';
 import { industryLabel, industryLabels } from './industry';
+import { loadFundOverrides, overrideKey } from './portfolio-overrides';
 import type { SnapshotRow } from './compliance-capacity';
 import { ATTR, bookAt, day, first, ruleShapes, truthy, type Vehicle } from './clo-book-store';
 import {
@@ -160,12 +161,15 @@ export async function loadCloHypo(supabase: SupabaseClient, args: { fundId: stri
   const pick = (codes: readonly string[]) => new Map(codes.map((c) => [c, defs.get(c)]).filter((e): e is [string, Def] => Boolean(e[1])));
   const issuerOf = first(ids.length ? await neighbours(supabase, ['SECURITY_ISSUER', 'ISSUER_SECURITY'], ids, ...tie) : []);
   const issuerIds = [...new Set(issuerOf.values())];
-  const [secValues, issValues, nameRows, industries] = await Promise.all([
+  const [secValues, issValues, nameRows, industries, overridden] = await Promise.all([
     values(supabase, ids, pick(Object.values(ATTR.security)), ...tie),
     values(supabase, issuerIds, pick(Object.values(ATTR.issuer)), ...tie),
     inChunks([...ids, ...issuerIds], 500, (chunk) => loadEntities(supabase, chunk)),
     industryLabels(supabase),
+    loadFundOverrides(supabase, [args.fundId], asOf, knowledge),
   ]);
+  // An issuer this CLO's manager has reclassified is read as they classed it, as the tests read it.
+  const mine = overridden.get(args.fundId);
   const names = new Map(nameRows.map((r) => [r.id, r.entity_name]));
   const sv = (id: string, code: string) => read(secValues, id, defs.get(code));
   const iv = (id: string | null, code: string) => (id ? read(issValues, id, defs.get(code)) : undefined);
@@ -190,7 +194,7 @@ export async function loadCloHypo(supabase: SupabaseClient, args: { fundId: stri
     const leg: HypoLeg = {
       ...base,
       issuerId: iid, name: own?.name ?? names.get(sid) ?? sid, issuer: own?.issuer ?? (iid ? names.get(iid) || '' : ''),
-      industry: industryLabel(industries, text(iv(iid, ATTR.issuer.industry))), ratingMoodys: text(sv(sid, ATTR.security.moodys)) || null,
+      industry: industryLabel(industries, (iid ? mine?.get(overrideKey(iid, ATTR.issuer.industry))?.value : undefined) ?? text(iv(iid, ATTR.issuer.industry))), ratingMoodys: text(sv(sid, ATTR.security.moodys)) || null,
       spreadBps: numeric(sv(sid, ATTR.security.spread)), fixedRate: truthy(sv(sid, ATTR.security.fixedRate)), maturity, lifeYears: maturity ? yearsBetween(asOf, maturity) : null,
       price, priceSource, heldPar: own?.par ?? 0,
     };

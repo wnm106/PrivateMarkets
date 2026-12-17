@@ -9,7 +9,9 @@ import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/grap
 import { loadCloModel } from '@tapestrai/graphql/src/lib/clo-model-store';
 import { loadCloHypo } from '@tapestrai/graphql/src/lib/clo-hypo-store';
 import { listCloHypos } from '@tapestrai/graphql/src/lib/clo-hypo-saved';
+import { listOverrideAttributes, listPortfolioOverrides } from '@tapestrai/graphql/src/lib/portfolio-overrides';
 import type { Hypo, SavedHypo } from '../../../../surfaces/clo/src/lib/hypo';
+import type { OverridesData } from '../../../../surfaces/clo/src/lib/overrides';
 import { loadEntities, loadEntitiesOfDomain, loadFundSurface } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
 import { loadPerformanceIncome } from '@tapestrai/graphql/src/lib/performance-income';
@@ -102,7 +104,12 @@ registerReadableSurface(cloManifest.code, {
     const saved = (await listCloHypos(supabase, fundId).catch(() => [])) as unknown as SavedHypo[];
     const latest = saved[0] ?? null;
     const hypoResult = wants('hypo') && latest?.trades.length ? ((await loadCloHypo(supabase, { fundId, trades: latest.trades, ...dates })) as unknown as Hypo) : null;
+    // The manager's overrides for the CLO, read with the book at its dates: the tests above already read them.
+    const overrides = (await Promise.all([listOverrideAttributes(supabase), listPortfolioOverrides(supabase, fundId, cloBook.asOfDate, cloBook.knowledgeDate)])
+      .then(([attributes, rows]) => ({ fundId, asOfDate: cloBook.asOfDate, knowledgeDate: cloBook.knowledgeDate, attributes, overrides: rows }) as unknown as OverridesData)
+      .catch(() => null));
     return buildCloTabs({
+      overrides,
       hypo: wants('hypo') ? { trades: latest?.trades ?? [], result: hypoResult, saved, activeId: latest?.id ?? null } : { trades: [], result: null, saved, activeId: null, notScored: true },
       book: cloBook,
       vehicle,

@@ -22,6 +22,8 @@ import { MatrixTab } from './components/MatrixTab';
 import { MODEL_VIEWS, ModelTab, type ModelView } from './components/ModelTab';
 import { loadModel, type CloModel } from './lib/model';
 import { HypoTab, type ChatMessage } from './components/HypoTab';
+import { OverridesTab } from './components/OverridesTab';
+import { clearOverride, loadOverrides, setOverride, type OverridesData } from './lib/overrides';
 import { deleteHypo, loadHypo, loadHypos, saveHypo, tradesSig, type Hypo, type HypoTrade, type SavedHypo } from './lib/hypo';
 import { fmtPar, parseChat, tradeKey } from './lib/hypo-parse';
 import { summaryText } from './lib/hypo-view';
@@ -123,6 +125,7 @@ function CloManager() {
   const defaultTab: TabKey = hasModel && (vehicle?.phase === 'Warehouse' || vehicle?.phase === 'Ramp-up') ? 'model' : 'indenture';
   const tab: TabKey = (shown as readonly string[]).includes(tabParam || '') ? (tabParam as TabKey) : defaultTab;
   const [model, setModel] = useState<Slot<CloModel>>(empty);
+  const [overrides, setOverrides] = useState<Slot<OverridesData>>(empty);
 
   // Drift warms after the book. Offered loans are scored, and the other CLOs read for the KPIs
   // comparison, only once their tab is opened.
@@ -150,6 +153,24 @@ function CloManager() {
     setModel((s) => (s.key === key ? { key, data: r.model ?? s.data, loading: false, error: r.error } : s));
   }, [host, baselineId]);
   useEffect(() => { if (vehicle && modelKey && model.key !== modelKey) void fetchModel(vehicle.id, modelKey, Boolean(model.data && model.key?.startsWith(vehicle.id))); }, [vehicle, modelKey, model.key, model.data, fetchModel]);
+  // The overrides warm with the book: every tab reads the manager's values, and the assistant reads this tab when it is closed.
+  const overridesKey = vehicle && book ? `${vehicle.id}|${book.asOfDate}|${book.knowledgeDate}` : null;
+  const fetchOverrides = useCallback(async (id: string, key: string) => {
+    setOverrides((s) => ({ key, data: s.key?.startsWith(id) ? s.data : null, loading: true, error: null }));
+    const r = await loadOverrides(host, id);
+    setOverrides((s) => (s.key === key ? { key, data: r.data ?? s.data, loading: false, error: r.error } : s));
+  }, [host]);
+  useEffect(() => { if (vehicle && overridesKey && overrides.key !== overridesKey) void fetchOverrides(vehicle.id, overridesKey); }, [vehicle, overridesKey, overrides.key, fetchOverrides]);
+  // A change takes effect in every test: take the engine's answer again, with the list the change returned.
+  const changeOverride = useCallback(async (run: () => Promise<{ data: OverridesData | null; error: string | null }>) => {
+    const r = await run();
+    if (r.error || !r.data) return r.error || 'Nothing came back.';
+    setOverrides((s) => ({ key: s.key, data: r.data, loading: false, error: null }));
+    await load();
+    setPeers(empty());
+    setOpps(empty());
+    return null;
+  }, [load]);
   useEffect(() => {
     if (tab === 'opportunities') setOppsOpened(true);
     if (tab === 'kpis') setKpisOpened(true);
@@ -267,6 +288,7 @@ function CloManager() {
   const oppsData = vehicle && opps.key === vehicle.id ? opps.data : null;
   const peersData = vehicle && peers.key === vehicle.id ? peers.data : null;
   const modelData = vehicle && model.key?.startsWith(vehicle.id) ? model.data : null;
+  const overridesData = vehicle && overrides.key?.startsWith(vehicle.id) ? overrides.data : null;
 
   host.useCrumbs([
     { label: 'Fund surface', href: host.href('/fund-surface') },
@@ -282,8 +304,8 @@ function CloManager() {
     },
   } : null);
   const tabs = useMemo(
-    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened, model: modelData, hypo: { trades, result: hypo.data, saved: hypos, activeId: activeHypo } }),
-    [book, vehicle, peersData, driftData, oppsData, oppsOpened, modelData, trades, hypo.data, hypos, activeHypo],
+    () => buildTabs({ book, vehicle, peers: peersData, drift: driftData, opportunities: oppsData, opportunitiesOpened: oppsOpened, model: modelData, hypo: { trades, result: hypo.data, saved: hypos, activeId: activeHypo }, overrides: overridesData }),
+    [book, vehicle, peersData, driftData, oppsData, oppsOpened, modelData, trades, hypo.data, hypos, activeHypo, overridesData],
   );
   host.usePublishTabs(tabs);
 
@@ -334,6 +356,14 @@ function CloManager() {
         {tab === 'liabilities' && <LiabilitiesTab v={vehicle} asOf={book.asOfDate} />}
         {tab === 'opportunities' && <OpportunitiesTab v={vehicle} asOf={book.asOfDate} data={oppsData} loading={opps.loading} error={opps.error} onRetry={() => void fetchOpps(vehicle.id)}
           hypo={trades} onPromote={promote} onDrop={(id) => removeTrade(`sec:${id}`)} onOpenHypo={() => setTabParam('hypo')} />}
+        {tab === 'overrides' && (
+          <OverridesTab
+            key={vehicle.id} v={vehicle} asOf={book.asOfDate} data={overridesData} loading={overrides.loading} error={overrides.error}
+            onRetry={() => overridesKey && void fetchOverrides(vehicle.id, overridesKey)}
+            onSet={(a) => changeOverride(() => setOverride(host, { fundId: vehicle.id, ...a }))}
+            onClear={(o) => changeOverride(() => clearOverride(host, { fundId: vehicle.id, entityId: o.entityId, attributeCode: o.attributeCode, from: book.asOfDate }))}
+          />
+        )}
         {tab === 'hypo' && (
           <HypoTab
             v={vehicle} trades={trades} hypo={hypo.data} loading={hypo.loading} error={hypo.error} messages={messages}
