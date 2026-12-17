@@ -240,7 +240,7 @@ for (const co of COMPANIES) {
   }
 
   // ---------- the deal, its tranches ----------
-  recs.push([dealCode, 'DEAL', 'DEAL_STANDARD', co.name, co.deal.descr]);
+  recs.push([dealCode, 'DEAL', 'DEAL_STANDARD', `${co.name} buyout`, co.deal.descr]);
   rels.push([dealCode, coCode, 'DEAL_ISSUER', co.deal.opened]);
   const equityIn = co.positions.filter((p) => co.classes.find((c) => c.key === p.cls)!.kind !== 'BRIDGE').reduce((s, p) => s + p.cost, 0);
   const totalIn = co.positions.reduce((s, p) => s + p.cost, 0);

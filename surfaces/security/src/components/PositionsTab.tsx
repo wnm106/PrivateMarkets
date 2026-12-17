@@ -13,7 +13,7 @@ import type { Flag } from '../lib/data';
 
 /** Which funds hold the security, how the holdings moved, and how much of each fund it is. */
 export function PositionsTab({ book, assetClass, flags }: { book: SecurityBook; assetClass: AssetClass; flags: Flag[] }) {
-  const equity = assetClass === 'EQUITY';
+  const equity = assetClass === 'EQUITY' || assetClass === 'PE';
   const fund = assetClass === 'FUND';
   const sizeLabel = equity ? 'Shares' : fund ? 'Commitment' : 'Funded par';
   const t = book.totals;

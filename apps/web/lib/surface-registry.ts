@@ -9,7 +9,7 @@
 import type { SurfaceManifest, SurfaceModule } from '@tapestrai/surface-sdk';
 import { SURFACE_MANIFESTS } from './surface-manifests';
 
-const { bdc, clo, crm, dealPipeline, fundHome, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance, securityAbs, securityBond, securityEquity, securityFund, securityLoan } = SURFACE_MANIFESTS;
+const { bdc, clo, crm, dealPipeline, fundHome, fundIndex, fundRec, investors, ocio, ocioPipeline, operations, performance, securityAbs, securityBond, securityEquity, securityFund, securityLoan, securityPe } = SURFACE_MANIFESTS;
 
 export interface SurfaceRegistration {
   manifest: SurfaceManifest;
@@ -36,6 +36,7 @@ export const SURFACES: readonly SurfaceRegistration[] = [
   { manifest: securityEquity, load: () => import('@surfaces/security/src/equity') },
   { manifest: securityFund, load: () => import('@surfaces/security/src/fund') },
   { manifest: securityAbs, load: () => import('@surfaces/security/src/abs') },
+  { manifest: securityPe, load: () => import('@surfaces/security/src/pe') },
 ];
 
 export function findSurface(code: string): SurfaceRegistration | undefined {
