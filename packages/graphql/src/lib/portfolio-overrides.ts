@@ -2,7 +2,7 @@
  * Portfolio overrides: a manager's own value for a record's attribute, in one portfolio.
  *
  * The compliance engine reads them in the database (compliance.group_membership and
- * compliance.clo_diversity_rows, supabase/migrations/20270470100000_portfolio_overrides.sql), so every test,
+ * compliance.clo_diversity_rows, supabase/migrations/20270550100000_portfolio_overrides.sql), so every test,
  * pro forma and capacity agrees with them. This module is the other half: it lists the attributes open to
  * override, reads the overrides in force for a CLO as of the user's dates, and sets and ends them as the
  * caller (row security keeps each client to its own). The book reads the same rows so a holding shows the

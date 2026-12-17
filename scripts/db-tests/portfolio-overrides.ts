@@ -1,5 +1,5 @@
 /**
- * Database test for portfolio overrides (20270470100000_portfolio_overrides.sql and
+ * Database test for portfolio overrides (20270550100000_portfolio_overrides.sql and
  * supabase/seed/portfolio_overrides.sql): a manager's own industry for an issuer, in one CLO only, read by the
  * compliance engine's group reader and diversity reader. Runs the CLO seeds and the override seed, then the checks
  * in portfolio-overrides.sql.

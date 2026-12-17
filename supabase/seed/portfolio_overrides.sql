@@ -1,7 +1,7 @@
 -- Portfolio overrides: the attributes a manager may override per portfolio. Safe to run again.
 --
 -- A row in metadata_register.override_attributes opens an attribute to the overrides described in
--- supabase/migrations/20270470100000_portfolio_overrides.sql: the portfolio's manager sets a value for one record
+-- supabase/migrations/20270550100000_portfolio_overrides.sql: the portfolio's manager sets a value for one record
 -- (a borrower's Moody's industry), from a date, with a reason, and the compliance engine and the reports read it
 -- in place of the global value for that portfolio only. Run this after the migration.
 --
