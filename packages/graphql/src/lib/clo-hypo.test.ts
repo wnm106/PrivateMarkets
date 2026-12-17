@@ -14,6 +14,12 @@ describe('matchRank', () => {
     expect(matchRank('BrightwaterTLB', 'Brightwater Industries TLB')).not.toBeNull();
     expect(matchRank('Cedar healthTLA', 'Cedar Health Partners Term Loan A TLA')).not.toBeNull();
   });
+  it('reads TLB as Term Loan B, and still not as another tranche', () => {
+    expect(matchRank('juniper vale TLB', 'Juniper Vale Holdings Term Loan B')).not.toBeNull();
+    expect(matchRank('Juniper Vale Holdings TLB', 'Juniper Vale Holdings Term Loan B')).not.toBeNull();
+    expect(matchRank('juniper vale TLA', 'Juniper Vale Holdings Term Loan B')).toBeNull();
+    expect(matchRank('juniper vale TL', 'Juniper Vale Holdings Term Loan B')).not.toBeNull();
+  });
   it('does not fit words out of order or missing', () => {
     expect(matchRank('TLBBrightwater', 'Brightwater Industries TLB')).toBeNull();
     expect(matchRank('BrightwaterTLA', 'Brightwater Industries TLB')).toBeNull();
