@@ -552,6 +552,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The waterfall, investor by investor across the closes: what each came in at, its preferred return and its carry.
+    name: 'accounting waterfall by investor',
+    question: 'In Accounting, which close did each investor in Halyard Senior Credit Fund II come in at, and how much preferred return is outstanding and carry earned on each investor\'s own waterfall?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // The owners: each investor's commitment, called, unfunded and what is receivable or payable.
     name: 'accounting capital accounts',
     question: 'In Accounting, how much of each investor\'s commitment to Halyard Senior Credit Fund II has been called, and what is still unfunded or receivable?',
