@@ -373,7 +373,7 @@ export async function loadSecurityBook(
     recoveryPct: numeric(v(S.recovery)) ?? numeric(v(S.spRecovery)), ratings, onFile: onFile(SECURITY_ATTR.debtOnFile),
   }, positions, asOf, assetClass) : null;
   const names = Object.fromEntries(attrDefs.map((d) => [d.code, d.name]));
-  const equity = assetClass === 'EQUITY'
+  const equity = assetClass === 'EQUITY' || assetClass === 'PE'
     ? equityRisk({ history, positions, price: numeric(v(S.price)), sharesOutstanding: numeric(v(S.sharesOutstanding)), onFile: onFile(SECURITY_ATTR.equityOnFile), names })
     : null;
 
