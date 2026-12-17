@@ -15,7 +15,7 @@ export const COLLATERAL_TAB = {
 
 export const KPI_TAB = {
   label: 'KPIs',
-  purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO.',
+  purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO, with each CLO’s composition by industry, Moody’s rating, maturity and spread.',
 };
 
 export const DRIFT_TAB = {

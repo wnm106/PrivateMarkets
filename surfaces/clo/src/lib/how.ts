@@ -168,6 +168,12 @@ export function countHow(title: string, value: string, formula: string, rows?: D
   return { title, value, formula, rows };
 }
 
+/** How a sum of par over some holdings is worked out: the holdings behind it, largest first. */
+export function parHow(title: string, par: number, formula: string, holdings: readonly Holding[]): Derivation {
+  const top = [...holdings].sort((a, b) => b.par - a.par);
+  return { ...countHow(title, fmtUsd(par), formula, top.slice(0, LISTED).map((h) => ({ label: h.name, value: fmtUsd(h.par), bind: onPosition(h, ATTR.par, 'Funded par') ?? undefined }))), more: Math.max(0, top.length - LISTED) || undefined };
+}
+
 /** One matrix point against the book: the room on each of its three axes. */
 export function matrixCellHow(v: Vehicle, c: MatrixCell): Derivation {
   const m = v.matrix;

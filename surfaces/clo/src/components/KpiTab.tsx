@@ -1,10 +1,13 @@
 'use client';
 
 import type { Kpi, Vehicle } from '../lib/data';
-import { kpiHow } from '../lib/how';
-import { fmtMeasure, fmtPct } from '../lib/format';
+import { collateralHow, kpiHow, parHow } from '../lib/how';
+import { fmtMeasure, fmtPct, fmtUsd } from '../lib/format';
 import { kpiKey, orderOpenFirst } from '../lib/view';
+import { COMPARE_VIEWS, COMPARE_VIEW_LABEL, COMPOSITION_NOTE, compareRows, type CompareView, type CompositionView } from '../lib/compare';
 import { Derived, ErrorPanel, Gauge, Loading, StatusPill } from './common';
+
+export { COMPARE_VIEWS, type CompareView };
 
 
 /** One measure for one CLO, from the engine, coloured when it is past its limit. */
@@ -36,12 +39,41 @@ function KpiCard({ v, asOf, k }: { v: Vehicle; asOf: string; k: Kpi }) {
   );
 }
 
+/** One split of every CLO's book: a row per bucket, a cell per CLO with its share of collateral par, and a total row. */
+function CompositionRows({ view, vehicles, openId }: { view: CompositionView; vehicles: Vehicle[]; openId: string }) {
+  const rows = compareRows(vehicles, view);
+  const cls = (veh: Vehicle) => `num${veh.id === openId ? ' x-self' : ''}`;
+  return (
+    <>
+      {rows.map((r) => (
+        <tr key={r.key}>
+          <td className="x-name">{r.label}</td>
+          {vehicles.map((veh, i) => {
+            const b = r.cells[i];
+            if (!b) return <td key={veh.id} className={cls(veh)}><span className="x-nil" title={`${veh.name} holds nothing in ${r.label}`}>0.0%</span></td>;
+            return (
+              <td key={veh.id} className={cls(veh)}>
+                <Derived name={`${veh.name} ${r.label} share`} how={() => parHow(`${veh.name} · ${r.label}`, b.par, `Funded par of the ${b.count} holdings in ${r.label}, added up; the share is that over collateral par (${fmtUsd(veh.collateral.par)}).`, b.holdings)}>{fmtPct(b.pct, 1)}</Derived>
+              </td>
+            );
+          })}
+        </tr>
+      ))}
+      <tr className="x-total">
+        <td className="x-name">Collateral par</td>
+        {vehicles.map((veh) => <td key={veh.id} className={cls(veh)}><Derived name={`${veh.name} collateral par`} how={() => collateralHow(veh, 'par')}>{fmtUsd(veh.collateral.par)}</Derived></td>)}
+      </tr>
+    </>
+  );
+}
+
 /**
  * `peers` is every CLO, the open one included, for the comparison. It is read when this tab is
  * first opened, so the open CLO's own measures do not wait for it.
  */
-export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
+export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry, view, setView }: {
   asOf: string; v: Vehicle; peers: Vehicle[] | null; peersLoading: boolean; peersError: string | null; onRetry: () => void;
+  view: CompareView; setView: (next: CompareView) => void;
 }) {
   // The open CLO leads the comparison and is set apart; the others follow in the book's order.
   const vehicles = peers ? orderOpenFirst(peers, v.id) : [];
@@ -65,7 +97,14 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
       </div>
       <div className="x-section">
         <h2>Across every CLO</h2>
-        <p>The same measures for each CLO, this CLO first and shaded. Red is past its limit. Coverage tests are listed by the seniority rank they cover, since class letters differ between deals.</p>
+        <p>{view === 'measures'
+          ? 'The same measures for each CLO, this CLO first and shaded. Red is past its limit. Coverage tests are listed by the seniority rank they cover, since class letters differ between deals.'
+          : `${COMPOSITION_NOTE[view]} This CLO is first and shaded.`}</p>
+        <div className="x-subtabs" role="tablist" aria-label="Compare CLOs by">
+          {COMPARE_VIEWS.map((k) => (
+            <button key={k} role="tab" aria-selected={view === k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{COMPARE_VIEW_LABEL[k]}</button>
+          ))}
+        </div>
         {peersError && !peers ? <ErrorPanel message={`Could not read the other CLOs: ${peersError}`} onRetry={onRetry} /> : null}
         {!peers && !peersError ? <Loading text={peersLoading ? 'Reading every CLO…' : 'The other CLOs are read when this tab is opened.'} /> : null}
         {peers ? (
@@ -73,7 +112,7 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
           <table className="da-grid x-table">
             <thead>
               <tr>
-                <th className="x-name">Measure</th>
+                <th className="x-name">{view === 'measures' ? 'Measure' : COMPARE_VIEW_LABEL[view]}</th>
                 {vehicles.map((veh) => (
                   <th key={veh.id} className={`num${veh.id === v.id ? ' x-self' : ''}`} aria-current={veh.id === v.id ? 'true' : undefined}>
                     {veh.name}
@@ -83,7 +122,7 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
               </tr>
             </thead>
             <tbody>
-              {rows.map((r) => (
+              {view === 'measures' ? rows.map((r) => (
                 <tr key={r.key}>
                   <td className="x-name">{r.label}</td>
                   {vehicles.map((veh) => {
@@ -91,7 +130,7 @@ export function KpiTab({ asOf, v, peers, peersLoading, peersError, onRetry }: {
                     return <td key={veh.id} className={`num${veh.id === v.id ? ' x-self' : ''}`}><KpiCell v={veh} asOf={asOf} k={k} /></td>;
                   })}
                 </tr>
-              ))}
+              )) : <CompositionRows view={view} vehicles={vehicles} openId={v.id} />}
             </tbody>
           </table>
         </div>

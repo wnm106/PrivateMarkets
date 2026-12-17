@@ -6,7 +6,7 @@ import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { Holding, Vehicle } from '../lib/data';
 import { ATTR } from '../lib/data';
 import { onIssuer, onPosition, onSecurity, recordPath } from '../lib/binds';
-import { collateralHow, countHow, diversityHow } from '../lib/how';
+import { collateralHow, countHow, diversityHow, parHow } from '../lib/how';
 import { fmtBps, fmtDay, fmtNum, fmtPct, fmtUsd, fmtYears, words } from '../lib/format';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, type CollateralView, byIndustry, byMaturityYear, byObligor, byRating, flagWords, type Bucket } from '../lib/view';
 import { Bound, BoundOr, Derived, Empty, RecordLink } from './common';
@@ -31,12 +31,6 @@ function Flags({ h }: { h: Holding }) {
       })}
     </span>
   );
-}
-
-/** How a sum of par over some holdings is worked out: the holdings behind it, largest first. */
-function parHow(title: string, par: number, formula: string, holdings: readonly Holding[]) {
-  const top = [...holdings].sort((a, b) => b.par - a.par);
-  return { ...countHow(title, fmtUsd(par), formula, top.slice(0, 12).map((h) => ({ label: h.name, value: fmtUsd(h.par), bind: onPosition(h, ATTR.par, 'Funded par') ?? undefined }))), more: Math.max(0, top.length - 12) || undefined };
 }
 
 /** Every holding, in the platform grid: search, sort, a filter under each header, totals over the rows left. */

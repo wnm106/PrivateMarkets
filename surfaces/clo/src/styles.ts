@@ -77,7 +77,7 @@ export const CLO_CSS = `
 .clo .x-table td.x-name { min-width: 180px; }
 .clo .x-table tbody td.x-name { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 .clo .x-table thead th.x-name { left: 0; z-index: 3; }
-.clo .x-table tr.x-total td { background: var(--bg-alt); font-weight: 600; }
+.clo .x-table tr.x-total td, .clo .x-table tbody tr.x-total td.x-name { background: var(--bg-alt); font-weight: 600; }
 .clo .x-table tr.x-click { cursor: pointer; }
 .clo .x-table tr.x-click:hover td { background: var(--bg-alt); }
 .clo .x-table tr.x-on td { background: #e7f1f4; }

@@ -27,7 +27,7 @@ export function holdingsInGroup(v: Vehicle, group: string): Holding[] {
 
 export const byObligor = (v: Vehicle) => bucket(v.holdings.filter((h) => !h.defaulted), (h) => h.obligorGroup || h.issuer || h.positionId, undefined, v.collateral.performingPar);
 
-const RATING_ORDER = ['Aaa', 'Aa1', 'Aa2', 'Aa3', 'A1', 'A2', 'A3', 'Baa1', 'Baa2', 'Baa3', 'Ba1', 'Ba2', 'Ba3', 'B1', 'B2', 'B3', 'Caa1', 'Caa2', 'Caa3', 'Ca', 'C'];
+export const RATING_ORDER = ['Aaa', 'Aa1', 'Aa2', 'Aa3', 'A1', 'A2', 'A3', 'Baa1', 'Baa2', 'Baa3', 'Ba1', 'Ba2', 'Ba3', 'B1', 'B2', 'B3', 'Caa1', 'Caa2', 'Caa3', 'Ca', 'C'];
 export function byRating(v: Vehicle): Bucket[] {
   const rows = bucket(v.holdings, (h) => h.ratingMoodys || 'Unrated');
   return rows.sort((a, b) => (RATING_ORDER.indexOf(a.key) + 100) % 100 - (RATING_ORDER.indexOf(b.key) + 100) % 100);
@@ -35,6 +35,18 @@ export function byRating(v: Vehicle): Bucket[] {
 export function byMaturityYear(v: Vehicle): Bucket[] {
   return bucket(v.holdings, (h) => (h.maturity ? h.maturity.slice(0, 4) : 'No maturity')).sort((a, b) => a.key.localeCompare(b.key));
 }
+
+/** The floating-rate spread bands the comparison across CLOs reads, narrowest spread first; fixed-rate and unrecorded loans follow. */
+export const SPREAD_ORDER = ['Under 300 bps', '300–349 bps', '350–399 bps', '400–449 bps', '450–499 bps', '500 bps and over', 'Fixed rate', 'No spread recorded'];
+function spreadBand(h: Holding): string {
+  if (h.fixedRate) return 'Fixed rate';
+  const s = h.spreadBps;
+  if (s == null) return 'No spread recorded';
+  if (s < 300) return SPREAD_ORDER[0];
+  if (s >= 500) return SPREAD_ORDER[5];
+  return SPREAD_ORDER[1 + Math.floor((s - 300) / 50)];
+}
+export const bySpread = (v: Vehicle): Bucket[] => bucket(v.holdings, spreadBand).sort((a, b) => SPREAD_ORDER.indexOf(a.key) - SPREAD_ORDER.indexOf(b.key));
 
 /** Terms grouped by their section in the register, in register order. */
 export function termSections(v: Vehicle): Array<{ section: string; terms: Term[] }> {

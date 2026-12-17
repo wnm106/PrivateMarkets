@@ -6,6 +6,7 @@ import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
 import { orderOpenFirst } from './view';
+import { COMPARE_VIEW_LABEL, compareRows, type CompositionView } from './compare';
 import { driftSeries, improvement, opportunityColumns } from './series';
 import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
 import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
@@ -70,6 +71,17 @@ function modelData(m: CloModel): Record<string, unknown> {
   };
 }
 
+/** The comparison's composition splits: each bucket's share of collateral par, per CLO, the open CLO first. */
+function compositionAcross(vehicles: Vehicle[], view: CompositionView, cap = 40) {
+  const rows = compareRows(vehicles, view);
+  return {
+    split: COMPARE_VIEW_LABEL[view],
+    buckets: rows.slice(0, cap).map((r) => ({ bucket: r.label, sharePct: Object.fromEntries(vehicles.map((x, i) => [x.name, r1(r.cells[i]?.pct ?? 0, 1)])) })),
+    bucketsListed: Math.min(cap, rows.length), bucketsTotal: rows.length,
+    collateralPar: Object.fromEntries(vehicles.map((x) => [x.name, Math.round(x.collateral.par)])),
+  };
+}
+
 export function buildTabs(input: {
   book: Book | null; vehicle: Vehicle | null;
   /** Every CLO, for the KPIs comparison. Null until that tab is first opened. */
@@ -127,8 +139,9 @@ export function buildTabs(input: {
       ...openClo,
       measures: v!.kpis.map(kpiRow),
       acrossClos: peers ? orderOpenFirst(peers, v!.id).map((x) => ({ clo: x.name, ...(x.id === v!.id ? { thisClo: true } : {}), measures: x.kpis.map(kpiRow) })) : null,
+      compositionAcrossClos: peers ? (['industry', 'rating', 'maturity', 'spread'] as const).map((k) => compositionAcross(orderOpenFirst(peers, v!.id), k)) : null,
       ...(peers ? {} : { acrossClosNote: 'The other CLOs are read when this tab is opened.' }),
-    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others.`),
+    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others. compositionAcrossClos is the same comparison by what each CLO holds, the Industry, Moody’s rating, Maturity and Spread views of the Across every CLO menu: each bucket’s funded par as a percent of that CLO’s collateral par, so a CLO’s buckets add to 100. Industry is largest first; rating is best first; maturity is by year; spread is in 50 bps bands, with fixed-rate loans (no spread) listed apart. A bucket a CLO does not hold reads 0. Lists are capped at 40 buckets.`),
 
     drift: base('drift', !ready || !drift ? null : {
       ...openClo,

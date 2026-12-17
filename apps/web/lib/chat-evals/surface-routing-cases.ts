@@ -62,6 +62,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's KPIs tab: the comparison also lines CLOs up by composition (industry, Moody's rating, maturity, spread), in compositionAcrossClos.
+    name: 'clo composition across clos',
+    question: 'How does the industry and rating mix of Cedar Point CLO 2027-1 compare with our other CLOs?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
     name: 'clo model',
     question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',
