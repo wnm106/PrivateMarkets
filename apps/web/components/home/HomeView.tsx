@@ -13,8 +13,6 @@ import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { isUnauthenticatedGraphqlError } from '@/lib/safe-next-path';
 import { useTemporalStore } from '@/lib/store';
 import {
-  HOME_MODULES,
-  ROLE_LABEL,
   agentLine,
   greeting,
   groupNeedsYou,
@@ -24,18 +22,32 @@ import {
   homeRole,
   pinnedPlaces,
   summarize,
-  toggleModule,
   togglePin,
-  visibleModules,
-  type HomeModuleCode,
   type HomePlace,
   type HomeUser,
 } from '@/lib/home';
+import {
+  addWidget,
+  defaultLabel,
+  moveWidget,
+  removeWidget,
+  resizeWidget,
+  resolveWidgets,
+  scopeName,
+  scopeWidget,
+  widgetDef,
+  type HomeWidget,
+  type WidgetKind,
+  type WidgetTemplate,
+} from '@/lib/home-widgets';
+import { complianceStory, fundsStory, ROWS_BY_SIZE } from '@/lib/home-fund-widgets';
+import { MY_VIEW_SCOPE_QUERY, type MyViewScope } from '@/lib/view-scopes';
+import { ComplianceWidget, FundsWidget, useFundBook } from './FundWidgets';
+import { EditPanel, WidgetFrame, type EditTarget, type ScopeOption } from './HomeWidgets';
 import type { HomeShape, ShapeSection } from '@/lib/home-shape';
 import { DataHealthModule } from './DataHealthModule';
 import { BRIEF_PARAM, BriefModule, LEVEL_PARAM, briefPageData, useBrief } from './BriefModule';
 import {
-  FocusTiles,
   FollowingModule,
   NeedsYouQueue,
   PlacesModule,
@@ -51,12 +63,17 @@ interface Layout {
   canSave: boolean;
   hiddenModules: string[] | null;
   pinnedPlaces: string[] | null;
+  widgets?: HomeWidget[] | null;
+  template?: WidgetTemplate | null;
+  canEditTemplates?: boolean;
 }
 
-const LAYOUT_FIELDS = 'clientId canSave hiddenModules pinnedPlaces';
+const WIDGET_FIELDS = 'id widget size scope';
+const LAYOUT_FIELDS = `clientId canSave hiddenModules pinnedPlaces widgets { ${WIDGET_FIELDS} } template { roleId roleCode roleName widgets { ${WIDGET_FIELDS} } updatedAt } canEditTemplates`;
 const ME_QUERY = `query HomeMe { me { id displayName } }`;
 const LAYOUT_QUERY = `query HomeLayout { homeLayout { ${LAYOUT_FIELDS} } }`;
 const FOLLOWS_QUERY = `query { homeFollows { id subjectType subjectId subjectCode label delivery domainCode lastSummary lastAt } }`;
+const TEMPLATES_QUERY = `query HomeWidgetTemplates { homeWidgetTemplates { roleId roleCode roleName widgets { ${WIDGET_FIELDS} } updatedAt } }`;
 
 const SAVE_LAYOUT = `
   mutation SaveHomeLayout($input: SaveHomeLayoutInput!) {
@@ -67,13 +84,33 @@ const SAVE_LAYOUT = `
   }
 `;
 
-const MODULE_LINKS: Partial<Record<HomeModuleCode, { href: string; label: string }>> = {
+const SAVE_WIDGETS = `
+  mutation SaveHomeWidgets($widgets: [HomeWidgetInput!]) {
+    saveHomeWidgets(widgets: $widgets) {
+      layout { ${LAYOUT_FIELDS} }
+      errors { message }
+    }
+  }
+`;
+
+const SAVE_TEMPLATE = `
+  mutation SaveHomeWidgetTemplate($roleId: ID!, $widgets: [HomeWidgetInput!]) {
+    saveHomeWidgetTemplate(roleId: $roleId, widgets: $widgets) {
+      template { roleId roleCode roleName widgets { ${WIDGET_FIELDS} } updatedAt }
+      errors { message }
+    }
+  }
+`;
+
+const WIDGET_LINKS: Partial<Record<WidgetKind, { href: string; label: string }>> = {
   'needs-you': { href: '/workflows', label: 'All workflows' },
   agents: { href: '/admin/agents', label: 'Agents' },
   brief: { href: '/assistant', label: 'Assistant settings' },
   following: { href: '/assistant', label: 'Manage follows' },
   'data-health': { href: '/quality', label: 'Data quality' },
 };
+
+const asInput = (widgets: readonly HomeWidget[]) => widgets.map(({ id, widget, size, scope }) => ({ id, widget, size, scope: scope || null }));
 
 export function HomeView({
   user,
@@ -98,6 +135,10 @@ export function HomeView({
   const [followsProblem, setFollowsProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [customizing, setCustomizing] = useState(false);
+  const [target, setTarget] = useState<EditTarget>({ kind: 'mine' });
+  const [templates, setTemplates] = useState<WidgetTemplate[] | null>(null);
+  const [scopeOptions, setScopeOptions] = useState<ScopeOption[] | null>(null);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [saveProblem, setSaveProblem] = useState<string | null>(null);
   const [now, setNow] = useState<Date | null>(null);
   // A change confirmed in the assistant may have started a run, so the agents panel asks again.
@@ -231,10 +272,79 @@ export function HomeView({
     [layout],
   );
 
-  const modules = useMemo(() => visibleModules(user, layout?.hiddenModules), [user, layout?.hiddenModules]);
+  /** Saves the person's own widgets; null returns them to their profile's template or the default. */
+  const saveWidgets = useCallback(
+    async (next: HomeWidget[] | null) => {
+      if (!layout) return;
+      const previous = layout;
+      setLayout({ ...layout, widgets: next });
+      setSaveProblem(null);
+      const result = await graphqlMutation<{ saveHomeWidgets: { layout: Layout | null; errors: Array<{ message: string }> } }>(SAVE_WIDGETS, {
+        widgets: next ? asInput(next) : null,
+      });
+      const saved = result.data?.saveHomeWidgets;
+      if (saved?.layout) setLayout(saved.layout);
+      else {
+        setLayout(previous);
+        setSaveProblem(saved?.errors?.[0]?.message || result.error?.message || 'Your home page could not be saved.');
+      }
+    },
+    [layout],
+  );
+
+  /** Saves one role profile's template; null removes it. */
+  const saveTemplate = useCallback(
+    async (roleId: string, next: HomeWidget[] | null) => {
+      const previous = templates;
+      setTemplates((current) => (current || []).map((item) => (item.roleId === roleId ? { ...item, widgets: next } : item)));
+      setSaveProblem(null);
+      const result = await graphqlMutation<{ saveHomeWidgetTemplate: { template: WidgetTemplate | null; errors: Array<{ message: string }> } }>(SAVE_TEMPLATE, {
+        roleId,
+        widgets: next ? asInput(next) : null,
+      });
+      const saved = result.data?.saveHomeWidgetTemplate;
+      if (saved?.template) {
+        const kept = saved.template;
+        setTemplates((current) => (current || []).map((item) => (item.roleId === roleId ? kept : item)));
+      } else {
+        setTemplates(previous);
+        setSaveProblem(saved?.errors?.[0]?.message || result.error?.message || 'The template could not be saved.');
+      }
+    },
+    [templates],
+  );
+
+  // Edit home lists the scopes a widget can keep, and the profiles an administrator can set a home for.
+  // A widget pinned to a scope needs the scope's name for its heading too.
+  const needsScopes = customizing || (layout?.widgets || layout?.template?.widgets || []).some((item) => item.scope);
+  useEffect(() => {
+    if (!needsScopes || scopeOptions) return;
+    void graphqlQuery<{ myViewScope: MyViewScope }>(MY_VIEW_SCOPE_QUERY, {}, 'network-only').then((result) => {
+      setScopeOptions((result.data?.myViewScope?.options || []).filter((option) => option.isActive).map((option) => ({ id: option.id, scopeName: option.scopeName })));
+    });
+  }, [needsScopes, scopeOptions]);
+  useEffect(() => {
+    if (!customizing || !layout?.canEditTemplates || templates) return;
+    void graphqlQuery<{ homeWidgetTemplates: WidgetTemplate[] }>(TEMPLATES_QUERY, {}, 'network-only').then((result) => {
+      setTemplates(result.data?.homeWidgetTemplates || []);
+    });
+  }, [customizing, layout?.canEditTemplates, templates]);
+
+  const resolved = useMemo(() => resolveWidgets(user, layout), [user, layout]);
+  const editingTemplate = customizing && target.kind === 'template' ? templates?.find((item) => item.roleId === target.roleId) || null : null;
+  // A template being edited is drawn with the administrator's own data, so they see what it will show.
+  const widgets = editingTemplate
+    ? editingTemplate.widgets
+      ? resolveWidgets(user, { template: editingTemplate }).widgets
+      : resolveWidgets(user, { hiddenModules: null }).widgets
+    : resolved.widgets;
   const pinned = useMemo(() => pinnedPlaces(places, layout?.pinnedPlaces), [places, layout?.pinnedPlaces]);
   const unpinned = places.filter((place) => !pinned.some((pin) => pin.key === place.key));
   const canSave = layout?.canSave === true;
+  const scopes = scopeOptions || [];
+  // What each widget that reads its own data shows, for the assistant. Null until it has loaded.
+  const [stories, setStories] = useState<Record<string, unknown>>({});
+  const tellStory = useCallback((id: string, story: unknown) => setStories((current) => (current[id] === story ? current : { ...current, [id]: story })), []);
 
   const summary = useMemo(() => (needsYou ? summarize(needsYou.items, needsYou.urgentExceptionCount) : null), [needsYou]);
   const allGroups = useMemo(() => (needsYou ? groupNeedsYou(needsYou.items) : null), [needsYou]);
@@ -253,14 +363,27 @@ export function HomeView({
       hiddenReviews: narrowed ? needsYou?.hiddenReviews ?? 0 : 0,
       agents: agentLine(agents.board),
       brief: briefPageData(brief, briefDoc, openTopic, openLevel),
+      widgets: widgets.map((item) => ({
+        title: widgetDef(item.widget)?.title || item.widget,
+        size: item.size,
+        scope: widgetDef(item.widget)?.scoped ? scopeName(item.scope, scopes) || 'The scope in the top bar' : null,
+        data: stories[item.id] ?? null,
+      })),
     }),
   );
 
-  const setModule = (code: HomeModuleCode, show: boolean) =>
-    save({ hiddenModules: toggleModule(user, layout?.hiddenModules, code, show), pinnedPlaces: layout?.pinnedPlaces ?? null });
   const setPin = (key: string, pin: boolean) =>
     save({ hiddenModules: layout?.hiddenModules ?? null, pinnedPlaces: togglePin(places, layout?.pinnedPlaces, key, pin) });
-  const reset = () => save({ hiddenModules: null, pinnedPlaces: null });
+
+  /** Every widget change goes to what is being edited: the person's own home, or a profile's template. */
+  const change = (next: HomeWidget[]) => {
+    if (target.kind === 'template') void saveTemplate(target.roleId, next);
+    else void saveWidgets(next);
+  };
+  const reset = () => {
+    if (target.kind === 'template') void saveTemplate(target.roleId, null);
+    else void saveWidgets(null);
+  };
 
   if (problem) {
     return (
@@ -273,13 +396,14 @@ export function HomeView({
     );
   }
 
-  const isDefault = layout?.hiddenModules == null && layout?.pinnedPlaces == null;
+  const kinds = new Set(widgets.map((item) => item.widget));
   // An empty brief and an empty follow list say the same thing twice. Show one setup card instead.
   // Until both have loaded, the page keeps the arrangement it had last time.
   const setupKnown = (!!brief || !!briefProblem) && follows !== null;
   const needsSetup =
-    modules.includes('brief') &&
-    modules.includes('following') &&
+    !customizing &&
+    kinds.has('brief') &&
+    kinds.has('following') &&
     (setupKnown ? !!brief && !brief.enabled && !brief.content && follows.length === 0 && !followsProblem : shape.setup);
 
   const { hold } = useHomeShape(
@@ -296,39 +420,6 @@ export function HomeView({
     openTopic ? 'brief' : null,
   );
 
-  const shows = (code: HomeModuleCode) => modules.includes(code);
-
-  /** One titled panel. Customize adds a way to hide it. */
-  const panel = (
-    code: HomeModuleCode,
-    body: React.ReactNode,
-    options: { id?: string; title?: string; aside?: React.ReactNode; className?: string; shape?: ShapeSection } = {},
-  ) => {
-    const def = HOME_MODULES.find((module) => module.code === code)!;
-    const link = MODULE_LINKS[code];
-    return (
-      <section
-        key={code}
-        id={options.id}
-        className={`hx-panel hx-panel-${code}${options.className ? ` ${options.className}` : ''}`}
-        aria-label={options.title || def.title}
-        {...(options.shape ? hold(options.shape) : {})}
-      >
-        <div className="hx-panel-head">
-          <h2>{options.title || def.title}</h2>
-          <span className="hx-panel-tools">
-            {options.aside}
-            {link && <Link href={link.href}>{link.label}</Link>}
-            {customizing && canSave && (
-              <button type="button" className="home-link-button" onClick={() => setModule(code, false)}>Hide</button>
-            )}
-          </span>
-        </div>
-        {body}
-      </section>
-    );
-  };
-
   const scopeSwitch = universe?.hasAny ? (
     <span className="hx-scope" role="group" aria-label="What this page shows" title={narrowed ? `Reviews and runs for ${universeLabel(universe)}, and anything assigned to you.` : 'Every review and run you can see.'}>
       <button type="button" className={`hx-scope-option${narrowed ? ' is-on' : ''}`} aria-pressed={narrowed} onClick={() => chooseScope('mine')}>
@@ -340,14 +431,77 @@ export function HomeView({
     </span>
   ) : null;
 
-  const railModules = (['agents', 'following', 'data-health'] as const).filter((code) => shows(code) && !(needsSetup && code === 'following'));
-  const mainModules = (['needs-you'] as const).filter((code) => shows(code));
-  const showBrief = shows('brief') && !needsSetup;
   const waitingCount = allGroups?.length ?? 0;
 
+  const body = (item: HomeWidget): React.ReactNode => {
+    switch (item.widget) {
+      case 'brief':
+        return needsSetup ? (
+          <SetupCard hasFollows={false} briefOn={false} hasPins={layout?.pinnedPlaces != null} />
+        ) : (
+          <BriefModule
+            brief={brief}
+            doc={briefDoc}
+            problem={briefProblem}
+            writing={briefWriting}
+            writeProblem={briefWriteProblem}
+            onWriteNow={() => void writeBriefNow()}
+            openKey={openTopic}
+            onOpen={openBriefTopic}
+            openLevel={openLevel}
+            onOpenLevel={openBriefLevel}
+          />
+        );
+      case 'needs-you':
+        return (
+          <NeedsYouQueue
+            items={needsYou?.items ?? null}
+            reviews={needsYou?.reviews}
+            hiddenReviews={narrowed ? needsYou?.hiddenReviews ?? 0 : 0}
+            onShowEverything={() => chooseScope('all')}
+            onSettled={() => setQueueSettled(true)}
+          />
+        );
+      case 'funds':
+      case 'compliance':
+        return <FundBookWidget item={item} onStory={tellStory} />;
+      case 'agents':
+        return <AgentsAtWork board={agents.board} problem={agents.problem} mine={narrowed} />;
+      case 'following':
+        return needsSetup ? <p className="hw-note">Follow records, feeds or kinds of alerts and their latest changes show here.</p> : <FollowingModule follows={follows} problem={followsProblem} />;
+      case 'data-health':
+        return <DataHealthModule />;
+      case 'places':
+        return <PlacesModule places={pinned} customizing={customizing && canSave && target.kind === 'mine'} onUnpin={(key) => setPin(key, false)} />;
+      default:
+        return null;
+    }
+  };
+
+  const aside = (item: HomeWidget): React.ReactNode => {
+    const link = WIDGET_LINKS[item.widget as WidgetKind];
+    const linkNode = link ? <Link href={link.href}>{link.label}</Link> : null;
+    if (item.widget === 'needs-you') return <>{scopeSwitch}{linkNode}</>;
+    if (item.widget === 'agents' && agents.board) {
+      const live = (agents.board.running ?? 0) > 0;
+      return (
+        <>
+          <span className={`hx-live${live ? ' is-live' : ''}`}>
+            <span className="hx-dot" aria-hidden />
+            {live ? `${agents.board.running} running` : agents.board.waiting ? `${agents.board.waiting} paused for review` : 'idle'}
+          </span>
+          {linkNode}
+        </>
+      );
+    }
+    return linkNode;
+  };
+
+  const shapeOf: Partial<Record<string, ShapeSection>> = { brief: 'brief', 'needs-you': 'needs', agents: 'agents', following: 'following' };
+
   return (
-    <div className="view-fade home hx">
-      <header className="hx-hero" {...hold('hero')}>
+    <div className="view-fade home hx hw">
+      <header className="hx-hero hw-hero" {...hold('hero')}>
         <div className="hx-hero-text">
           <p className="hx-eyebrow">
             {now?.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) || ' '}
@@ -383,163 +537,98 @@ export function HomeView({
                 {firstStep.lane === 'decide' ? 'Start reviewing' : 'See what broke'} <span aria-hidden>→</span>
               </Link>
             )}
-            {waitingCount > 1 && shows('needs-you') && (
-              <a href="#needs-you" className="btn hx-cta-secondary">
+            {waitingCount > 1 && kinds.has('needs-you') && (
+              <a href="#widget-needs-you" className="btn hx-cta-secondary">
                 See all {waitingCount}
               </a>
             )}
             <button
               type="button"
               className={`btn btn-sm hx-customize${customizing ? ' btn-primary' : ''}`}
-              onClick={() => setCustomizing((value) => !value)}
+              onClick={() => {
+                setCustomizing((value) => !value);
+                setTarget({ kind: 'mine' });
+              }}
               aria-expanded={customizing}
               disabled={!layout}
             >
-              {customizing ? 'Done' : 'Customize'}
+              {customizing ? 'Done' : 'Edit home'}
             </button>
           </div>
         </div>
-        {shows('needs-you') && <FocusTiles summary={summary} showExceptions={role === 'data-ops'} />}
       </header>
-
-      {customizing && layout && (
-        <section className="home-panel home-customize" id="customize" aria-label="Customize your home page">
-          <div className="home-section-title">
-            <h2>Customize your home</h2>
-            <span className="home-muted">
-              {isDefault ? `Showing the default for ${ROLE_LABEL[role].toLowerCase()}` : 'Your own layout'}
-              {!isDefault && canSave && (
-                <>
-                  {' · '}
-                  <button type="button" className="home-link-button" onClick={reset}>Reset to default</button>
-                </>
-              )}
-            </span>
-          </div>
-          {!canSave && <p className="home-warn">Choose one client to save changes. Your home page is kept per client.</p>}
-          {saveProblem && <p className="home-warn">{saveProblem}</p>}
-          <div className="home-customize-grid">
-            <div>
-              <h3>Sections</h3>
-              {HOME_MODULES.map((module) => (
-                <label key={module.code} className="home-toggle">
-                  <input
-                    type="checkbox"
-                    checked={modules.includes(module.code)}
-                    disabled={!canSave}
-                    onChange={(event) => setModule(module.code, event.target.checked)}
-                  />
-                  <span>
-                    <strong>{module.title}</strong>
-                    <span className="home-muted">{module.description}</span>
-                  </span>
-                </label>
-              ))}
-            </div>
-            <div>
-              <h3>Pin a surface</h3>
-              {unpinned.length === 0 ? (
-                <p className="home-muted">Everything you can open is pinned.</p>
-              ) : (
-                <div className="home-pin-list">
-                  {unpinned.map((place) => (
-                    <button key={place.key} type="button" className="btn btn-sm" disabled={!canSave} onClick={() => setPin(place.key, true)}>
-                      + {place.title}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* The brief leads the page: the analyst's read, then a card per topic. */}
-      {showBrief &&
-        panel(
-          'brief',
-          <BriefModule
-            brief={brief}
-            doc={briefDoc}
-            problem={briefProblem}
-            writing={briefWriting}
-            writeProblem={briefWriteProblem}
-            onWriteNow={() => void writeBriefNow()}
-            openKey={openTopic}
-            onOpen={openBriefTopic}
-            openLevel={openLevel}
-            onOpenLevel={openBriefLevel}
-          />,
-          { id: 'brief', title: 'Your daily brief', className: 'hx-panel-lead', shape: 'brief' },
-        )}
 
       <HomeComposer summary={summary} />
 
-      {shows('places') && (
-        <section className="hx-jump" aria-label="Jump back in">
-          <div className="hx-section-label">
-            <h2>Jump back in</h2>
-            {customizing && canSave && (
-              <button type="button" className="home-link-button" onClick={() => setModule('places', false)}>Hide</button>
-            )}
-          </div>
-          <PlacesModule places={pinned} customizing={customizing && canSave} onUnpin={(key) => setPin(key, false)} />
-        </section>
+      {customizing && layout && (
+        <EditPanel
+          target={target}
+          source={resolved.source}
+          canSave={canSave}
+          canEditTemplates={layout.canEditTemplates === true}
+          templates={templates}
+          widgets={widgets}
+          scopes={scopes}
+          unpinned={unpinned}
+          saveProblem={saveProblem}
+          defaultFor={defaultLabel(user)}
+          onTarget={setTarget}
+          onAdd={(kind, scope) => change(addWidget(widgets, kind, scope))}
+          onPin={(key) => setPin(key, true)}
+          onReset={reset}
+        />
       )}
 
       {!layout ? (
         <div className="home-empty">Loading your home page…</div>
-      ) : modules.length === 0 ? (
+      ) : widgets.length === 0 ? (
         <div className="home-empty">
-          Every section is hidden.{' '}
-          <button type="button" className="home-link-button" onClick={() => setCustomizing(true)}>Customize</button> to bring some back.
+          Every widget is removed.{' '}
+          <button type="button" className="home-link-button" onClick={() => setCustomizing(true)}>Edit home</button> to add some back.
         </div>
       ) : (
-        <div className={`hx-grid${mainModules.length === 0 && !needsSetup ? ' is-single' : ''}${railModules.length === 0 ? ' is-single' : ''}`}>
-          {(mainModules.length > 0 || needsSetup) && (
-            <div className="hx-main">
-              {shows('needs-you') &&
-                panel(
-                  'needs-you',
-                  <NeedsYouQueue
-                    items={needsYou?.items ?? null}
-                    reviews={needsYou?.reviews}
-                    hiddenReviews={narrowed ? needsYou?.hiddenReviews ?? 0 : 0}
-                    onShowEverything={() => chooseScope('all')}
-                    onSettled={() => setQueueSettled(true)}
-                  />,
-                  { id: 'needs-you', aside: scopeSwitch, shape: 'needs' },
-                )}
-              {/* An empty brief and an empty follow list are one setup checklist, where the brief would be. */}
-              {needsSetup && (
-                <section className="hx-panel hx-panel-setup" aria-label="Make this page yours">
-                  <SetupCard hasFollows={false} briefOn={false} hasPins={layout?.pinnedPlaces != null} />
-                </section>
-              )}
-            </div>
-          )}
-          {railModules.length > 0 && (
-            <aside className="hx-rail" aria-label="Around you">
-              {railModules.map((code) => {
-                if (code === 'agents') {
-                  const live = (agents.board?.running ?? 0) > 0;
-                  return panel(code, <AgentsAtWork board={agents.board} problem={agents.problem} mine={narrowed} />, {
-                    shape: 'agents',
-                    aside: agents.board && (
-                      <span className={`hx-live${live ? ' is-live' : ''}`}>
-                        <span className="hx-dot" aria-hidden />
-                        {live ? `${agents.board?.running} running` : agents.board?.waiting ? `${agents.board.waiting} paused for review` : 'idle'}
-                      </span>
-                    ),
-                  });
-                }
-                if (code === 'following') return panel(code, <FollowingModule follows={follows} problem={followsProblem} />, { shape: 'following' });
-                return panel(code, <DataHealthModule />);
-              })}
-            </aside>
-          )}
+        <div className={`hw-grid${customizing ? ' is-editing' : ''}`}>
+          {widgets.map((item) => {
+            const shapeKey = shapeOf[item.widget];
+            return (
+              <div key={item.id} className={`hw-cell hw-${widgetDef(item.widget)?.wide ? 'wide' : item.size}`} {...(shapeKey && !customizing ? hold(shapeKey) : {})}>
+                <WidgetFrame
+                  item={item}
+                  editing={customizing && canSave}
+                  scopes={scopes}
+                  aside={aside(item)}
+                  onResize={(size) => change(resizeWidget(widgets, item.id, size))}
+                  onScope={(scope) => change(scopeWidget(widgets, item.id, scope))}
+                  onMove={(step) => change(moveWidget(widgets, item.id, step))}
+                  onRemove={() => change(removeWidget(widgets, item.id))}
+                  onDragStart={() => setDragging(item.id)}
+                  onDropOn={() => {
+                    if (dragging && dragging !== item.id) change(moveWidget(widgets, dragging, item.id));
+                    setDragging(null);
+                  }}
+                >
+                  {body(item)}
+                </WidgetFrame>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
   );
+}
+
+/** A Funds or Compliance widget: reads the Fund surface's book with its own scope, or the top bar's. */
+function FundBookWidget({ item, onStory }: { item: HomeWidget; onStory: (id: string, story: unknown) => void }) {
+  const { book, problem } = useFundBook(item.scope, true);
+  const rows = ROWS_BY_SIZE[item.size];
+  useEffect(() => {
+    if (!book) {
+      onStory(item.id, problem ? { problem } : null);
+      return;
+    }
+    const dates = { asOf: book.asOfDate, known: book.knowledgeDate };
+    onStory(item.id, item.widget === 'funds' ? { ...dates, ...fundsStory(book, rows) } : { ...dates, ...complianceStory(book, rows) });
+  }, [book, problem, item.id, item.widget, rows, onStory]);
+  return item.widget === 'funds' ? <FundsWidget size={item.size} book={book} problem={problem} /> : <ComplianceWidget size={item.size} book={book} problem={problem} />;
 }

@@ -161,11 +161,32 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'home',
     title: 'Home',
     paths: ['/'],
-    summary: 'Your briefing: what is waiting on you, what your agents and feeds did, and where to go next.',
+    summary: 'Your briefing as a grid of widgets you arrange: your daily brief, what is waiting on you, fund NAV and compliance, what your agents and feeds did, and where to go next.',
     tasks: [
       {
         title: 'Choose what my home shows',
-        steps: ['Choose Customize.', 'Turn sections on or off and pin the surfaces you work in.', 'Reset to default puts it back as it was.'],
+        steps: [
+          'Choose Edit home.',
+          'Under Add a widget, choose Add beside a widget. Drag a widget by its heading to move it, or use its arrows. S, M and L change its size, and × removes it.',
+          'Under Pin a surface, pin the surfaces you work in; they show in Jump back in.',
+          "Reset to my role's home puts it back to your role profile's home. Choose Done when finished.",
+        ],
+      },
+      {
+        title: 'Keep a widget on one scope',
+        steps: [
+          'Choose Edit home.',
+          'On a Funds or Compliance widget, pick a scope in its scope list in place of Follow the top bar. To add a new one with a scope, pick it beside New widgets read, then choose Add.',
+          'The widget shows that scope in its heading and keeps it whatever the top bar shows. Add the same widget again to see two scopes side by side.',
+        ],
+      },
+      {
+        title: "Set the home a role profile opens with",
+        steps: [
+          'You need the right to manage roles. Choose Edit home.',
+          'Under Editing, choose Template: and the profile. Add, move, size and remove widgets as for your own home; each change is saved to the template.',
+          'People with that profile open on it until they arrange their own home. Remove this template returns them to the default.',
+        ],
       },
       {
         title: 'Follow a record or feed',
@@ -183,6 +204,11 @@ export const PAGE_GUIDES: PageGuide[] = [
           'When nothing covers it, the assistant can start a workflow. Check the workflow and records it shows, then choose Confirm. The run appears under Agents at work.',
         ],
       },
+    ],
+    terms: [
+      { term: 'Widget', meaning: 'One tile of the home page. S takes one column, M two, and L two columns and two rows.' },
+      { term: 'Follow the top bar', meaning: "A widget that lists records reads the scope chosen under Scope in the top bar. One kept on its own scope shows that scope's name in its heading." },
+      { term: 'Template', meaning: "The home a role profile opens with, set by someone who manages roles. Your own arrangement wins over it; Reset to my role's home goes back to it." },
     ],
   },
   {

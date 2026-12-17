@@ -55,14 +55,19 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
   variables?: TVariables,
   requestPolicy?: 'cache-first' | 'cache-and-network' | 'network-only' | 'cache-only',
   signal?: AbortSignal,
+  /**
+   * A view scope for this read alone (a scope id, ALL or MY_FOLLOWS), in place of the top bar's pick:
+   * a home widget pinned to a scope. The cache does not key on it, so such a read is always network-only.
+   */
+  viewScope?: string | null,
 ): Promise<{ data?: TData; error?: any; aborted?: boolean }> {
   try {
     const result = await graphqlClient.query(query, variables, {
-      requestPolicy: requestPolicy || 'cache-first',
+      requestPolicy: viewScope ? 'network-only' : requestPolicy || 'cache-first',
       fetchOptions: () => {
         const token = readBrowserAccessToken();
         return {
-          headers: { authorization: token ? `Bearer ${token}` : '', ...viewScopeHeaders() },
+          headers: { authorization: token ? `Bearer ${token}` : '', ...(viewScope ? { 'X-View-Scope': viewScope } : viewScopeHeaders()) },
           ...(signal ? { signal } : {}),
         };
       },
