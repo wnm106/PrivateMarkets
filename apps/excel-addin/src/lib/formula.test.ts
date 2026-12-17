@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, shortNameState, splitArguments, tapCellsToReenter, withCurrentNamespace } from './formula';
+import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, SHORT_NAMES, shortNameState, shortNameStateFor, splitArguments, tapCellsToReenter, withCurrentNamespace, withShortNames } from './formula';
 
 describe('buildTapFormula', () => {
   it('writes =TAP when the workbook has the name, and the full name when it does not', () => {
@@ -94,7 +94,7 @@ describe('TAP cells Excel read before the add-in loaded', () => {
     }
   });
 
-  it('writes again only the cells showing #NAME? or a stored form', () => {
+  it('writes again the cells showing #NAME? or a stored form, and working TAPESTRAI.TAP cells as =TAP', () => {
     const formulas = [
       ['=TAPESTRAI.TAP("A","X")', '=@TAPESTRAI.TAP("B","X")', '=SUM(A1:B1)', 'text'],
       ['=TAP("C","X")', '=TAP("D","X")', 42, ''],
@@ -104,9 +104,43 @@ describe('TAP cells Excel read before the add-in loaded', () => {
       ['#NAME?', 5, 42, ''],
     ];
     expect(tapCellsToReenter(formulas, values, true)).toEqual([
-      { row: 0, column: 1, formula: '=TAP("B", "X")' },
-      { row: 1, column: 0, formula: '=TAP("C", "X")' },
+      { row: 0, column: 0, formula: '=TAP("A","X")' },
+      { row: 0, column: 1, formula: '=TAP("B","X")' },
+      { row: 1, column: 0, formula: '=TAP("C","X")' },
     ]);
+    // Without the TAP name a working cell stays; a #NAME? =TAP cell becomes the function.
+    expect(tapCellsToReenter(formulas, values, false)).toEqual([
+      { row: 0, column: 1, formula: '=TAPESTRAI.TAP("B","X")' },
+      { row: 1, column: 0, formula: '=TAPESTRAI.TAP("C","X")' },
+    ]);
+  });
+});
+
+describe('short names for every function', () => {
+  const all = new Set(SHORT_NAMES.map((item) => item.name));
+  const live = "'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$12,'Live settings'!$B$6";
+
+  it('has a LAMBDA for each function, with its arguments in order', () => {
+    expect(SHORT_NAMES.map((item) => [item.name, item.fn])).toEqual([['TAP', 'TAP'], ['TAPROW', 'ROWFIELD'], ['TAPROWS', 'ALLROWS'], ['TAPCOUNT', 'ROWCOUNT']]);
+    expect(SHORT_NAMES[1].formula).toBe('=LAMBDA(query, field, n, record, as_of, template, [known], TAPESTRAI.ROWFIELD(query, field, n, record, as_of, template, IF(ISOMITTED(known), "", known)))');
+    for (const item of SHORT_NAMES) expect(shortNameStateFor(item.name, item.formula)).toBe('current');
+    expect(shortNameStateFor('TAPROW', '=Sheet1!$A$1')).toBe('other');
+    expect(shortNameStateFor('TAPROW', '=LAMBDA(x, x*2)')).toBe('other');
+  });
+
+  it('writes every call under its short name, stored forms and the old namespace included', () => {
+    expect(withShortNames(`=_xldudf_TAPESTRAI_ROWFIELD("tranches","TRANCHE_SIZE",3,${live})`, all)).toBe(`=TAPROW("tranches","TRANCHE_SIZE",3,${live})`);
+    expect(withShortNames(`=IFERROR(@TAPESTRAI.ROWFIELD("q","A",1,${live})/TAPESTRY.ROWCOUNT("q",${live}),"")`, all)).toBe(`=IFERROR(TAPROW("q","A",1,${live})/TAPCOUNT("q",${live}),"")`);
+    expect(withShortNames(`=SUM('FUNCRES.XLAM'!_xldudf_TAPESTRAI_ALLROWS("ltm","REV",${live}))`, all)).toBe(`=SUM(TAPROWS("ltm","REV",${live}))`);
+    expect(withShortNames(`=TAPESTRAI.TAP("NAV","FUND-1")&" TAPESTRAI.TAP("`, all)).toBe(`=TAP("NAV","FUND-1")&" TAPESTRAI.TAP("`);
+    // A name the workbook lacks keeps the function.
+    expect(withShortNames('=_xldudf_TAPESTRAI_ROWCOUNT("q",B5,B4,B12)', new Set(['TAP']))).toBe('=TAPESTRAI.ROWCOUNT("q",B5,B4,B12)');
+    expect(withShortNames('=SUM(A1:A3)', all)).toBe('=SUM(A1:A3)');
+  });
+
+  it('picks up a report sheet\'s cells, working or not', () => {
+    const found = tapCellsToReenter([[`=TAPESTRAI.ROWFIELD("q","A",1,${live})`, `=TAPROW("q","A",1,${live})`, '=B1*2']], [[10, 10, 20]], all);
+    expect(found).toEqual([{ row: 0, column: 0, formula: `=TAPROW("q","A",1,${live})` }]);
   });
 });
 
@@ -167,9 +201,12 @@ describe('the old TAPESTRY namespace', () => {
     ]];
     const values = [[1, 'more', 2, 1, 'TAPESTRY.TAP(1)']];
     expect(tapCellsToReenter(formulas, values, true)).toEqual([
-      { row: 0, column: 0, formula: '=TAP("A", "X")' },
+      { row: 0, column: 0, formula: '=TAP("A","X")' },
       { row: 0, column: 1, formula: '=IF(TAPESTRAI.ROWCOUNT("q",B5,B4,B11)>6,"more","")' },
-      { row: 0, column: 2, formula: '=TAPESTRAI.TAP("A","X")*2' },
+      { row: 0, column: 2, formula: '=TAP("A","X")*2' },
+      { row: 0, column: 3, formula: '=TAP("A","X")' },
     ]);
+    // With every short name, the table function too.
+    expect(tapCellsToReenter(formulas, values, new Set(SHORT_NAMES.map((item) => item.name)))[1]).toEqual({ row: 0, column: 1, formula: '=IF(TAPCOUNT("q",B5,B4,B11)>6,"more","")' });
   });
 });
