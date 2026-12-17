@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 275 | 131 |
+| Queries | 277 | 133 |
 | Mutations | 360 | 158 |
 | Subscriptions | 3 | 0 |
 
@@ -247,6 +247,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `intersectionType(id: ID, intersectionCode: String): IntersectionType`
 - `intersectionTypes: [IntersectionType!]!`
 - `investmentCapacity(anchorEntityId: ID!, securityId: ID, securityCode: String, asOfDate: Date!, knowledgeDate: DateTime, sourceScope: String, ruleCodes: [String!], limitKind: String, legs: [ComplianceProformaLegInput!], probeAttributes: JSON, probeParAttributes: [String!], bookedPar: Float): ComplianceCapacity!`
+- `investorCampaigns(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The fundraising campaigns (the CRM's raises) one investor is in: each campaign's terms, the investor's stage, the target we set for it and what it has indicated or committed, where the campaign stands, and a timeline of activity tagged to the campaign and with the investor, with each recorded change of its stage, target and amount.
 - `investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!`  
   One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read.
 - `investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!`  
@@ -254,6 +256,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `investors(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!`  
   One investor across every fund it is in: investments, capital, returns, statements and look-through.
+- `investorWaterfall(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  How one investor gets its capital back in each fund it is in: the fund's European waterfall told for this investor (capital, preferred return, catch-up, split, its carry and what it would receive on a liquidation at net assets), or why a fund is not run.
 - `issuers(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `jobRuns(status: String, scheduleId: ID, first: Int): [JobRun!]!`  
   Recent job runs, newest first.
