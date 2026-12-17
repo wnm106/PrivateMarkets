@@ -10,10 +10,29 @@
 
 type Row = Record<string, any>;
 
-export type PlanGroupKind = 'RULE' | 'MISSING';
+export type PlanGroupKind = 'RULE' | 'MISSING' | 'PATTERN';
+
+/** What a data profile found, for a PATTERN group (docs/DATA_PATTERNS.md). */
+export interface PlanPattern {
+  /** The finding's own key: KIND:TYPE:ATTRIBUTE[...]. */
+  key: string;
+  kind: string;
+  summary: string;
+  /** A rule expression that would catch it, when one can be written today. */
+  expression: string | null;
+  evidence: Record<string, unknown>;
+  otherAttributeCode: string | null;
+  /** How many records the pattern was read on. */
+  population: number;
+  strength: number;
+  /** Changes when the records or values involved change. */
+  fingerprint: string;
+  /** The finding's id: what a full pass remembers for the group, in place of its records. */
+  findingId: string;
+}
 
 export interface PlanGroup {
-  /** Stable across reads: RULE:<rule code>:<type> or MISSING:<attribute code>:<type>. */
+  /** Stable across reads: RULE:<rule code>:<type>, MISSING:<attribute code>:<type>, or PATTERN:<finding key> (whose second part is the type). */
   key: string;
   kind: PlanGroupKind;
   domainCode: string | null;
@@ -37,6 +56,8 @@ export interface PlanGroup {
   impact: number;
   /** Why it ranks where it does, in one line. */
   why: string;
+  /** A PATTERN group's finding. */
+  pattern?: PlanPattern;
 }
 
 const SEVERITY_WEIGHT: Record<string, number> = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
@@ -157,6 +178,98 @@ export function planGroups(dashboard: Row | null | undefined, usageRows: Row[] |
     .sort((a, b) => b.impact - a.impact || b.records - a.records || a.label.localeCompare(b.label));
 }
 
+/** A PATTERN group's key: the finding's key behind PATTERN. Its second part is the record type, as for the other kinds. */
+export function patternGroupKey(findingKey: string): string {
+  const [kind, domain, ...rest] = String(findingKey || '').toUpperCase().split(':');
+  return ['PATTERN', domain || 'ALL', kind, ...rest].join(':');
+}
+
+/** The finding key a PATTERN group stands for. */
+export function findingKeyOf(groupKey: string): string | null {
+  const [kind, domain, findingKind, ...rest] = String(groupKey || '').toUpperCase().split(':');
+  return kind === 'PATTERN' && findingKind ? [findingKind, domain, ...rest].join(':') : null;
+}
+
+/**
+ * The open findings of the latest data profile as review groups, one per
+ * finding: what looks wrong in data no rule measures. Ranked with the others by
+ * records, how sure the pattern is (its strength, 0 to 100, weighs up to a
+ * CRITICAL failure) and what reads the attribute. A filter by rule leaves them
+ * out; a filter by record keeps the findings those records are in.
+ */
+export function patternGroups(findings: Row[] | null | undefined, usageRows: Row[] | null | undefined, filter: PlanFilter & { domainCode?: string | null } = {}): PlanGroup[] {
+  if (filter.ruleCodes && filter.ruleCodes.length > 0) return [];
+  const usage = usageByAttribute(usageRows);
+  const only = filter.entityIds && filter.entityIds.length > 0 ? new Set(filter.entityIds.map(String)) : null;
+  const type = text(filter.domainCode)?.toUpperCase() ?? null;
+  const out: PlanGroup[] = [];
+  for (const row of findings || []) {
+    const key = text(row.key);
+    const domainCode = text(row.domainCode)?.toUpperCase() ?? null;
+    if (!key || !domainCode || (type && domainCode !== type)) continue;
+    if (String(row.status || 'OPEN').toUpperCase() !== 'OPEN') continue;
+    const members = (Array.isArray(row.members) ? row.members : []) as Row[];
+    const inScope = only ? members.filter((member) => only.has(String(member.id))) : members;
+    if (only && inScope.length === 0) continue;
+    const attributeCode = text(row.attributeCode)?.toUpperCase() ?? null;
+    const used = attributeCode ? usage.get(attributeCode) : undefined;
+    const counts = new Map<string, number>();
+    for (const member of inScope) {
+      const value = member.value === null || member.value === undefined || member.value === '' ? '(blank)' : String(member.value);
+      counts.set(value, (counts.get(value) || 0) + 1);
+    }
+    const records = only ? inScope.length : Number(row.records) || members.length;
+    const strength = Math.max(0, Math.min(100, Number(row.strength) || 0));
+    const usedBy = used?.usedBy ?? (Number((row.evidence as Row | undefined)?.usedBy) || 0);
+    const label = text(row.label) || key;
+    out.push({
+      key: patternGroupKey(key),
+      kind: 'PATTERN',
+      domainCode,
+      label,
+      ruleCode: null,
+      ruleName: null,
+      severity: null,
+      attributeCode,
+      attributeName: null,
+      // An unmeasured attribute's group is about the attribute, not its records: it weighs as one.
+      records: String(row.kind).toUpperCase() === 'UNMEASURED' ? 1 : Math.max(1, records),
+      checked: Number(row.population) || 0,
+      values: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([value, count]) => ({ value, count })),
+      usedBy,
+      readBy: used?.readBy ?? [],
+      impact: 0,
+      why: '',
+      pattern: {
+        key: key.toUpperCase(),
+        kind: String(row.kind || '').toUpperCase(),
+        summary: text(row.summary) || label,
+        expression: text(row.expression),
+        evidence: (row.evidence && typeof row.evidence === 'object' ? row.evidence : {}) as Record<string, unknown>,
+        otherAttributeCode: text(row.otherAttributeCode),
+        population: Number(row.population) || 0,
+        strength,
+        fingerprint: String(row.fingerprint || ''),
+        findingId: String(row.id || ''),
+      },
+    });
+  }
+  return out.map((group) => {
+    const weight = (group.pattern!.strength / 100) * SEVERITY_WEIGHT.CRITICAL;
+    const reads = group.usedBy > 0 ? `read by ${group.readBy.slice(0, 2).join(' and ') || plural(group.usedBy, 'rule or report', 'rules or reports')}` : 'nothing reads it yet';
+    return {
+      ...group,
+      impact: Math.round(group.records * weight * (1 + Math.min(group.usedBy, 5)) * 100) / 100,
+      why: `${group.pattern!.kind === 'UNMEASURED' ? 'no rule checks it' : `${plural(group.records, 'record')} look wrong, no rule checks it`}; ${reads}`,
+    };
+  });
+}
+
+/** Every group, rule failures, missing values and data patterns together, ranked by impact. */
+export function rankGroups(groups: PlanGroup[]): PlanGroup[] {
+  return [...groups].sort((a, b) => b.impact - a.impact || b.records - a.records || a.label.localeCompare(b.label));
+}
+
 /** The attributes whose usage ranks the groups, for one read of dq_attribute_usage. */
 export function planAttributeCodes(dashboard: Row | null | undefined): string[] {
   const codes = new Set<string>();
@@ -168,6 +281,16 @@ export function planAttributeCodes(dashboard: Row | null | undefined): string[] 
   for (const row of (Array.isArray(dashboard?.availability) ? dashboard!.availability : []) as Row[]) {
     const code = text(row.attributeCode);
     if (code && Number(row.missingCount) > 0) codes.add(code.toUpperCase());
+  }
+  return [...codes].slice(0, 40);
+}
+
+/** The attributes the open findings are about, for the usage read that ranks them. */
+export function patternAttributeCodes(findings: Row[] | null | undefined): string[] {
+  const codes = new Set<string>();
+  for (const row of findings || []) {
+    const code = text(row.attributeCode);
+    if (code) codes.add(code.toUpperCase());
   }
   return [...codes].slice(0, 40);
 }

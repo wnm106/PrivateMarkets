@@ -213,4 +213,5 @@ export const resolvers = {
   ComplianceEvaluationRun: complianceResolvers.ComplianceEvaluationRun,
   AttributeDefinition: referenceListResolvers.AttributeDefinition,
   DomainTypeRecord: entityResolvers.DomainTypeRecord,
+  DqPlanGroup: dqReviewerResolvers.DqPlanGroup,
 };

@@ -1,8 +1,9 @@
 import type { Context } from '../context';
 import { autoReviewTrigger, coveringRun, fullPassOf, hasReviewerAgent, mapSuggestion, openSuggestions, passGroupsLeft, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
 import { DQ_REVIEWER_AGENT, DQ_REVIEW_WORKFLOW_CODE, WORKFLOW_TEMPLATES } from '../lib/workflow-templates';
-import { DEFAULT_GROUPS, MAX_GROUPS, passBatches, passCost, passDelta, planAttributeCodes, planGroups, roughCost, seenIndex, valueHash, type GroupDelta, type PlanGroup } from '../lib/dq-review-plan';
+import { DEFAULT_GROUPS, MAX_GROUPS, passBatches, passCost, passDelta, patternAttributeCodes, patternGroups, planAttributeCodes, planGroups, rankGroups, roughCost, seenIndex, valueHash, type GroupDelta, type PlanGroup } from '../lib/dq-review-plan';
 import { allGroupMembers } from '../lib/dq-review-members';
+import { readPatterns } from '../lib/dq-patterns';
 import { mapTrigger } from './workflows';
 
 /**
@@ -119,12 +120,19 @@ async function readPlan(context: Context, args: PlanArgs) {
     ...(args.mine ? { p_mine: true } : {}),
   });
   if (error) throw error;
-  const codes = planAttributeCodes(data as Row);
+  // What the latest data profile found in data no rule measures: PATTERN groups, ranked with the rest.
+  const patterns = await readPatterns(context.supabase, { withMembers: true });
+  const dashboard = { ...((data || {}) as Row), patterns: patterns.findings };
+  const codes = [...new Set([...planAttributeCodes(dashboard), ...patternAttributeCodes(patterns.findings)])].slice(0, 60);
   const usage = codes.length > 0 ? await context.supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
   if (usage.error) throw usage.error;
+  const filter = { entityIds: args.entityId ? [args.entityId] : null };
   // On one record's page the dashboard is read for that record, so its missing values are already its own.
-  const groups = planGroups(data as Row, (usage.data as Row[] | null) || [], { entityIds: args.entityId ? [args.entityId] : null, missingWithin: 'as-read' });
-  return { dashboard: (data || {}) as Row, groups };
+  const groups = rankGroups([
+    ...planGroups(dashboard, (usage.data as Row[] | null) || [], { ...filter, missingWithin: 'as-read' }),
+    ...patternGroups(patterns.findings, (usage.data as Row[] | null) || [], { ...filter, domainCode: args.domainCode || null }),
+  ]);
+  return { dashboard, groups };
 }
 
 function isMissingFunction(error: { code?: string } | null | undefined): boolean {
@@ -156,7 +164,11 @@ async function passPlan(context: Context, args: PassArgs, clientId: string | nul
     remembers = !seen.error;
     seenRows = Array.isArray(seen.data) ? (seen.data as Row[]) : [];
   }
-  const delta = passDelta(open.map((group) => ({ key: group.key, members: (members.get(group.key) || []).map((row) => ({ id: row.id, value: row.value })) })), seenIndex(seenRows), Boolean(args.fresh));
+  // A data pattern is remembered as one finding, by the fingerprint of its records and values: it comes back when they change.
+  const delta = passDelta(open.map((group) => ({
+    key: group.key,
+    members: group.pattern ? [{ id: group.pattern.findingId, value: group.pattern.fingerprint }] : (members.get(group.key) || []).map((row) => ({ id: row.id, value: row.value })),
+  })).filter((group) => group.members.length > 0 && group.members.every((member) => member.id)), seenIndex(seenRows), Boolean(args.fresh));
   const byKey = new Map(groups.map((group) => [group.key, group]));
   const cost = passCost(delta.length);
   const total = { groups: groups.length, records: groups.reduce((sum, group) => sum + group.records, 0) };
@@ -174,7 +186,8 @@ async function passPlan(context: Context, args: PassArgs, clientId: string | nul
       inScopeRecords: total.records,
       heldGroups: groups.length - open.length,
       seenGroups: open.length - delta.length,
-      seenRecords: open.reduce((sum, group) => sum + (members.get(group.key) || []).length, 0) - delta.reduce((sum, group) => sum + group.records.length, 0),
+      seenRecords: open.reduce((sum, group) => sum + (group.pattern ? 1 : (members.get(group.key) || []).length), 0) - delta.reduce((sum, group) => sum + group.records.length, 0),
+      patternGroups: delta.filter((group) => byKey.get(group.key)?.kind === 'PATTERN').length,
       remembers,
       fresh: Boolean(args.fresh),
       top: delta.slice(0, 20).map((group) => {
@@ -194,6 +207,10 @@ async function narrowsPasses(context: Context, workflowId: string, version: numb
 }
 
 export const dqReviewerResolvers = {
+  DqPlanGroup: {
+    patternSummary: (group: PlanGroup) => group.pattern?.summary ?? null,
+    patternExpression: (group: PlanGroup) => group.pattern?.expression ?? null,
+  },
   Query: {
     dqReviewer: (_: unknown, __: unknown, context: Context) => readReviewer(context),
 
@@ -222,6 +239,9 @@ export const dqReviewerResolvers = {
       const { preview } = await passPlan(context, args, current.clientId, current.listed);
       return preview;
     },
+
+    /** The latest data profile and what it found in data no rule measures. Members are cut to a few: the Patterns tab lists examples. */
+    dataPatterns: async (_: unknown, args: { status?: string | null }, context: Context) => readPatterns(context.supabase, { status: args.status || 'OPEN' }),
   },
 
   Mutation: {
@@ -317,7 +337,7 @@ export const dqReviewerResolvers = {
         const plan = await passPlan(context, args, current.clientId, current.listed);
         if (plan.delta.length === 0) {
           const message = plan.preview.inScopeGroups === 0
-            ? 'Nothing fails a rule or lacks a required value here.'
+            ? 'Nothing fails a rule, lacks a required value or looks wrong in the latest data profile here.'
             : 'Nothing new to review: every group is in a review under way or waiting for you, or the reviewer has seen each record with its current value. Choose Review everything again to look afresh.';
           return { pass: null, errors: [{ field: null, message, code: 'NOTHING_TO_DO' }] };
         }
@@ -382,6 +402,25 @@ export const dqReviewerResolvers = {
       } catch (error) {
         return { reviewer: null, errors: [failure(error, 'TRIGGER_SAVE_FAILED')] };
       }
+    },
+
+    /** Queues a profile of the open client, as of the dates on screen. The job worker reads every attribute and stores what looks wrong. */
+    requestDataProfile: async (_: unknown, args: { asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => {
+      const asOf = args.asOfDate && /^\d{4}-\d{2}-\d{2}/.test(String(args.asOfDate)) ? String(args.asOfDate).slice(0, 10) : null;
+      const raw = args.knowledgeDate ? String(args.knowledgeDate).trim() : '';
+      // A Known day means the end of that day; an instant stays as it is. The database keeps it no later than now.
+      const knowledge = !raw ? null : /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59.999Z` : raw;
+      const { data, error } = await context.supabase.rpc('dq_profile_request', { p_as_of: asOf, p_knowledge: knowledge, p_client_id: null });
+      if (error) return { status: null, jobRunId: null, errors: [failure(error, 'PROFILE_FAILED')] };
+      const body = (data || {}) as Row;
+      return { status: body.status ?? null, jobRunId: body.jobRunId ?? null, errors: [] };
+    },
+
+    setDataPatternStatus: async (_: unknown, args: { key: string; status: string; reason?: string | null }, context: Context) => {
+      const { data, error } = await context.supabase.rpc('dq_profile_set_status', { p_finding_key: args.key, p_status: args.status, p_reason: args.reason || null, p_client_id: null });
+      if (error) return { key: null, status: null, errors: [failure(error, 'DECIDE_FAILED')] };
+      const body = (data || {}) as Row;
+      return { key: body.key ?? args.key, status: body.status ?? null, errors: [] };
     },
 
     decideDqRuleSuggestion: async (_: unknown, args: { id: string; outcome: string; note?: string | null; scope?: string | null }, context: Context) => {
