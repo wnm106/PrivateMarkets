@@ -57,23 +57,23 @@ BEGIN
     PERFORM pg_sleep(0.01);
     PERFORM public.set_portfolio_override(v_fund, v_subject, 'MOODYS_INDUSTRY_CODE', v_new, 'Manager view', v_asof - 30, 'Test');
 
-    CREATE TEMP TABLE t_g1 AS SELECT * FROM compliance.group_membership(v_pos, v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof, now(), NULL);
+    CREATE TEMP TABLE t_g1 AS SELECT * FROM compliance.group_membership(v_pos, v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof, clock_timestamp(), NULL);
     SELECT count(*) INTO v_n FROM t_g1 g JOIN t_g0 b USING (base_id) WHERE g.subject_id = v_subject AND g.group_key = v_new AND b.group_key = v_old;
     IF v_n = 0 THEN RAISE EXCEPTION 'the issuer''s positions should read the manager''s industry'; END IF;
     SELECT count(*) INTO v_n FROM t_g1 g JOIN t_g0 b USING (base_id) WHERE g.subject_id IS DISTINCT FROM v_subject AND g.group_key IS DISTINCT FROM b.group_key;
     IF v_n <> 0 THEN RAISE EXCEPTION 'only the overridden issuer''s positions should move, % others did', v_n; END IF;
-    SELECT count(*) INTO v_n FROM compliance.group_membership(coalesce(v_other_pos, '{}'), v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof, now(), NULL) g
+    SELECT count(*) INTO v_n FROM compliance.group_membership(coalesce(v_other_pos, '{}'), v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof, clock_timestamp(), NULL) g
       JOIN t_o0 b USING (base_id) WHERE g.group_key IS DISTINCT FROM b.group_key;
     IF v_n <> 0 THEN RAISE EXCEPTION 'another CLO should not see the override, % positions moved', v_n; END IF;
 
     -- 3.
-    CREATE TEMP TABLE t_p1 AS SELECT * FROM compliance.proforma_snapshot(v_fund, '[]'::jsonb, v_asof, now(), NULL, NULL);
+    CREATE TEMP TABLE t_p1 AS SELECT * FROM compliance.proforma_snapshot(v_fund, '[]'::jsonb, v_asof, clock_timestamp(), NULL, NULL);
     SELECT count(*) INTO v_n FROM t_p0 a FULL JOIN t_p1 b ON b.rule_code = a.rule_code AND b.group_by_value IS NOT DISTINCT FROM a.group_by_value
      WHERE a.computed_value IS DISTINCT FROM b.computed_value;
     IF v_n = 0 THEN RAISE EXCEPTION 'the scored tests should move with the override'; END IF;
 
     -- 4.
-    SELECT count(*) INTO v_n FROM compliance.group_membership(v_pos, v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof - 60, now(), NULL) g
+    SELECT count(*) INTO v_n FROM compliance.group_membership(v_pos, v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof - 60, clock_timestamp(), NULL) g
       JOIN t_g0 b USING (base_id) WHERE g.group_key IS DISTINCT FROM b.group_key;
     IF v_n <> 0 THEN RAISE EXCEPTION 'before the start date the global value should read, % differ', v_n; END IF;
     SELECT count(*) INTO v_n FROM compliance.group_membership(v_pos, v_path, 'MOODYS_INDUSTRY_CODE', '{}'::jsonb, v_asof, v_stamp, NULL) g
@@ -82,7 +82,7 @@ BEGIN
 
     -- Clearing returns every test to what it was.
     PERFORM public.clear_portfolio_override(v_fund, v_subject, 'MOODYS_INDUSTRY_CODE', v_asof - 30, 'Test');
-    CREATE TEMP TABLE t_p2 AS SELECT * FROM compliance.proforma_snapshot(v_fund, '[]'::jsonb, v_asof, now(), NULL, NULL);
+    CREATE TEMP TABLE t_p2 AS SELECT * FROM compliance.proforma_snapshot(v_fund, '[]'::jsonb, v_asof, clock_timestamp(), NULL, NULL);
     SELECT count(*) INTO v_n FROM t_p0 a FULL JOIN t_p2 b ON b.rule_code = a.rule_code AND b.group_by_value IS NOT DISTINCT FROM a.group_by_value
      WHERE a.computed_value IS DISTINCT FROM b.computed_value OR a.status IS DISTINCT FROM b.status;
     IF v_n <> 0 THEN RAISE EXCEPTION 'cleared, the tests should be as before, % rows differ', v_n; END IF;
