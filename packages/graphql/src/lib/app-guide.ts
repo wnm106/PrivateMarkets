@@ -1815,7 +1815,7 @@ export const PAGE_GUIDES: PageGuide[] = [
         title: 'Find a fund in the tree by strategy and family',
         steps: [
           'Under Funds, the tree lists each strategy with its funds. A fund with no strategy on its record is under No strategy set; with no strategy set on any fund, the funds are one list.',
-          'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy. Point at a fund\'s name to see how it is joined and how far it is locked.',
+          'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy, in two groups. Investors are the funds that hold it, each tagged with the share it holds (Holds 62%). Investments are the funds it holds, each tagged with the share it owns (80% held). Point at a fund\'s name to see how it is joined and how far it is locked.',
           'Each fund is one line: its name, and a lock when its books are locked through the As Of date in the top bar. Right-click the lock to see the day it is locked through.',
           'All funds lists the funds in the same order: each strategy as a band, and the feeders, blockers and vehicles indented under their fund with the share held beside the name.',
           'Choose a fund to open its books. Under its name, Held by and Holds list the funds and vehicles joined to it with the share; choose See the structure to open the Fund tab at Structure. Holdings are recorded there.',
@@ -1877,8 +1877,19 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the fund in the tree, then the Fund tab and Fees and carry. Set From and As Of to the period, usually a month.',
           'Management fee lists each owner with its Rate a year and its Fee for the period. An owner whose class has no fee, such as the general partner, bears none. Choose Book the fee to book the period\'s expense and payable.',
           'Under Carry terms, give Carry (%), Preferred return (% a year), whether it accrues Compounded or Simple, and Catch-up (%), then Save terms. 100 is a full catch-up; 0 is none.',
-          'Carried interest runs the net assets of the owners who pay carry through the tiers as if paid out today: return of capital, preferred return, catch-up and the split. Carry earned on a liquidation today is what the carry receiver would get. Choose Book the carry to book the change since the last period; it is negative when carry has fallen.',
+          'Carried interest runs the net assets of the owners who pay carry through the tiers as if paid out today: return of capital, preferred return, catch-up and the split. Carry earned on a liquidation today is what the carry receiver would get. It is the total of each investor\'s own waterfall, which the Waterfall part shows. Choose Book the carry to book the change since the last period; it is negative when carry has fallen.',
           'Accruals book only where fees and carry are kept here, set under Fund book. Where the administrator keeps them, the figures are a check against the administrator\'s. Accruals booked lists each one; booking a period again replaces it.',
+        ],
+      },
+      {
+        title: "Read a fund's waterfall, and one investor's, across its closes",
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Waterfall. Set As Of to the day to run it for. The waterfall is run as a liquidation of the fund\'s net assets on that day, with the carry terms saved under Fees and carry. The Fund and Investor buttons at the top switch between the two views.',
+          'Fund shows the tiers added up over every investor that pays carry: Return of contributed capital, Preferred return, GP catch-up and the carry split, each with what passes Through the tier, what goes To the investors and what goes To the carry receiver. Carry earned on a liquidation today is the total, and it is the same figure as Carry earned on Fees and carry.',
+          'Closes lists each investor close: the day, who it Admitted, the Commitments after, what was Paid in and Paid back to rebalance contributions, the Equalisation interest and the Fee catch-up. An earlier investor paid back at a close gets a return of capital that pays no preferred return; a later investor\'s preferred return starts on the day it paid in.',
+          'By investor lists each investor with the close it Came in at, its Capital outstanding, Preferred outstanding, Share of liquidation, Carry, what goes To the investor and its Multiple. Choose an investor\'s name to open its own waterfall.',
+          'Investor shows one investor, chosen in the Investor list: its tiers, and under Contributions, returns and preferred return every call and return from each close with the Days between them, the Preferred accrued, what was Paid to preferred and Paid to capital, and the Capital outstanding and Preferred outstanding after it. The last row grows the preferred return to the As Of day.',
+          'An owner whose class pays no carry, such as the general partner\'s own commitment, is listed under Not in the waterfall. Where it says to set the carry terms, do that under Fees and carry first.',
         ],
       },
       {

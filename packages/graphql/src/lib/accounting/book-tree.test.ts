@@ -23,17 +23,17 @@ describe('bookTree', () => {
     const family = tree.strategies[1].families[0];
     expect(family.headId).toBe('master');
     expect(family.members).toEqual([
-      { bookId: 'master', depth: 0, relation: null, short: null },
-      { bookId: 'blocker', depth: 1, relation: '100% held by Halyard Master', short: '100% held' },
-      { bookId: 'off', depth: 1, relation: 'Holds 40% of Halyard Master', short: 'Holds 40%' },
-      { bookId: 'on', depth: 1, relation: 'Holds 60% of Halyard Master', short: 'Holds 60%' },
+      { bookId: 'master', depth: 0, relation: null, short: null, role: null, parentId: null },
+      { bookId: 'off', depth: 1, relation: 'Holds 40% of Halyard Master', short: 'Holds 40%', role: 'investor', parentId: 'master' },
+      { bookId: 'on', depth: 1, relation: 'Holds 60% of Halyard Master', short: 'Holds 60%', role: 'investor', parentId: 'master' },
+      { bookId: 'blocker', depth: 1, relation: '100% held by Halyard Master', short: '100% held', role: 'investment', parentId: 'master' },
     ]);
     expect(tree.byStrategy).toBe(true);
     expect(tree.hasFamilies).toBe(true);
   });
   it('nests a second level under the member that joins it', () => {
     const tree = bookTree(rows, [...holdings, { holderId: 'blocker', investeeId: 'new', share: 0.5 }]);
-    expect(tree.strategies[1].families[0].members.find((row) => row.bookId === 'new')).toEqual({ bookId: 'new', depth: 2, relation: '50% held by Halyard Blocker', short: '50% held' });
+    expect(tree.strategies[1].families[0].members.find((row) => row.bookId === 'new')).toEqual({ bookId: 'new', depth: 2, relation: '50% held by Halyard Blocker', short: '50% held', role: 'investment', parentId: 'blocker' });
   });
   it('is one plain list when no strategy is set and nothing is held', () => {
     const tree = bookTree(rows.map((row) => ({ ...row, strategy: null })), null);

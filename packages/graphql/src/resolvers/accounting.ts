@@ -410,9 +410,11 @@ export const accountingResolvers = {
     // The accrual is worked out here from the owners' records and the fund's terms, never taken from the page.
     postFundAccrual: async (_: unknown, args: { bookId: string; kind: string; basis: string; from: string; to: string }, context: Context) => {
       const period = { p_book_id: args.bookId, p_basis_code: args.basis, p_from: args.from, p_to: args.to };
-      const [capital, fees] = await Promise.all([context.supabase.rpc('accounting_capital', period), context.supabase.rpc('accounting_fees_and_carry', period)]);
+      // The carry is the waterfall's total over each investor's own capital account, so the accounts are read the way the page reads them.
+      const [capital, fees, kept] = await Promise.all([context.supabase.rpc('accounting_capital', period), context.supabase.rpc('accounting_fees_and_carry', period), context.supabase.rpc('accounting_owner_allocations', period)]);
       if (capital.error || fees.error) return { ok: false, data: null, errors: [mutationError((capital.error || fees.error)!)] };
-      const story = feesAndCarryStory(fees.data as FeesCarryRead, capital.data as CapitalRead);
+      const accounts = kept.error ? null : capitalAccountsStory(capital.data as CapitalRead, kept.data as OwnerAllocationsRead);
+      const story = feesAndCarryStory(fees.data as FeesCarryRead, capital.data as CapitalRead, accounts);
       if (!story) return { ok: false, data: null, errors: [{ field: null, message: 'The fund\'s fees and carry could not be read.', code: 'P0002' }] };
       const carry = String(args.kind).toUpperCase() === 'CARRY';
       if (carry && !story.carry.worked) return { ok: false, data: null, errors: [{ field: null, message: story.carry.waitingOn || 'There is no carry to accrue.', code: '22023' }] };

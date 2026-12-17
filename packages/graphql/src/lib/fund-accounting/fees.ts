@@ -6,7 +6,9 @@
  * supabase/migrations/20270110180000_accounting_fees_and_carry.sql.
  */
 import { capitalStory, type CapitalRead } from './capital';
-import { carryAccrual, type CarryTerms } from './waterfall';
+import type { CapitalAccountsStory } from './capital-accounts';
+import type { CarryTerms } from './waterfall';
+import { waterfallStory } from './waterfall-story';
 
 const round = (amount: number) => Math.round((amount + Number.EPSILON) * 100) / 100;
 const num = (value: unknown) => Number(value) || 0;
@@ -25,7 +27,7 @@ const KEEPER_NOTE: Record<string, string> = {
 };
 
 /** The period's fee by owner and the carry accrued at the end day, each against what is booked. */
-export function feesAndCarryStory(read: FeesCarryRead | null | undefined, capitalRead: CapitalRead | null | undefined) {
+export function feesAndCarryStory(read: FeesCarryRead | null | undefined, capitalRead: CapitalRead | null | undefined, accounts?: CapitalAccountsStory | null) {
   const capital = capitalStory(capitalRead);
   if (!read || !capital || !capitalRead) return null;
   const ledger = (role: string) => read.ledger.find((row) => row.role === role);
@@ -50,25 +52,22 @@ export function feesAndCarryStory(read: FeesCarryRead | null | undefined, capita
     canBook: Boolean(read.canManage && feeKept === 'OURS' && round(feeByTerms - (feeBooked ? feeBooked.amount : 0)) !== 0),
   };
 
-  // Carry: the owners whose class pays it, their dated capital, and a liquidation at their share of net assets.
+  // Carry: each owner whose class pays it runs its own dated capital through the waterfall, on its share of a liquidation at net assets (waterfall-story.ts).
   const paying = new Set(capital.interests.filter((row) => capital.classes.find((item) => item.code === row.classCode)?.carry === 'PAYS').map((row) => row.code));
   const receivers = capital.interests.filter((row) => capital.classes.find((item) => item.code === row.classCode)?.carry === 'RECEIVES').map((row) => row.owner);
-  const flows: Array<{ date: string; amount: number }> = [];
-  for (const event of capitalRead.events) {
-    if (event.status !== 'ACTIVE' || event.date > read.to || (event.kind !== 'CALL' && event.kind !== 'DISTRIBUTION')) continue;
-    const amount = (event.lines || []).filter((line) => paying.has(line.interest)).reduce((sum, line) => sum + num(line.amount), 0);
-    if (amount !== 0) flows.push({ date: event.date, amount: event.kind === 'CALL' ? amount : -amount });
-  }
-  const payingContributed = round(capital.interests.filter((row) => paying.has(row.code)).reduce((sum, row) => sum + row.netContributed, 0));
-  const share = capital.totals.netContributed > 0 ? Math.min(1, Math.max(0, payingContributed / capital.totals.netContributed)) : 0;
   const carryAccrued = round(-num(ledger('CARRY_PAYABLE')?.balance));
   const earlier = round(accruals.filter((row) => row.kind === 'CARRY' && row.periodEnd < read.to).reduce((sum, row) => sum + row.amount, 0));
   const carryBooked = accruals.find((row) => row.kind === 'CARRY' && row.periodEnd === read.to) || null;
   // Net assets before carry: the ledger's net assets with the carry already accrued added back.
   const netAssetsBeforeCarry = round(num(capital.netAssets) + carryAccrued);
-  const payingNetAssets = round(netAssetsBeforeCarry * share);
   const terms: CarryTerms | null = read.terms ? { carryRate: num(read.terms.carryRate), preferredRate: num(read.terms.preferredRate), compounding: read.terms.compounding, catchUpShare: num(read.terms.catchUpShare) } : null;
-  const worked = terms && paying.size ? carryAccrual({ netAssets: payingNetAssets, flows, terms, asOf: read.to }) : null;
+  const waterfall = waterfallStory({ read: capitalRead, story: capital, to: read.to, terms: read.terms, carryAccrued, accounts });
+  const payingNetAssets = waterfall && terms ? waterfall.fund.distributable : 0;
+  const share = netAssetsBeforeCarry > 0 ? Math.min(1, Math.max(0, payingNetAssets / netAssetsBeforeCarry)) : 0;
+  const worked = waterfall && waterfall.owners.length && !waterfall.waitingOn ? {
+    asOf: read.to, netAssets: waterfall.fund.distributable, unreturnedCapital: waterfall.fund.unreturnedCapital, preferredOutstanding: waterfall.fund.preferredOutstanding,
+    tiers: waterfall.fund.tiers, earned: waterfall.fund.earned, paid: 0, accrued: waterfall.fund.earned, clawback: 0, toOwners: waterfall.fund.toOwners,
+  } : null;
   const carryKept = read.carryKeptBy || 'OFF';
   const change = worked ? round(worked.earned - earlier) : 0;
   const carry = {
@@ -95,6 +94,8 @@ export function feesAndCarryStory(read: FeesCarryRead | null | undefined, capita
     period: { from: read.from, to: read.to },
     canManage: Boolean(read.canManage),
     fee, carry,
+    /** The waterfall by owner and in total, which the carry above is the total of. The Waterfall tabs draw it. */
+    waterfall,
     accruals: accruals.map((row) => ({ ...row, kindLabel: row.kind === 'CARRY' ? 'Carried interest' : 'Management fee' })),
     flags,
     note: "The paying owners' share of net assets is taken by capital put in less taken out, until each period's allocation to owners is kept at the close.",
