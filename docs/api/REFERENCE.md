@@ -144,6 +144,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `dataFabric(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): DataFabric!`
 - `dataLoader(id: ID, code: String): DataLoader`
 - `dataLoaders(connectionId: ID, isActive: Boolean): [DataLoader!]!`
+- `dataPatterns(status: String): DataPatterns!`  
+  The latest data profile of the open client and what it found in data no rule measures (docs/DATA_PATTERNS.md). status is OPEN (default), NORMAL, GONE or ALL.
 - `dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DataQualityDashboard!`  
   With mine, only the records the caller is accountable for under Data quality: the nearest assignment names them.
 - `dataSource(id: ID, code: String): DataSource`
@@ -731,6 +733,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `reprocessDocument(id: ID!): DocumentResult!`
 - `requestAccountingWorkflowApproval(kind: String!, input: JSON!, batchId: ID, approverId: ID, note: String): AccountingResult!`  
   Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch.
+- `requestDataProfile(asOfDate: Date, knowledgeDate: String): DataProfileRequestResult!`  
+  Queues a data profile of the open client as of a date and as known at an instant (the dates on screen). One at a time: a second request while one runs returns it.
 - `requestWorkflowPortalCode(token: String!): WorkflowPortalCodeResult!`  
   Asks for a sign-in code for a form that requires one. The worker emails it to the form's address. At most one a minute.
 - `resolveConsensus(input: ResolveConsensusInput!): ResolveConsensusResult!`
@@ -836,6 +840,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `setClientModules(clientId: ID!, curated: Boolean!, moduleCodes: [String!]!): MutationResult!`
 - `setClientTypeHidden(clientId: ID!, domainCode: String!, hidden: Boolean!): ClientCatalogTypeResult!`
 - `setClientTypeName(clientId: ID!, domainCode: String!, displayName: String): ClientCatalogTypeResult!`
+- `setDataPatternStatus(key: String!, status: String!, reason: String): DataPatternResult!`  
+  Marks a data pattern NORMAL for this data (with the reason; it comes back if it grows) or OPEN again. Needs data quality management in the client.
 - `setDealStage(dealId: ID!, stage: String!, asOfDate: Date, reason: String): DealStageResult!`  
   Move a deal to a stage from asOfDate. Moving to IC approved or later while the IC memo does not show approval needs a reason. Moving to or from Closing or Funded books or takes back the allocation.
 - `setDqAutoReview(on: Boolean!): DqReviewerResult!`  

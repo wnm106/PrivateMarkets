@@ -598,7 +598,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'data-quality',
     title: 'Data quality',
     paths: ['/quality'],
-    summary: 'How complete and correct the data is (the Dashboard tab: which rules fail, which values are missing or stale, and what changed), and the rules that check it (the Rules tab).',
+    summary: 'How complete and correct the data is (the Dashboard tab: which rules fail, which values are missing or stale, and what changed), the rules that check it (the Rules tab), and what looks wrong in data no rule checks yet (the Patterns tab).',
     tasks: [
       {
         title: 'Work the exceptions',
@@ -668,8 +668,19 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Select a rule to open it. Choose + New Rule to add one.',
         ],
       },
+      {
+        title: 'Find what looks wrong where no rule checks',
+        steps: [
+          'Choose the Patterns tab. It lists what the latest data profile found in attributes no rule measures: values far outside the usual range, off the usual format, a value that belongs to another kind of record (such as a fixed-rate security with a floating spread), values missing where their kind has them, breaks of industry norms, big moves since the quarter before, and attributes something reads that nothing checks.',
+          'Choose Profile the data to profile every attribute of every record type at the As Of and Known dates in the top bar. It runs in the background and the page reads it again when it finishes. The line at the top says which dates the list was profiled at.',
+          'Pick a record type in the tree on the left, then an attribute, to narrow the list. Candidate rule is a rule that would catch what was found; the reviewer previews it before it suggests it.',
+          'Choose Normal for this data on a finding, say why, and choose Save to set it aside. It comes back only if more records show it. Choose Marked normal to see those, and Open again to undo.',
+          'The reviewer works open findings too: each is a group in its Review plan, and a full pass includes them.',
+        ],
+      },
     ],
     terms: [
+      { term: 'Data pattern', meaning: 'Something the data profile found that looks wrong in values no rule checks yet. It is not a failure until a rule is filed for it.' },
       { term: 'Consensus', meaning: 'How much the sources agree about a value. Low consensus means sources disagree.' },
       { term: 'Stale', meaning: 'No source has sent a value newer than the rule allows.' },
       { term: 'Held at the gate', meaning: 'A source value a gating rule kept out of the golden record because it fails the rule. The next source won instead; when every source is held, the field is blank.' },

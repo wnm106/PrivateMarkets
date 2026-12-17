@@ -3503,3 +3503,42 @@ export const LINK_ATTRIBUTE_TO_LIST_MUTATION = `
     }
   }
 `;
+
+/** Data patterns: the latest data profile and its findings (docs/DATA_PATTERNS.md). */
+export const DATA_PATTERNS_QUERY = `
+  query DataPatterns($status: String) {
+    dataPatterns(status: $status) {
+      available
+      run {
+        id asOf knowledge compareTo finishedAt recordTypes attributes records valuesRead findings notes
+        coverage { domainCode records attributes measured unmeasured findings unmeasuredAttributes { code name populated usedBy } }
+      }
+      job { id status createdAt startedAt finishedAt error }
+      findings {
+        id key kind domainCode attributeCode otherAttributeCode label summary evidence expression
+        records population strength status decidedReason decidedAt firstSeenAt lastSeenAt
+        members { id code name value with }
+      }
+    }
+  }
+`;
+
+export const REQUEST_DATA_PROFILE_MUTATION = `
+  mutation RequestDataProfile($asOfDate: Date, $knowledgeDate: String) {
+    requestDataProfile(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+      status
+      jobRunId
+      errors { field message code }
+    }
+  }
+`;
+
+export const SET_DATA_PATTERN_STATUS_MUTATION = `
+  mutation SetDataPatternStatus($key: String!, $status: String!, $reason: String) {
+    setDataPatternStatus(key: $key, status: $status, reason: $reason) {
+      key
+      status
+      errors { field message code }
+    }
+  }
+`;

@@ -57,6 +57,14 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     payloadExample: { domainCode: '' },
   },
   {
+    code: 'dq.profile',
+    label: 'Data profile',
+    description:
+      'Profiles every attribute of every record type the client has, as of asOf and as known at knowledge (both default to now), and stores what looks wrong in data no rule measures: values far outside their range, off their usual format or list, dates out of range, moves since the quarter before far larger than usual, values that go with another kind of record, and industry norms broken. The findings show on Data quality, Patterns, and go to the data quality reviewer as pattern groups. Runs as the client\'s workflow service account; reads only, and changes no record.',
+    scope: 'CLIENT',
+    payloadExample: { asOf: '', knowledge: '' },
+  },
+  {
     code: 'stale.scan',
     label: 'Stale data scan',
     description:

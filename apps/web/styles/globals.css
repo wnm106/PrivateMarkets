@@ -7650,6 +7650,41 @@ a.row-id:hover,
   font-size: 13px;
 }
 
+/* Data quality, Patterns tab (components/quality/DqPatternsPanel.tsx): the latest data
+   profile's findings, a tree of record type and attribute beside one panel. */
+.dq-pat-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 12px; }
+.dq-pat-status { flex: 1 1 360px; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
+.dq-pat-warn { color: var(--red); }
+.dq-pat-running { color: var(--accent); font-weight: 600; }
+.dq-pat-notice { padding: 9px 11px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); font-size: 13px; margin-bottom: 12px; }
+.dq-pat-decide { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); padding: 12px 14px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+.dq-pat-decide h4 { margin: 0; font-size: 14px; font-weight: 700; }
+.dq-pat-decide p { margin: 0; font-size: 13px; color: var(--ink-2); }
+.dq-pat-decide textarea { font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); resize: vertical; }
+.dq-pat-decide-actions { display: flex; gap: 8px; }
+.dq-pat-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: start; }
+.dq-pat-tree { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); display: flex; flex-direction: column; gap: 6px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); padding: 8px; max-height: calc(100vh - var(--da-stick-h, 0px) - 24px); overflow-y: auto; }
+.dq-pat-tree input { font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+.dq-pat-item { display: flex; align-items: center; gap: 6px; width: 100%; text-align: left; font-size: 13px; padding: 6px 8px; border-radius: 6px; background: transparent; border: none; color: var(--text); cursor: pointer; overflow-wrap: anywhere; }
+.dq-pat-item:hover { background: var(--bg-secondary); }
+.dq-pat-item.is-selected { background: var(--accent-light); color: var(--accent); font-weight: 600; }
+.dq-pat-child { padding-left: 26px; font-family: var(--font-ibm-plex-mono), monospace; font-size: 12px; }
+.dq-pat-chev { width: 12px; color: var(--ink-3); font-size: 12px; }
+.dq-pat-panel { min-width: 0; }
+.dq-pat-facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.dq-pat-facts > div { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); padding: 8px 12px; display: flex; flex-direction: column; gap: 2px; }
+.dq-pat-facts span { font-size: 12px; color: var(--ink-2); }
+.dq-pat-facts strong { font-size: 20px; font-weight: 700; }
+.dq-pat-note { font-size: 12px; color: var(--ink-2); margin: 0 0 10px; }
+.dq-pat-finding { display: flex; flex-direction: column; gap: 3px; padding: 6px 0; line-height: 1.4; }
+.dq-pat-label { font-size: 13px; }
+.dq-pat-sum { font-size: 12px; color: var(--ink-2); }
+.dq-pat-rule { font-family: var(--font-ibm-plex-mono), monospace; font-size: 12px; overflow-wrap: anywhere; line-height: 1.4; }
+.dq-pat-none { font-size: 12px; color: var(--ink-3); padding: 6px 8px; }
+.dq-pat-wrap { line-height: 1.4; padding: 6px 0; }
+.dq-pat-quiet { font-size: 12px; color: var(--ink-3); }
+@media (max-width: 1100px) { .dq-pat-layout { grid-template-columns: minmax(0, 1fr); } .dq-pat-tree { position: static; max-height: none; } .dq-pat-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 .ex-card {
   margin: 4px 8px 14px 36px;
   padding: 11px 13px 8px;
