@@ -6,16 +6,20 @@ import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-s
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
 import { orderOpenFirst } from './view';
+import { COMPARE_VIEW_LABEL, compareRows, type CompositionView } from './compare';
 import { driftSeries, improvement, opportunityColumns } from './series';
-import { COLLATERAL_TAB, DRIFT_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB } from './tab-info';
+import { COLLATERAL_TAB, DRIFT_TAB, HYPO_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB, OVERRIDES_TAB } from './tab-info';
+import { overridesStory } from './overrides-view';
+import type { OverridesData } from './overrides';
+import { hypoStory, type HypoInput } from './hypo-view';
 import { SET_KEYS, SET_LABEL, STATE_LABEL, reasonLabel, type CloModel } from './model';
 
-export const TABS = ['model', 'indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities'] as const;
+export const TABS = ['model', 'indenture', 'collateral', 'kpis', 'matrix', 'drift', 'liabilities', 'opportunities', 'hypo', 'overrides'] as const;
 export type TabKey = (typeof TABS)[number];
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string }> = {
   model: MODEL_TAB, indenture: INDENTURE_TAB, collateral: COLLATERAL_TAB, kpis: KPI_TAB, matrix: MATRIX_TAB,
-  drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB,
+  drift: DRIFT_TAB, liabilities: LIABILITIES_TAB, opportunities: OPPORTUNITIES_TAB, hypo: HYPO_TAB, overrides: OVERRIDES_TAB,
 };
 
 const UNITS = 'WARF is a Moody’s rating factor (lower is better). WAS is basis points over the benchmark (higher is better). WAL is years (lower is better). WARR is percent (higher is better). Coverage tests (OC, IC) and concentrations are percent. A test for a class covers every class ranked with or above it.';
@@ -70,6 +74,17 @@ function modelData(m: CloModel): Record<string, unknown> {
   };
 }
 
+/** The comparison's composition splits: each bucket's share of collateral par, per CLO, the open CLO first. */
+function compositionAcross(vehicles: Vehicle[], view: CompositionView, cap = 40) {
+  const rows = compareRows(vehicles, view);
+  return {
+    split: COMPARE_VIEW_LABEL[view],
+    buckets: rows.slice(0, cap).map((r) => ({ bucket: r.label, sharePct: Object.fromEntries(vehicles.map((x, i) => [x.name, r1(r.cells[i]?.pct ?? 0, 1)])) })),
+    bucketsListed: Math.min(cap, rows.length), bucketsTotal: rows.length,
+    collateralPar: Object.fromEntries(vehicles.map((x) => [x.name, Math.round(x.collateral.par)])),
+  };
+}
+
 export function buildTabs(input: {
   book: Book | null; vehicle: Vehicle | null;
   /** Every CLO, for the KPIs comparison. Null until that tab is first opened. */
@@ -77,8 +92,12 @@ export function buildTabs(input: {
   drift: Drift | null; opportunities: Opportunities | null; opportunitiesOpened: boolean;
   /** The CLO's model portfolio (cloModel), read with the book when the CLO has one. */
   model?: CloModel | null;
+  /** The Hypo tab: the CLO's kept hypos, the open one's trades and the pro forma scored for them. */
+  hypo?: HypoInput;
+  /** The Overrides tab: the attributes open to override and this CLO's overrides in force (cloOverrides). */
+  overrides?: OverridesData | null;
 }): Record<TabKey, SurfaceTabPayload> {
-  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened, model } = input;
+  const { book, vehicle: v, peers, drift, opportunities, opportunitiesOpened, model, hypo, overrides } = input;
   const ready = Boolean(book && v);
   const base = (key: TabKey, data: Record<string, unknown> | null, howToRead?: string): SurfaceTabPayload => ({ ...TAB_INFO[key], howToRead, data });
   const openClo = v ? { clo: v.name, asOf: book!.asOfDate } : {};
@@ -127,8 +146,9 @@ export function buildTabs(input: {
       ...openClo,
       measures: v!.kpis.map(kpiRow),
       acrossClos: peers ? orderOpenFirst(peers, v!.id).map((x) => ({ clo: x.name, ...(x.id === v!.id ? { thisClo: true } : {}), measures: x.kpis.map(kpiRow) })) : null,
+      compositionAcrossClos: peers ? (['industry', 'rating', 'maturity', 'spread'] as const).map((k) => compositionAcross(orderOpenFirst(peers, v!.id), k)) : null,
       ...(peers ? {} : { acrossClosNote: 'The other CLOs are read when this tab is opened.' }),
-    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others.`),
+    }, `${UNITS} ${STATUS} Every measure is the compliance engine’s, diversity included (the Moody’s diversity score against the indenture minimum). acrossClos lists the open CLO first (thisClo), shaded on screen, then the others. compositionAcrossClos is the same comparison by what each CLO holds, the Industry, Moody’s rating, Maturity and Spread views of the Across every CLO menu: each bucket’s funded par as a percent of that CLO’s collateral par, so a CLO’s buckets add to 100. Industry is largest first; rating is best first; maturity is by year; spread is in 50 bps bands, with fixed-rate loans (no spread) listed apart. A bucket a CLO does not hold reads 0. Lists are capped at 40 buckets.`),
 
     drift: base('drift', !ready || !drift ? null : {
       ...openClo,
@@ -158,6 +178,11 @@ export function buildTabs(input: {
         changes: opportunityColumns(v!).map((c) => { const m = c.pick(o); return m ? { measure: c.label, before: r1(m.before), after: r1(m.after) } : null; }).filter(Boolean),
       })),
     }, 'Ranked: buys the compliance engine approves first (no test pushed into breach or made worse while failing), then the most failing tests cured, then the composition score: each measure’s gain as a share of its cushion, each held to ±100, added up. A ranking is a proposal; buying goes through the allocation and pre-trade flow.'),
+
+    hypo: base('hypo', !ready ? null : !hypo ? { ...openClo, note: 'The hypos are not loaded.' } : hypoStory(hypo),
+      'A CLO can have several hypos, each kept by name and reopened as it was left (hypos lists them; open is the one on screen). Trades are typed as @Name and a signed par: positive buys, negative sells; max buys the most the compliance engine allows with the other trades in the package. Price is the quote typed, else the CLO’s own price, else the offer, else 100 (priceFrom). Cash is par at price: positive pays out for a buy, negative comes in from a sale. verdict is the engine’s: approved when no test is pushed into breach or made worse while failing; blocked otherwise. measures are the tracked tests before and after; gainBetterIsPositive is signed so positive is better. tests lists every test that moves or is not passing, then the ungrouped tests (testsTotal is how many the engine scored); verdict per test is NEW_BREACH, DETERIORATES, CURED, IMPROVES or unchanged. industryAfter and ratingAfter are the biggest movers in share of collateral par. A trade with a problem is left out of the pro forma and says why. It is a what-if: nothing is booked. A kept hypo holds the trades as typed; its pro forma is scored again each time it is opened, at the dates then in force.'),
+
+    overrides: base('overrides', !ready ? null : !overrides ? null : { ...openClo, ...overridesStory(v!, overrides) }, 'An override is the CLO manager’s own value for an issuer’s attribute (its Moody’s industry is open to manager discretion), for this CLO only. globalValue is what every other CLO reads and what this CLO read before; thisCloReads is what its tests, pro forma, concentration limits, diversity score and reports read from the start date. The Collateral and KPIs tabs, the Hypo and the Opportunities already show the manager’s value. parMoved is the funded par of this CLO’s holdings of the issuer, which move from one bucket to another. An override is kept as known: an earlier As Of or Knowledge date reads what stood then. The tab sets an override (issuer, value from the attribute’s list, a reason, a start date) and ends one from a date.'),
   };
 }
 

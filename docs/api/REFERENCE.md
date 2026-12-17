@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 280 | 136 |
-| Mutations | 364 | 162 |
+| Queries | 283 | 139 |
+| Mutations | 368 | 166 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -109,10 +109,16 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall.
 - `cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date.
+- `cloHypo(fundId: ID!, trades: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  A hypothetical set of trades for one CLO, scored together by the compliance engine's pro forma. Each trade is {key, securityId or query (a name as typed after an @), par (signed: positive buys, negative sells) or max (the most the tests allow given the other trades), price}. Returns the legs resolved to securities, the tracked measures before and after, every test that moves or is not passing, cash, collateral and the industry and rating split before and after. Writes nothing.
+- `cloHypos(fundId: ID!): JSON!`  
+  The hypos kept for one CLO, most recently changed first: each a name and its trades as typed ({key, query, securityId, par, max, price, from}). The pro forma is not kept; cloHypo scores the trades again.
 - `cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline.
 - `cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO.
+- `cloOverrides(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The attributes a manager may override per portfolio, and the overrides in force for one CLO at the As Of and Knowledge dates.
 - `complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String, entityIds: [ID!]): ComplianceDashboard!`
 - `complianceEvaluationRun(id: ID!): ComplianceEvaluationRun`
 - `complianceEvaluationRuns(ruleId: ID, first: Int): [ComplianceEvaluationRun!]!`
@@ -492,12 +498,20 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `clearManualOverride(input: ClearManualOverrideInput!): ClearManualOverrideResult!`
 - `cloChooseMatrixPoint(fundId: ID!, diversity: Float!, spreadBps: Float!, effectiveDate: Date!, reason: String!): JSON!`  
   Moves a CLO fund to a point on its Moody's test matrix from effectiveDate: writes the point and the limits it gives (maximum WARF, minimum spread, minimum diversity) on the CLO transaction, and moves the fund's WARF, WAS and diversity targets from that date (the old ones end the day before). Returns the cell's WARF, the targets moved and any matrix rule the fund is not enrolled in. A reason is required.
+- `cloClearOverride(fundId: ID!, entityId: ID!, attributeCode: String!, from: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  End a CLO's override from a date: the global value reads again from then. Returns cloOverrides.
+- `cloDeleteHypo(hypoId: ID!): Boolean!`  
+  Deletes a CLO hypo. Returns whether one was deleted.
 - `cloReshapeModel(fundId: ID!, changes: JSON!, effectiveDate: Date!, reason: String!, reasonCode: String): JSON!`  
   Reshapes a CLO's model portfolio from a date, with a reason: each change resizes, reprices, sets the max price, drops or restores a target (targetId), or adds a security as a new target (securityId, name, par). reasonCode is one of the CLO_TARGET_CHANGE_REASON list (INITIAL, FILLED, PRICE_MOVED, SUBSTITUTION, RATING_CHANGE, RISK_VIEW, REBALANCE, OTHER). Written as new values: the model as it stood stays readable at an earlier Knowledge date.
+- `cloSaveHypo(fundId: ID!, hypoId: ID, name: String, trades: JSON): JSON!`  
+  Keeps a CLO hypo: a new one when hypoId is omitted (named Hypo N unless a name is given), else the name and trades of the one given. Nothing is booked. Returns the kept hypo.
 - `cloSaveModelBaseline(fundId: ID!, label: String!, asOfDate: Date!): JSON!`  
   Labels a CLO's model portfolio as known now (a baseline), so the Model tab can later compare against the targets as they stand today.
 - `closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!`  
   One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage.
+- `cloSetOverride(fundId: ID!, entityId: ID!, attributeCode: String!, value: String!, reason: String!, validFrom: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  Set a CLO's own value for a record's attribute (an issuer's industry) from a date, with a reason. The compliance engine reads it in place of the global value for that CLO only. Returns cloOverrides.
 - `commitAllocation(dealId: ID!, asOfDate: Date, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!`
 - `completeWorkflowStage(id: ID!, outcome: String!, result: JSON): WorkflowStageResult!`
 - `confirmAgentNoticeFacility(id: ID!, securityId: ID): AccountingResult!`  

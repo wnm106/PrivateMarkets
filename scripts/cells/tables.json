@@ -280,7 +280,10 @@
     "public.chat_messages": "platform",
     "tenancy.oauth_connection_approvals": "platform",
     "tenancy.profiles": "platform",
-    "public.onboarding_runs": "client"
+    "public.onboarding_runs": "client",
+    "public.clo_hypos": "client",
+    "compliance.portfolio_overrides": "client",
+    "metadata_register.override_attributes": "catalog"
   },
   "notes": {
     "compliance.compliance_audit_log": "Open: order_entity_id and trade_entity_id may both be empty; such rows have no owner.",

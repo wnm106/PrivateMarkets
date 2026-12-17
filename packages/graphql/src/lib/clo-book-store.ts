@@ -15,6 +15,7 @@ import { asOfDate, knowledgeInstant, loadEntities, numeric, read, text, type Def
 import { defsFor, inChunks, neighbours, values } from './performance-store';
 import { ComplianceEngine } from './compliance-engine';
 import { industryLabel, industryLabels, UNCLASSIFIED, type ListEntry } from './industry';
+import { loadFundOverrides, overrideKey, type PortfolioOverride } from './portfolio-overrides';
 import type { SnapshotRow } from './compliance-capacity';
 import {
   dealPhase, expectedInterest, isBreach, isWarning, periodsPerYear, quarterEnds, rankOpportunities, runWaterfall,
@@ -103,7 +104,12 @@ export interface Holding {
   ratingMoodysUsed: string | null; ratingSpUsed: string | null;
   factor: number | null; ccc: boolean; recovery: number | null; outlook: string | null; currency: string | null; acquired: string | null;
   carryValue: number | null; sharePct: number | null;
+  /** Values the manager has set for this CLO in place of the global ones, by attribute code. The industry and obligor group above are the manager's when listed here. */
+  overrides: Record<string, HoldingOverride>;
 }
+
+/** A manager's override as a holding shows it: what it reads now, what the global value is, and why. */
+export interface HoldingOverride { id: string; value: string; globalValue: string | null; reason: string; by: string | null; validFrom: string }
 
 export interface Kpi { metric: Metric; label: string; rank: number | null; value: number | null; limit: number | null; direction: 'MAX' | 'MIN'; status: string; cushion: number | null; cushionPct: number | null; ruleCode: string | null; ruleName: string | null }
 
@@ -144,8 +150,8 @@ export interface CloBook {
 
 interface Register { id: string; code: string; name: string; section: string; order: number; dataType: string; domain: string }
 
-const day = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
-const truthy = (row: ValueRow | undefined) => /^(true|t|1|yes)$/i.test(text(row));
+export const day = (v: string | null | undefined) => (v && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+export const truthy = (row: ValueRow | undefined) => /^(true|t|1|yes)$/i.test(text(row));
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 async function register(supabase: SupabaseClient): Promise<Register[]> {
@@ -261,6 +267,8 @@ interface Frame {
   positionsOf: Map<string, string[]>;
   securityOf: Map<string, string>;
   issuerOf: Map<string, string>;
+  /** The overrides in force for each CLO at the frame's dates, by record and attribute. */
+  overrides: Map<string, Map<string, PortfolioOverride>>;
   reg: Register[];
   regValues: Map<string, ValueRow>;
   posValues: Map<string, ValueRow>;
@@ -276,7 +284,7 @@ const group = (pairs: Array<{ from: string; to: string }>) => {
   for (const pair of pairs) map.set(pair.from, [...(map.get(pair.from) || []), pair.to]);
   return map;
 };
-const first = (pairs: Array<{ from: string; to: string }>) => {
+export const first = (pairs: Array<{ from: string; to: string }>) => {
   const map = new Map<string, string>();
   for (const pair of pairs) if (!map.has(pair.from)) map.set(pair.from, pair.to);
   return map;
@@ -316,13 +324,13 @@ async function loadFrame(supabase: SupabaseClient, fundIds: string[], asOf: stri
     values(supabase, issuerIds, pick(Object.values(ATTR.issuer)), ...tie),
     values(supabase, cloIds, pick(Object.values(ATTR.fund)), ...tie),
   ]);
-  const industries = await industryLabels(supabase);
+  const [industries, overrides] = await Promise.all([industryLabels(supabase), loadFundOverrides(supabase, cloIds, asOf, knowledge)]);
   const nameRows = await inChunks([...cloIds, ...cloRecordIds, ...positionIds, ...securityIds, ...issuerIds], 500, (chunk) => loadEntities(supabase, chunk));
   const names = new Map(nameRows.map((r) => [r.id, { entity_code: r.entity_code, entity_name: r.entity_name }]));
   for (const [code, def] of regDefs) defs.set(code, def);
   return {
     funds: cloIds.map((id) => ({ id, code: names.get(id)?.entity_code || id, name: names.get(id)?.entity_name || id })),
-    txnOf, modelOf: first(modelPairs), notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf,
+    txnOf, modelOf: first(modelPairs), notesOf: group(notePairs), accountsOf: group(accountPairs), positionsOf, securityOf, issuerOf, overrides,
     reg, regValues, posValues, secValues, issValues, fundValues, defs, names, industries,
   };
 }
@@ -412,10 +420,22 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
     const sid = frame.securityOf.get(pid) ?? null;
     const iid = sid ? frame.issuerOf.get(sid) ?? null : null;
     const maturity = day(str(frame.secValues, sid, ATTR.security.maturity));
+    // The manager's value for this CLO, where there is one, is what the tests read: show the same.
+    const mine = frame.overrides.get(fundId);
+    const held: Record<string, HoldingOverride> = {};
+    const reads = (attributeCode: string, global: string | null, globalShown: string | null) => {
+      const o = iid ? mine?.get(overrideKey(iid, attributeCode)) : undefined;
+      if (o) held[attributeCode] = { id: o.id, value: o.valueLabel, globalValue: globalShown, reason: o.reason, by: o.by, validFrom: o.validFrom };
+      return o ? o.value : global;
+    };
+    const industryGlobal = str(frame.issValues, iid, ATTR.issuer.industry);
+    const industryCode = reads(ATTR.issuer.industry, industryGlobal, industryLabel(frame.industries, industryGlobal));
+    const groupGlobal = str(frame.issValues, iid, ATTR.issuer.obligorGroup);
+    const groupCode = reads(ATTR.issuer.obligorGroup, groupGlobal, groupGlobal);
     holdings.push({
       positionId: pid, securityId: sid, issuerId: iid,
       name: sid ? nameOf(sid) : nameOf(pid), issuer: iid ? nameOf(iid) : '',
-      industry: industryLabel(frame.industries, str(frame.issValues, iid, ATTR.issuer.industry)), obligorGroup: str(frame.issValues, iid, ATTR.issuer.obligorGroup),
+      industry: industryLabel(frame.industries, industryCode), obligorGroup: groupCode,
       country: str(frame.issValues, iid, ATTR.issuer.country),
       par, price: num(frame.posValues, pid, ATTR.position.price), marketValue: num(frame.posValues, pid, ATTR.position.marketValue),
       expectedInterest: num(frame.posValues, pid, ATTR.position.expectedInterest),
@@ -428,7 +448,7 @@ function buildVehicle(frame: Frame, fundId: string, asOf: string, lines: EngineL
       factor: num(frame.secValues, sid, ATTR.security.factor), ccc: truthy(v(frame.secValues, sid, ATTR.security.ccc)),
       recovery: num(frame.secValues, sid, ATTR.security.recovery), outlook: str(frame.secValues, sid, ATTR.security.outlook),
       currency: str(frame.secValues, sid, ATTR.security.currency), acquired: day(str(frame.posValues, pid, ATTR.position.acquired)),
-      carryValue: num(frame.posValues, pid, ATTR.position.carryValue), sharePct: null,
+      carryValue: num(frame.posValues, pid, ATTR.position.carryValue), sharePct: null, overrides: held,
     });
   }
   const par = sum(holdings.map((h) => h.par));
@@ -663,7 +683,8 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
 
   const avg = vehicle.collateral.count ? vehicle.collateral.par / vehicle.collateral.count : 0;
   const heldIndustries = new Set(vehicle.holdings.map((h) => h.industry).filter(Boolean));
-  const industries = await industryLabels(supabase);
+  const [industries, overridden] = await Promise.all([industryLabels(supabase), loadFundOverrides(supabase, [args.fundId], asOf, knowledge)]);
+  const mine = overridden.get(args.fundId);
   const shapes = await ruleShapes(supabase, vehicle.tests.map((t) => t.ruleCode), asOf);
   const classLabel = (rank: number) => vehicle.kpis.find((k) => k.rank === rank)?.label.replace(/ (OC|IC)$/, '') ?? `Rank ${rank}`;
   const engine = new ComplianceEngine(supabase);
@@ -678,7 +699,8 @@ export async function loadCloOpportunities(supabase: SupabaseClient, args: { fun
     const spread = numeric(sv(sid, ATTR.security.spread));
     const fixedRate = truthy(sv(sid, ATTR.security.fixedRate));
     const maturity = day(text(sv(sid, ATTR.security.maturity)));
-    const industry = industryLabel(industries, text(iv(iid, ATTR.issuer.industry)));
+    // An issuer this CLO's manager has reclassified is read as they classed it, as the tests will read it.
+    const industry = industryLabel(industries, (iid ? mine?.get(overrideKey(iid, ATTR.issuer.industry))?.value : undefined) ?? text(iv(iid, ATTR.issuer.industry)));
     const row: Opportunity = {
       securityId: sid, issuerId: iid, name: names.get(sid) || sid, issuer: iid ? names.get(iid) || '' : '',
       industry, newIndustry: Boolean(industry && !heldIndustries.has(industry)),
