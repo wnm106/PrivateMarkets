@@ -127,7 +127,7 @@ export function fdHow(pe: PeInvestment, c: PeClass): Derivation {
 export function attachHow(pe: PeInvestment, c: PeClass): Derivation {
   return {
     title: `Attachment, ${c.name}`, value: `${fmtPct(c.attachPct, 1)} to ${fmtPct(c.detachPct, 1)}`,
-    formula: 'The claims of every class ranked above it, over the enterprise value on file, to that plus its own claim (debt balance or preference; common takes what is left).',
+    formula: c.kind === 'INCENTIVE' ? 'Incentive units are paid alongside common above their strike, so they share the common\'s slice of the enterprise value.' : 'The claims of every class ranked above it, over the enterprise value on file, to that plus its own claim (debt balance or preference; common takes what is left).',
     rows: pe.classes.filter((x) => x.rank <= c.rank).map((x) => ({ label: x.name, sub: x.kindLabel, value: money(x.claim ?? x.valueNow) })),
   };
 }

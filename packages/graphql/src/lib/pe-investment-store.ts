@@ -104,7 +104,12 @@ export async function loadPeInvestment(
   // ---------- the classes: a security of the company with a PE class kind (or an instrument type that reads as one) ----------
   // A class reads as its own name on the company's pages: "Corvane Industrial Software Common Units" shows as "Common Units".
   const companyName = nameOf.get(companyId)?.entity_name ?? '';
-  const short = (name: string) => (companyName && name.startsWith(`${companyName} `) && name.length > companyName.length + 1 ? name.slice(companyName.length + 1) : name);
+  // A class or plan line is named after the company ("Corvane ... Common Units", "Corvane ...: Exit"); the page already shows the company.
+  const short = (name: string) => {
+    if (!companyName || !name.startsWith(companyName) || name.length <= companyName.length + 2) return name;
+    const rest = name.slice(companyName.length);
+    return rest.startsWith(': ') ? rest.slice(2) : rest.startsWith(' ') ? rest.slice(1) : name;
+  };
   const classes: ClassInput[] = [];
   for (const id of classIdsAll) {
     const v = (code: string) => read(classValues, id, defs.get(code));
@@ -175,7 +180,7 @@ export async function loadPeInvestment(
     const date = day(lv(L.date));
     if (!kind || !date) continue;
     plan.push({
-      id, name: nameOf.get(id)?.entity_name ?? id, date, kind, amount: numeric(lv(L.amount)), classId: lineClass.get(id) ?? null,
+      id, name: short(nameOf.get(id)?.entity_name ?? id), date, kind, amount: numeric(lv(L.amount)), classId: lineClass.get(id) ?? null,
       enterpriseValue: numeric(lv(L.ev)), ebitda: numeric(lv(L.ebitda)), multiple: numeric(lv(L.multiple)), soldPct: numeric(lv(L.sold)), note: str(lv(L.note)),
     });
   }

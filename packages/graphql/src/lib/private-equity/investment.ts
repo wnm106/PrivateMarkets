@@ -262,6 +262,7 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
   const fdTotal = sum(classes.map((c) => fdUnits(c, state.classes.get(c.id)!.units)));
 
   let attach = 0;
+  let commonRange: [number, number] | null = null;
   const classRows: PeClass[] = classes.map((c) => {
     const s = state.classes.get(c.id)!;
     const mine = holders.filter((h) => h.classId === c.id && !h.hypothetical);
@@ -274,10 +275,14 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
     const fd = fdUnits(c, s.units);
     let attachPct: number | null = null;
     let detachPct: number | null = null;
-    if (mark && mark > 0) {
+    if (mark && mark > 0 && c.kind === 'INCENTIVE' && commonRange) {
+      // Incentive units are paid alongside common above their strike, so they share its slice.
+      [attachPct, detachPct] = commonRange;
+    } else if (mark && mark > 0) {
       const size = claim ?? value ?? 0;
-      attachPct = (attach / mark) * 100;
+      attachPct = Math.min(100, (attach / mark) * 100);
       detachPct = Math.min(100, ((attach + size) / mark) * 100);
+      if (c.kind === 'COMMON') commonRange = [attachPct, 100];
       if (c.kind !== 'INCENTIVE') attach += size;
     }
     return {

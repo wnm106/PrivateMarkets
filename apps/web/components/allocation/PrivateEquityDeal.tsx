@@ -127,7 +127,7 @@ function CapTable({ pe }: { pe: PeInvestment }) {
 
   const columns = useMemo<ColDef<CapRow>[]>(() => [
     {
-      colId: 'name', headerName: 'Class and holder', flex: 2, minWidth: 260,
+      colId: 'name', headerName: 'Class and holder', flex: 2.4, minWidth: 280,
       valueGetter: (p) => (p.data?.h ? p.data.h.name : p.data?.c.name),
       cellRenderer: (p: { data?: CapRow }) => {
         const r = p.data!;
@@ -138,7 +138,7 @@ function CapTable({ pe }: { pe: PeInvestment }) {
       },
     },
     {
-      colId: 'size', headerName: 'Units or balance', type: 'numericColumn', minWidth: 150,
+      colId: 'size', headerName: 'Units or balance', type: 'numericColumn', flex: 1, minWidth: 120,
       valueGetter: (p) => (p.data?.h ? p.data.h.units : p.data?.c.debt ? p.data.c.principal : p.data?.c.units),
       cellRenderer: (p: { data?: CapRow }) => {
         const r = p.data!;
@@ -149,12 +149,12 @@ function CapTable({ pe }: { pe: PeInvestment }) {
       },
     },
     {
-      colId: 'terms', headerName: 'Terms', minWidth: 170, flex: 1,
+      colId: 'terms', headerName: 'Terms', minWidth: 190, flex: 1.4,
       valueGetter: (p) => (p.data?.h ? '' : termsText(p.data!.c)),
       cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? null : <Terms c={p.data!.c} />),
     },
     {
-      colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', minWidth: 120,
+      colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', flex: 0.8, minWidth: 100,
       valueGetter: (p) => (p.data?.h ? p.data.h.fdPct : p.data?.c.fdPct),
       cellRenderer: (p: { data?: CapRow }) => {
         const r = p.data!;
@@ -165,18 +165,18 @@ function CapTable({ pe }: { pe: PeInvestment }) {
       },
     },
     {
-      colId: 'attach', headerName: 'Attach / detach', minWidth: 140,
+      colId: 'attach', headerName: 'Attach / detach', flex: 0.9, minWidth: 110,
       valueGetter: (p) => (p.data?.h ? null : p.data?.c.attachPct),
       cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? null
         : <Fig name={`Attachment, ${p.data!.c.name}`} how={() => attachHow(pe, p.data!.c)}>{fmtPct(p.data!.c.attachPct, 0)} – {fmtPct(p.data!.c.detachPct, 0)}</Fig>),
     },
     {
-      colId: 'cost', headerName: 'Cost', type: 'numericColumn', minWidth: 130,
+      colId: 'cost', headerName: 'Cost', type: 'numericColumn', flex: 1, minWidth: 110,
       valueGetter: (p) => p.data?.h?.cost ?? null,
       cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? <Kept bind={onHolderCost(p.data.h)} value={p.data.h.cost}>{fmtMoney(p.data.h.cost)}</Kept> : null),
     },
     {
-      colId: 'value', headerName: 'Value at the mark', type: 'numericColumn', minWidth: 150,
+      colId: 'value', headerName: 'Value at the mark', type: 'numericColumn', flex: 1, minWidth: 120,
       valueGetter: (p) => (p.data?.h ? p.data.h.valueNow : p.data?.c.valueNow),
       cellRenderer: (p: { data?: CapRow }) => {
         const r = p.data!;
@@ -191,8 +191,8 @@ function CapTable({ pe }: { pe: PeInvestment }) {
   const kindColumns = useMemo<ColDef<(typeof byKind)[number]>[]>(() => [
     { colId: 'kind', headerName: 'Holder', flex: 2, minWidth: 220, valueGetter: (p) => p.data?.label },
     { colId: 'holders', headerName: 'Holders', type: 'numericColumn', minWidth: 100, valueGetter: (p) => p.data?.holders, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Holders, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{p.data!.holders}</Fig> },
-    { colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.fdPct, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Fully diluted, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{fmtPct(p.data!.fdPct, 1)}</Fig> },
-    { colId: 'value', headerName: 'Equity value at the mark', type: 'numericColumn', minWidth: 180, valueGetter: (p) => p.data?.valueNow, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Equity value, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{fmtMoney(p.data!.valueNow)}</Fig> },
+    { colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', flex: 1, minWidth: 110, valueGetter: (p) => p.data?.fdPct, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Fully diluted, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{fmtPct(p.data!.fdPct, 1)}</Fig> },
+    { colId: 'value', headerName: 'Equity value at the mark', type: 'numericColumn', flex: 1, minWidth: 110, valueGetter: (p) => p.data?.valueNow, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Equity value, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{fmtMoney(p.data!.valueNow)}</Fig> },
   ], [pe]);
 
   const steps = pe.valueNow?.steps ?? [];
@@ -201,7 +201,7 @@ function CapTable({ pe }: { pe: PeInvestment }) {
     { colId: 'claim', headerName: 'Claim', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.claim, cellRenderer: (p: { data?: (typeof steps)[number] }) => <Fig name={`Claim, ${p.data!.name}`} how={() => stepHow(pe, pe.valueNow!, p.data!.classId)}>{fmtMoney(p.data!.claim)}</Fig> },
     { colId: 'paid', headerName: 'Paid', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.paid, cellRenderer: (p: { data?: (typeof steps)[number] }) => <Fig name={`Paid, ${p.data!.name}`} how={() => stepHow(pe, pe.valueNow!, p.data!.classId)}>{fmtMoney(p.data!.paid)}</Fig> },
     { colId: 'short', headerName: 'Shortfall', type: 'numericColumn', minWidth: 120, valueGetter: (p) => p.data?.shortfall, cellRenderer: (p: { data?: (typeof steps)[number] }) => <Fig name={`Shortfall, ${p.data!.name}`} how={() => stepHow(pe, pe.valueNow!, p.data!.classId)}>{fmtMoney(p.data!.shortfall)}</Fig> },
-    { colId: 'us', headerName: 'To our funds', type: 'numericColumn', minWidth: 140, valueGetter: (p) => p.data?.toUs, cellRenderer: (p: { data?: (typeof steps)[number] }) => <Fig name={`To our funds, ${p.data!.name}`} how={() => stepHow(pe, pe.valueNow!, p.data!.classId)}>{fmtMoney(p.data!.toUs)}</Fig> },
+    { colId: 'us', headerName: 'To our funds', type: 'numericColumn', flex: 1, minWidth: 110, valueGetter: (p) => p.data?.toUs, cellRenderer: (p: { data?: (typeof steps)[number] }) => <Fig name={`To our funds, ${p.data!.name}`} how={() => stepHow(pe, pe.valueNow!, p.data!.classId)}>{fmtMoney(p.data!.toUs)}</Fig> },
   ], [pe]);
 
   return (
@@ -240,7 +240,7 @@ function CapTable({ pe }: { pe: PeInvestment }) {
 }
 
 function termsText(c: PeClass): string {
-  if (c.debt) return [c.couponPct != null ? `${fmtPct(c.couponPct)}${c.pik ? ' PIK' : ''}` : null, c.maturity ? `due ${fmtDay(c.maturity)}` : null].filter(Boolean).join(', ');
+  if (c.debt) return [c.couponPct != null ? `${fmtPct(c.couponPct)}${c.pik ? ' PIK' : ''}` : 'Floating', c.maturity ? `due ${fmtDay(c.maturity)}` : null].filter(Boolean).join(', ');
   if (c.kind === 'PREFERRED') return [c.prefRatePct != null ? `${fmtPct(c.prefRatePct)} pref` : null, c.liqPrefMultiple != null ? `${fmtX(c.liqPrefMultiple)} liq pref` : null, c.participating ? 'participating' : null].filter(Boolean).join(', ');
   if (c.kind === 'INCENTIVE') return [c.strikePrice != null ? `strike ${fmtMoney(c.strikePrice)}` : null, c.vestedPct != null ? `${fmtPct(c.vestedPct, 0)} vested` : null].filter(Boolean).join(', ');
   return '';
@@ -250,7 +250,9 @@ function Terms({ c }: { c: PeClass }) {
   if (c.debt) {
     return (
       <span>
-        <Kept bind={classTerm(c, 'coupon', 'Coupon')} value={c.couponPct}>{c.couponPct != null ? `${fmtPct(c.couponPct)}${c.pik ? ' PIK' : ''}` : '—'}</Kept>
+        {c.couponPct != null
+          ? <Kept bind={classTerm(c, 'coupon', 'Coupon')} value={c.couponPct}>{`${fmtPct(c.couponPct)}${c.pik ? ' PIK' : ''}`}</Kept>
+          : <Kept bind={classTerm(c, 'spread', 'Spread')} value={null}>Floating</Kept>}
         {c.maturity ? <>, due <Kept bind={classTerm(c, 'maturity', 'Maturity')} value={c.maturity}>{fmtDay(c.maturity)}</Kept></> : null}
       </span>
     );
@@ -280,24 +282,24 @@ function Terms({ c }: { c: PeClass }) {
 function EquityFlows({ pe }: { pe: PeInvestment }) {
   const o = pe.ours;
   const fundColumns = useMemo<ColDef<PeFund>[]>(() => [
-    { colId: 'fund', headerName: 'Fund or vehicle', flex: 2, minWidth: 240, valueGetter: (p) => p.data?.fundName, cellRenderer: (p: { data?: PeFund }) => <span className="pe-name"><Link href={fundHref(p.data!.fundId)}>{p.data!.fundName}</Link><small>{p.data!.kindLabel}</small></span> },
-    { colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', minWidth: 120, valueGetter: (p) => p.data?.fdPct, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Fully diluted, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'valueNow')}>{fmtPct(p.data!.fdPct, 1)}</Fig> },
-    { colId: 'paidIn', headerName: 'Paid in', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.actual.paidIn, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Paid in, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'paidIn')}>{fmtMoney(p.data!.actual.paidIn)}</Fig> },
-    { colId: 'distributed', headerName: 'Distributed', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.actual.distributed, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Distributed, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'distributed')}>{fmtMoney(p.data!.actual.distributed)}</Fig> },
-    { colId: 'value', headerName: 'Value at the mark', type: 'numericColumn', minWidth: 140, valueGetter: (p) => p.data?.valueNow, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Value, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'valueNow')}>{fmtMoney(p.data!.valueNow)}</Fig> },
-    { colId: 'calls', headerName: 'Planned calls', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.projected.calls, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Planned calls, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'calls')}>{fmtMoney(p.data!.projected.calls)}</Fig> },
-    { colId: 'dists', headerName: 'Planned distributions', type: 'numericColumn', minWidth: 160, valueGetter: (p) => p.data?.projected.distributions, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Planned distributions, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'distributions')}>{fmtMoney(p.data!.projected.distributions)}</Fig> },
-    { colId: 'irr', headerName: 'Projected IRR', type: 'numericColumn', minWidth: 120, valueGetter: (p) => p.data?.irrProjected, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Projected IRR, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'irrProjected')}>{fmtRate(p.data!.irrProjected)}</Fig> },
-    { colId: 'moic', headerName: 'Projected MOIC', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.moicProjected, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Projected MOIC, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'moicProjected')}>{fmtX(p.data!.moicProjected)}</Fig> },
+    { colId: 'fund', headerName: 'Fund or vehicle', flex: 2.2, minWidth: 270, valueGetter: (p) => p.data?.fundName, cellRenderer: (p: { data?: PeFund }) => <span className="pe-name"><Link href={fundHref(p.data!.fundId)}>{p.data!.fundName}</Link><small>{p.data!.kindLabel}</small></span> },
+    { colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.fdPct, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Fully diluted, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'valueNow')}>{fmtPct(p.data!.fdPct, 1)}</Fig> },
+    { colId: 'paidIn', headerName: 'Paid in', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.actual.paidIn, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Paid in, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'paidIn')}>{fmtMoney(p.data!.actual.paidIn)}</Fig> },
+    { colId: 'distributed', headerName: 'Distributed', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.actual.distributed, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Distributed, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'distributed')}>{fmtMoney(p.data!.actual.distributed)}</Fig> },
+    { colId: 'value', headerName: 'Value at the mark', type: 'numericColumn', flex: 1, minWidth: 150, valueGetter: (p) => p.data?.valueNow, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Value, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'valueNow')}>{fmtMoney(p.data!.valueNow)}</Fig> },
+    { colId: 'calls', headerName: 'Planned calls', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.projected.calls, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Planned calls, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'calls')}>{fmtMoney(p.data!.projected.calls)}</Fig> },
+    { colId: 'dists', headerName: 'Planned distributions', type: 'numericColumn', flex: 1, minWidth: 170, valueGetter: (p) => p.data?.projected.distributions, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Planned distributions, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'distributions')}>{fmtMoney(p.data!.projected.distributions)}</Fig> },
+    { colId: 'irr', headerName: 'Projected IRR', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.irrProjected, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Projected IRR, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'irrProjected')}>{fmtRate(p.data!.irrProjected)}</Fig> },
+    { colId: 'moic', headerName: 'Projected MOIC', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.moicProjected, cellRenderer: (p: { data?: PeFund }) => <Fig name={`Projected MOIC, ${p.data!.fundName}`} how={() => fundHow(pe, p.data!, 'moicProjected')}>{fmtX(p.data!.moicProjected)}</Fig> },
   ], [pe]);
 
   const eventColumns = useMemo<ColDef<PeEvent>[]>(() => [
     { colId: 'date', headerName: 'Date', minWidth: 120, valueGetter: (p) => p.data?.date, cellRenderer: (p: { data?: PeEvent }) => <Kept bind={onLine(p.data!, PE_ATTR.plan.date, 'Date')} value={p.data!.date}>{fmtDay(p.data!.date)}</Kept> },
-    { colId: 'name', headerName: 'Planned line', flex: 2, minWidth: 240, valueGetter: (p) => p.data?.name, cellRenderer: (p: { data?: PeEvent }) => <span className="pe-name"><Link href={`/pe_plan_lines/${p.data!.lineId}`}>{p.data!.name}</Link><small>{p.data!.kindLabel}{p.data!.className ? ` · ${p.data!.className}` : ''}{p.data!.skipped ? ' · did nothing' : ''}</small></span> },
-    { colId: 'amount', headerName: 'Amount', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.amount, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Amount, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.amount)}</Fig> },
-    { colId: 'ev', headerName: 'Enterprise value', type: 'numericColumn', minWidth: 140, valueGetter: (p) => p.data?.enterpriseValue, cellRenderer: (p: { data?: PeEvent }) => (p.data!.enterpriseValue == null ? '—' : <Fig name={`Enterprise value, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.enterpriseValue)}</Fig>) },
-    { colId: 'us', headerName: 'To or from our funds', type: 'numericColumn', minWidth: 160, valueGetter: (p) => p.data?.toUs, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Our funds, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.toUs)}</Fig> },
-    { colId: 'others', headerName: 'Other holders', type: 'numericColumn', minWidth: 130, valueGetter: (p) => p.data?.toOthers, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Other holders, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.toOthers)}</Fig> },
+    { colId: 'name', headerName: 'Planned line', flex: 3, minWidth: 300, valueGetter: (p) => p.data?.name, cellRenderer: (p: { data?: PeEvent }) => <span className="pe-name"><Link href={`/pe_plan_lines/${p.data!.lineId}`}>{p.data!.name}</Link><small>{p.data!.kindLabel}{p.data!.className ? ` · ${p.data!.className}` : ''}{p.data!.skipped ? ' · did nothing' : ''}</small></span> },
+    { colId: 'amount', headerName: 'Amount', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.amount, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Amount, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.amount)}</Fig> },
+    { colId: 'ev', headerName: 'Enterprise value', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.enterpriseValue, cellRenderer: (p: { data?: PeEvent }) => (p.data!.enterpriseValue == null ? '—' : <Fig name={`Enterprise value, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.enterpriseValue)}</Fig>) },
+    { colId: 'us', headerName: 'To or from our funds', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.toUs, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Our funds, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.toUs)}</Fig> },
+    { colId: 'others', headerName: 'Other holders', type: 'numericColumn', flex: 1, minWidth: 132, valueGetter: (p) => p.data?.toOthers, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Other holders, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.toOthers)}</Fig> },
   ], [pe]);
 
   return (
