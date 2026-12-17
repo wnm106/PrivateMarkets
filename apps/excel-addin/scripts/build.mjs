@@ -11,7 +11,7 @@
  *                        Falls back to NEXT_PUBLIC_APP_URL, then https://localhost:3000.
  *   EXCEL_ADDIN_ID       the manifest's GUID. Give each environment its own so
  *                        staging and production can be installed side by side.
- *   EXCEL_ADDIN_NAME     the name shown in Excel (default "Tapestry").
+ *   EXCEL_ADDIN_NAME     the name shown in Excel (default "Tapestrai").
  */
 import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -49,7 +49,7 @@ const addinId = (process.env.EXCEL_ADDIN_ID || DEFAULT_ADDIN_ID).trim();
 if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(addinId)) {
   throw new Error(`EXCEL_ADDIN_ID must be a GUID: ${addinId}`);
 }
-const displayName = (process.env.EXCEL_ADDIN_NAME || 'Tapestry').trim().slice(0, 125);
+const displayName = (process.env.EXCEL_ADDIN_NAME || 'Tapestrai').trim().slice(0, 125);
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 const version = `${pkg.version}.0`.split('.').slice(0, 4).join('.');
 

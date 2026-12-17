@@ -25,7 +25,7 @@
     --shadow-lg: 0 12px 32px rgba(15, 23, 42, 0.12);
     --focus-ring: 0 0 0 3px rgba(14, 116, 144, 0.25);
     /* One family everywhere; legacy variable names alias Inter so existing rules pick it up. */
-    --font-ibm-plex-sans: var(--font-inter), 'Segoe UI', system-ui, sans-serif;
+    --font-ibm-plex-sans: var(--font-inter, Inter), 'Segoe UI', system-ui, sans-serif;
     --font-display: var(--font-ibm-plex-sans);
     --font-ibm-plex-serif: var(--font-ibm-plex-sans);
 
@@ -5094,8 +5094,12 @@
     flex: 1 1 auto;
   }
 
+  /* The title gives way to the buttons, never the other way round. */
+  .chat-inspect-head > .chat-icon-btn { flex-shrink: 0; }
+
   /* Brings the right-clicked value to the conversation as "Selected:". */
   .chat-icon-btn.chat-inspect-ask {
+    flex-shrink: 0;
     padding: 0 10px;
     font-size: 12px;
     font-weight: 600;
@@ -5695,6 +5699,15 @@
     white-space: nowrap;
   }
 
+  /* A sentence wraps in a column wide enough to read; the table scrolls only when its columns cannot fit. */
+  .chat-answer-table td.is-long {
+    white-space: normal;
+    min-width: 11rem;
+    max-width: 26rem;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+  }
+
   .chat-answer-table tbody tr:last-child td {
     border-bottom: 0;
   }
@@ -5722,6 +5735,88 @@
 
   .chat-answer-table td.has-pill {
     text-align: right;
+  }
+
+  /* One card per row, for a few items that each carry sentences. */
+  .chat-cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 10px;
+  }
+
+  .chat-card {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--brand-sky);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .chat-card-title {
+    margin: 0 0 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ink);
+  }
+
+  .chat-card-facts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    margin: 0 0 8px;
+  }
+
+  .chat-card-fact {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+
+  .chat-card-fact dt,
+  .chat-card-label,
+  .chat-card-source-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--ink-3);
+  }
+
+  .chat-card-fact dd {
+    margin: 0;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .chat-card-field + .chat-card-field {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  .chat-card-field p {
+    margin: 2px 0 0;
+    color: var(--ink);
+  }
+
+  .chat-card-source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--ink-2);
+  }
+
+  .chat-card-unlinked {
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink-3);
+    font-size: 12px;
   }
 
   /* A status drawn as a pill, in the page's status colors. */
@@ -10706,6 +10801,13 @@ button.sidebar-logo:hover {
   vertical-align: top;
 }
 
+.md-table-scroll td.is-long {
+  white-space: normal;
+  min-width: 11rem;
+  max-width: 26rem;
+  overflow-wrap: anywhere;
+}
+
 .md-table-scroll th {
   font-weight: 600;
   background: var(--bg);
@@ -14748,6 +14850,17 @@ details.rb-sec[open] > .rb-head .rb-chev { transform: rotate(225deg); }
 .rec-byhand { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 9px; background: #fdf6e7; border: 1px solid #ecd9a6; color: #8a5a00; font-size: 12px; font-style: normal; font-weight: 600; }
 .rec-rollpick tbody tr.on td { background: #eef4fa; }
 .rec-rollpick tbody tr.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-rollpick .rec-pick { display: inline-flex; align-items: center; gap: 6px; }
+.rec-chev { flex-shrink: 0; color: var(--da-muted); transition: transform 0.15s; }
+.rec-chev.open { transform: rotate(90deg); color: var(--accent-2); }
+/* A position opened in place: its build-ups and transactions sit under its row, indented on the row's accent edge. */
+.rec-rollpick tbody tr.rec-rollopen > td { padding: 4px 12px 16px 28px; background: #f8fafc; box-shadow: inset 3px 0 0 var(--accent-2); }
+.rec-rolldetail h4 { margin: 12px 0 6px; padding: 5px 10px; border-left: 3px solid var(--accent-2); background: #eef2f7; font-size: 13px; font-weight: 700; }
+.rec-rolldetail .da-grid { background: var(--surface); }
+/* The position list grows with an opened position, so the page has the one scroll bar; the detail's own heads do not pin. */
+.fund-rec .da-gridwrap:has(> .rec-rollpick) { max-height: none; overflow-x: auto; overflow-y: visible; }
+.rec-rolldetail .da-grid thead th { position: static; }
+.rec-rolldetail .rec-note { margin: 8px 0 0; }
 .rec-worklist tbody tr.rec-under td:first-child { padding-left: 28px; box-shadow: inset 3px 0 0 var(--da-line); }
 .rec-worklist tbody tr.rec-under.on td:first-child { box-shadow: inset 3px 0 0 var(--accent-2); }
 /* Submit and certify, with the reason beside them when either cannot be pressed. */
@@ -16598,6 +16711,9 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 /* The review plan on the reviewer card. */
 .dqr-plan { display: grid; gap: 6px; margin-top: 10px; }
 .dqr-plan-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+/* The full pass under the review plan: every group, in runs done in the background. */
+.dqr-pass { display: grid; gap: 6px; margin: 10px 0; }
+.dqr-pass-preview { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--surface); font-size: 13px; }
 .dqr-plan-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .dqr-plan-row {
   display: grid;
@@ -16620,6 +16736,10 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 }
 .dqs-groups { display: grid; gap: 6px; margin-bottom: 10px; }
 .dqs-group { border-left-color: var(--accent); }
+.dqs-group-block { display: grid; gap: 0; }
+.dqs-group-records { margin: 0 0 6px 12px; border-left: 3px solid var(--accent); padding-left: 8px; }
+.dqs-rec-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dqs-rec-actions { display: inline-flex; gap: 6px; }
 /* A record list sectioned by the kind of change the reviewer proposes (EntityTable). */
 .dqs-type { margin-top: 10px; }
 .dqs-type-head {
@@ -17177,6 +17297,7 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-structure-line > span { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
 .acct-structure-piece { border: 1px solid var(--line); padding: 0 6px; background: var(--surface); }
 .acct-held-tag { font-size: 12px; color: var(--ink-3); border: 1px solid var(--line); padding: 0 6px; white-space: nowrap; }
+.acct-tree-group { font-size: 12px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); padding-top: 6px; padding-bottom: 2px; padding-right: 8px; }
 @media (max-width: 1100px) { .resp-split.acct-split { grid-template-columns: minmax(0, 1fr); } }
 .acct-table td:first-child { min-width: 140px; }
 .acct-tablewrap .acct-table tbody td:first-child { position: sticky; left: 0; z-index: 1; background: var(--surface); }
@@ -17264,6 +17385,13 @@ label.btn.disabled { opacity: 0.55; cursor: default; }
 .acct-share-ours { fill: none; stroke: #3c8c62; stroke-width: 2.5; }
 .acct-share-dot { fill: #3c8c62; }
 .acct-scroll { max-height: 280px; }
+/* The Schedule tab: its notes, the prepayment to try, and the treatment in force among the compared ones. */
+.acct-sched-notes { margin: 8px 0 0; padding-left: 18px; }
+.acct-sched-try { margin-bottom: 10px; }
+.acct-sched-try .acct-muted { align-self: center; }
+.acct-sched-effect { margin: 10px 0; }
+.acct-sched-dates { margin-top: 10px; }
+.acct-table th.acct-sched-inforce, .acct-table td.acct-sched-inforce { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
 .acct-calc { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg-alt); border-radius: 6px; font-size: 13px; }
 .acct-contracts { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 14px; align-items: start; }
 @media (max-width: 1100px) { .acct-contracts { grid-template-columns: minmax(0, 1fr); } }
@@ -17563,7 +17691,7 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .colmap-note { margin: 6px 0 0; font-size: 12px; color: var(--ink-3); }
 .imap-tree-cols { display: block; color: var(--ink-2); }
 
-/* Knowledge graph page (Domains menu): a standard page with a header and tabs, so the sidebar, the dates and the assistant sit beside it as on every other screen. Each class is defined once. */
+/* Data Fabric page (Domains menu): a standard page with a header and tabs, so the sidebar, the dates and the assistant sit beside it as on every other screen. Each class is defined once. */
 .sidebar-popout { color: var(--accent-2); font-weight: 600; }
 
 .kg-page { min-width: 0; }
@@ -17968,3 +18096,30 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 /* A document's answer: section names in the list that the answer cites, numbered as its sources. */
 .dw-srcname { font-weight: 600; font-size: 13px; color: var(--ink); overflow-wrap: anywhere; }
 .dw-cited { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-right: 6px; padding: 0 4px; border-radius: 9px; background: #0b5d73; color: #fff; font-size: 12px; font-weight: 700; vertical-align: 1px; }
+
+/* The control around a certification: its rule in words, the rules and the saved versions. */
+.cert-control { margin: 0 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg-alt); font-size: 13px; }
+.cert-control.cert-warn { border-color: var(--badge-warn-fg); background: var(--badge-warn-bg); }
+.cert-control-line { margin: 0; }
+.cert-control .cert-history { margin-top: 6px; }
+.cert-rules { display: grid; gap: 6px; margin-top: 6px; }
+.cert-rules label { display: flex; gap: 8px; align-items: flex-start; }
+.cert-rules label small { display: block; color: var(--text-secondary); font-size: 12px; }
+.cert-rules-foot { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.cert-rules-foot small { color: var(--text-secondary); font-size: 12px; }
+.cert-tag { margin-left: 8px; padding: 1px 6px; border-radius: 10px; background: var(--badge-ok-bg, #e6f4ea); color: var(--badge-ok-fg, #1e6b3a); font-size: 12px; }
+.cert-control li small { font-size: 12px; }
+
+/* Deal Financials: entering a reported twelve months (LTM or full year) by hand. */
+.re-stmt-bar .da-ltm-open { margin-left: auto; }
+.da-ltm-entry { border: 1px solid var(--da-line); border-left: 3px solid #0b5d73; border-radius: 8px; padding: 12px 14px; background: var(--surface); }
+.da-ltm-key { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: flex-end; margin: 10px 0 14px; }
+.da-ltm-key label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--da-muted, #64748b); }
+.da-ltm-key input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--da-line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.da-ltm-key .da-seg2 button { padding: 6px 12px; font-size: 13px; white-space: nowrap; }
+.da-ltm-reason { flex: 1 1 280px; }
+.da-ltm-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px 24px; }
+.da-ltm-group h4 { margin: 0 0 6px; padding: 5px 8px; font-size: 13px; font-weight: 600; background: #eef5f7; border-left: 3px solid #0b5d73; border-radius: 4px; }
+.da-ltm-group label { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 3px 0; font-size: 13px; }
+.da-ltm-group input { width: 150px; font: inherit; font-size: 13px; padding: 4px 8px; text-align: right; border: 1px solid var(--da-line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.da-ltm-actions { display: flex; justify-content: flex-end; margin-top: 12px; }

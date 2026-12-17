@@ -17,7 +17,7 @@ export const FLAG_INFO: Record<FlagKey, { label: string; detail: string }> = {
   noAccounts: { label: 'No capital accounts loaded', detail: 'Positions are measured gross, but no capital account statement is held for the vehicle, so there is no net figure.' },
   netAboveGross: { label: 'Net above gross', detail: 'Net IRR is above gross IRR over the same dates (gross measured to the last LP statement). Fees, expenses and carry cannot explain it: check the statements against the positions.' },
   positionsNotLoaded: { label: 'Positions not loaded', detail: 'Capital accounts are held, but no position of the vehicle has a cash flow or a deal tranche, so there is no gross figure.' },
-  implausibleTvpi: { label: 'Implausible TVPI', detail: `Net TVPI is above ${IMPLAUSIBLE_TVPI}x: NAV is far above the contributions on file. It is held out of pooled net figures until the contribution history is checked.` },
+  implausibleTvpi: { label: 'Implausible TVPI', detail: `Net TVPI is above ${IMPLAUSIBLE_TVPI}x: NAV is far above the contributions on file, which usually means contributions are missing. Its net figures are shown and counted in pooled net; check its contribution history before quoting them.` },
   vintageMissing: { label: 'Vintage missing', detail: 'The fund has no FUND_VINTAGE.' },
 };
 export const FLAG_ORDER: FlagKey[] = ['noAccounts', 'netAboveGross', 'positionsNotLoaded', 'implausibleTvpi', 'vintageMissing'];
@@ -62,23 +62,16 @@ export function netBasis(ctx: Ctx, group: Group, vehicles?: Group[]): Basis {
   return { text: date ? `LP stmts ${fmtDay(date).replace(/ \d{4}$/, '')}` : 'LP stmts', tone: 'plain' };
 }
 
-export interface FamilyView extends FamilyRow { rows: Group[]; flags: FlagKey[]; vehicleFlags: Map<string, FlagKey[]>; heldOut: boolean }
+export interface FamilyView extends FamilyRow { rows: Group[]; flags: FlagKey[]; vehicleFlags: Map<string, FlagKey[]> }
 
-/** Every family with its vehicle rows and their flags. A family is held out of pooled net when any of its rows reads an implausible TVPI. */
+/** Every family with its vehicle rows and their flags. */
 export function familyViews(ctx: Ctx): FamilyView[] {
   return familyRows(ctx).map((row) => {
     const rows = vehiclesOf(row);
     const flags = rowFlags(row.family, row.fund, true);
     const vehicleFlags = new Map(rows.map((v) => [v.key, v === row.family ? flags : rowFlags(v, ctx.fund.get(v.key))]));
-    const heldOut = flags.includes('implausibleTvpi') || [...vehicleFlags.values()].some((f) => f.includes('implausibleTvpi'));
-    return { ...row, rows, flags, vehicleFlags, heldOut };
+    return { ...row, rows, flags, vehicleFlags };
   });
-}
-
-/** The funds to leave out of pooled net figures: every fund of a held-out family. */
-export function heldOutFundIds(ctx: Ctx): string[] {
-  const families = new Set(familyViews(ctx).filter((f) => f.heldOut).map((f) => f.family.key));
-  return ctx.book.funds.filter((f) => families.has(f.familyId) || families.has(f.id)).map((f) => f.id);
 }
 
 /** How many vehicles carry each flag, and how many carry any. */
@@ -90,7 +83,7 @@ export function attention(views: FamilyView[]): { counts: Record<FlagKey, number
     for (const v of view.rows) {
       vehicles += 1;
       const own = new Set(view.vehicleFlags.get(v.key) ?? []);
-      // A family's vintage and its held-out TVPI count once, on its first vehicle.
+      // A family's own flags (vintage, TVPI) count once, on its first vehicle.
       if (v === view.rows[0]) for (const f of view.flags) own.add(f);
       for (const f of own) counts[f] += 1;
       if (own.size) flagged += 1;
@@ -107,9 +100,9 @@ const names = (list: string[]) => (list.length <= 2 ? list.join(' and ') : `${li
 export function confidenceIssues(ctx: Ctx): Issue[] {
   const views = familyViews(ctx);
   const issues: Issue[] = [];
-  for (const v of views.filter((x) => x.heldOut)) {
+  for (const v of views.filter((x) => x.flags.includes('implausibleTvpi') || [...x.vehicleFlags.values()].some((f) => f.includes('implausibleTvpi')))) {
     const tvpi = v.family.net?.moic;
-    issues.push({ key: `held-${v.family.key}`, tab: 'funds', title: `${v.family.label} held out of pooled net`, detail: `TVPI ${fmtX(tvpi)}: NAV far above contributions on file.` });
+    issues.push({ key: `tvpi-${v.family.key}`, tab: 'funds', title: `${v.family.label} net TVPI ${fmtX(tvpi)}`, detail: 'NAV far above the contributions on file: check its contribution history.' });
   }
   const statementEnd = latestStatementDate(ctx, ctx.window.total.accountIds);
   if (statementEnd && statementEnd < ctx.window.endDate && has(ctx.window.total.gross)) {
@@ -126,5 +119,8 @@ export function confidenceIssues(ctx: Ctx): Issue[] {
 export function coverage(ctx: Ctx): { measured: number; total: number; excluded: number; unmeasured: number } {
   const measured = ctx.window.total.gross?.legs ?? 0;
   const excluded = ctx.window.total.gross?.excluded ?? 0;
-  return { measured, excluded, unmeasured: ctx.book.unmeasuredPositions, total: measured + excluded + ctx.book.unmeasuredPositions };
+  // Positions the book carries (on a tranche) with no cash flow or value in the window count as unmeasured too.
+  const idle = Math.max(0, ctx.window.total.positionIds.length - measured - excluded);
+  const unmeasured = ctx.book.unmeasuredPositions + idle;
+  return { measured, excluded, unmeasured, total: measured + excluded + unmeasured };
 }

@@ -174,6 +174,8 @@ export interface SurfaceDerivationTable {
     sub?: string;
     /** 0 is a group (a deal), 1 a member under it (a security). */
     level?: 0 | 1;
+    /** A line of a running sum, such as a roll-forward's movements: shown plain, neither a group nor a member. */
+    plain?: boolean;
     /** The total row the figure ties to. */
     total?: boolean;
     /** The record the row is, when it has a page. */
@@ -318,6 +320,13 @@ export interface SurfaceComplianceScope {
   entityId?: string | null;
   /** False holds the read (nothing to show yet). */
   enabled?: boolean;
+  /**
+   * Shows only these rules, for a tab about one family of a record's rules (a facility's
+   * concentration limits). Rule ids as the surface's own data gives them; leave out for every rule.
+   */
+  ruleIds?: readonly string[];
+  /** Change it to read again, after the surface itself scored or changed what the results read. */
+  revision?: number;
 }
 
 /** What the host loaded for a SurfaceComplianceScope. Pass it to host.ComplianceResults. */
@@ -408,6 +417,26 @@ export interface SurfaceTabPayload {
   /** The figures and labels the tab shows. Null while the tab loads. */
   data: Record<string, unknown> | null;
 }
+
+/**
+ * A tab's pane summary: the few figures the Outlook pane shows for a record on this surface, read
+ * from the tab's published data. The same shape as PaneField in packages/graphql/src/lib/pane-summary.ts.
+ * format: amount (written short), percent (already in percent), fraction (0.1 is 10%), multiple,
+ * bps, points, label (an upper-case code in words), date, number, yesNo or text.
+ */
+export interface SurfacePaneField {
+  label: string;
+  /** Dotted path into the tab's data, such as "totals.nav". */
+  path?: string;
+  /** Or a value worked out from the tab's data; null leaves the line out. */
+  value?: (data: Record<string, unknown>) => unknown;
+  /** Or several lines labelled by the data itself. */
+  rows?: (data: Record<string, unknown>) => Array<{ label: string; value: unknown }>;
+  format?: 'text' | 'label' | 'date' | 'amount' | 'number' | 'percent' | 'fraction' | 'multiple' | 'bps' | 'points' | 'yesNo';
+}
+
+/** By tab key, in the order the pane shows the tabs. Registered with the surface's server reader. */
+export type SurfacePaneSummary = Record<string, readonly SurfacePaneField[]>;
 
 export interface SurfaceManifest {
   /** Stable code; the route is /s/<code>. Lowercase kebab-case. */

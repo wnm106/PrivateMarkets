@@ -7,6 +7,7 @@ import {
   mergeStatementLayouts,
   projectStatementBook,
   statementAttributesFromRegister,
+  statementWorking,
   type RegisterAttribute,
   type StatementPeriod,
 } from './statement-book';
@@ -250,5 +251,94 @@ describe('statement attributes', () => {
     expect(quarter.pinned).toMatchObject({ entityId: 'period-4', end: '2025-03-31' });
     const month = projectStatementBook(sourced.slice(0, 1), catalog, '2024-03-31', 'month');
     expect(month.columns.map((column) => column.entityId)).toEqual(['period-0', 'period-0', 'period-0']);
+  });
+
+  it('works out the twelve months from the four actual quarters, not the latest one', () => {
+    const sourced = periods().map((period, index) => ({ ...period, entityId: `period-${index}`, entityName: period.end }));
+    const book = projectStatementBook(sourced, catalog, '2025-03-31', 'quarter');
+    const pinned = book.pinned!;
+    const ga = catalog.find((item) => item.code === 'GA')!;
+    const working = statementWorking(ga, pinned, catalog)!;
+    expect(working.sums).toBe(true);
+    expect(working.parts.map((part) => part.column?.entityId)).toEqual(['period-1', 'period-2', 'period-3', 'period-4']);
+    expect(working.parts.reduce((total, part) => total + (part.value || 0), 0)).toBe(pinned.values.GA);
+    // A reported quarter is its own record's value.
+    expect(statementWorking(ga, book.columns[4], catalog)).toBeNull();
+
+    // A balance is the latest quarter's; a margin is its formula over the twelve-month figures.
+    const cash = statementWorking(catalog.find((item) => item.code === 'CASH')!, pinned, catalog)!;
+    expect(cash.parts).toHaveLength(1);
+    expect(cash.parts[0]).toMatchObject({ value: 5, column: { entityId: 'period-4' } });
+    const margin = statementWorking(catalog.find((item) => item.code === 'MARGIN')!, pinned, catalog)!;
+    expect(margin.parts.map((part) => [part.code, part.value])).toEqual([['EBITDA', 300], ['REV', 500]]);
+    expect(margin.parts[0].column).toBe(pinned);
+
+    // The LTM revenue headline adds up the same four quarters.
+    const ltm = statementWorking(catalog.find((item) => item.code === 'LTM_REV')!, pinned, catalog)!;
+    expect(ltm.parts.map((part) => part.value)).toEqual([100, 100, 100, 200]);
+    expect(ltm.sums).toBe(true);
+  });
+
+  it('works out calculated quarter lines and months from their inputs', () => {
+    const book = projectStatementBook(periods(), catalog, '2025-03-31', 'quarter');
+    const gross = statementWorking(catalog.find((item) => item.code === 'GP')!, book.columns[4], catalog)!;
+    expect(gross.formula).toBe('Gross profit = Revenue − Cost of revenue.');
+    expect(gross.parts.map((part) => [part.code, part.value])).toEqual([['REV', 200], ['COGS', 40]]);
+    const change = statementWorking(catalog.find((item) => item.code === 'CF_AR')!, book.columns[1], catalog)!;
+    expect(change.parts.map((part) => [part.code, part.value, part.column?.key])).toEqual([['AR', 20, '2024-03-31'], ['AR', 24, '2024-06-30']]);
+    const months = projectStatementBook(periods(), catalog, '2025-03-31', 'month');
+    const month = statementWorking(catalog.find((item) => item.code === 'REV')!, months.columns[14], catalog)!;
+    expect(month.parts[0]).toMatchObject({ value: 200, column: { key: '2025-03-31' } });
+  });
+
+  describe('twelve months from a reported LTM when fewer than four quarters are on file', () => {
+    const ltm = (end: string, values: Record<string, number>, periodType = 'LTM'): StatementPeriod => ({ end, values, periodType, entityId: `ltm-${end}`, entityName: `LTM ${end}` });
+    const quarter = (end: string, values: Record<string, number>): StatementPeriod => ({ end, values, entityId: `q-${end}`, entityName: end });
+    const reportedLtm = ltm('2024-12-31', { REV: 480, COGS: 200, GA: 40, CASH: 9, DA: 16, NI: 50, AR: 30 });
+    const latest = quarter('2025-03-31', { REV: 200, COGS: 40, GA: 20, CASH: 5, DA: 4, NI: 50, AR: 36 });
+
+    it('rolls the LTM forward with the same quarter a year before', () => {
+      const book = projectStatementBook([quarter('2024-03-31', { REV: 100, COGS: 50, GA: 10, CASH: 1, DA: 4, NI: 10, AR: 20 }), latest, reportedLtm], catalog, '2025-03-31', 'quarter');
+      const pinned = book.pinned!;
+      expect(book.columns.map((column) => column.end)).toEqual(['2024-03-31', '2025-03-31']);
+      expect(pinned.sublabel).toBe('Pro forma');
+      expect(pinned.values.REV).toBe(480 + 200 - 100);
+      expect(pinned.values.LTM_REV).toBe(580);
+      expect(pinned.values.CASH).toBe(5);
+      expect(pinned.values.MARGIN).toBeCloseTo(pinned.values.EBITDA! / 580, 6);
+      const working = statementWorking(catalog.find((item) => item.code === 'REV')!, pinned, catalog)!;
+      expect(working.parts.map((part) => [part.label, part.op, part.value, part.column?.entityId])).toEqual([
+        ['LTM Dec 2024', 'add', 480, 'ltm-2024-12-31'],
+        ['Add Q1 2025', 'add', 200, 'q-2025-03-31'],
+        ['Less Q1 2024', 'less', 100, 'q-2024-03-31'],
+      ]);
+    });
+
+    it('takes a quarter of the LTM off when the quarter a year before is not on file', () => {
+      const book = projectStatementBook([latest, reportedLtm], catalog, '2025-03-31', 'quarter');
+      const pinned = book.pinned!;
+      expect(pinned.values.REV).toBe(480 + 200 - 120);
+      expect(pinned.values.GA).toBe(40 + 20 - 10);
+      expect(pinned.twelve?.REV).toMatchObject({ kind: 'rolled' });
+      const tile = statementWorking(catalog.find((item) => item.code === 'LTM_REV')!, pinned, catalog)!;
+      expect(tile.parts.map((part) => part.value)).toEqual([480, 200, 120]);
+      expect(tile.parts[2].column).toBeUndefined();
+    });
+
+    it('shows the LTM as reported at its own quarter end, and alone when no quarter is on file', () => {
+      const same = projectStatementBook([latest, ltm('2025-03-31', { REV: 610, COGS: 200, GA: 44 })], catalog, '2025-03-31', 'quarter');
+      expect(same.pinned).toMatchObject({ sublabel: 'Reported', values: { REV: 610 } });
+      const alone = projectStatementBook([ltm('2024-12-31', { REV: 480, COGS: 200, GA: 40, CASH: 9 }, 'YEAR')], catalog, '2025-03-31', 'quarter');
+      expect(alone.columns).toEqual([]);
+      expect(alone.pinned).toMatchObject({ end: '2024-12-31', entityId: 'ltm-2024-12-31', values: { REV: 480, CASH: 9, LTM_REV: 480 } });
+      expect(statementWorking(catalog.find((item) => item.code === 'REV')!, alone.pinned!, catalog)!.parts[0].label).toBe('FY 2024');
+    });
+
+    it('uses the sum of four quarters once they are on file, and says when the quarters fall short', () => {
+      const four = projectStatementBook([...periods(), ltm('2024-12-31', { REV: 999 })], catalog, '2025-03-31', 'quarter');
+      expect(four.pinned).toMatchObject({ sublabel: '', values: { REV: 500 } });
+      const short = projectStatementBook([latest], catalog, '2025-03-31', 'quarter');
+      expect(short.pinned).toMatchObject({ sublabel: 'Partial', values: { REV: 200, LTM_REV: null } });
+    });
   });
 });

@@ -89,4 +89,6 @@ export const recordPath = {
   flow: (id: string) => `/cash_flows/${id}`,
   statement: (id: string) => `/fund_interest_statements/${id}`,
   holding: (id: string) => `/look_through_holdings/${id}`,
+  /** One collateral pool line of an asset-backed vehicle. */
+  poolLine: (id: string) => `/abs_collateral_pools/${id}`,
 };

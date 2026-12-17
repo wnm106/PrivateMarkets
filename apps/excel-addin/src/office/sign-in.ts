@@ -12,15 +12,16 @@ const DIALOG_ERRORS: Record<number, string> = {
   12004: 'The sign-in page is not on a trusted domain.',
   12005: 'The sign-in page must use https.',
   12007: 'A sign-in window is already open.',
-  12009: 'The sign-in window was blocked. Allow pop-ups for Excel and try again.',
+  12009: 'The sign-in window was blocked. Allow pop-ups for Office and try again.',
   12011: 'Your browser settings blocked the sign-in window.',
 };
 
-export function connectUrl(origin: string = window.location.origin): string {
-  return `${origin}/excel/connect`;
+/** The sign-in page. The Outlook add-in shares it, with ?app=outlook so the page names Outlook. */
+export function connectUrl(origin: string = window.location.origin, app: 'excel' | 'outlook' = 'excel'): string {
+  return app === 'outlook' ? `${origin}/excel/connect?app=outlook` : `${origin}/excel/connect`;
 }
 
-export function signInWithDialog(auth: ExcelAuth): Promise<{ ok: true } | { ok: false; message: string }> {
+export function signInWithDialog(auth: ExcelAuth, app: 'excel' | 'outlook' = 'excel'): Promise<{ ok: true } | { ok: false; message: string }> {
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value: { ok: true } | { ok: false; message: string }) => {
@@ -28,7 +29,7 @@ export function signInWithDialog(auth: ExcelAuth): Promise<{ ok: true } | { ok: 
       settled = true;
       resolve(value);
     };
-    Office.context.ui.displayDialogAsync(connectUrl(), { height: 70, width: 35, promptBeforeOpen: false }, (result) => {
+    Office.context.ui.displayDialogAsync(connectUrl(window.location.origin, app), { height: 70, width: 35, promptBeforeOpen: false }, (result) => {
       if (result.status !== Office.AsyncResultStatus.Succeeded) {
         finish({ ok: false, message: DIALOG_ERRORS[result.error.code] || result.error.message || 'The sign-in window could not open.' });
         return;

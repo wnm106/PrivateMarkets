@@ -348,10 +348,10 @@ export function LoadReview({
   function draftFor(assignment: ColumnAssignment) {
     const existing = drafts[assignment.sourceColumn];
     if (existing) return existing;
-    const other = targets.find((target) => target.key === defaultOtherKey(assignment, targets));
+    // Worked out once for the column: it scores every field, so it must not run inside a scan of the fields.
     return {
       choice: (assignment.role === 'ignore' ? 'skip' : 'suggested') as 'suggested' | 'other' | 'skip',
-      otherKey: other?.key || 'ignore',
+      otherKey: defaultOtherKey(assignment, targets),
     };
   }
 

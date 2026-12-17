@@ -38,6 +38,30 @@ Financial closes roll forward: a correction to a prior month end arrives later, 
 
 The close records that prior certification in `depends_on`. When the prior version is later reopened, the close's banner says so. The close stays as certified, and the change goes into the next open period as a prior-period adjustment, unless someone reopens the close to re-certify it.
 
+## Rules and saved versions
+
+Two controls sit around a certification. Both are a client's choice for each process, held as data, and both are off until the client sets them.
+
+| Rule | What it does |
+|---|---|
+| A second person must certify | The person who saved the last change to what is being certified cannot certify it. The database refuses it (a trigger on `golden_master.certifications`), so no page or tool can get round it. |
+| Certify before the next step | The step that follows needs a certification in force. The process's own code asks (`proceedRefusal` in `certification-store.ts`). For a deal's allocation the step is Confirm allocation, and any move of the deal to a stage that books it. |
+
+Migration: `supabase/migrations/20270510100000_certification_rules.sql`. Test: `scripts/db-tests/certification-rules.ts`.
+
+- `golden_master.certification_rules` holds the choice per client and process. It is append-only and the latest row stands. `golden_master.set_certification_rule(process, subject, second_person, required_to_proceed)` sets it for the subject record's client and needs `compliance.manage`. `golden_master.certification_rule(process, subject)` reads it, with who last changed the subject and whether the caller may set the rule.
+- `golden_master.certification_changes` holds each saved change to what a process certifies: who, when, and the key figures as saved, in the same shape as a certification's figures. It is append-only. A process records one with `golden_master.note_certified_change(process, subject, figures)` each time its subject is saved. `commitAllocation` does, with `allocationFigures` (`packages/graphql/src/lib/allocation-figures.ts`), the builder the certification itself uses.
+- A process that never records a change is not held to the second-person rule, since there is no last change to compare with. Nothing in the migration names a process or a client.
+- The service role (the worker) is not held to the second-person rule: it certifies with no person, as a month-end close does.
+
+GraphQL: `certificationRule(processCode, subjectEntityId)`, `certificationChanges(processCode, subjectEntityId)` and `setCertificationRule(...)`.
+
+On a page: `useCertificationControl(subject)` and `<CertificationControlBar control versions proceedLabel />` (`apps/web/components/certification/CertificationControl.tsx`) show the rule in words, a Certification rules fold with the two choices, and a Saved versions fold listing every save with what it changed from the one before and the certification made on it. Disable the page's Certify button with `control.certifyHeld`, and call `control.refresh()` after a save, a certification or a reopen. The functions without React are in `packages/graphql/src/lib/certification-control.ts`, so a surface reader publishes the same control (`loadAllocationControl` in `apps/web/lib/deal-tabs/allocation.ts`).
+
+Saved versions count saves; certification versions count certifications. Several saved versions can lie between two certifications, and a saved version that was certified says which certification was made on it.
+
+Not built: a rule that differs by fund, strategy or size of deal (it is per client and process); more than two people, or approvals in a set order; naming a saved version; a rule for the reopen.
+
 ## Pinning a surface
 
 Code: `apps/web/lib/certification.ts` and `apps/web/components/certification/CertificationScope.tsx`.
@@ -68,7 +92,7 @@ The banner lets the person switch between **Certified** (pinned) and **Current d
 ## Where it is used
 
 - **Fund reconciliation** (`surfaces/fund-rec/src/components/Workspace.tsx`, through `host.useCertification`, `host.CertifiedBanner` and `host.ReopenButton`). Certify NAV marks the close records, then certifies on the `FUND_CLOSE` record for the period. Reopen revokes, then clears the marks. A close certified before certifications existed shows a "Certified, but not pinned" notice and can be recorded; it is then pinned at the time it is recorded, not the original time.
-- **Deal allocation** (`components/allocation/AllocationBoard.tsx`). Certify allocation is enabled once the saved book is on screen. The preview, the saved-book compliance score and every deal tab that reads dates follow the pin.
+- **Deal allocation** (`components/allocation/AllocationBoard.tsx`). Certify allocation is enabled once the saved book is on screen, unless the client asks for a second person and the viewer saved it last. The control bar under the banner shows the rule and the saved versions. The preview, the saved-book compliance score and every deal tab that reads dates follow the pin.
 
 ## Limits
 

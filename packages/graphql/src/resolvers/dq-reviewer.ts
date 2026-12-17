@@ -1,7 +1,8 @@
 import type { Context } from '../context';
-import { autoReviewTrigger, coveringRun, hasReviewerAgent, mapSuggestion, openSuggestions, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
+import { autoReviewTrigger, coveringRun, fullPassOf, hasReviewerAgent, mapSuggestion, openSuggestions, passGroupsLeft, reviewerRun, reviewerWorkflow } from '../lib/dq-reviewer';
 import { DQ_REVIEWER_AGENT, DQ_REVIEW_WORKFLOW_CODE, WORKFLOW_TEMPLATES } from '../lib/workflow-templates';
-import { DEFAULT_GROUPS, MAX_GROUPS, planAttributeCodes, planGroups, roughCost } from '../lib/dq-review-plan';
+import { DEFAULT_GROUPS, MAX_GROUPS, passBatches, passCost, passDelta, planAttributeCodes, planGroups, roughCost, seenIndex, valueHash, type GroupDelta, type PlanGroup } from '../lib/dq-review-plan';
+import { allGroupMembers } from '../lib/dq-review-members';
 import { mapTrigger } from './workflows';
 
 /**
@@ -20,6 +21,10 @@ interface MutationError {
 
 /** How many of the latest runs are read in full for their summaries. */
 const RUNS_SHOWN = 6;
+/** How many runs are listed (lightly) to follow a full pass and find every review still open. */
+const RUNS_LISTED = 80;
+/** The most runs read in full: the latest, every run with an open review, and the latest full pass's. */
+const RUNS_READ = 30;
 
 function failure(error: unknown, code: string): MutationError {
   const raw = error && typeof error === 'object' && 'message' in error ? String((error as { message: unknown }).message) : '';
@@ -56,14 +61,21 @@ async function readReviewer(context: Context) {
   const inputs = new Map<string, Row>();
   let trigger: Row | null = null;
   let open: ReturnType<typeof openSuggestions> = { reviews: [], items: [] };
+  let listed: Row[] = [];
   if (workflow) {
     const [list, triggers] = await Promise.all([
-      context.supabase.rpc('workflow_runs_list', { p_workflow_id: workflow.id, p_status: null, p_limit: RUNS_SHOWN }),
+      context.supabase.rpc('workflow_runs_list', { p_workflow_id: workflow.id, p_status: null, p_limit: RUNS_LISTED }),
       context.supabase.rpc('workflow_triggers_list', { p_workflow_id: workflow.id }),
     ]);
-    const ids = list.error ? [] : ((list.data as Row[] | null) || []).map((row) => String(row.id));
+    listed = list.error ? [] : (list.data as Row[] | null) || [];
+    // Read in full: the latest runs, and every run still waiting for a person, so a full pass's reviews all reach the screen.
+    const latest = listed.slice(0, RUNS_SHOWN).map((row) => String(row.id));
+    const waiting = listed.filter((row) => Number(row.open_reviews) > 0).map((row) => String(row.id));
+    const ids = [...new Set([...latest, ...waiting])].slice(0, RUNS_READ);
     const full = await Promise.all(ids.map((id) => context.supabase.rpc('workflow_run_get', { p_run_id: id })));
-    runs = full.flatMap((result) => (result.error || !result.data ? [] : [reviewerRun(result.data as Row, ruleNames)]));
+    const read = full.flatMap((result) => (result.error || !result.data ? [] : [reviewerRun(result.data as Row, ruleNames)]));
+    // Recent reviews: the latest runs, and any older one still waiting for a person (a full pass's runs), newest first.
+    runs = [...read].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     open = openSuggestions(full.flatMap((result) => (result.error || !result.data ? [] : [result.data as Row])), ruleNames);
     for (const result of full) if (!result.error && result.data) inputs.set(String((result.data as Row).id), ((result.data as Row).input || {}) as Row);
     const found = triggers.error ? null : autoReviewTrigger((triggers.data as Row[] | null) || []);
@@ -79,12 +91,106 @@ async function readReviewer(context: Context) {
     hasAgent: agents.error ? false : hasReviewerAgent((agents.data as Row[] | null) || [], clientId),
     autoReview: trigger,
     runs,
+    fullPass: fullPassOf(listed),
     suggestions: all,
     openReviews: open.reviews,
     openItems: open.items,
-    // Not in the schema: what askDqReviewer reads to find a run that already covers the records.
+    // Not in the schema: what askDqReviewer reads to find a run that already covers the records, and startDqFullReview the groups open runs hold.
     inputs,
+    listed,
   };
+}
+
+interface PlanArgs {
+  domainCode?: string | null;
+  entityId?: string | null;
+  mine?: boolean | null;
+}
+
+/** Every group in scope, ranked: the dashboard read for the type or record on screen, grouped the way the reviewer's plan step groups it. */
+async function readPlan(context: Context, args: PlanArgs) {
+  const { data, error } = await context.supabase.rpc('data_quality_dashboard', {
+    p_domain_code: args.domainCode || null,
+    p_from_date: null,
+    p_to_date: null,
+    p_knowledge_date: null,
+    p_entity_id: args.entityId || null,
+    p_sections: [],
+    ...(args.mine ? { p_mine: true } : {}),
+  });
+  if (error) throw error;
+  const codes = planAttributeCodes(data as Row);
+  const usage = codes.length > 0 ? await context.supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
+  if (usage.error) throw usage.error;
+  // On one record's page the dashboard is read for that record, so its missing values are already its own.
+  const groups = planGroups(data as Row, (usage.data as Row[] | null) || [], { entityIds: args.entityId ? [args.entityId] : null, missingWithin: 'as-read' });
+  return { dashboard: (data || {}) as Row, groups };
+}
+
+function isMissingFunction(error: { code?: string } | null | undefined): boolean {
+  return error?.code === 'PGRST202' || error?.code === '42883';
+}
+
+interface PassArgs extends PlanArgs {
+  /** Review every record again, whatever the reviewer saw before. */
+  fresh?: boolean | null;
+}
+
+/**
+ * What a full pass would send: every group in scope that no open run holds,
+ * narrowed to the records the reviewer has not seen with their current value
+ * (all of them when fresh), most valuable first.
+ */
+async function passPlan(context: Context, args: PassArgs, clientId: string | null, listed: Row[]) {
+  const { dashboard, groups } = await readPlan(context, args);
+  const filters = args.entityId ? { entityIds: [args.entityId] } : {};
+  const free = new Set(passGroupsLeft(groups.map((group) => group.key), listed, filters));
+  const open = groups.filter((group) => free.has(group.key));
+  const members = await allGroupMembers(context.supabase, dashboard, open, null, args.entityId ? [args.entityId] : []);
+  // The reviewer's memory. Until the database keeps it, every record counts as new.
+  let remembers = true;
+  let seenRows: Row[] = [];
+  if (!args.fresh && clientId) {
+    const seen = await context.supabase.rpc('dq_reviewer_seen', { p_client_id: clientId });
+    if (seen.error && !isMissingFunction(seen.error)) throw seen.error;
+    remembers = !seen.error;
+    seenRows = Array.isArray(seen.data) ? (seen.data as Row[]) : [];
+  }
+  const delta = passDelta(open.map((group) => ({ key: group.key, members: (members.get(group.key) || []).map((row) => ({ id: row.id, value: row.value })) })), seenIndex(seenRows), Boolean(args.fresh));
+  const byKey = new Map(groups.map((group) => [group.key, group]));
+  const cost = passCost(delta.length);
+  const total = { groups: groups.length, records: groups.reduce((sum, group) => sum + group.records, 0) };
+  return {
+    filters,
+    delta,
+    byKey,
+    remembers,
+    preview: {
+      groups: delta.length,
+      records: delta.reduce((sum, group) => sum + group.records.length, 0),
+      runs: cost.runs,
+      cost: cost.cost,
+      inScopeGroups: total.groups,
+      inScopeRecords: total.records,
+      heldGroups: groups.length - open.length,
+      seenGroups: open.length - delta.length,
+      seenRecords: open.reduce((sum, group) => sum + (members.get(group.key) || []).length, 0) - delta.reduce((sum, group) => sum + group.records.length, 0),
+      remembers,
+      fresh: Boolean(args.fresh),
+      top: delta.slice(0, 20).map((group) => {
+        const plan = byKey.get(group.key) as PlanGroup;
+        return { key: group.key, label: plan?.label ?? group.key, domainCode: plan?.domainCode ?? null, records: group.records.length, inGroup: group.members };
+      }),
+    },
+  };
+}
+
+/** Whether the published reviewer workflow narrows a full pass's groups to what each run was given (its plan step takes passId). */
+async function narrowsPasses(context: Context, workflowId: string, version: number | null): Promise<boolean> {
+  const { data, error } = await context.supabase.rpc('workflow_get', { p_id: workflowId, p_version: version });
+  if (error || !data) return false;
+  const nodes: Row[] = Array.isArray((data as Row).graph?.nodes) ? (data as Row).graph.nodes : [];
+  return nodes.some((node) => node.id === 'plan' && node.config?.args && 'passId' in node.config.args);
 }
 
 export const dqReviewerResolvers = {
@@ -92,21 +198,9 @@ export const dqReviewerResolvers = {
     dqReviewer: (_: unknown, __: unknown, context: Context) => readReviewer(context),
 
     /** The failures in scope as groups, ranked by what fixing them is worth, for the person to choose what a run covers. */
-    dqReviewPlan: async (_: unknown, args: { domainCode?: string | null; entityId?: string | null; mine?: boolean | null }, context: Context) => {
-      const { data, error } = await context.supabase.rpc('data_quality_dashboard', {
-        p_domain_code: args.domainCode || null,
-        p_from_date: null,
-        p_to_date: null,
-        p_knowledge_date: null,
-        p_entity_id: args.entityId || null,
-        p_sections: [],
-        ...(args.mine ? { p_mine: true } : {}),
-      });
-      if (error) throw error;
-      const codes = planAttributeCodes(data as Row);
-      const usage = codes.length > 0 ? await context.supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
-      if (usage.error) throw usage.error;
-      const groups = planGroups(data as Row, (usage.data as Row[] | null) || [], { entityIds: args.entityId ? [args.entityId] : null });
+    dqReviewPlan: async (_: unknown, args: PlanArgs, context: Context) => {
+      const { groups } = await readPlan(context, args);
+      const pass = passCost(groups.length);
       return {
         groups: groups.slice(0, 40),
         totalGroups: groups.length,
@@ -114,7 +208,19 @@ export const dqReviewerResolvers = {
         defaultGroups: DEFAULT_GROUPS,
         maxGroups: MAX_GROUPS,
         costPerRun: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(roughCost),
+        fullPass: { groups: groups.length, records: groups.reduce((sum, group) => sum + group.records, 0), runs: pass.runs, cost: pass.cost },
       };
+    },
+
+    /**
+     * What a full pass would send now, and roughly what it costs: the groups no
+     * open run holds, narrowed to records the reviewer has not seen with their
+     * current value. Reads every group's records, so it is asked for on demand.
+     */
+    dqFullReviewPreview: async (_: unknown, args: PassArgs, context: Context) => {
+      const current = await readReviewer(context);
+      const { preview } = await passPlan(context, args, current.clientId, current.listed);
+      return preview;
     },
   },
 
@@ -195,6 +301,65 @@ export const dqReviewerResolvers = {
       });
       if (error) return { run: null, existing: null, errors: [failure(error, 'START_FAILED')] };
       return { run: { id: String(data) }, existing: null, errors: [] };
+    },
+
+    /**
+     * A full pass: every group in scope, most valuable first, split into runs of
+     * at most MAX_GROUPS and all started at once. The job worker does them in
+     * the background; each run's proposals wait for a person in its own review.
+     * Groups an open run already holds are left out, so pressing it again only
+     * starts what is not under way.
+     */
+    startDqFullReview: async (_: unknown, args: PassArgs & { focus?: string | null }, context: Context) => {
+      const current = await readReviewer(context);
+      if (!current.workflowId || !current.ready) return { pass: null, errors: [{ field: null, message: 'Set up the reviewer first.', code: 'VALIDATION' }] };
+      try {
+        const plan = await passPlan(context, args, current.clientId, current.listed);
+        if (plan.delta.length === 0) {
+          const message = plan.preview.inScopeGroups === 0
+            ? 'Nothing fails a rule or lacks a required value here.'
+            : 'Nothing new to review: every group is in a review under way or waiting for you, or the reviewer has seen each record with its current value. Choose Review everything again to look afresh.';
+          return { pass: null, errors: [{ field: null, message, code: 'NOTHING_TO_DO' }] };
+        }
+        // Narrowing to the delta needs the latest reviewer workflow; without it a run would review whole groups.
+        const narrowed = plan.remembers && (await narrowsPasses(context, current.workflowId, current.publishedVersion));
+        if (plan.remembers && !narrowed && !args.fresh && plan.delta.some((group) => group.records.length < group.members)) {
+          return { pass: null, errors: [{ field: null, message: 'Press Update the reviewer first: the full pass sends only new and changed records, which needs the reviewer\u2019s latest workflow.', code: 'UPDATE_REVIEWER' }] };
+        }
+        const batches = passBatches(plan.delta.map((group) => group.key));
+        const deltaByKey = new Map<string, GroupDelta>(plan.delta.map((group) => [group.key, group]));
+        const passId = crypto.randomUUID();
+        const startedAt = new Date().toISOString();
+        const focus = args.focus ? String(args.focus).slice(0, 500) : null;
+        let started = 0;
+        let groupsStarted = 0;
+        for (const [index, batch] of batches.entries()) {
+          const { data, error } = await context.supabase.rpc('workflow_run_start', {
+            p_workflow_id: current.workflowId,
+            p_client_id: current.clientId,
+            p_input: { filters: plan.filters, groups: batch, ...(focus ? { focus } : {}), pass: { id: passId, run: index + 1, of: batches.length, startedAt } },
+            p_version: null,
+          });
+          if (error) {
+            if (started === 0) throw error;
+            break;
+          }
+          started += 1;
+          groupsStarted += batch.length;
+          // What this run was given: the reviewer's memory for the next pass, and the records its plan step narrows each group to.
+          if (plan.remembers) {
+            const items = batch.flatMap((key) => (deltaByKey.get(key)?.records || []).map((record) => ({ groupKey: key, entityId: record.id, valueHash: valueHash(record.value) })));
+            const marked = await context.supabase.rpc('dq_reviewer_mark_seen', { p_run_id: String(data), p_items: items });
+            if (marked.error) throw marked.error;
+          }
+        }
+        return {
+          pass: { id: passId, runs: started, plannedRuns: batches.length, groups: groupsStarted, records: batches.slice(0, started).flat().reduce((sum, key) => sum + (deltaByKey.get(key)?.records.length || 0), 0), cost: started === batches.length ? plan.preview.cost : null },
+          errors: [],
+        };
+      } catch (error) {
+        return { pass: null, errors: [failure(error, 'START_FAILED')] };
+      }
     },
 
     /** Turns reviewing new data quality failures automatically on or off. Runs start as the caller. */

@@ -1,5 +1,5 @@
-import { Batcher } from './batcher';
-import { isoDateToSerial, parseAsOf } from './excel-date';
+import { Batcher, sendByKnown } from './batcher';
+import { isoDateToSerial, parseAsOf, parseKnown } from './excel-date';
 import type { GraphQLClient } from './graphql';
 import { errorResult, type CellResult } from './tap-client';
 
@@ -7,11 +7,12 @@ import { errorResult, type CellResult } from './tap-client';
  * The table functions (docs/EXCEL_ADDIN.md, "Tables that follow a record"): a query of a
  * published report template, run for the record in a cell.
  *
- *   =TAPESTRY.ALLROWS(query, field, record, as_of, template, [across])  every row's field, spilled
- *   =TAPESTRY.ROWFIELD(query, field, n, record, as_of, template)        the nth row's field, "" past the end
- *   =TAPESTRY.ROWCOUNT(query, record, as_of, template)                  how many rows the query matched
+ *   =TAPESTRAI.ALLROWS(query, field, record, as_of, template, [across], [known])  every row's field, spilled
+ *   =TAPESTRAI.ROWFIELD(query, field, n, record, as_of, template, [known])        the nth row's field, "" past the end
+ *   =TAPESTRAI.ROWCOUNT(query, record, as_of, template, [known])                  how many rows the query matched
  *
- * Every cell naming the same query, record and date shares one read.
+ * Known is the date Tapestrai's knowledge is read as at; blank is what it knows now.
+ * Every cell naming the same query, record and dates shares one read.
  */
 
 export interface TapRowsRequest {
@@ -19,6 +20,8 @@ export interface TapRowsRequest {
   query: string;
   record: string;
   asOfDate: string | null;
+  /** The Known date, YYYY-MM-DD; null or absent reads what Tapestrai knows now. */
+  knowledgeDate?: string | null;
 }
 
 export interface TapRowsAnswer {
@@ -32,8 +35,8 @@ export interface TapRowsAnswer {
   recordName: string | null;
 }
 
-export const TAP_ROWS_QUERY = `query TapRows($requests: [TapRowsRequestInput!]!) {
-  tapRows(requests: $requests) { ok error message rows total fields recordName }
+export const TAP_ROWS_QUERY = `query TapRows($requests: [TapRowsRequestInput!]!, $knowledgeDate: DateTime) {
+  tapRows(requests: $requests, knowledgeDate: $knowledgeDate) { ok error message rows total fields recordName }
 }`;
 
 /** The server takes at most 50 distinct queries at once. */
@@ -53,7 +56,7 @@ export function excelValue(value: unknown): Scalar {
   return JSON.stringify(value);
 }
 
-export function rowsRequest(query: unknown, record: unknown, asOf: unknown, template: unknown): { ok: true; request: TapRowsRequest } | { ok: false; result: { ok: false; error: 'value' | 'na'; message: string } } {
+export function rowsRequest(query: unknown, record: unknown, asOf: unknown, template: unknown, known?: unknown): { ok: true; request: TapRowsRequest } | { ok: false; result: { ok: false; error: 'value' | 'na'; message: string } } {
   const q = text(query);
   const r = text(record);
   const t = text(template);
@@ -62,7 +65,11 @@ export function rowsRequest(query: unknown, record: unknown, asOf: unknown, temp
   if (!t) return { ok: false, result: { ok: false, error: 'value', message: 'Point at the Template id cell on Live settings.' } };
   const date = parseAsOf(asOf);
   if (!date.ok) return { ok: false, result: { ok: false, error: 'value', message: date.message } };
-  return { ok: true, request: { templateId: t, query: q, record: r, asOfDate: date.date } };
+  const knownDate = parseKnown(known);
+  if (!knownDate.ok) return { ok: false, result: { ok: false, error: 'value', message: knownDate.message } };
+  const request: TapRowsRequest = { templateId: t, query: q, record: r, asOfDate: date.date };
+  if (knownDate.date) request.knowledgeDate = knownDate.date;
+  return { ok: true, request };
 }
 
 function failure(answer: TapRowsAnswer): { ok: false; error: 'value' | 'na'; message: string } | null {
@@ -104,7 +111,7 @@ export function fieldAt(answer: TapRowsAnswer, field: unknown, n: unknown): Cell
 }
 
 export function requestKey(request: TapRowsRequest): string {
-  return [request.templateId, request.query, request.record.toLowerCase(), request.asOfDate ?? ''].join('\u0000');
+  return [request.templateId, request.query, request.record.toLowerCase(), request.asOfDate ?? '', request.knowledgeDate ?? ''].join('\u0000');
 }
 
 /** Batches the table functions' reads into tapRows requests. */
@@ -113,13 +120,14 @@ export class TapRowsClient {
 
   constructor(graphql: Pick<GraphQLClient, 'request'>) {
     this.batcher = new Batcher(
-      async (requests) => (await graphql.request<{ tapRows: TapRowsAnswer[] }>(TAP_ROWS_QUERY, { requests })).tapRows,
+      (requests) => sendByKnown(requests, async (group, knowledgeDate) =>
+        (await graphql.request<{ tapRows: TapRowsAnswer[] }>(TAP_ROWS_QUERY, knowledgeDate ? { requests: group, knowledgeDate } : { requests: group })).tapRows),
       { key: requestKey, maxBatch: MAX_BATCH, delayMs: 40 },
     );
   }
 
-  private async answer(query: unknown, record: unknown, asOf: unknown, template: unknown): Promise<TapRowsAnswer | { ok: false; error: 'value' | 'na'; message: string }> {
-    const parsed = rowsRequest(query, record, asOf, template);
+  private async answer(query: unknown, record: unknown, asOf: unknown, template: unknown, known?: unknown): Promise<TapRowsAnswer | { ok: false; error: 'value' | 'na'; message: string }> {
+    const parsed = rowsRequest(query, record, asOf, template, known);
     if (!parsed.ok) return parsed.result;
     try {
       return await this.batcher.request(parsed.request);
@@ -129,18 +137,18 @@ export class TapRowsClient {
     }
   }
 
-  async rows(query: unknown, field: unknown, record: unknown, asOf: unknown, template: unknown, across: unknown): Promise<MatrixResult> {
-    const answer = await this.answer(query, record, asOf, template);
+  async rows(query: unknown, field: unknown, record: unknown, asOf: unknown, template: unknown, across: unknown, known?: unknown): Promise<MatrixResult> {
+    const answer = await this.answer(query, record, asOf, template, known);
     return 'rows' in answer ? columnOf(answer, field, across) : answer;
   }
 
-  async field(query: unknown, field: unknown, n: unknown, record: unknown, asOf: unknown, template: unknown): Promise<CellResult> {
-    const answer = await this.answer(query, record, asOf, template);
+  async field(query: unknown, field: unknown, n: unknown, record: unknown, asOf: unknown, template: unknown, known?: unknown): Promise<CellResult> {
+    const answer = await this.answer(query, record, asOf, template, known);
     return 'rows' in answer ? fieldAt(answer, field, n) : answer;
   }
 
-  async count(query: unknown, record: unknown, asOf: unknown, template: unknown): Promise<CellResult> {
-    const answer = await this.answer(query, record, asOf, template);
+  async count(query: unknown, record: unknown, asOf: unknown, template: unknown, known?: unknown): Promise<CellResult> {
+    const answer = await this.answer(query, record, asOf, template, known);
     if (!('rows' in answer)) return answer;
     const failed = failure(answer);
     return failed ?? { ok: true, value: answer.total };

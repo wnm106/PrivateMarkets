@@ -3,7 +3,7 @@
  *
  * The assistant sees one flat list of tools, so an outside tool is offered as
  * `ext__<server code>__<tool name>`. The prefix keeps it from colliding with a
- * Tapestry tool, and tells the route which server to send the call to.
+ * Tapestrai tool, and tells the route which server to send the call to.
  * Gemini accepts names of letters, digits, underscores, dots and dashes, at
  * most 64 characters, so anything else is replaced and a long name is cut and
  * given a short hash to stay unique.

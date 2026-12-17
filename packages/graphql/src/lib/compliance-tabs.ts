@@ -8,6 +8,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { SurfaceTab } from './fund-surface-tabs';
 import type { RunQuery } from './run-as-caller';
+import { sumOf, type PaneField } from './pane-summary';
 import {
   CATEGORY_LABEL,
   STATUS_ORDER,
@@ -743,6 +744,33 @@ export const ENTITY_COMPLIANCE_TAB_INFO: Omit<SurfaceTab, 'data'> = {
   howToRead: `${COMPLIANCE_TAB_INFO.results.howToRead} scope names the records shown. When proForma is set the results are the deal's pre-trade score: each fund's book with the deal's saved allocation in (nothingSaved: the funds it is offered to, on their books as they stand, without the deal).`,
 };
 
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+
+/**
+ * The Compliance tab's pane summary (pane-summary.ts), from entityComplianceTab's data: the
+ * standing in one line, the breaches and warnings across every record tested, and the dates.
+ * Totals come from entities, which counts every test, not the first 120 listed.
+ */
+export const ENTITY_COMPLIANCE_PANE: readonly PaneField[] = [
+  {
+    label: 'Status',
+    value: (data) => {
+      const hard = sumOf(data.entities, 'hardBreaches') ?? 0;
+      const soft = sumOf(data.entities, 'warnings') ?? 0;
+      if (hard) return plural(hard, 'hard breach', 'hard breaches');
+      if (soft) return plural(soft, 'warning', 'warnings');
+      return Number(data.testsTotal) > 0 ? 'Within every limit' : null;
+    },
+  },
+  { label: 'Hard breaches', value: (data) => sumOf(data.entities, 'hardBreaches'), format: 'number' },
+  { label: 'Warnings', value: (data) => sumOf(data.entities, 'warnings'), format: 'number' },
+  { label: 'Not scored', value: (data) => sumOf(data.entities, 'notScored') || null, format: 'number' },
+  { label: 'Tests', path: 'testsTotal', format: 'number' },
+  { label: 'Funds tested', value: (data) => (Array.isArray(data.entities) ? data.entities.length : null), format: 'number' },
+  { label: 'With this deal', value: (data) => (data.proForma ? (data.nothingSaved ? 'No, nothing saved yet' : 'Yes, the saved allocation') : null) },
+  { label: 'Results as of', path: 'asOfDate', format: 'date' },
+];
+
 /**
  * A scored result set someone else supplied (the deal's pre-trade score): the board's rules plus any
  * rule the score used that the board lacks, and each scored record counted as enrolled in that rule.
@@ -783,6 +811,28 @@ export function boardWithScore(board: TargetBoard, results: TestResult[], scoreR
   };
 }
 
+/**
+ * The board narrowed to some rules, for a tab that shows one family of a record's rules (a
+ * facility's concentration limits). Null or undefined leaves every rule in.
+ */
+export function boardForRules(board: TargetBoard, ruleIds: readonly string[] | null | undefined): TargetBoard {
+  if (!ruleIds) return board;
+  const keep = new Set(ruleIds);
+  return {
+    ...board,
+    rules: board.rules.filter((rule) => keep.has(rule.id)),
+    thresholds: board.thresholds.filter((target) => keep.has(target.ruleId)),
+    enrollments: board.enrollments.filter((item) => keep.has(item.ruleId)),
+  };
+}
+
+/** The results of those rules only, as boardForRules narrows the board. */
+export function resultsForRules(results: ComplianceResults, ruleIds: readonly string[] | null | undefined): ComplianceResults {
+  if (!ruleIds) return results;
+  const keep = new Set(ruleIds);
+  return { ...results, results: results.results.filter((result) => keep.has(result.ruleId)) };
+}
+
 /** The tab's story: the Results tab's own data for these records, and what they are. */
 export function entityComplianceTab(input: {
   board: TargetBoard | null;
@@ -813,17 +863,19 @@ export function entityComplianceTab(input: {
  */
 export async function readEntityComplianceTab(
   run: RunQuery,
-  input: { domainCode: string; entityIds: string[]; includeDescendants?: boolean; entityId?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+  input: { domainCode: string; entityIds: string[]; includeDescendants?: boolean; entityId?: string | null; asOfDate?: string | null; knowledgeDate?: string | null; ruleIds?: readonly string[] | null },
 ): Promise<SurfaceTab> {
   const board = await run<{ complianceTargetBoard: TargetBoard }>(SCOPED_COMPLIANCE_TARGET_BOARD_QUERY, {
     domainCode: input.domainCode, entityIds: input.entityIds, includeDescendants: Boolean(input.includeDescendants),
   });
   if (board.error) throw new Error(board.error.message);
-  const scoped = board.data?.complianceTargetBoard ?? null;
+  const whole = board.data?.complianceTargetBoard ?? null;
+  const scoped = whole ? boardForRules(whole, input.ruleIds) : null;
   const ids = scoped ? scoped.entities.map((item) => item.entityId) : input.entityIds;
   const dashboard = await run<{ complianceDashboard: ComplianceResults }>(SCOPED_COMPLIANCE_RESULTS_QUERY, {
     asOfDate: input.asOfDate ?? null, knowledgeDate: input.knowledgeDate ?? null, domainCode: input.domainCode, entityIds: ids,
   });
   if (dashboard.error) throw new Error(dashboard.error.message);
-  return entityComplianceTab({ board: scoped, results: dashboard.data?.complianceDashboard ?? null, entityId: input.entityId ?? null });
+  const stored = dashboard.data?.complianceDashboard ?? null;
+  return entityComplianceTab({ board: scoped, results: stored ? resultsForRules(stored, input.ruleIds) : null, entityId: input.entityId ?? null });
 }

@@ -15,6 +15,8 @@ import { BrandLogo } from './BrandLogo';
 import { SupportNavLink } from '@/components/support/SupportNavLink';
 import { UserMenu } from './UserMenu';
 import { startsCollapsed } from '@/lib/sidebar-collapse';
+import { ADMIN_LINKS, navIcon, sortByNav, surfaceNavKey } from '@/lib/nav-catalog';
+import { NavIcon } from './NavIcon';
 
 interface DomainLink {
   code: string;
@@ -36,31 +38,11 @@ const TOOLS = TOOL_FEATURES.filter((tool) => tool.place === 'tools');
 // The Fund accounting section: the books first, then the surfaces that read them.
 const FINANCE = TOOL_FEATURES.filter((tool) => tool.place === 'finance');
 
-const ADMIN = [
-  { href: '/admin/entities', label: 'Entity Management', icon: 'domains' },
-  { href: '/admin/sources', label: 'Data Sources', icon: 'sources' },
-  { href: '/admin/attributes', label: 'Attributes', icon: 'list' },
-  { href: '/admin/templates/studio', label: 'Statement Studio', icon: 'chart' },
-  { href: '/admin/expression-functions', label: 'Expression Functions', icon: 'list' },
-  { href: '/admin/templates', label: 'Templates', icon: 'layers' },
-  { href: '/admin/dq-rules', label: 'DQ Rules', icon: 'alert' },
-  { href: '/admin/dashboards', label: 'Dashboards', icon: 'chart' },
-  { href: '/admin/surfaces', label: 'Surface qualification', icon: 'layers' },
-  { href: '/admin/surface-builder', label: 'Surface Builder', icon: 'layers' },
-  { href: '/admin/experiences', label: 'Record Experiences', icon: 'domains' },
-  { href: '/admin/record-surfaces', label: 'Record surfaces', icon: 'layers' },
-  { href: '/admin/narratives', label: 'Narratives', icon: 'list' },
-  { href: '/admin/skills', label: 'Skills', icon: 'list' },
-  { href: '/admin/assistant-connections', label: 'Assistant connections', icon: 'nodes' },
-  { href: '/admin/feeds', label: 'Feeds', icon: 'download' },
-  { href: '/admin/document-templates', label: 'Document templates', icon: 'layers' },
-  { href: '/admin/jobs', label: 'Jobs', icon: 'list' },
-  { href: '/admin/api-tester', label: 'API tester', icon: 'nodes' },
-  { href: '/admin/agent-usage', label: 'Agent usage', icon: 'chart' },
-  { href: '/admin/agents', label: 'Agents', icon: 'nodes' },
-  { href: '/admin/responsibilities', label: 'Responsibilities', icon: 'users' },
-  { href: '/admin/tenancy', label: 'Clients, Users & Roles', icon: 'users' },
-] as const;
+// Icon, order and the labels come from the navigation catalog (lib/nav-catalog.ts).
+const ADMIN = sortByNav(
+  ADMIN_LINKS.map((item) => ({ ...item, icon: navIcon(item.href) })),
+  (item) => item.href,
+);
 
 const COLLAPSED_KEY = 'tapestr-nav-collapsed';
 const TOOLS_KEY = 'tapestr-nav-tools';
@@ -120,116 +102,6 @@ function adminLinkActive(pathname: string, href: string) {
   return navActive(pathname, href);
 }
 
-function NavIcon({ name }: { name: string }) {
-  const props = {
-    width: 18,
-    height: 18,
-    viewBox: '0 0 24 24',
-    fill: 'none',
-    stroke: 'currentColor',
-    strokeWidth: 1.7,
-    strokeLinecap: 'round' as const,
-    strokeLinejoin: 'round' as const,
-    'aria-hidden': true,
-  };
-  switch (name) {
-    case 'home':
-      return (
-        <svg {...props}>
-          <path d="M4 10.5 12 4l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z" />
-        </svg>
-      );
-    case 'domains':
-      return (
-        <svg {...props}>
-          <path d="M4 7h7v6H4zM13 7h7v4h-7zM13 13h7v4h-7zM4 15h7v4H4z" />
-        </svg>
-      );
-    case 'sources':
-      return (
-        <svg {...props}>
-          <ellipse cx="12" cy="6" rx="7" ry="3" />
-          <path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6" />
-          <path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
-        </svg>
-      );
-    case 'alert':
-      return (
-        <svg {...props}>
-          <path d="M12 4 3.5 19h17L12 4z" />
-          <path d="M12 10v4" />
-          <path d="M12 17h.01" />
-        </svg>
-      );
-    case 'list':
-      return (
-        <svg {...props}>
-          <path d="M9 6h11M9 12h11M9 18h11" />
-          <path d="M4 6h.01M4 12h.01M4 18h.01" />
-        </svg>
-      );
-    case 'chart':
-      return (
-        <svg {...props}>
-          <path d="M4 19V5" />
-          <path d="M4 19h16" />
-          <path d="m7 14 4-4 3 3 5-6" />
-        </svg>
-      );
-    case 'layers':
-      return (
-        <svg {...props}>
-          <path d="m12 3 9 5-9 5-9-5 9-5z" />
-          <path d="m3 12 9 5 9-5" />
-          <path d="m3 17 9 5 9-5" />
-        </svg>
-      );
-    case 'nodes':
-      return (
-        <svg {...props}>
-          <circle cx="6" cy="7" r="2.2" />
-          <circle cx="18" cy="7" r="2.2" />
-          <circle cx="12" cy="17" r="2.2" />
-          <path d="M8 8.2 10.6 15M16 8.2 13.4 15" />
-        </svg>
-      );
-    case 'download':
-      return (
-        <svg {...props}>
-          <path d="M12 4v11" />
-          <path d="m7 11 5 5 5-5" />
-          <path d="M5 20h14" />
-        </svg>
-      );
-    case 'gear':
-      return (
-        <svg {...props}>
-          <circle cx="12" cy="12" r="3" />
-          <path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.8 5.8l1.6 1.6M16.6 16.6l1.6 1.6M18.2 5.8l-1.6 1.6M7.4 16.6l-1.6 1.6" />
-        </svg>
-      );
-    case 'help':
-      return (
-        <svg {...props}>
-          <path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 20 12z" />
-          <path d="M9.8 9.6a2.3 2.3 0 0 1 4.4.8c0 1.5-2.2 2-2.2 3.2" />
-          <path d="M12 16.2h.01" />
-        </svg>
-      );
-    case 'users':
-      return (
-        <svg {...props}>
-          <circle cx="9" cy="8" r="2.4" />
-          <path d="M4.5 18.5c.6-2.4 2.4-3.7 4.5-3.7s3.9 1.3 4.5 3.7" />
-          <circle cx="16.2" cy="9" r="1.8" />
-          <path d="M15.2 14.8c1.6.3 2.8 1.3 3.4 3.2" />
-        </svg>
-      );
-    default:
-      return null;
-  }
-}
-
 type SidebarDomainType = {
   domainCode: string;
   domainName: string;
@@ -266,10 +138,10 @@ export function AppSidebar({
     if (!enabledToolHrefs) return visible;
     return visible.filter((tool) => enabledToolHrefs.includes(tool.href));
   }, [surfaceLinks, enabledToolHrefs]);
-  const financeLinks = useMemo(() => [
-    ...financeTools.map((tool) => ({ key: tool.href, href: tool.href, label: tool.label, icon: tool.icon, active: (pathname: string) => toolActive(pathname, tool.href) })),
-    ...financeSurfaces.map((surface) => ({ key: surface.code, href: surface.href, label: surface.label, icon: surface.icon, active: (pathname: string) => surfaceLinkActive(pathname, surface) })),
-  ], [financeTools, financeSurfaces]);
+  const financeLinks = useMemo(() => sortByNav([
+    ...financeTools.map((tool) => ({ key: tool.href, href: tool.href, label: tool.label, icon: tool.icon, active: (pathname: string) => toolActive(pathname, tool.href), navKey: tool.href })),
+    ...financeSurfaces.map((surface) => ({ key: surface.code, navKey: surfaceNavKey(surface.code), href: surface.href, label: surface.label, icon: surface.icon, active: (pathname: string) => surfaceLinkActive(pathname, surface) })),
+  ], (link) => link.navKey), [financeTools, financeSurfaces]);
   const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);
   const [openSection, setOpenSection] = useState<NavSection | null>('tools');
@@ -374,7 +246,7 @@ export function AppSidebar({
 
   const domainRows = useMemo(() => nestDomainLinks(domains), [domains]);
 
-  const onDomainPage = navActive(pathname, '/knowledge-graph') || domains.some((domain) => navActive(pathname, domain.href));
+  const onDomainPage = navActive(pathname, '/data-fabric') || domains.some((domain) => navActive(pathname, domain.href));
 
   useEffect(() => {
     if (pathname.startsWith('/admin')) {
@@ -591,9 +463,9 @@ export function AppSidebar({
               {domainsOpen && (
                 <div className="sidebar-sub">
                   <Link
-                    href="/knowledge-graph"
-                    className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/knowledge-graph') ? 'active' : ''}`}
-                    aria-current={navActive(pathname, '/knowledge-graph') ? 'page' : undefined}
+                    href="/data-fabric"
+                    className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/data-fabric') ? 'active' : ''}`}
+                    aria-current={navActive(pathname, '/data-fabric') ? 'page' : undefined}
                     title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
                   >
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -602,7 +474,7 @@ export function AppSidebar({
                       <circle cx="12" cy="18" r="2.4" />
                       <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
                     </svg>
-                    <span className="sidebar-label">Knowledge graph</span>
+                    <span className="sidebar-label">Data Fabric</span>
                   </Link>
                   {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
                   {domainRows.map(({ domain, depth, showGroup }) => (

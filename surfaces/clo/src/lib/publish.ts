@@ -2,7 +2,7 @@
  * What every tab tells the assistant, open or not (docs/SURFACE_TABS.md). Each tab's data is
  * built from the same book, groupings and series the tab draws, with the user's dates applied.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
 import { orderOpenFirst } from './view';
@@ -185,3 +185,36 @@ export function buildTabs(input: {
     overrides: base('overrides', !ready ? null : !overrides ? null : { ...openClo, ...overridesStory(v!, overrides) }, 'An override is the CLO manager’s own value for an issuer’s attribute (its Moody’s industry is open to manager discretion), for this CLO only. globalValue is what every other CLO reads and what this CLO read before; thisCloReads is what its tests, pro forma, concentration limits, diversity score and reports read from the start date. The Collateral and KPIs tabs, the Hypo and the Opportunities already show the manager’s value. parMoved is the funded par of this CLO’s holdings of the issuer, which move from one bucket to another. An override is kept as known: an earlier As Of or Knowledge date reads what stood then. The tab sets an override (issuer, value from the attribute’s list, a reason, a start date) and ends one from a date.'),
   };
 }
+
+/**
+ * What the Outlook pane shows for a CLO (pane summary, docs/SURFACE_TABS.md), by tab, from the data
+ * buildTabs publishes: the indenture tests, the collateral and the model portfolio's build.
+ */
+export const PANE: SurfacePaneSummary = {
+  indenture: [
+    { label: 'Tests', path: 'testCounts.tests', format: 'number' },
+    { label: 'Hard breaches', path: 'testCounts.breaches', format: 'number' },
+    { label: 'Warnings', path: 'testCounts.warnings', format: 'number' },
+    { label: 'No data', path: 'testCounts.noData', format: 'number' },
+    { label: 'Tightest test', path: 'testCounts.tightest.label' },
+    { label: 'Its cushion', path: 'testCounts.tightest.cushionPct', format: 'percent' },
+  ],
+  collateral: [
+    { label: 'Par', path: 'totals.par', format: 'amount' },
+    { label: 'Defaulted par', path: 'totals.defaultedPar', format: 'amount' },
+    { label: 'Holdings', path: 'totals.count', format: 'number' },
+    { label: 'Obligors', path: 'totals.obligors', format: 'number' },
+    { label: 'Weighted price', path: 'totals.weightedPrice', format: 'number' },
+    { label: 'CCC share', path: 'totals.cccPct', format: 'percent' },
+    { label: 'Largest obligor', path: 'totals.largestObligorPct', format: 'percent' },
+    { label: 'Diversity score', path: 'totals.diversity', format: 'number' },
+  ],
+  model: [
+    { label: 'Model status', path: 'model.status', format: 'label' },
+    { label: 'Built', path: 'build.progressPct', format: 'percent' },
+    { label: 'Target par', path: 'build.cloTargetPar', format: 'amount' },
+    { label: 'Filled par', path: 'build.filledPar', format: 'amount' },
+    { label: 'Remaining par', path: 'build.remainingPar', format: 'amount' },
+    { label: 'Open targets', path: 'build.openTargets', format: 'number' },
+  ],
+};

@@ -254,7 +254,11 @@ export interface DocumentRow {
 
 export interface ListValue { code: string; label: string }
 
-export type TabKey = 'investments' | 'capital' | 'lookthrough' | 'statements' | 'structure' | 'kyc' | 'alerts' | 'parties';
-export const TAB_KEYS: TabKey[] = ['investments', 'capital', 'lookthrough', 'statements', 'structure', 'kyc', 'alerts', 'parties'];
+export type TabKey = 'investments' | 'capital' | 'waterfall' | 'lookthrough' | 'statements' | 'structure' | 'campaigns' | 'kyc' | 'alerts' | 'parties';
+export const TAB_KEYS: TabKey[] = ['investments', 'capital', 'waterfall', 'lookthrough', 'statements', 'structure', 'campaigns', 'kyc', 'alerts', 'parties'];
 /** Tabs shown only to someone who may read KYC records (permission kyc.read). */
 export const KYC_TABS: TabKey[] = ['kyc', 'alerts', 'parties'];
+/** The tab row: Alerts and Parties sit inside KYC as its views, so the row shows KYC only. */
+export const ROW_KEYS: TabKey[] = TAB_KEYS.filter((key) => key !== 'alerts' && key !== 'parties');
+/** The views inside KYC, with the names their buttons show. */
+export const KYC_VIEW_LABEL: Record<'kyc' | 'alerts' | 'parties', string> = { kyc: 'Cases', alerts: 'Alerts', parties: 'Parties' };

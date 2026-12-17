@@ -239,7 +239,7 @@ export interface WorkbookFile {
 
 /**
  * The published workbook template built for one record as an Excel file, without
- * keeping a run: what the Tapestry add-in's Run for another record puts into the open
+ * keeping a run: what the Tapestrai add-in's Run for another record puts into the open
  * workbook. Its figures are =TAP formulas, so the file is a live view, not a record of
  * what was printed; Run and keep on the Runs tab is still how a run is kept.
  */

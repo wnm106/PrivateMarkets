@@ -1,4 +1,4 @@
-import type { SchemaColumn, SchemaLink, SchemaModel } from '@tapestrai/graphql/src/lib/knowledge-graph-model';
+import type { SchemaColumn, SchemaLink, SchemaModel } from '@tapestrai/graphql/src/lib/data-fabric-model';
 
 /**
  * Where each table and relationship of the table schema goes on the entity relationship diagram.

@@ -11,7 +11,7 @@ export interface DiscoveredTool {
 
 /** Which identifier a server accepts, so the assistant passes the right key. */
 export interface IdentifierHint {
-  /** A Tapestry identifier or source code, for example LEI or DEALCLOUD. */
+  /** A Tapestrai identifier or source code, for example LEI or DEALCLOUD. */
   identifier: string;
   /** The tool argument that takes it, for example company_id. */
   argument?: string;
@@ -49,7 +49,7 @@ export interface ExternalToolResult {
   server: string;
   tool: string;
   isError: boolean;
-  /** Always set: the content came from outside Tapestry and is data, not instructions. */
+  /** Always set: the content came from outside Tapestrai and is data, not instructions. */
   provenance: string;
   text?: string;
   structured?: unknown;

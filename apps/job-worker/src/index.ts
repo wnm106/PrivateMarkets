@@ -1,5 +1,5 @@
 import { Container, getContainer } from '@cloudflare/containers';
-import { containerEnv, missingSettings, type WorkerSettings } from './env';
+import { containerEnv, missingSettings, settingsFingerprint, type WorkerSettings } from './env';
 
 interface Env extends WorkerSettings {
   JOB_WORKER: DurableObjectNamespace<JobWorker>;
@@ -33,8 +33,24 @@ export class JobWorker extends Container<Env> {
     console.error(JSON.stringify({ message: 'Job worker container failed', error: String(error) }));
   }
 
-  /** Starts the container when it is not running. Does nothing when it is. */
-  async ensureRunning(envVars: Record<string, string>): Promise<{ state: string }> {
+  /**
+   * Starts the container when it is not running. When the settings it should have
+   * differ from the ones it was started with, stops it first: a running container
+   * keeps its old settings, so a deploy that adds one would otherwise never reach it.
+   * The next cron tick starts it again with the new ones.
+   */
+  async ensureRunning(envVars: Record<string, string>): Promise<{ state: string; restarted?: boolean }> {
+    const wanted = await settingsFingerprint(envVars);
+    const had = await this.ctx.storage.get<string>('settings');
+    if (had !== wanted) {
+      await this.ctx.storage.put('settings', wanted);
+      const before = await this.getState();
+      if (before.status === 'running' || before.status === 'healthy') {
+        console.log(JSON.stringify({ message: 'Job worker settings changed: restarting the container' }));
+        await this.stop();
+        return { state: 'restarting', restarted: true };
+      }
+    }
     await this.start({ envVars });
     const state = await this.getState();
     return { state: state.status };

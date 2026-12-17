@@ -127,6 +127,8 @@ export function ctxFor(book: Book, key: string): Ctx | null {
 
 const value = (g: Group | undefined | null) => g?.gross?.closing ?? 0;
 /** Largest value first, the order the mocks and the PM read in. */
+/** Whether a row has anything measured in the window: at least one position with money put in. */
+export const measured = (g: Group | null | undefined) => Boolean(g?.gross?.legs);
 export const byValue = (a: Group, b: Group) => value(b) - value(a) || a.label.localeCompare(b.label);
 const ofDim = (ctx: Ctx, dimension: Dimension) => ctx.window.groups.filter((g) => g.dimension === dimension);
 /** The fund a DEAL_FUND, TRANCHE_FUND or INVESTOR_FUND group is about. */
@@ -221,7 +223,7 @@ function untranched(ctx: Ctx, group: Group, dealName: string): SecurityRow[] {
   return group.positionIds
     .filter((id) => !ctx.position.get(id)?.trancheId)
     .map((id) => ctx.group('POSITION', id))
-    .filter((g): g is Group => Boolean(g))
+    .filter((g): g is Group => measured(g))
     .sort(byValue)
     .map((g) => ({ group: g, trancheId: null, name: securityName(ctx.position.get(g.key)?.name || g.label, dealName) }));
 }
@@ -230,7 +232,7 @@ function untranched(ctx: Ctx, group: Group, dealName: string): SecurityRow[] {
 export function dealSecurities(ctx: Ctx, node: DealNode): SecurityRow[] {
   const name = ctx.deal.get(node.deal.key)?.name || node.deal.label;
   return [
-    ...node.tranches.map((t) => ({ group: t.tranche, trancheId: t.tranche.key, name: securityName(t.name, name) })),
+    ...node.tranches.filter((t) => measured(t.tranche)).map((t) => ({ group: t.tranche, trancheId: t.tranche.key, name: securityName(t.name, name) })),
     ...untranched(ctx, node.deal, name),
   ];
 }
@@ -239,24 +241,24 @@ export function dealSecurities(ctx: Ctx, node: DealNode): SecurityRow[] {
 export function vehicleDealSecurities(ctx: Ctx, fundId: string): { deals: DealSecurities[]; loose: Group[] } {
   const { deals, loose } = vehicleDeals(ctx, fundId);
   return {
-    deals: deals.map((d) => ({
+    deals: deals.filter((d) => measured(d.share)).map((d) => ({
       group: d.share,
       dealId: d.dealId,
       name: d.name,
       sector: d.sector,
       securities: [
-        ...d.tranches.map((t) => ({ group: t.share, trancheId: ownerOfShare(t.share), name: securityName(t.name, d.name) })),
+        ...d.tranches.filter((t) => measured(t.share)).map((t) => ({ group: t.share, trancheId: ownerOfShare(t.share), name: securityName(t.name, d.name) })),
         ...untranched(ctx, d.share, d.name),
       ],
     })),
-    loose,
+    loose: loose.filter(measured),
   };
 }
 
 /** Sector view: one sector's deals, largest first, each with its securities in that sector; and its positions on no deal. */
 export function sectorDealSecurities(ctx: Ctx, sector: string): { deals: DealSecurities[]; loose: Group[] } {
   const tranches = ofDim(ctx, 'SECTOR_TRANCHE');
-  const deals = ofDim(ctx, 'SECTOR_DEAL').filter((g) => g.parentKey === `SECTOR|${sector}`).sort(byValue).map((group) => {
+  const deals = ofDim(ctx, 'SECTOR_DEAL').filter((g) => g.parentKey === `SECTOR|${sector}` && measured(g)).sort(byValue).map((group) => {
     const dealId = group.entityId || group.key.slice(sector.length + 1);
     const name = ctx.deal.get(dealId)?.name || group.label;
     const deal = ctx.group('DEAL', dealId);
@@ -266,13 +268,13 @@ export function sectorDealSecurities(ctx: Ctx, sector: string): { deals: DealSec
       name,
       sector: deal ? dealSector(ctx, deal) : null,
       securities: [
-        ...tranches.filter((t) => t.parentKey === `SECTOR_DEAL|${group.key}`).sort(byValue)
+        ...tranches.filter((t) => t.parentKey === `SECTOR_DEAL|${group.key}` && measured(t)).sort(byValue)
           .map((t) => ({ group: t, trancheId: t.entityId, name: securityName(ctx.tranche.get(t.entityId ?? '')?.name || t.label, name) })),
         ...untranched(ctx, group, name),
       ],
     };
   });
-  const loose = ofDim(ctx, 'POSITION').filter((g) => { const p = ctx.position.get(g.key); return p && !p.dealId && (p.sector || 'Unclassified') === sector; }).sort(byValue);
+  const loose = ofDim(ctx, 'POSITION').filter((g) => { const p = ctx.position.get(g.key); return p && !p.dealId && (p.sector || 'Unclassified') === sector && measured(g); }).sort(byValue);
   return { deals, loose };
 }
 

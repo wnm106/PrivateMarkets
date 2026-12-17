@@ -125,7 +125,7 @@ export async function writeSourceVersion(
 export function storedOverrideValue(raw: unknown, dataType: string | null | undefined): { ok: true; stored: StoredValue } | { ok: false; message: string } {
   const text = raw === null || raw === undefined ? '' : String(raw);
   const coerced = coerceAttributeValue(text, String(dataType || 'STRING').toUpperCase());
-  if (!coerced) return { ok: false, message: 'A manual entry needs a value. To remove one, clear the manual entry in Tapestry.' };
+  if (!coerced) return { ok: false, message: 'A manual entry needs a value. To remove one, clear the manual entry in Tapestrai.' };
   if ('error' in coerced) return { ok: false, message: `${coerced.error}.` };
   return {
     ok: true,

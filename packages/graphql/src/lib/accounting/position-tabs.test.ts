@@ -197,7 +197,7 @@ describe('the facility view', () => {
   const withLedger = facilityTabs({ ...view, ledger: { lines: activity.lines, broughtForward: activity.broughtForward, accrualDays: [], lots: activity.lots, reliefs: [] } });
 
   it('the book tabs on a facility: every tab, and no ledger data before the ledger is read', () => {
-    expect(Object.keys(tabs)).toEqual(['overview', 'global', 'accruals', 'positions', 'activity', 'pnl', 'ledger']);
+    expect(Object.keys(tabs)).toEqual(['overview', 'global', 'accruals', 'schedule', 'positions', 'activity', 'pnl', 'ledger']);
     expect([tabs.pnl.data, tabs.ledger.data]).toEqual([null, null]);
     expect(Object.values(facilityTabs(null)).every((tab) => tab.data === null && tab.purpose)).toBe(true);
   });
@@ -240,6 +240,23 @@ describe('the facility view', () => {
     // Not on file: the tab still says what it would show, and the Overview says the global facility is missing.
     expect(tabs.global.data!.source).toBe('NONE');
     expect(facilityTabs({ ...view, global: { outstanding: null, commitment: null, role: null, history: [] } }).overview.data!.issues.map((issue) => issue.key)).toContain('global:none');
+  });
+
+  it('names a paydown or sale, not an add-on, when the par on file is from before face came off', () => {
+    const one = reads([{ bookId: 'B1', result: book('B1', 1) }]);
+    const stale = facilityTabs({
+      ...view,
+      holders: [view.holders[0]],
+      rollforward: one.roll,
+      segments: one.activity.segments,
+      onFile: { P1: { FUNDED_PAR_AMOUNT: { code: 'FUNDED_PAR_AMOUNT', name: 'Funded par', value: 1_000_000 } } },
+      ledger: { lines: one.activity.lines, broughtForward: one.activity.broughtForward, accrualDays: [], lots: one.activity.lots, reliefs: [] },
+    });
+    const breaks = stale.positions.data!.parBreaks;
+    expect(breaks).toHaveLength(1);
+    expect(breaks[0]).toMatchObject({ ours: 500_000, onFile: 1_000_000, difference: -500_000 });
+    expect(breaks[0].likelyCause).toContain('came off the lot');
+    expect(breaks[0].likelyCause).not.toContain('added');
   });
 
   it('the facility ledger adds up its holders across their books', () => {

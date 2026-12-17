@@ -14,6 +14,8 @@ export function useSurfaceComplianceResults(scope: SurfaceComplianceScope): Surf
     includeDescendants: scope.includeDescendants,
     entityId: scope.entityId ?? null,
     enabled: scope.enabled !== false,
+    ruleIds: scope.ruleIds ?? null,
+    revision: scope.revision,
   });
   const out: HostCompliance = { tab: state.tab, loading: state.loading, error: state.error, state };
   return out;

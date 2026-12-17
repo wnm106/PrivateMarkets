@@ -10,7 +10,7 @@ import { cashRulesData, type FinderStatus, type RuleBook } from './cash-rules';
 import { DUE_TAB, FACILITY_TABS, HUB_TABS, TAB_INFO, type FacilityTab, type HubTab, type TabKey } from './tab-info';
 import {
   calendarView, cashRecView, cashView, certificatesView, commitmentsView, concentrationView, covenantView, Ctx, drawsView, eligibilityView, facilityView,
-  financingView, forecastView, investorView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
+  financingView, forecastView, investorView, expectedEquityView, ladderView, paymentsView, positionsView, recFundOf, type CalendarView, type CommitmentsView, type LadderView, type Scope,
 } from './view';
 import { label } from './format';
 import { dueToday } from './due';
@@ -62,6 +62,8 @@ export function ladderData(v: LadderView, ctx: Ctx): Record<string, unknown> {
     gaps: {
       positionsNotProjected: v.gaps.skippedPositions.length,
       positionsNotProjectedByReason: Object.entries(v.gaps.skippedPositions.reduce<Record<string, number>>((m, p) => ({ ...m, [p.reason]: (m[p.reason] ?? 0) + 1 }), {})).map(([reason, count]) => ({ reason, count })),
+      equityPositionsWithNothingExpected: v.gaps.equityNothingExpected.map((p) => ({ position: ctx.position.get(p.id)?.name ?? p.id, value: r0(p.value) })).slice(0, 40),
+      expectedFlowsOverdue: v.gaps.equityOverdue.map((p) => ({ position: ctx.position.get(p.positionId)?.name ?? p.positionId, date: p.date, amount: r0(p.amount) })).slice(0, 40),
       fundsWithNoFeeRate: v.gaps.noFeeRate.map((id) => ctx.fundName(id)), fundsWithNoExpenseRatio: v.gaps.noExpenseRatio.map((id) => ctx.fundName(id)),
       facilitiesWithNoSpread: v.gaps.noFacilitySpread.map((id) => ctx.facility.get(id)?.name ?? id), fundsWithNoReservePct: v.gaps.noReservePct.map((id) => ctx.fundName(id)),
     },
@@ -169,6 +171,13 @@ export function hubTabData(ctx: Ctx, scope: Scope, key: HubTab, callOptions?: (C
         weekly: ladderData(ladderView(ctx, scope, undefined, 'week'), ctx),
         monthly: ladderData(ladderView(ctx, scope, undefined, 'month'), ctx),
       },
+      expectedEquity: (() => {
+        const e = expectedEquityView(ctx, scope);
+        return {
+          positionsWithNoSchedule: e.positions.length, expectedIn: r0(e.expectedIn), expectedOut: r0(e.expectedOut), pastTheirDate: e.overdue,
+          flows: e.rows.slice(0, 60).map((r) => ({ position: r.position, fund: r.fund, expected: r.what, date: r.date, amount: r0(r.amount), standing: r.overdue ? 'Past its date' : 'In the ladder' })),
+        };
+      })(),
       coverage: { cash: r0(v.coverage.cash), facilityAvailability: r0(v.coverage.availability), unfundedCommitments: r0(v.coverage.unfunded), ratio: r2(v.coverage.ratio), minimum: v.coverage.min },
       suggestions: v.suggestions.map((s) => ({ fund: s.fund, weekOf: s.week, shortfall: r0(s.shortfall), action: s.action, text: s.text })),
     };
@@ -277,6 +286,17 @@ export function facilityTabData(ctx: Ctx, facilityId: string, key: FacilityTab):
 }
 
 /**
+ * One facility's Concentration limits as the tab draws it: the figures above the grid, then the
+ * grid's own story. Null until the grid is read; a facility not yet scored says so instead.
+ */
+function concentrationData(ctx: Ctx, facilityId: string, grid: SurfaceTabPayload): Record<string, unknown> | null {
+  const { limits: _limits, largestObligors: _obligors, largestIndustries: _industries, ...summary } = facilityTabData(ctx, facilityId, 'concentration');
+  if (summary.scored === false) return { asOf: ctx.asOf, ...summary };
+  if (!grid.data) return null;
+  return { asOf: ctx.asOf, ...summary, resultsHowToRead: grid.howToRead ?? null, results: grid.data };
+}
+
+/**
  * Every tab, open or not. Due today describes the selection in the tree. The hub tabs describe the
  * selected fund, account or the whole firm. The facility tabs describe the selected facility; with
  * none selected, every facility in view, by name.
@@ -290,6 +310,11 @@ export function buildTabs(input: {
   cashRules?: { fundId: string; book: RuleBook; finder: FinderStatus | null } | null;
   /** The Capital calls tab's choices for the fund it is building a call for (call date, window, parts left out, cash). */
   callOptions?: (CallOptions & { fundId: string }) | null;
+  /**
+   * The open facility's Concentration limits grid: Tools > Compliance's Results for its concentration
+   * rules, as the platform builds it (host.useComplianceResults). Its data is null until it is read.
+   */
+  concentration?: { facilityId: string; tab: SurfaceTabPayload } | null;
 }): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
   if (!input.book) {
@@ -316,6 +341,11 @@ export function buildTabs(input: {
   }
   const facilities = input.scope.kind === 'facility' ? [input.scope.id] : ctx.facilities(input.scope).map((f) => f.id);
   for (const key of FACILITY_TABS) {
+    const grid = key === 'concentration' && facilities.length === 1 && input.concentration?.facilityId === facilities[0] ? input.concentration.tab : null;
+    if (grid) {
+      out[key] = tab(key, concentrationData(ctx, facilities[0], grid));
+      continue;
+    }
     out[key] = tab(key, !facilities.length
       ? { asOf: ctx.asOf, note: 'No credit facility in view.' }
       : facilities.length === 1

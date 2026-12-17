@@ -1,8 +1,11 @@
+import { Fragment } from 'react';
+import type { SurfaceDerivation } from '@tapestrai/surface-sdk';
 import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import { millions, shortDate } from '../lib/format';
 import type { TabKey } from '../lib/publish';
-import type { FundRec, RecEvidence, RecRollCompareRow, RecRowFlag, RollCompareState } from '../lib/types';
-import { RecBit, RecCell } from './RecInspect';
+import type { FundRec, RecEvidence, RecRollCompare, RecRollCompareRow, RecRowFlag, RollCompareState } from '../lib/types';
+import { RecBit, RecCell, useRecLink, type RecLink } from './RecInspect';
+import { rollWorking, type RollSide } from './roll-working';
 
 /*
  * Auditing the reconciliation from the data up.
@@ -71,15 +74,110 @@ export function EvidenceList({ rec, id, onOpen }: { rec: FundRec; id: string; on
   );
 }
 
-const STATE_TONE: Record<RollCompareState, 'ok' | 'breach' | 'near' | 'na'> = { Ties: 'ok', Differs: 'breach', 'No transactions': 'near', 'No administrator roll-forward': 'na' };
-const cell = (value: number | null) => (value == null ? '—' : Math.abs(value) < 0.5 ? '0.00' : millions(value));
+const STATE_TONE: Record<RollCompareState, 'ok' | 'breach' | 'near' | 'na'> = {
+  Ties: 'ok', Differs: 'breach', 'Ending not built': 'near', 'No transactions': 'near', 'No administrator roll-forward': 'na',
+};
+const cell = (value: number | null | undefined) => (value == null ? '—' : Math.abs(value) < 0.5 ? '0.00' : millions(value));
+const ENDING = 11;
+
+/** Our roll-forward for a position, for its worked-out panels: the build-up from our transactions, held against the administrator's and our book's. */
+function oursSide(row: RecRollCompareRow, columns: RecRollCompare['columns'], link: RecLink): RollSide {
+  const side: RollSide = {
+    name: row.name, side: 'built from our transactions', keys: columns.map((column) => column.key), labels: columns.map((column) => column.label),
+    values: row.ours, sources: row.oursSources, parts: row.oursParts, missing: row.missing,
+  };
+  side.checks = [
+    { label: 'Administrator, as presented', value: row.admin[ENDING], how: adminHow(row, columns, ENDING, link) ?? undefined, sources: row.adminSources[ENDING] },
+    { label: 'Ours less the administrator\'s', value: row.diff[ENDING], difference: true, how: () => diffHow(row, ENDING, 'Ending value', columns, link) },
+    { label: 'Our book\'s ending value', value: row.bookEnding, sources: row.bookEndingSources },
+    { label: 'Not reached in our book', value: row.bookEnding != null && row.ours[ENDING] != null ? row.bookEnding - (row.ours[ENDING] as number) : null, difference: true, how: () => unexplainedHow(row, columns, link) },
+  ];
+  return side;
+}
+
+/** The administrator's roll-forward as presented: its ending value is the reported one, fair value plus accrued. */
+function adminSide(row: RecRollCompareRow, columns: RecRollCompare['columns']): RollSide {
+  return {
+    name: row.name, side: 'as the administrator presents it', keys: columns.map((column) => (column.key === 'ending' ? 'reported' : column.key)),
+    labels: columns.map((column) => column.label), values: row.admin, sources: row.adminSources, parts: row.adminParts,
+  };
+}
+
+function oursHow(row: RecRollCompareRow, index: number, columns: RecRollCompare['columns'], link: RecLink): (() => SurfaceDerivation) | undefined {
+  const label = columns[index].label;
+  if (!row.transactions.some((txn) => txn.column)) {
+    return () => ({ title: label, value: cell(row.ours[index]), formula: `${row.name}: no transactions are on file for this position in the period, so there is no figure of ours.`, rows: [] });
+  }
+  const how = rollWorking(oursSide(row, columns, link), columns[index].key, link);
+  return how ? () => how : undefined;
+}
+
+function adminHow(row: RecRollCompareRow, columns: RecRollCompare['columns'], index: number, link: RecLink): (() => SurfaceDerivation) | undefined {
+  if (row.state === 'No administrator roll-forward') {
+    return () => ({ title: columns[index].label, value: '—', formula: `${row.name}: the administrator sent no roll-forward for this position.`, rows: [] });
+  }
+  const side = adminSide(row, columns);
+  const how = rollWorking(side, side.keys[index], link);
+  return how ? () => how : undefined;
+}
+
+function diffHow(row: RecRollCompareRow, index: number, label: string, columns: RecRollCompare['columns'], link: RecLink): SurfaceDerivation {
+  const ours = oursHow(row, index, columns, link);
+  const admin = adminHow(row, columns, index, link);
+  return {
+    title: `${label}: ours less the administrator's`,
+    value: cell(row.diff[index]),
+    formula: row.diff[index] == null
+      ? `${row.name}: one side has no figure, so there is no difference to show.${index === ENDING && row.missing ? ` ${row.missing}.` : ''}`
+      : `${row.name}: the figure built from our transactions less the administrator's figure.`,
+    rows: [
+      { label: 'From our transactions', value: cell(row.ours[index]), ...(ours ? { how: ours } : link(row.oursSources[index], cell(row.ours[index]))) },
+      { label: 'Administrator, as presented', value: cell(row.admin[index]), ...(admin ? { how: admin } : link(row.adminSources[index], cell(row.admin[index]))) },
+    ],
+  };
+}
+
+function unexplainedHow(row: RecRollCompareRow, columns: RecRollCompare['columns'], link: RecLink): SurfaceDerivation {
+  const ours = oursHow(row, ENDING, columns, link);
+  return {
+    title: 'Not reached in our book',
+    value: cell(row.unexplained),
+    formula: row.unexplained == null
+      ? `${row.name}: needs our book's ending value and a build-up from transactions; one is not on file.${row.missing ? ` ${row.missing}.` : ''}`
+      : `${row.name}: our book's own ending value (fair value plus accrued interest) less the ending value our transactions build to. Anything left is a transaction that was never loaded, or a balance that moved without one.`,
+    rows: [
+      { label: 'Our book\'s ending value', value: cell(row.bookEnding), ...link(row.bookEndingSources, cell(row.bookEnding)) },
+      { label: 'Built from our transactions', value: cell(row.ours[ENDING]), ...(ours ? { how: ours } : {}) },
+    ],
+  };
+}
+
+function txnHow(row: RecRollCompareRow, link: RecLink): SurfaceDerivation {
+  return {
+    title: 'Transactions on file',
+    value: String(row.transactions.length),
+    formula: `${row.name}: every transaction loaded on the position and dated in the period, whichever ledger supplied it.`,
+    rows: row.transactions.slice(0, 40).map((txn) => ({
+      label: txn.name, sub: `${shortDate(txn.date)} · ${txn.column ?? 'in no column'}`, value: millions(txn.amount, 3), ...link(txn.sources, millions(txn.amount, 3)),
+    })),
+  };
+}
+
+function Chevron({ open }: { open: boolean }) {
+  return (
+    <svg className={`rec-chev${open ? ' open' : ''}`} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+      <path d="M4 2.5 7.5 6 4 9.5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 /**
- * Our roll-forward from the transactions on file beside the administrator's. Every position is a row; the one picked
- * (?pos=) opens below with both build-ups column by column and the transactions ours is built from.
+ * Our roll-forward from the transactions on file beside the administrator's. Every position is a row; opening one
+ * (?pos=) shows, under it, both build-ups line by line and the transactions ours is built from.
  */
 export function RollCompareSection({ rec, onOpen }: { rec: FundRec; onOpen: (tab: TabKey) => void }) {
   const host = useSurfaceHost();
+  const link = useRecLink();
   const [picked, setPicked] = host.useQueryParam('pos');
   const compare = rec.rollCompare;
   if (!compare?.present) {
@@ -90,13 +188,12 @@ export function RollCompareSection({ rec, onOpen }: { rec: FundRec; onOpen: (tab
       </section>
     );
   }
-  const row = compare.rows.find((item) => item.id === picked) ?? compare.rows[0];
-  const tolerance = compare.tolerance;
+  const { columns, tolerance } = compare;
   return (
     <section className="da-sec">
       <div className="da-sechead">
         <h2>Built from our transactions</h2>
-        <p>Each position rolled from its opening value by the transactions on file, beside the administrator&apos;s roll-forward as presented, $M.</p>
+        <p>Each position rolled from its opening value by the transactions on file, beside the administrator&apos;s roll-forward as presented, $M. Open a position to see both build-ups line by line.</p>
       </div>
       <p className="rec-note">{compare.note}</p>
       <div className="da-gridwrap">
@@ -110,126 +207,90 @@ export function RollCompareSection({ rec, onOpen }: { rec: FundRec; onOpen: (tab
           </thead>
           <tbody>
             {compare.rows.map((item) => {
-              const index = item.worst ? compare.columns.findIndex((column) => column.key === item.worst!.key) : 11;
-              const ours = item.worst ? item.worst.ours : item.ours[11];
-              const admin = item.worst ? item.worst.admin : item.admin[11];
-              const diff = item.worst ? item.worst.difference : item.diff[11];
+              const open = item.id === picked;
+              const index = item.worst ? columns.findIndex((column) => column.key === item.worst!.key) : ENDING;
+              const ours = item.worst ? item.worst.ours : item.ours[ENDING];
+              const admin = item.worst ? item.worst.admin : item.admin[ENDING];
+              const diff = item.worst ? item.worst.difference : item.diff[ENDING];
               const count = String(item.transactions.length);
+              const apart = item.worst ? item.worst.label : item.state === 'Ties' ? 'Ending value' : item.state === 'Ending not built' ? (item.missing ?? 'Ending value') : '—';
               return (
-                <tr key={item.id} className={`${item.id === row.id ? 'on' : ''} ${item.state === 'Differs' ? 'flag' : ''}`}>
-                  <td>
-                    <button type="button" className="cr-link rec-pick" aria-pressed={item.id === row.id} onClick={() => setPicked(item.id)}>{item.name}</button>
-                    <RowFlags rec={rec} row={`position:${item.id}`} onOpen={onOpen} />
-                  </td>
-                  <td><span className={`da-st ${STATE_TONE[item.state]}`}>{item.state}</span></td>
-                  <td>{item.worst ? item.worst.label : item.state === 'Ties' ? 'Ending value' : '—'}</td>
-                  <RecCell className="num" sources={item.oursSources[index]} display={cell(ours)} how={() => oursHow(item, index, compare.columns[index].label)}>{cell(ours)}</RecCell>
-                  <RecCell className="num" sources={item.adminSources[index]} display={cell(admin)}>{cell(admin)}</RecCell>
-                  <RecCell className={`num ${diff != null && Math.abs(diff) >= tolerance ? 'neg' : ''}`} sources={[...item.oursSources[index], ...item.adminSources[index]]} display={cell(diff)} how={() => diffHow(item, index, compare.columns[index].label)}>{cell(diff)}</RecCell>
-                  <RecCell className="num" display={count} how={() => txnHow(item)}>{count}{item.unmapped ? <span className="da-st near da-gap">{item.unmapped} in no column</span> : null}</RecCell>
-                  <RecCell className={`num ${item.unexplained ? 'neg' : ''}`} sources={item.bookEndingSources} display={cell(item.unexplained)} how={() => unexplainedHow(item)}>{cell(item.unexplained)}</RecCell>
-                </tr>
+                <Fragment key={item.id}>
+                  <tr className={`${open ? 'on' : ''} ${item.state === 'Differs' ? 'flag' : ''}`}>
+                    <td>
+                      <button type="button" className="cr-link rec-pick" aria-expanded={open} onClick={() => setPicked(open ? null : item.id)}>
+                        <Chevron open={open} />{item.name}
+                      </button>
+                      <RowFlags rec={rec} row={`position:${item.id}`} onOpen={onOpen} />
+                    </td>
+                    <td><span className={`da-st ${STATE_TONE[item.state]}`}>{item.state}</span></td>
+                    <td>{apart}</td>
+                    <RecCell className="num" sources={item.oursSources[index]} display={cell(ours)} how={oursHow(item, index, columns, link)}>{cell(ours)}</RecCell>
+                    <RecCell className="num" sources={item.adminSources[index]} display={cell(admin)} how={adminHow(item, columns, index, link)}>{cell(admin)}</RecCell>
+                    <RecCell className={`num ${diff != null && Math.abs(diff) >= tolerance ? 'neg' : ''}`} sources={[...item.oursSources[index], ...item.adminSources[index]]} display={cell(diff)} how={() => diffHow(item, index, columns[index].label, columns, link)}>{cell(diff)}</RecCell>
+                    <RecCell className="num" display={count} how={() => txnHow(item, link)}>{count}{item.unmapped ? <span className="da-st near da-gap">{item.unmapped} in no column</span> : null}</RecCell>
+                    <RecCell className={`num ${item.unexplained ? 'neg' : ''}`} sources={item.bookEndingSources} display={cell(item.unexplained)} how={() => unexplainedHow(item, columns, link)}>{cell(item.unexplained)}</RecCell>
+                  </tr>
+                  {open ? (
+                    <tr className="rec-rollopen">
+                      <td colSpan={8}><RollCompareDetail row={item} columns={columns} tolerance={tolerance} link={link} /></td>
+                    </tr>
+                  ) : null}
+                </Fragment>
               );
             })}
           </tbody>
         </table>
       </div>
-
-      <h3 className="rec-subhead">{row.name}: both build-ups, line by line</h3>
-      <div className="da-gridwrap">
-        <table className="da-grid">
-          <thead><tr><th>Line</th><th className="num">From our transactions</th><th className="num">Administrator, as presented</th><th className="num">Ours less the administrator&apos;s</th></tr></thead>
-          <tbody>
-            {compare.columns.map((column, index) => {
-              const value = row.diff[index];
-              const off = value != null && Math.abs(value) >= tolerance;
-              const text = value == null ? '—' : off ? millions(value) : 'Ties';
-              return (
-                <tr key={column.key} className={column.key === 'ending' || column.key === 'pl' ? 'total' : off ? 'flag' : ''}>
-                  <td>{column.label}</td>
-                  <RecCell className="num" sources={row.oursSources[index]} display={cell(row.ours[index])} how={() => oursHow(row, index, column.label)}>{cell(row.ours[index])}</RecCell>
-                  <RecCell className="num" sources={row.adminSources[index]} display={cell(row.admin[index])} how={() => ({ title: `${row.name}: ${column.label}`, value: cell(row.admin[index]), formula: row.state === 'No administrator roll-forward' ? 'The administrator sent no roll-forward for this position.' : 'Read from the administrator\'s roll-forward record for the position.', rows: [] })}>{cell(row.admin[index])}</RecCell>
-                  <RecCell className="num" sources={[...row.oursSources[index], ...row.adminSources[index]]} display={text} how={() => diffHow(row, index, column.label)}>
-                    {value == null ? '—' : <span className={`da-st ${off ? 'breach' : 'ok'}`}>{text}</span>}
-                  </RecCell>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {row.unrealizedFromBalances ? <p className="rec-note">No unrealized transactions are on file for this position, so unrealized is the change in our book&apos;s unrealized balance over the period.</p> : null}
-
-      <h3 className="rec-subhead">{row.name}: the {row.transactions.length} transaction{row.transactions.length === 1 ? '' : 's'} on file for the period</h3>
-      {row.transactions.length ? (
-        <div className="da-gridwrap">
-          <table className="da-grid">
-            <thead><tr><th>Date</th><th>Transaction</th><th>Type</th><th>Column</th><th className="num">Amount ($M)</th></tr></thead>
-            <tbody>
-              {row.transactions.map((txn) => (
-                <tr key={txn.id} className={txn.column ? '' : 'flag'}>
-                  <RecCell sources={txn.sources} display={shortDate(txn.date)}>{shortDate(txn.date)}</RecCell>
-                  <RecCell sources={txn.sources} display={txn.name}>{txn.name}</RecCell>
-                  <RecCell sources={txn.sources} display={txn.type}>{txn.type}</RecCell>
-                  <RecCell sources={txn.sources} display={txn.column ?? 'In no column'}>{txn.column ?? <span className="da-st near">In no column: type not known</span>}</RecCell>
-                  <RecCell className="num" sources={txn.sources} display={millions(txn.amount, 3)}>{millions(txn.amount, 3)}</RecCell>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : <div className="xp-empty">No transactions are on file for {row.name} in the period. Its side of the comparison is empty until they are loaded, so the administrator&apos;s figures stand unchecked.</div>}
     </section>
   );
 }
 
-function oursHow(row: RecRollCompareRow, index: number, label: string) {
-  const title = `${row.name}: ${label}, from our transactions`;
-  const value = cell(row.ours[index]);
-  if (!row.transactions.some((txn) => txn.column)) return { title, value, formula: 'No transactions are on file for this position in the period, so there is no figure of ours.', rows: [] };
-  if (index === 0) return { title, value, formula: 'Our book\'s fair value plus accrued interest at the prior certification.', rows: [] };
-  if (index === 11) {
-    return {
-      title, value, formula: 'Beginning value, plus purchases, less repayments and sales, less interest and fees received, plus total P&L.',
-      rows: [0, 1, 2, 3, 10].map((at) => ({ label: ['Beginning value', 'Purchases', 'Repayments and sales', 'Interest and fees received', '', '', '', '', '', '', 'Total P&L'][at], value: cell(row.ours[at]) })),
-    };
-  }
-  if (index === 3) return { title, value, formula: 'What was earned in cash less what is still owed: opening accrued interest, plus interest and fees earned, less closing accrued interest.', rows: [] };
-  if (index === 10) return { title, value, formula: 'Interest, fees, PIK, amortization, realized and unrealized added up.', rows: [4, 5, 6, 7, 8, 9].map((at) => ({ label: ['Interest', 'Fees and other', 'PIK', 'Amortization', 'Realized', 'Unrealized'][at - 4], value: cell(row.ours[at]) })) };
-  if (index === 9 && row.unrealizedFromBalances) return { title, value, formula: 'No unrealized transactions on file: our book\'s unrealized balance at the period end less the balance at the prior certification.', rows: [] };
-  const mine = row.transactions.filter((txn) => txn.column === label || (index === 2 && txn.column === 'Realized'));
-  return {
-    title, value,
-    formula: mine.length ? `The sum of the ${mine.length} transaction${mine.length === 1 ? '' : 's'} of this kind in the period.` : 'No transactions of this kind in the period.',
-    rows: mine.map((txn) => ({ label: `${shortDate(txn.date)} ${txn.name}`, value: millions(txn.amount, 3) })),
-  };
-}
+/** One position opened under its row: both build-ups line by line, then the transactions ours is built from. */
+function RollCompareDetail({ row, columns, tolerance, link }: { row: RecRollCompareRow; columns: RecRollCompare['columns']; tolerance: number; link: RecLink }) {
+  return (
+    <div className="rec-rolldetail">
+      <h4>Both build-ups, line by line</h4>
+      <table className="da-grid">
+        <thead><tr><th>Line</th><th className="num">From our transactions</th><th className="num">Administrator, as presented</th><th className="num">Ours less the administrator&apos;s</th></tr></thead>
+        <tbody>
+          {columns.map((column, index) => {
+            const value = row.diff[index];
+            const off = value != null && Math.abs(value) >= tolerance;
+            const result = value == null ? '—' : off ? millions(value) : 'Ties';
+            return (
+              <tr key={column.key} className={column.key === 'ending' || column.key === 'pl' ? 'total' : off ? 'flag' : ''}>
+                <td>{column.label}</td>
+                <RecCell className="num" sources={row.oursSources[index]} display={cell(row.ours[index])} how={oursHow(row, index, columns, link)}>{cell(row.ours[index])}</RecCell>
+                <RecCell className="num" sources={row.adminSources[index]} display={cell(row.admin[index])} how={adminHow(row, columns, index, link)}>{cell(row.admin[index])}</RecCell>
+                <RecCell className="num" sources={[...row.oursSources[index], ...row.adminSources[index]]} display={result} how={() => diffHow(row, index, column.label, columns, link)}>
+                  {value == null ? '—' : <span className={`da-st ${off ? 'breach' : 'ok'}`}>{result}</span>}
+                </RecCell>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {row.missing ? <p className="rec-note">{row.missing}, so our ending value cannot be built and the position is not counted as a tie.</p> : null}
+      {row.unrealizedFromBalances ? <p className="rec-note">No unrealized transactions are on file for this position, so unrealized is the change in our book&apos;s unrealized balance over the period.</p> : null}
 
-function diffHow(row: RecRollCompareRow, index: number, label: string) {
-  return {
-    title: `${row.name}: ${label}, ours less the administrator's`,
-    value: cell(row.diff[index]),
-    formula: row.diff[index] == null ? 'One side has no figure, so there is no difference to show.' : 'The figure built from our transactions less the administrator\'s figure.',
-    rows: [{ label: 'From our transactions', value: cell(row.ours[index]) }, { label: 'Administrator, as presented', value: cell(row.admin[index]) }],
-  };
-}
-
-function txnHow(row: RecRollCompareRow) {
-  return {
-    title: `${row.name}: transactions on file`,
-    value: String(row.transactions.length),
-    formula: 'Every transaction loaded on the position and dated in the period, whichever ledger supplied it.',
-    rows: row.transactions.slice(0, 40).map((txn) => ({ label: `${shortDate(txn.date)} ${txn.name} (${txn.column ?? 'in no column'})`, value: millions(txn.amount, 3) })),
-  };
-}
-
-function unexplainedHow(row: RecRollCompareRow) {
-  return {
-    title: `${row.name}: not reached in our book`,
-    value: cell(row.unexplained),
-    formula: row.unexplained == null
-      ? 'Needs our book\'s ending value and a build-up from transactions; one is not on file.'
-      : 'Our book\'s own ending value (fair value plus accrued interest) less the ending value our transactions build to. Anything left is a transaction that was never loaded, or a balance that moved without one.',
-    rows: [{ label: 'Our book\'s ending value', value: cell(row.bookEnding) }, { label: 'Built from our transactions', value: cell(row.ours[11]) }],
-  };
+      <h4>The transactions on file for the period</h4>
+      {row.transactions.length ? (
+        <table className="da-grid">
+          <thead><tr><th>Date</th><th>Transaction</th><th>Type</th><th>Column</th><th className="num">Amount ($M)</th></tr></thead>
+          <tbody>
+            {row.transactions.map((txn) => (
+              <tr key={txn.id} className={txn.column ? '' : 'flag'}>
+                <RecCell sources={txn.sources} display={shortDate(txn.date)}>{shortDate(txn.date)}</RecCell>
+                <RecCell sources={txn.sources} display={txn.name}>{txn.name}</RecCell>
+                <RecCell sources={txn.sources} display={txn.type}>{txn.type}</RecCell>
+                <RecCell sources={txn.sources} display={txn.column ?? 'In no column'}>{txn.column ?? <span className="da-st near">In no column: type not known</span>}</RecCell>
+                <RecCell className="num" sources={txn.sources} display={millions(txn.amount, 3)}>{millions(txn.amount, 3)}</RecCell>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <div className="xp-empty">No transactions are on file for {row.name} in the period. Its side of the comparison is empty until they are loaded, so the administrator&apos;s figures stand unchecked.</div>}
+    </div>
+  );
 }

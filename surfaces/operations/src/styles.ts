@@ -45,6 +45,8 @@ export const OPS_CSS = `
 .operations .x-tname small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--ink-3); overflow-wrap: anywhere; }
 .operations .x-tico { flex: none; margin-top: 2px; color: #0b5d73; }
 .operations .x-trow.acct .x-tname b { font-weight: 400; }
+.operations .x-trow.grp .x-tname b { font-weight: 600; }
+.operations .x-trow.grp .x-tname { flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 0 6px; }
 .operations .x-caret { flex: none; width: 22px; height: 24px; padding: 0; border: 0; border-radius: 4px; background: none; font-size: 13px; color: var(--ink-3); cursor: pointer; }
 .operations .x-caret:hover { background: var(--bg-alt); color: var(--ink); }
 .operations .x-sp { display: inline-block; flex: none; width: 22px; }
@@ -154,6 +156,11 @@ export const OPS_CSS = `
 .operations .x-assume summary { cursor: pointer; font-weight: 600; color: var(--ink-2, var(--ink)); }
 .operations .x-assume ul { margin: 6px 0 0; padding-left: 18px; }
 .operations .x-assume li { margin: 2px 0; }
+.operations .x-expected > p { margin: 6px 0 8px; }
+.operations .x-expected .x-callopts { margin: 12px 0 0; padding: 0; }
+.operations .x-expected .x-callopts input[type="text"], .operations .x-expected .x-callopts select { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--border, #d0d5dd); border-radius: 4px; color: var(--text, #1f2937); background: #fff; }
+.operations .x-expected .x-callopts input[type="text"] { width: 130px; text-align: right; }
+.operations .x-expected .x-callopts select { max-width: 360px; }
 
 /* ---- chart legends ---- */
 .operations .x-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 4px 12px 10px; font-size: 12px; color: var(--ink-3); }

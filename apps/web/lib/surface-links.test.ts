@@ -26,13 +26,13 @@ const tools = [
 ] as const;
 
 describe('surface nav links', () => {
-  it('lists the surfaces a caller may open, in registry order', () => {
+  it('lists the surfaces a caller may open, in catalog order', () => {
     const links = surfaceNavLinks([deal, fund], { clientCode: 'ACME', permissions: [] });
     assert.deepEqual(
       links.map((link) => ({ code: link.code, href: link.href, label: link.label, icon: link.icon })),
       [
-        { code: 'deal-pipeline', href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'layers' },
-        { code: 'fund-index', href: '/s/fund-index', label: 'Fund surface', icon: 'chart' },
+        { code: 'deal-pipeline', href: '/s/deal-pipeline', label: 'Deal Pipeline', icon: 'pipeline' },
+        { code: 'fund-index', href: '/s/fund-index', label: 'Fund surface', icon: 'fund' },
       ],
     );
   });
@@ -76,7 +76,7 @@ describe('surface nav links', () => {
   it('puts the surfaces that read the books in the Fund accounting section', () => {
     const named = (code: string, title: string): SurfaceManifest => ({ ...deal, code, title });
     const links = surfaceNavLinks([deal, named('fund-rec', 'Reconciliation'), named('performance', 'Performance'), named('investors', 'Investors')], { clientCode: 'ACME', permissions: [], isTenantAdmin: true });
-    assert.deepEqual(links.filter((link) => link.area === 'finance').map((link) => link.code), ['fund-rec', 'performance', 'investors']);
+    assert.deepEqual(links.filter((link) => link.area === 'finance').map((link) => link.code), ['fund-rec', 'investors', 'performance']);
     assert.equal(links.find((link) => link.code === 'deal-pipeline')?.area, undefined);
   });
 });

@@ -243,6 +243,9 @@ const HOLDING_SET = `mutation($bookId: ID!, $investeeId: ID!, $method: String!, 
 const PICKUP_POST = `mutation($bookId: ID!, $investeeId: ID!, $basis: String!, $from: Date!, $to: Date!, $capital: Float) { postEntityPickup(bookId: $bookId, investeeId: $investeeId, basis: $basis, from: $from, to: $to, capital: $capital) { ${RESULT} } }`;
 /** Records or changes what a book holds in another entity; share is a fraction. */
 export const setEntityHolding = (bookId: string, investeeId: string, method: string, share: number, startsOn: string, note: string | null) => change(HOLDING_SET, 'setEntityHolding', { bookId, investeeId, method, share, startsOn, note });
+const SELL_DOWN_SET = `mutation($bookId: ID!, $interestCode: String!, $fraction: Float!, $dueOn: Date, $toName: String, $bridge: Boolean, $note: String) { setSellDownPlan(bookId: $bookId, interestCode: $interestCode, fraction: $fraction, dueOn: $dueOn, toName: $toName, bridge: $bridge, note: $note) { ${RESULT} } }`;
+/** Records or changes the plan to sell part of an owner's interest on; fraction is the part still to sell, and 0 ends the plan. */
+export const setSellDownPlan = (bookId: string, interestCode: string, fraction: number, dueOn: string | null, toName: string | null, bridge: boolean, note: string | null) => change(SELL_DOWN_SET, 'setSellDownPlan', { bookId, interestCode, fraction, dueOn, toName, bridge, note });
 /** Books the period's pickup from an entity the book holds. */
 const READY_PICKUPS_POST = `mutation($bookId: ID!, $basis: String!, $from: Date!, $to: Date!) { postReadyPickups(bookId: $bookId, basis: $basis, from: $from, to: $to) { ${RESULT} } }`;
 /** Books every pickup in the fund's family that is ready for the period. */

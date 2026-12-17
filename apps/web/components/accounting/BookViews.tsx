@@ -15,12 +15,13 @@ import { waitsForApproval } from '@tapestrai/graphql/src/lib/accounting/journal-
 import { HOLDING_METHODS, HOLDING_METHOD_LABELS, HOLDING_METHOD_MEANING, type HoldingMethod } from '@tapestrai/graphql/src/lib/fund-accounting/holdings';
 import { FUND_BOOK_PRESETS, FUND_KEEPER_LABELS, parseAdminLedgerCsv, parseAdminTrialBalanceCsv, trialBalanceJournal, trialBalanceRef, type AdminFileEntry, type FundBookPreset, type FundKeeper } from '@tapestrai/graphql/src/lib/accounting/fund-book';
 import { GL_BATCH_ACTION_LABELS, GL_GRAIN_LABELS, glBatchCsv, glBatchFileName, parseExternalChartCsv } from '@tapestrai/graphql/src/lib/accounting/gl-feed';
+import { adminPackCsv, adminPackFiles, type AdminPackFileCode } from '@tapestrai/graphql/src/lib/accounting/admin-pack';
 import { consolidationCsv } from '@tapestrai/graphql/src/lib/fund-accounting/consolidation';
 import { investorClose } from '@tapestrai/graphql/src/lib/fund-accounting/closes';
 import { capitalActivityEvents, parseCapitalActivityCsv, type CapitalActivityEvent } from '@tapestrai/graphql/src/lib/fund-accounting/capital-activity';
 import { CARRY_LABELS, OWNER_KIND_LABELS } from '@tapestrai/graphql/src/lib/fund-accounting/capital';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { buildGlBatch, loadExternalAccounts, loadGlBatch, markGlBatch, setExternalLedger, setGlEntity, setGlMapping, closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
+import { buildGlBatch, loadExternalAccounts, loadGlBatch, markGlBatch, setExternalLedger, setGlEntity, setGlMapping, closeAccountingPeriod, decideManualJournal, formatMoney, loadAdminEntries, loadAdminBalances, mapAdminAccount, postEntityPickup, setEntityHolding, setSellDownPlan, setFundBook, cancelCapitalEvent, cancelOwnerAllocation, keepOwnerAllocation, postReadyPickups, postFundAccrual, setCarryTerms, postCapitalEvent, postInvestorClose, setFundClass, setFundInterest, type AdminLoadResult, loadAccountingBook, lockAccountingDay, postManualJournal, runAccounting, setAccountingCoverage, today, voidManualJournal, type AccountingDates } from '@/lib/accounting';
 import type { FlowSource } from '@tapestrai/graphql/src/lib/accounting/lineage';
 import {
   ACCOUNTING_TAB_INFO,
@@ -29,6 +30,7 @@ import {
   BOOK_LEDGER_PARTS,
   BOOK_POSITION_PARTS,
   bookParts,
+  adminPackInput,
   COVERAGE_LABELS,
   type AccountingBookView,
   type AccountingTabKey,
@@ -2122,6 +2124,207 @@ function FeesCarry({ story, view, name, onChanged }: { story: Data<'fund'>['fees
   );
 }
 
+/**
+ * Fund > Waterfall: the fund's European waterfall as a whole (the tiers, the closes the investors came in at,
+ * each investor's line) and one investor's own (its contributions and returns from each close, the preferred
+ * return that grew on them, and the tiers). Both are the same calculation as the carry on Fees and carry.
+ */
+function Waterfall({ story, name }: { story: Data<'fund'>['waterfall']; name: string }) {
+  const params = () => new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search);
+  const [mode, setModeState] = useState<'fund' | 'investor'>(() => (params().get('waterfall') === 'investor' ? 'investor' : 'fund'));
+  const [owner, setOwnerState] = useState<string | null>(() => params().get('owner'));
+  if (!story) return <p className="resp-note" role="status">The waterfall needs the fund&apos;s owners. Add a class and its owners under Capital, and set a period above the tabs.</p>;
+  const remember = (key: string, value: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set(key, value);
+    window.history.replaceState(window.history.state, '', url);
+  };
+  const setMode = (next: 'fund' | 'investor') => { setModeState(next); remember('waterfall', next); };
+  const setOwner = (code: string) => { setOwnerState(code); remember('owner', code); };
+  const pct = (value: number) => `${value.toLocaleString(undefined, { maximumFractionDigits: 4 })}%`;
+  const money = (label: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Fig name={`${label}, ${name}`} value={value} formula={formula} rows={rows} />;
+  const terms = story.terms;
+  const termsText = terms ? `${pct(terms.carryPercent)} carry, ${pct(terms.preferredPercent)} a year preferred return ${terms.compounding === 'COMPOUND' ? 'compounded' : 'simple'}, ${terms.catchUpPercent === 0 ? 'no catch-up' : `${pct(terms.catchUpPercent)} catch-up`}` : null;
+  const HOW = {
+    tier: 'A tier of the waterfall. Each investor runs its own share of a liquidation through the tiers in order, each taking what the tiers before it left, and the fund is those investors added up.',
+    capital: 'Capital the investor put in and has not had back: contributions less returns of capital.',
+    preferred: "The preferred return grown on the investor's own contributions from the day each was paid in, less what has been paid to it. A later close starts its investors' return on the day they paid in.",
+    distributable: "What the investor would receive if the fund paid out its net assets today, before carry: its capital account less the carry already allocated to it.",
+    carry: "The carry receiver's part of the tiers: the catch-up and its share of the split.",
+    toInvestor: "What the investor would receive after carry: its share of the liquidation less the carry.",
+    multiple: "What the investor would receive after carry plus what it has already been paid back, over what it contributed.",
+  };
+  const chosen = story.owners.find((row) => row.code === owner) || story.owners[0] || null;
+  const closeText = (row: { closeNumber: number | null; closeLabel: string | null; closeDate: string | null }) => (row.closeLabel ? `${row.closeLabel}, ${row.closeDate}` : 'Not in a close');
+  const tierRows = (label: string, tiers: ReadonlyArray<{ key: string; label: string; total: number; gp: number; lp: number }>, state: { capital: number; preferred: number }) => tiers.map((tier) => (
+    <tr key={tier.key}>
+      <td><Text name={`Waterfall tier, ${tier.key}, ${label}`} value={tier.label} formula={HOW.tier} rows={tier.key === 'capital' ? [mRow('Capital not yet returned', state.capital)] : tier.key === 'pref' ? [mRow('Preferred return outstanding', state.preferred), tRow('Rate', terms ? `${pct(terms.preferredPercent)} a year, ${terms.compounding === 'COMPOUND' ? 'compounded' : 'simple'}` : '')] : tier.key === 'catchUp' ? [tRow("Carry receiver's share of the tier", terms ? pct(terms.catchUpPercent) : '')] : [tRow("Carry receiver's share", terms ? pct(terms.carryPercent) : '')]} /></td>
+      <td className="num">{money(`${tier.label}, total, ${label}`, tier.total, 'What passes through the tier.')}</td>
+      <td className="num">{money(`${tier.label}, to the investors, ${label}`, tier.lp, "The investors' part of the tier.")}</td>
+      <td className="num">{money(`${tier.label}, to the carry receiver, ${label}`, tier.gp, "The carry receiver's part of the tier.")}</td>
+    </tr>
+  ));
+
+  return (
+    <>
+      <div className="acct-actions">
+        <div className="acct-chips" role="radiogroup" aria-label="Waterfall view">
+          <button type="button" role="radio" aria-checked={mode === 'fund'} className={`acct-filter${mode === 'fund' ? ' is-on' : ''}`} onClick={() => setMode('fund')}>Fund</button>
+          <button type="button" role="radio" aria-checked={mode === 'investor'} className={`acct-filter${mode === 'investor' ? ' is-on' : ''}`} onClick={() => setMode('investor')}>Investor</button>
+        </div>
+        {termsText && <span className="acct-muted"><Text name={`Waterfall terms, ${name}`} value={termsText} formula="The fund's carry terms. Change them under Fees and carry." rows={terms ? [tRow('Carry receiver', story.receivers.join(', ') || 'No owner receives carry')] : []} /></span>}
+      </div>
+      {story.waitingOn && <p className="resp-note" role="status">{story.waitingOn}</p>}
+      {story.flags.map((flag) => <p key={flag} className="resp-note acct-cap-flag" role="status">{flag}</p>)}
+
+      {mode === 'fund' && (
+        <>
+          <Section title={`Fund waterfall · a liquidation at ${story.asOf}`}>
+            <p className="acct-muted">
+              {story.fund.payingOwners} {story.fund.payingOwners === 1 ? 'investor pays' : 'investors pay'} carry. Their share of net assets, {money('Distributable, all investors', story.fund.distributable, HOW.distributable, [mRow('Contributed', story.fund.contributed), mRow('− Returned', story.fund.returned)])}, is run through the tiers investor by investor ({story.basis.toLowerCase()}) and the results are added up.
+              Capital not yet returned {money('Capital outstanding, all investors', story.fund.unreturnedCapital, HOW.capital)}, preferred return outstanding {money('Preferred outstanding, all investors', story.fund.preferredOutstanding, HOW.preferred)}.
+            </p>
+            {story.fund.tiers.length > 0 && (
+              <div className="acct-tablewrap">
+                <table className="acct-table acct-fb-proof">
+                  <thead><tr><th>Tier</th><th className="num">Through the tier</th><th className="num">To the investors</th><th className="num">To the carry receiver</th></tr></thead>
+                  <tbody>
+                    {tierRows(`fund, ${name}`, story.fund.tiers, { capital: story.fund.unreturnedCapital, preferred: story.fund.preferredOutstanding })}
+                    <tr className="acct-total-row">
+                      <td><Text name={`Waterfall total, ${name}`} value="Carry earned on a liquidation today" formula="The carry receiver's part of every tier, for every investor, added up." rows={story.receivers.map((owner) => tRow('Carry class owner', owner))} /></td>
+                      <td className="num">{money('Liquidation, total', story.fund.distributable, 'The investors\' shares of net assets run through the tiers.')}</td>
+                      <td className="num">{money('Liquidation, to the investors', story.fund.toOwners, 'What the investors would receive after carry.')}</td>
+                      <td className="num">{money('Carry earned, all investors', story.fund.earned, HOW.carry, [mRow('Profit above capital', story.fund.profit), tRow('Share of profit', pct(story.fund.carryPercentOfProfit))])}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {story.notPaying.length > 0 && <p className="acct-muted">Not in the waterfall: {story.notPaying.map((row) => `${row.owner} (${row.why.toLowerCase()})`).join('; ')}.</p>}
+          </Section>
+          <Section title={`Closes · ${story.closes.length}`}>
+            {story.closes.length === 0 && <p className="resp-note">No investor close is recorded. A close admits investors and rebalances what everyone has paid in to the new commitments, under Capital.</p>}
+            {story.closes.length > 0 && (
+              <div className="acct-tablewrap">
+                <table className="acct-table acct-fb-proof">
+                  <thead><tr><th>Close</th><th>Day</th><th>Admitted</th><th className="num">Commitments after</th><th className="num">Paid in</th><th className="num">Paid back</th><th className="num">Equalisation interest</th><th className="num">Fee catch-up</th></tr></thead>
+                  <tbody>
+                    {story.closes.map((close) => (
+                      <tr key={close.key}>
+                        <td><Text name={`Close, ${close.number}, ${name}`} value={close.label} formula="An investor close: the owners admitted or increased on one day, with contributions rebalanced to the new commitments." rows={close.admitted.map((row) => mRow(row.owner, row.commitment))} /></td>
+                        <td><Text name={`Close day, ${close.number}, ${name}`} value={close.date} formula="The day the close was booked. Preferred return starts for a later investor from the day it paid in." /></td>
+                        <td><Text name={`Close admitted, ${close.number}, ${name}`} value={close.admitted.map((row) => row.owner).join(', ') || 'No one new'} formula="The owners whose commitment this close added." rows={close.admitted.map((row) => mRow(row.owner, row.commitment))} /></td>
+                        <td className="num">{money(`Commitments after close ${close.number}`, close.commitmentAfter, 'Every owner\'s commitment in force after the close.')}</td>
+                        <td className="num">{money(`Paid in at close ${close.number}`, close.paysIn, 'Contributions called inside commitment at the close: the later investors paying in on rebalancing, or the first call.')}</td>
+                        <td className="num">{money(`Paid back at close ${close.number}`, close.paidBack, 'Earlier investors paid back as a recallable return of capital. It pays no preferred return; what they had accrued stays owed.')}</td>
+                        <td className="num">{money(`Equalisation interest, close ${close.number}`, close.interest, 'What later investors pay earlier ones for the time their capital was not in. It passes between investors and is not capital, so it is not in the waterfall.')}</td>
+                        <td className="num">{money(`Fee catch-up, close ${close.number}`, close.feeCatchUp, 'The management fee the later investors would have borne from the first close, called on top of commitment.')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Section>
+          <Section title={`By investor · ${story.owners.length}`}>
+            {story.owners.length === 0 && <p className="resp-note">No owner is in a class that pays carry.</p>}
+            {story.owners.length > 0 && (
+              <div className="acct-tablewrap">
+                <table className="acct-table">
+                  <thead><tr><th>Investor</th><th>Came in at</th><th className="num">Capital outstanding</th><th className="num">Preferred outstanding</th><th className="num">Share of liquidation</th><th className="num">Carry</th><th className="num">To the investor</th><th className="num">Multiple</th></tr></thead>
+                  <tbody>
+                    {story.owners.map((row) => (
+                      <tr key={row.code}>
+                        <td><button type="button" className="acct-linkbtn" onClick={() => { setOwner(row.code); setMode('investor'); }}><Text name={`Waterfall investor, ${row.code}, ${name}`} value={row.owner} formula="An investor whose class pays carry. Choose the name to open its own waterfall." rows={[tRow('Class', row.className), mRow('Commitment', row.commitment), mRow('Contributed', row.contributed), mRow('Returned', row.returned)]} /></button></td>
+                        <td><Text name={`Waterfall close, ${row.owner}, ${name}`} value={closeText(row)} formula="The close the investor was admitted at." /></td>
+                        <td className="num">{money(`Capital outstanding, ${row.owner}`, row.capital, HOW.capital, [mRow('Contributed', row.contributed), mRow('− Returned', row.returned)])}</td>
+                        <td className="num">{money(`Preferred outstanding, ${row.owner}`, row.preferredOutstanding, HOW.preferred, [mRow('Accrued to the day', row.preferredAccrued)])}</td>
+                        <td className="num">{money(`Share of liquidation, ${row.owner}`, row.distributable, HOW.distributable)}</td>
+                        <td className="num">{money(`Carry, ${row.owner}`, row.carry, HOW.carry, row.tiers.filter((tier) => tier.gp !== 0).map((tier) => mRow(tier.label, tier.gp)))}</td>
+                        <td className="num">{money(`To the investor, ${row.owner}`, row.toInvestor, HOW.toInvestor)}</td>
+                        <td className="num"><Text name={`Multiple, ${row.owner}, ${name}`} value={row.netMultiple === null ? 'None' : `${row.netMultiple.toFixed(3)}x`} formula={HOW.multiple} rows={[mRow('To the investor', row.toInvestor), mRow('Already paid back', row.returned), mRow('Contributed', row.contributed)]} /></td>
+                      </tr>
+                    ))}
+                    <tr className="acct-total-row">
+                      <td><Text name={`Waterfall, all investors, ${name}`} value="All investors" formula="Every investor that pays carry, added up." /></td><td />
+                      <td className="num">{money('Capital outstanding, all investors, total', story.fund.unreturnedCapital, HOW.capital)}</td>
+                      <td className="num">{money('Preferred outstanding, all investors, total', story.fund.preferredOutstanding, HOW.preferred)}</td>
+                      <td className="num">{money('Share of liquidation, all investors', story.fund.distributable, HOW.distributable)}</td>
+                      <td className="num">{money('Carry, all investors', story.fund.earned, HOW.carry)}</td>
+                      <td className="num">{money('To the investors, all investors', story.fund.toOwners, HOW.toInvestor)}</td>
+                      <td />
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Section>
+        </>
+      )}
+
+      {mode === 'investor' && (
+        <>
+          {!chosen && <Section title="Investor waterfall"><p className="resp-note">No owner is in a class that pays carry.</p></Section>}
+          {chosen && (
+            <>
+              <Section title={`${chosen.owner} · waterfall`}>
+                <div className="acct-actions">
+                  <label className="sup-field"><span>Investor</span>
+                    <select className="text-input" value={chosen.code} onChange={(event) => setOwner(event.target.value)}>
+                      {story.owners.map((row) => <option key={row.code} value={row.code}>{row.owner}</option>)}
+                    </select>
+                  </label>
+                </div>
+                <p className="acct-muted">
+                  <Text name={`Investor class, ${chosen.owner}, ${name}`} value={chosen.className} formula="The class the investor's interest is in." rows={[tRow('Interest', chosen.code)]} />, came in at <Text name={`Investor close, ${chosen.owner}, ${name}`} value={closeText(chosen)} formula="The close the investor was admitted at. Its preferred return runs from the days it paid in." />, commitment {money(`Investor commitment, ${chosen.owner}`, chosen.commitment, "The investor's commitment in force.")}, contributed {money(`Investor contributed, ${chosen.owner}`, chosen.contributed, 'Every call on the investor, including what a close called to rebalance and the fee catch-up.')}, paid back {money(`Investor returned, ${chosen.owner}`, chosen.returned, 'Distributions to the investor, including what a later close paid it back on rebalancing.')}.
+                  A liquidation at {story.asOf} would pay it {money(`Investor liquidation, ${chosen.owner}`, chosen.distributable, HOW.distributable)} before carry.
+                </p>
+                <div className="acct-tablewrap">
+                  <table className="acct-table acct-fb-proof">
+                    <thead><tr><th>Tier</th><th className="num">Through the tier</th><th className="num">To the investor</th><th className="num">To the carry receiver</th></tr></thead>
+                    <tbody>
+                      {tierRows(`${chosen.owner}, ${name}`, chosen.tiers, { capital: chosen.capital, preferred: chosen.preferredOutstanding })}
+                      <tr className="acct-total-row">
+                        <td><Text name={`Waterfall total, ${chosen.owner}, ${name}`} value="Carry on a liquidation today" formula="The carry receiver's part of every tier for this investor." rows={[tRow('Share of profit', pct(chosen.carryPercentOfProfit)), mRow('Profit above capital', chosen.profit)]} /></td>
+                        <td className="num">{money(`Liquidation, total, ${chosen.owner}`, chosen.distributable, HOW.distributable)}</td>
+                        <td className="num">{money(`Liquidation, to ${chosen.owner}`, chosen.toInvestor, HOW.toInvestor)}</td>
+                        <td className="num">{money(`Carry earned, ${chosen.owner}`, chosen.carry, HOW.carry)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </Section>
+              <Section title={`Contributions, returns and preferred return · ${chosen.steps.length - 1}`}>
+                <div className="acct-tablewrap">
+                  <table className="acct-table acct-fb-proof">
+                    <thead><tr><th>Day</th><th>What</th><th>Close</th><th className="num">Amount</th><th className="num">Days</th><th className="num">Preferred accrued</th><th className="num">Paid to preferred</th><th className="num">Paid to capital</th><th className="num">Capital outstanding</th><th className="num">Preferred outstanding</th></tr></thead>
+                    <tbody>
+                      {chosen.steps.map((step, index) => (
+                        <tr key={`${step.date}|${index}`} className={step.asOf ? 'acct-total-row' : undefined}>
+                          <td><Text name={`Waterfall day, ${chosen.owner}, ${index}, ${name}`} value={step.date} formula={step.asOf ? 'The day the waterfall is run as of.' : 'The day of the contribution or return.'} /></td>
+                          <td><Text name={`Waterfall step, ${chosen.owner}, ${index}, ${name}`} value={step.what} formula={step.asOf ? 'Preferred return accrued from the last flow to the as-of day.' : 'A call on the investor, or a distribution to it. A rebalancing return at a close pays no preferred return.'} /></td>
+                          <td>{step.close === null ? '—' : <Text name={`Waterfall close of step, ${chosen.owner}, ${index}, ${name}`} value={`Close ${step.close}`} formula="The close that booked this flow." />}</td>
+                          <td className="num">{step.asOf ? '' : money(`Waterfall amount, ${chosen.owner}, ${index}`, step.amount, 'A contribution is positive and a return negative.')}</td>
+                          <td className="num"><Text name={`Waterfall days, ${chosen.owner}, ${index}, ${name}`} value={step.days} formula="Days since the flow before it, over which the preferred return grew." /></td>
+                          <td className="num">{money(`Preferred accrued, ${chosen.owner}, ${index}`, step.accrued, `The return on capital${terms?.compounding === 'COMPOUND' ? ' and on the return not yet paid' : ''} for those days, at ${terms ? pct(terms.preferredPercent) : 'the preferred rate'} a year.`)}</td>
+                          <td className="num">{money(`Paid to preferred, ${chosen.owner}, ${index}`, step.toPreferred, 'The part of a distribution that paid the preferred return. A distribution pays it first, except a rebalancing return.')}</td>
+                          <td className="num">{money(`Paid to capital, ${chosen.owner}, ${index}`, step.toCapital, 'The part of a distribution that returned capital.')}</td>
+                          <td className="num">{money(`Capital outstanding after, ${chosen.owner}, ${index}`, step.capital, HOW.capital)}</td>
+                          <td className="num">{money(`Preferred outstanding after, ${chosen.owner}, ${index}`, step.preferred, HOW.preferred)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </Section>
+            </>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
 /** The owners' capital accounts: each rolled from opening to closing, one owner's statement, the allocation to keep and the periods kept. */
 function CapitalAccounts({ story, view, name, onChanged }: { story: Data<'fund'>['capitalAccounts']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [owner, setOwnerState] = useState<string | null>(() => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('owner')));
@@ -2604,6 +2807,176 @@ function CloseOrder({ story, view, from, name, onChanged }: { story: Data<'fund'
   );
 }
 
+/** The entity's cap table: its borrowings and equity, most senior first, each owner's share and look-through, and what is still to sell down. Read from Financing, Capital and Structure; only a sell-down plan is entered here. */
+export function CapTable({ story, view, name, onChanged, onPart }: { story: Data<'fund'>['capTable']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void>; onPart: (part: keyof typeof BOOK_FUND_PARTS) => void }) {
+  const [interest, setInterest] = useState('');
+  const [percent, setPercent] = useState('');
+  const [due, setDue] = useState('');
+  const [to, setTo] = useState('');
+  const [bridge, setBridge] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The cap table is not read yet. Set a period above the tabs.</p>;
+  const t = story.totals;
+  const money = (label: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Fig name={`${label}, ${name}`} value={value} formula={formula} rows={rows} />;
+  const share = (label: string, value: number, formula: string, rows: ReturnType<typeof mRow>[] = []) => <Pct name={`${label}, ${name}`} value={value} formula={formula} rows={rows} />;
+  const selling = story.equity.filter((row) => row.sellDown);
+  const layerRows = story.layers.map((row) => mRow(row.label, row.amount));
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault();
+    const fraction = Number(percent) / 100;
+    if (!interest) return setMessage('Choose the owner whose interest is to be sold down.');
+    if (!Number.isFinite(fraction) || fraction <= 0 || fraction > 1) return setMessage('Part still to sell is a percentage of the interest above 0, up to 100.');
+    setBusy(true);
+    const result = await setSellDownPlan(view.bookId, interest, fraction, due || null, to.trim() || null, bridge, null);
+    setBusy(false);
+    setMessage(result.error || 'The plan is saved. It books nothing: book the sale as a transfer under Capital.');
+    if (!result.error) {
+      setInterest(''); setPercent(''); setDue(''); setTo(''); setBridge(false);
+      await onChanged();
+    }
+  }
+
+  async function end(code: string, label: string) {
+    setBusy(true);
+    const result = await setSellDownPlan(view.bookId, code, 0, null, null, false, null);
+    setBusy(false);
+    setMessage(result.error || `The plan for ${label} is ended.`);
+    if (!result.error) await onChanged();
+  }
+
+  return (
+    <>
+      <Section title={`Capital structure · ${story.at}`} aside={<span className="acct-monthend-steps"><button type="button" className="acct-linkbtn" onClick={() => onPart('capital')}>Capital</button><button type="button" className="acct-linkbtn" onClick={() => onPart('structure')}>Structure</button></span>}>
+        {story.flags.map((flag) => <p key={flag.text} className={`resp-note${flag.severity === 'warn' ? ' acct-cap-flag' : ''}`} role="status">{flag.text}</p>)}
+        <div className="acct-tablewrap">
+          <table className="acct-table">
+            <thead><tr><th>Layer, most senior first</th><th>Kind</th><th className="num">Amount</th><th className="num">Share of capitalization</th></tr></thead>
+            <tbody>
+              {story.layers.map((row) => (
+                <tr key={row.key}>
+                  <td><Text name={`Cap table layer, ${row.label}, ${name}`} value={row.label} formula={row.kind === 'DEBT' ? 'Borrowed money, which is repaid before the owners. A facility comes from Financing; other borrowings are on the ledger with no facility there.' : 'What is left for the owners after the borrowings and other liabilities: net assets.'} /></td>
+                  <td><Text name={`Cap table layer kind, ${row.label}, ${name}`} value={row.kind === 'DEBT' ? 'Debt' : 'Equity'} formula="Debt ranks ahead of equity." /></td>
+                  <td className="num">{money(`Cap table amount, ${row.label}`, row.amount, row.kind === 'DEBT' ? 'What is drawn at the end day.' : 'Total assets less total liabilities at the end day.', row.kind === 'EQUITY' ? [mRow('Total assets', t.assets), mRow('Less borrowings', -t.borrowings), mRow('Less other liabilities', t.equity - t.assets + t.borrowings)] : [])}</td>
+                  <td className="num">{share(`Share of capitalization, ${row.label}`, row.sharePercent, 'The layer over total capitalization: borrowings plus equity.', [mRow(row.label, row.amount), mRow('Total capitalization', t.capitalization)])}</td>
+                </tr>
+              ))}
+              <tr className="acct-total-row">
+                <td colSpan={2}><Text name={`Total capitalization, label, ${name}`} value="Total capitalization" formula="Borrowings plus equity: everything raised to hold the entity's assets." /></td>
+                <td className="num">{money('Total capitalization', t.capitalization, 'Borrowings plus equity.', layerRows)}</td>
+                <td className="num">{t.debtToEquity == null ? '—' : <Text name={`Debt to equity, ${name}`} value={`${t.debtToEquity.toFixed(2)}x debt to equity`} formula="Borrowings over net assets." rows={[mRow('Borrowings', t.borrowings), mRow('Equity', t.equity)]} />}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </Section>
+      <Section title={`Equity by owner · ${t.holders}`}>
+        {story.equity.length === 0 && <p className="resp-note">No owner or holder is on file for this entity. Add its owners under Capital, or the entity that holds it under Structure.</p>}
+        {story.equity.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Owner</th><th>Kind</th><th>Class</th><th className="num">Equity</th><th className="num">Share of equity</th><th>Accounted for by</th><th className="num">Its share of assets</th><th className="num">Its share of debt</th><th className="num">Share after sell-down</th></tr></thead>
+              <tbody>
+                {story.equity.map((row) => {
+                  const basis = row.basis === 'CAPITAL_ACCOUNT' ? "The owner's capital account at the end day, from Capital accounts." : row.basis === 'HOLDING' ? "Net assets times the share its holding under Structure says. No owner is on file under Capital." : 'Net assets not held by any entity on file under Structure.';
+                  return (
+                    <tr key={row.key}>
+                      <td><Text name={`Cap table owner, ${row.holder}, ${name}`} value={row.holder} formula={row.interest ? "One owner's interest in one class, from Capital." : row.basis === 'HOLDING' ? 'An entity that holds this one, from Structure.' : 'Owners no record names.'} rows={row.interest ? [tRow('Interest', row.interest), tRow('Units', row.units), tRow('Commitment', row.commitment == null ? null : formatMoney(row.commitment)), tRow('Unfunded', row.unfunded == null ? null : formatMoney(row.unfunded))] : []} /></td>
+                      <td><Text name={`Cap table owner kind, ${row.holder}, ${name}`} value={row.kindLabel} formula="What kind of owner this is, set on its interest under Capital." /></td>
+                      <td><Text name={`Cap table class, ${row.holder}, ${name}`} value={row.className} formula="The class of the entity's owners the interest is in." /></td>
+                      <td className="num">{money(`Equity, ${row.holder}`, row.equity, basis)}</td>
+                      <td className="num">{share(`Share of equity, ${row.holder}`, row.sharePercent, row.basis === 'CAPITAL_ACCOUNT' ? "The owner's capital account over every owner's capital account." : 'The share its holding under Structure says.', row.holdingSharePercent == null ? [mRow('Equity', row.equity)] : [mRow('Equity', row.equity), tRow('Its holding under Structure says', `${row.holdingSharePercent}%`)])}</td>
+                      <td><Text name={`Cap table method, ${row.holder}, ${name}`} value={row.methodLabel} formula="How the holder accounts for this entity in its own books, from its holding under Structure. Blank for an owner that is not an entity with books here." /></td>
+                      <td className="num">{money(`Share of assets, ${row.holder}`, row.attributable.assets, "The owner's share of equity times the entity's total assets: what it owns of the assets behind the entity, before the borrowings.", [mRow('Total assets', t.assets), tRow('Share of equity', `${row.sharePercent}%`)])}</td>
+                      <td className="num">{money(`Share of debt, ${row.holder}`, row.attributable.debt, "The owner's share of equity times the entity's borrowings: the debt that ranks ahead of it.", [mRow('Borrowings', t.borrowings), tRow('Share of equity', `${row.sharePercent}%`)])}</td>
+                      <td className="num">{row.sellDown ? share(`Share after sell-down, ${row.holder}`, row.sellDown.sharePercentAfter, "The owner's share of equity once the part still to sell is sold.", [tRow('Share of equity now', `${row.sharePercent}%`), tRow('Part of its interest still to sell', `${row.sellDown.fractionPercent}%`)]) : ''}</td>
+                    </tr>
+                  );
+                })}
+                <tr className="acct-total-row">
+                  <td colSpan={3}><Text name={`Equity by owner total, label, ${name}`} value="Equity" formula="Every owner's equity added up." /></td>
+                  <td className="num">{money('Equity by owner, total', story.equity.reduce((sum, row) => sum + row.equity, 0), "Every owner's equity added up. It agrees to net assets when the capital accounts do.", story.equity.map((row) => mRow(row.holder, row.equity)))}</td>
+                  <td colSpan={5} />
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        {story.byKind.length > 1 && (
+          <p className="acct-muted">
+            By kind of owner: {story.byKind.map((row, index) => (
+              <span key={row.kind}>{index > 0 ? ', ' : ''}{row.kindLabel} <Pct name={`Share of equity, ${row.kindLabel}, ${name}`} value={row.sharePercent} formula="Every owner of this kind added up." rows={story.equity.filter((line) => line.kind === row.kind).map((line) => tRow(line.holder, `${line.sharePercent}%`))} />{row.sharePercentAfter !== row.sharePercent ? <> (<Pct name={`Share of equity after sell-downs, ${row.kindLabel}, ${name}`} value={row.sharePercentAfter} formula="Every owner of this kind once each planned sell-down is done. What is sold leaves this kind." /> after sell-downs)</> : null}</span>
+            ))}.
+          </p>
+        )}
+      </Section>
+      <Section title={`Planned sell-downs · ${selling.length}`}>
+        {selling.length === 0 && <p className="resp-note">Nothing is planned to be sold down. A plan marks a bridge, or equity held for co-investors, with the part still to sell and the day it is due.</p>}
+        {selling.length > 0 && (
+          <div className="acct-tablewrap">
+            <table className="acct-table">
+              <thead><tr><th>Owner</th><th>Held as</th><th className="num">Part still to sell</th><th className="num">Amount</th><th>Due by</th><th>Meant for</th><th>Standing</th><th /></tr></thead>
+              <tbody>
+                {selling.map((row) => (
+                  <tr key={row.key}>
+                    <td><Text name={`Sell-down owner, ${row.holder}, ${name}`} value={row.holder} formula="The owner whose interest is to be sold down." rows={[tRow('Interest', row.interest)]} /></td>
+                    <td><Text name={`Sell-down held as, ${row.holder}, ${name}`} value={row.sellDown!.bridge ? 'Bridge' : 'Sell-down'} formula="A bridge is held only until it is sold on. A sell-down is part of a lasting interest held for others." /></td>
+                    <td className="num">{share(`Part still to sell, ${row.holder}`, row.sellDown!.fractionPercent, "The part of the owner's interest still to sell, from the plan.")}</td>
+                    <td className="num">{money(`Amount still to sell, ${row.holder}`, row.sellDown!.amount, "The part still to sell times the owner's equity.", [mRow('Equity', row.equity), tRow('Part still to sell', `${row.sellDown!.fractionPercent}%`)])}</td>
+                    <td><Text name={`Sell-down due, ${row.holder}, ${name}`} value={row.sellDown!.dueOn} formula="The day the sell-down is due to be finished, from the plan." /></td>
+                    <td><Text name={`Sell-down meant for, ${row.holder}, ${name}`} value={row.sellDown!.toName} formula="Who the part is meant for, from the plan." /></td>
+                    <td><span className={`acct-badge${row.sellDown!.overdue ? ' is-warn' : ' is-ok'}`}><Text name={`Sell-down standing, ${row.holder}, ${name}`} value={row.sellDown!.overdue ? 'Overdue' : 'On plan'} formula="Overdue: the due day is before the end day and part is still to sell." rows={[tRow('Due by', row.sellDown!.dueOn), tRow('End day', story.at)]} /></span></td>
+                    <td>{story.canPlan && row.interest && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void end(row.interest!, row.holder)}>End plan</button>}</td>
+                  </tr>
+                ))}
+                <tr className="acct-total-row">
+                  <td colSpan={3}><Text name={`Sell-down total, label, ${name}`} value="Still to sell down" formula="Every plan's amount added up." /></td>
+                  <td className="num">{money('Still to sell down', t.toSellDown, "Every plan's amount added up.", selling.map((row) => mRow(row.holder, row.sellDown!.amount)))}</td>
+                  <td colSpan={4}>{t.bridge > 0 ? <span className="acct-muted">of which bridge {money('Bridge still to sell down', t.bridge, 'The plans marked as a bridge, added up.', selling.filter((row) => row.sellDown!.bridge).map((row) => mRow(row.holder, row.sellDown!.amount)))}</span> : null}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        )}
+        {story.canPlan && story.interests.length > 0 && (
+          <form className="acct-form" onSubmit={(event) => void save(event)}>
+            <label className="sup-field">
+              <span>Owner</span>
+              <select className="text-input" value={interest} onChange={(event) => setInterest(event.target.value)}>
+                <option value="">Choose an owner</option>
+                {story.interests.map((row) => <option key={row.code} value={row.code}>{row.label}</option>)}
+              </select>
+            </label>
+            <label className="sup-field">
+              <span>Part still to sell (%)</span>
+              <input className="text-input acct-mj-amount" inputMode="decimal" value={percent} onChange={(event) => setPercent(event.target.value)} />
+            </label>
+            <label className="sup-field">
+              <span>Due by</span>
+              <input className="text-input" type="date" value={due} onChange={(event) => setDue(event.target.value)} />
+            </label>
+            <label className="sup-field">
+              <span>Meant for</span>
+              <input className="text-input" value={to} onChange={(event) => setTo(event.target.value)} />
+            </label>
+            <label className="sup-field">
+              <span>Held as</span>
+              <select className="text-input" value={bridge ? 'BRIDGE' : 'SELL_DOWN'} onChange={(event) => setBridge(event.target.value === 'BRIDGE')}>
+                <option value="SELL_DOWN">Sell-down</option>
+                <option value="BRIDGE">Bridge</option>
+              </select>
+            </label>
+            <button type="submit" className="btn btn-primary" disabled={busy}>Save plan</button>
+          </form>
+        )}
+        {story.canPlan && story.interests.length === 0 && <p className="acct-muted">A plan is set on an owner's interest. Add the owners under Capital first.</p>}
+        {message && <p className="resp-note" role="status">{message}</p>}
+      </Section>
+    </>
+  );
+}
+
 /** The fund and the entities it controls as one set of figures: what is added in, what is eliminated, and what belongs to outside owners. It books nothing. */
 function Consolidated({ story, view, name }: { story: Data<'fund'>['consolidated']; view: BookPanelProps['view']; name: string }) {
   if (!story) return <p className="resp-note" role="status">The consolidated figures need a period: set As Of above the tabs.</p>;
@@ -2707,6 +3080,53 @@ function Consolidated({ story, view, name }: { story: Data<'fund'>['consolidated
 }
 
 /** The general ledger feed: what waits for each of the client's own ledgers, the mappings, and the batches built and delivered as files. */
+/** The files a third-party administrator takes for the period: each is another tab's figures, downloaded with the pack's key on every row. */
+export function AdminPack({ story, view, tabs, name, onPart, onTab }: { story: Data<'ledger'>['adminPack']; view: BookPanelProps['view']; tabs: BookTabs; name: string; onPart: (part: string) => void; onTab: BookPanelProps['onTab'] }) {
+  const [message, setMessage] = useState('');
+  if (!story) return <p className="resp-note" role="status">The administrator pack is not read yet.</p>;
+  // The files are built on the click from the same builder the story came from, so the rows are the ones counted.
+  const files = () => {
+    const input = adminPackInput(view, { positions: tabs.positions.data?.balances.positions, accounts: tabs.ledger.data?.trialBalance?.accounts });
+    return input ? adminPackFiles(input) : [];
+  };
+  const fetchFiles = (codes: AdminPackFileCode[]) => {
+    const built = files().filter((file) => codes.includes(file.code) && file.rows.length);
+    for (const file of built) download(story.files.find((row) => row.code === file.code)!.fileName, adminPackCsv(file));
+    setMessage(built.length ? `${built.length === 1 ? built[0].label : `${built.length} files`} downloaded with key ${story.key}.${story.final ? '' : ' The period is not locked through its end, so these figures can still change.'}` : 'There is nothing to download for this period.');
+  };
+  const where: Record<AdminPackFileCode, () => void> = {
+    TRANSACTIONS: () => onTab('activity'), POSITIONS: () => onTab('positions'), CAPITAL: () => onTab('fund'), TRIAL_BALANCE: () => onPart('trialBalance'),
+  };
+  const ready = story.files.filter((file) => file.rows > 0);
+  return (
+    <Section title={`Administrator pack · ${story.period.from} to ${story.period.to}`}>
+      <p className="resp-note">The files a third-party administrator takes for this period on {story.basis}. Each is the figures its own tab shows, one row a record. Every row carries the key <Text name={`Pack key, ${name}`} value={story.key} formula="The book, the basis, the period's first and last day and, when the book is read as known on a past day, that day. The same choices always give the same key, so a second copy can be told from a new pack." rows={[tRow('Book', story.book), tRow('Basis', story.basis), tRow('From', story.period.from), tRow('To', story.period.to), tRow('Known', story.knownAt || 'Now')]} />.</p>
+      <p className={story.final ? 'acct-pos' : 'acct-neg'} role="status"><Text name={`Pack standing, ${name}`} value={story.standing} formula="Final when the book's last locked day is on or after the period's last day." rows={[tRow('Period ends', story.period.to), tRow('Locked through', story.lockedThrough || 'No day locked')]} /></p>
+      {story.notes.map((note) => <p key={note} className="resp-note">{note}</p>)}
+      <div className="acct-actions">
+        <button type="button" className="btn" disabled={!ready.length} onClick={() => fetchFiles(ready.map((file) => file.code))}>Download all</button>
+      </div>
+      <table className="acct-table">
+        <thead><tr><th>File</th><th>What it holds</th><th>Read from</th><th className="num">Rows</th><th>Control total</th><th className="num">Amount</th><th /></tr></thead>
+        <tbody>
+          {story.files.map((file) => (
+            <tr key={file.code}>
+              <td>{file.label}</td>
+              <td>{file.holds}</td>
+              <td><button type="button" className="acct-linkbtn" onClick={where[file.code]}>{file.from}</button></td>
+              <td className="num"><Text name={`${file.label} rows, ${name}`} value={file.rows} formula={file.read ? `The records the ${file.from} tab holds for the period, one row each.` : `The ${file.from} tab has nothing to read for this book and period.`} rows={[tRow('Read from', file.from), tRow('Columns', file.columns)]} /></td>
+              <td>{file.rows ? file.controlLabel : ''}</td>
+              <td className="num">{file.rows ? <Fig name={`${file.label} ${file.controlLabel.toLowerCase()}, ${name}`} value={file.control} formula={`The ${file.controlLabel} column of the file added up, for the administrator to check against what it loaded.`} rows={[tRow('File', file.fileName), tRow('Rows', file.rows), mRow(file.controlLabel, file.control)]} /> : ''}</td>
+              <td>{file.rows > 0 ? <button type="button" className="btn btn-sm" aria-label={`Download ${file.label} as CSV`} onClick={() => fetchFiles([file.code])}>Download CSV</button> : <span className="resp-note">Nothing to send</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {message && <p className="resp-note" role="status">{message}</p>}
+    </Section>
+  );
+}
+
 function GlFeed({ story, view, name, onChanged }: { story: Data<'ledger'>['glFeed']; view: BookPanelProps['view']; name: string; onChanged: () => Promise<void> }) {
   const [picked, setPicked] = useState('');
   const [f, setF] = useState<Record<string, string>>({});
@@ -2883,7 +3303,9 @@ function FundTab({ view, data, part, onPart, onChanged }: BookPanelProps & { dat
       <div hidden={chosen !== 'capital'}><Capital story={data.capital} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'capitalAccounts'}><CapitalAccounts story={data.capitalAccounts} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'feesCarry'}><FeesCarry story={data.feesCarry} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'waterfall'}><Waterfall story={data.waterfall} name={name} /></div>
       <div hidden={chosen !== 'structure'}><Structure story={data.structure} diagram={data.structureDiagram} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'capTable'}><CapTable story={data.capTable} view={view} name={name} onChanged={onChanged} onPart={onPart} /></div>
       <div hidden={chosen !== 'closeOrder'}><CloseOrder story={data.closeOrder} view={view} from={data.structure?.period.from || null} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'consolidated'}><Consolidated story={data.consolidated} view={view} name={name} /></div>
       <div hidden={chosen !== 'fundBook'}><FundBook story={data.fundBook} view={view} name={name} onChanged={onChanged} /></div>
@@ -2936,6 +3358,7 @@ function LedgerTab({ view, tabs, data, part, onPart, account, onAccount, onLot, 
       <div hidden={chosen !== 'adjustments'}><PriorPeriod story={data.priorPeriod} name={name} /></div>
       <div hidden={chosen !== 'manualJournals'}><ManualJournals story={data.manualJournals} view={view} name={name} onChanged={onChanged} /></div>
       <div hidden={chosen !== 'glFeed'}><GlFeed story={data.glFeed} view={view} name={name} onChanged={onChanged} /></div>
+      <div hidden={chosen !== 'adminPack'}><AdminPack story={data.adminPack} view={view} tabs={tabs} name={name} onPart={onPart} onTab={onTab} /></div>
     </div>
   );
 }

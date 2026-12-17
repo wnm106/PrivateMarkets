@@ -89,8 +89,8 @@ export const BASICS_GUIDE: PageGuide = {
     {
       title: 'See how entity types, links, sources and time fit together',
       steps: [
-        'Open Tools in the sidebar, then Domains, and choose Knowledge graph. Its Table schema tab draws the model as tables; its Knowledge graph tab draws it as a 3D graph.',
-        'To see one record\'s own links, open the record and choose its Knowledge graph tab.',
+        'Open Tools in the sidebar, then Domains, and choose Data Fabric. Its Table schema tab draws the model as tables; its Data Fabric tab draws it as a 3D graph.',
+        'To see one record\'s own links, open the record and choose its Data Fabric tab.',
       ],
     },
     {
@@ -254,14 +254,14 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See the record\'s own graph',
         steps: [
-          'Open the Knowledge graph tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
+          'Open the Data Fabric tab. It draws this record and only the records it links to, with the links that touch it. Nothing unrelated to the record is shown.',
           'Choose Relationships, Sources or Time in the View box to lay it out by what it connects to, by the source behind each record\'s values, or by the date its links began.',
           'Drag the slider along the bottom, or choose Play, to see it on another date. Choose a record to see its sources and links.',
         ],
       },
       {
         title: 'See what changed',
-        steps: ['Open the Activity tab for every change to the record, newest first, with who or what made it.', 'View Lineage shows the full history of every value.', 'Change As Of or Known at the top to see the record as it was.'],
+        steps: ['Open the Activity tab for every change to the record, newest first, with who or what made it.', 'Right-click any value to see the sources behind it.', 'Change As Of or Known at the top to see the record as it was.'],
       },
     ],
     terms: [
@@ -349,6 +349,21 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
       {
+        title: 'Require a second person, or a certification before confirming',
+        steps: [
+          'On the Allocation tab, the line under the banner says what your firm asks for and who saved the allocation last.',
+          'Open Certification rules. Tick A second person must certify so that the person who saved the last change cannot certify it, and Certify before confirming the allocation so that Confirm allocation, and a move to Closing or Funded, is refused until a certification is in force. Choose Save rules.',
+          'The rules apply to every deal of your firm and need the right to manage compliance. Every setting is kept with who set it and when.',
+        ],
+      },
+      {
+        title: 'See each saved version of an allocation',
+        steps: [
+          'On the Allocation tab, open Saved versions under the banner.',
+          'Each Commit allocation is one saved version, newest first, with who saved it, when, and the tranche and portfolio amounts it changed from the version before. A version that was certified says which certification was made on it.',
+        ],
+      },
+      {
         title: 'Confirm the allocation into the funds\' positions',
         steps: [
           'Commit allocation first. Then choose Confirm allocation above the grid. The deal moves to Closing, and each fund\'s saved amount in each tranche is booked into its position in the tranche\'s security: the position is created when the fund holds none, and the amount is added to it when it does.',
@@ -381,11 +396,22 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Compare a borrower with our underwritten case',
         steps: [
-          'Open the Financials tab. Show sets what the statements hold: Actual and forecast is what the borrower reported, then its own forecast; Underwritten is our underwritten case; Against underwriting sets each reported period the case covers beside the case.',
+          'Open the Financials tab. Show sets what the statements hold: Actual is what the borrower reported; Underwritten is our underwritten case; Against underwriting sets each reported period the case covers beside the case.',
+          'The first column is the last twelve months (LTM), then the latest period, then each one before it going right. Forecast is Off at first; turn it On to add the borrower\'s forecast (or, under Underwritten, the case\'s later quarters) left of LTM, furthest first, so the row runs back in time.',
           'Against underwriting, each figure is actual less underwritten, with the percent under it. On the income statement a positive figure is better than the case; margins are in points. The first column is the last twelve months. Statement shows those twelve months as Actual, Underwritten, Variance and Variance %, and the boxes at the top add the percent against the case.',
           'The case shown is the latest one in force at the Known date: set Known earlier to see the case as it stood then. The line under the title names the day the case was set.',
           'Right-click a variance for how it is worked out; each side opens its own sources.',
           'To load a case, run the Borrower financials workflow on the underwriting model and set its columns\' basis to Underwritten. A column headed Underwriting case, IC case or Base case is read that way.',
+        ],
+      },
+      {
+        title: 'Start the twelve months from a reported LTM',
+        steps: [
+          'Open the Financials tab. The LTM column is the four latest actual quarters added up. With fewer than four on file its heading says Partial, and the LTM figures at the top are blank.',
+          'Choose Enter LTM. Set the Period end, pick Last twelve months or Full year, and Actual or Underwritten. Under Source say where the figures come from, such as the CIM page. Type each figure in dollars, costs as positive amounts, then Save twelve months.',
+          'The LTM column then reads Pro forma: the twelve months you entered, plus each quarter reported since, less the same quarter a year before. Where that quarter is not on file, a quarter of the entered figure is taken off. Once four quarters are on file it is their sum again.',
+          'Right-click an LTM figure to see each step, each opening its own sources. Covenant tests at that quarter end use the same twelve months.',
+          'A file loaded with the Borrower financials workflow that has an LTM or full-year column loads that column as a twelve-month statement too.',
         ],
       },
       {
@@ -446,10 +472,11 @@ export const PAGE_GUIDES: PageGuide[] = [
   {
     id: 'security-surface',
     title: 'Security surface',
-    paths: ['/securities/:id/surface'],
+    paths: ['/securities/:id/surface', '/records/:id/linked'],
     summary: 'One security on the surface for its asset class: a loan, a bond, an equity or an interest in another fund. It shows every attribute, which funds hold it and what it is worth, its risk and its returns; an interest in a fund adds the fund\'s NAV statements, look-through holdings and commitment.',
     tasks: [
       { title: 'Open a security on its surface', steps: ['Open the security from Securities or a fund\'s positions. A loan, bond, equity or fund interest opens here; any other security opens its record page.', 'Record in the top bar, or Open record in the header, opens the record page with every source and conflict.'] },
+      { title: 'Open a capital stack tranche', steps: ['Open a tranche from a deal\'s Capital structure tab, a list or search. A tranche that is one of the deal\'s securities opens here, on that security\'s surface.', 'A tranche with no security, such as the sponsor\'s equity or an outside lender\'s loan, opens its record page.', 'To see the tranche\'s own record, add ?view=record to its address.'] },
       { title: 'Read a figure', steps: ['Right-click a value to see its sources, or a worked-out figure to see how it is worked out.', 'Each tab\'s explanation is in this guide under On this page.'] },
       { title: 'Change which securities open here', steps: ['An administrator changes it under Record surfaces for the Security type, or turns it off for the client.', 'Which surface a security opens on follows its asset class, instrument type and template, as the security surface rules set them.'] },
     ],
@@ -497,9 +524,9 @@ export const PAGE_GUIDES: PageGuide[] = [
     tasks: [{ title: 'Review a run', steps: ['Choose a run under Recent reviews.', 'Go through each difference: Keep source takes the source\'s value, Accept golden keeps the golden one.'] }],
   },
   {
-    id: 'knowledge-graph',
-    title: 'Knowledge graph',
-    paths: ['/knowledge-graph'],
+    id: 'data-fabric',
+    title: 'Data Fabric',
+    paths: ['/data-fabric'],
     summary: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together: first as the tables a conventional design would need, then as one 3D graph. It uses your As Of and Known dates.',
     tasks: [
       {
@@ -516,7 +543,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Explore the 3D graph',
         steps: [
-          'Open the Knowledge graph tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
+          'Open the Data Fabric tab. Each shape is an entity type and each line a relationship type; size shows how many records the type holds.',
           'In the View box choose Relationships, Sources or Time: the types laid out by what they connect to, standing on the plane of the source behind most of their values, or at the height of the date their first link began.',
           'Drag to turn the graph, right-drag to move it, scroll to zoom. Choose Controls or Details to hide either side panel.',
           'Choose a type to hide every unrelated entity type and see only it and the types it relates to, with its sources, relationships and dates on the right. Choose Clear selection, or click empty space, to bring the rest back. The Open button goes to its records.',
@@ -599,8 +626,10 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The first time, choose Set up the reviewer.',
           'Under Review plan, tick the groups it should decide. A group is one rule failing on one type of record, or one required attribute missing on a type; the ones worth most come first and are ticked for you. The line beside Ask the reviewer says how many records that covers and roughly what it costs.',
           'Say what it should look at, or leave the box empty, and choose Ask the reviewer.',
-          'It decides each group once. A decision that covers many records shows on Availability as one heading over them, and on the records a rule fails as One decision for N records, with Approve all and Reject all.',
+          'It decides each group once. A decision that covers many records shows on Availability as one heading over them, and on the records a rule fails as One decision for N records, with Approve all and Reject all. Show records opens the records that decision covers, each with its current and proposed value; Reject on one record leaves it out of Approve all.',
           'Choose Show reviews, then Review the proposals. Nothing changes until a person approves it.',
+          'To have it work through every group rather than the ones ticked, choose Review everything under Full pass. It works out what is new since the reviewer last looked, says how many groups, records and runs that is and roughly what it costs, and starts only when you choose Start. The runs go on in the background; the Full pass line says how far they have got, and each run\'s proposals wait under Show reviews.',
+          'A full pass leaves out records the reviewer has already seen as they are now, and groups in a review already open. Choose Look again at everything to send them all.',
           'Tick Review new failures automatically to have records that begin failing reviewed after each data quality scan.',
           'After an upgrade, choose Update the reviewer to publish its workflow again from the latest template.',
         ],
@@ -922,9 +951,9 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Drag a block onto a sheet in the Outline or onto its page; it goes down the sheet in order with a blank row between. Put a sheet inside For each row… for one sheet per row, named from a field such as {{ entity_name }}.',
           "Select a sheet to set its Sheet name, whether the first table's header stays in view when scrolling, and its Tab colour.",
           "A table's totals and its columns worked out from other columns of the row (such as Fair value less Cost) are written as Excel formulas over the sheet's cells, each with the figure the report worked out, so the file opens with numbers and recalculates in Excel to the same figures.",
-          'Under Workbook and theme, Write figures read from records as =TAP formulas is ticked for a new workbook, so the Tapestry add-in keeps it up to date. Cards, statement lines and charts worked out from figures on any sheet are written as formulas over those cells, so they follow.',
-          'A live workbook has a Live settings sheet. Change As of there and refresh in the add-in to read every figure at another date. Rows and text stay as the report ran; a new quarter or position needs a new run.',
-          "To build the same workbook for another record in Excel, open the Tapestry add-in: under Report, search in Run for another record, pick the record and click Run for it twice. The report's sheets are built again for that record and replace the old ones; your own sheets stay.",
+          'Under Workbook and theme, Write figures read from records as =TAP formulas is ticked for a new workbook, so the Tapestrai add-in keeps it up to date. Cards, statement lines and charts worked out from figures on any sheet are written as formulas over those cells, so they follow.',
+          'A live workbook has a Live settings sheet. Change As of or Known there and refresh in the add-in to read every figure at another date; a blank Known reads what Tapestrai knows now. Rows and text stay as the report ran; a new quarter or position needs a new run.',
+          "To run any workbook template in Excel, open the Tapestrai add-in. Under Report, pick the report (the list is grouped by the entity type each report is for), search for the Record, set As of and Known (today and what Tapestrai knows now unless you change them) and click Run for it. A workbook with no report gets the report's sheets; a workbook that already holds the same report has its sheets replaced (click Run twice to confirm; your own sheets stay); a workbook holding another report opens the run as a new workbook.",
           'A workbook that follows its record (such as the Company tear sheet) has Record on Live settings. Type another record\'s name or code there and every figure, table and chart reads that record; tables keep room for more rows and leave the rest blank. A table with groups or its own filter keeps the run\'s records and says so under it.',
         ],
       },
@@ -1062,7 +1091,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See how the types connect',
         steps: [
-          'Open Entity Management. Table schema draws the types as tables and relationships; Knowledge graph shows the same types as a 3D graph.',
+          'Open Entity Management. Table schema draws the types as tables and relationships; Data Fabric shows the same types as a 3D graph.',
           'Pick Relationships, Sources or Time to change what the 3D graph shows, and drag the time slider to read another date. The Entity types tab goes back to the list.',
         ],
       },
@@ -1569,7 +1598,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Open the Fund tab (or choose + New fund on Funds). Give the Name and fields marked *. Parent fund is optional.',
           'Under Credit facilities choose Add a credit facility for each borrowing line: its lender and commitment.',
           'Under Commitments choose Add a commitment, give the amount and date, and pick the Investor On file or set up a New one.',
-          'Under Books choose Add a basis for each basis the accounting engine should keep (GAAP, Cash), its coverage and the day the books start.',
+          'Under Books choose Add a basis for each basis the accounting engine should keep (GAAP, Cash, IFRS, Luxembourg tax), its coverage and the day the books start.',
           'Choose Check, then Create fund.',
         ],
       },
@@ -1662,22 +1691,25 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a position\'s story',
         steps: [
-          'Choose the fund in the tree, then the Positions tab, and choose the position; the tree stops at funds and does not list positions. It opens on Overview; Accruals, Balances, Activity, P&L and Ledger follow, as on a facility.',
+          'Choose the fund in the tree, then the Positions tab, and choose the position; the tree stops at funds and does not list positions. It opens on Overview; Accruals, Schedule, Balances, Activity, P&L and Ledger follow, as on a facility.',
           'Overview lists what changes the numbers (ours against what is on file, accruing nothing, entries not posted), then Value and P&L, Accruing at, and Key activity and trial balance. Each section links to the tab that shows it in full.',
           'Accruals shows the terms in force, every term over the period and the commitment with what is undrawn. Balances is the roll-forward of each balance with the P&L by cause and the check against what is on file.',
+          'Schedule shows the principal to come on the position\'s par, as on a facility\'s Schedule tab.',
           'Ledger has Trial balance, Journal and Tax lots, kept to the position\'s own lines. Choose a lot to open it.',
         ],
       },
       {
         title: 'Read a facility\'s story',
         steps: [
-          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Global, Accruals, Positions, Activity, P&L and Ledger follow.',
+          'Choose the facility under Facilities in the tree. It opens on the Overview tab; Global, Accruals, Schedule, Positions, Activity, P&L and Ledger follow.',
           'The line under Things to resolve tells the whole facility against what we hold: the global outstanding and commitment, our par and share, what is held outside by other lenders, and our role. Holders and books adds a Held outside row so Share of global adds up to the whole.',
           'Global shows the facility for every lender: Global to held (the commitment, undrawn, funded outstanding, ours by book and the rest held outside), Who holds it with its checks, and Our share over time. Set Current Outstanding Amount, Global Commitment Amount and Facility Role on the facility record from the agent\'s register; each is dated, so the page reads them at the As Of day as known on the Knowledge date.',
           'Choose MTD, QTD, YTD or Since opening beside From to set the period; it ends at the top bar\'s As Of. Since opening starts on the first lot\'s trade date and works out the return since opening (IRR).',
           'Things to resolve, at the top of Overview, lists what keeps the facility\'s story from tying: entries not posted, par that differs from the par on file and its likely cause, a missing payment frequency or currency, an open-ended contract, a coupon on file that differs from the contract in force. Each links to the tab that shows it.',
           'Lifecycle draws the par we hold and every contract from the first lot to maturity, with today marked. Value and income takes cost to GAV step by step beside the income and cash. Returns, terms and what lies ahead, and Holders and key activity follow. Choose a holder to open its position.',
           'Accruals shows each contract on a timeline and as a card (choose one for its terms), what is accruing and the coupon worked out, the interest receivable roll-forward with the Next coupon, each holder, and every day\'s accrual.',
+          'Schedule shows the principal still to come on our par from the As Of day to maturity. Schedule type says what the loan follows (bullet, amortizing by a percent a year, level payment, a fixed schedule or ad hoc) and Prepayments go says where a prepayment is applied; set either on the contract from Accruals. Principal to come lists each installment, draw and the final payment.',
+          'Under Prepayments and what they change, a paydown booked ahead of the schedule is listed with the payments to come before and after it, under each treatment, with the one in force marked. To see what a prepayment would do before it is booked, enter Prepayment amount and Paid on, then choose Try a prepayment; nothing is booked. Choose Clear to take it off.',
           'Positions rolls par, amortized cost, unrealized, fair value, the receivables, GAV and P&L from opening to closing, ties each to what is on file, and shows how par got here.',
           'Activity lists every event in the period; choose a type (Cash, Accruals, PIK, Terms, Marks, Lots) to see only those. P&L shows the P&L by cause, each day and each month, and carry against the mark.',
           'Ledger has Journal, Trial balance, Tax lots and Policies. Entries are computed until their day is locked: choose Review and lock in a holder\'s book to open its Close tab and lock them. On Policies, choose Confirm for this facility to set each default policy for this facility explicitly; every holder\'s book is queued to run.',
@@ -1769,10 +1801,21 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Read an entity\'s cap table and plan a sell-down',
+        steps: [
+          'Choose the entity in the tree (a fund, a holding company or another vehicle), then the Fund tab and Cap table. Set From and As Of to the period.',
+          'Capital structure lists what the entity has raised, most senior first: each facility from Financing, any other borrowings, then Equity (net assets), each with its Share of capitalization, and debt to equity on the total line.',
+          'Equity by owner lists each owner with its Kind, Class, Equity, Share of equity and, for an entity that holds this one, how it is Accounted for. Its share of assets and Its share of debt are the owner\'s look-through to what the entity owns and owes. Nothing is entered here: owners come from Capital, holders from Structure and borrowings from Financing.',
+          'To name a co-invest vehicle, an employee plan, the sponsor or management as an owner, add the owner under Capital and choose that Kind.',
+          'Under Planned sell-downs, choose the Owner, the Part still to sell (%), Due by, who it is Meant for and whether it is Held as a Sell-down or a Bridge, then Save plan. The plan books nothing. Share after sell-down shows the owner\'s share once it is sold, and a plan past its day reads Overdue.',
+          'When the sale happens, book it as a Transfer under Capital, then change the plan to what is left, or choose End plan.',
+        ],
+      },
+      {
         title: 'Find a fund in the tree by strategy and family',
         steps: [
           'Under Funds, the tree lists each strategy with its funds. A fund with no strategy on its record is under No strategy set; with no strategy set on any fund, the funds are one list.',
-          'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy. Point at a fund\'s name to see how it is joined and how far it is locked.',
+          'A master is kept with its feeders and blockers: they sit indented under the fund they are joined to, under that fund\'s strategy, in two groups. Investors are the funds that hold it, each tagged with the share it holds (Holds 62%). Investments are the funds it holds, each tagged with the share it owns (80% held). Point at a fund\'s name to see how it is joined and how far it is locked.',
           'Each fund is one line: its name, and a lock when its books are locked through the As Of date in the top bar. Right-click the lock to see the day it is locked through.',
           'All funds lists the funds in the same order: each strategy as a band, and the feeders, blockers and vehicles indented under their fund with the share held beside the name.',
           'Choose a fund to open its books. Under its name, Held by and Holds list the funds and vehicles joined to it with the share; choose See the structure to open the Fund tab at Structure. Holdings are recorded there.',
@@ -1796,6 +1839,16 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Waiting and mappings lists each of our accounts with locked journal lines not yet in a batch. Where Account in the ledger reads Not mapped, type their account and choose Map. To change a mapping from a day on, use Our account, Their account, From and Set mapping: earlier days keep the old mapping.',
           'Lock the book through the day you want to send (its Close tab). When nothing stands in the way, choose Build the batch through that day. A batch carries locked days only, balances to zero and is never changed afterwards.',
           'Under Batches, choose Download CSV and load the file in the other ledger. Then choose Mark sent, and Mark acknowledged when it is in. If it was refused, give the Reason and choose Reject: its days wait again for the next batch.',
+        ],
+      },
+      {
+        title: 'Give a third-party administrator the period\'s files',
+        steps: [
+          'Choose the fund in the tree, then the Ledger tab and Administrator pack. Set the period and the basis above the tabs: the pack is for that period.',
+          'The line under the title says whether the pack is final. It is final once the book is locked through the period\'s last day (its Close tab); before that the figures can still change.',
+          'The table lists the four files: Transactions, Positions and valuation, Capital accounts and Trial balance. Read from opens the tab the figures come from. Rows and the control total are there for the administrator to check against what it loaded.',
+          'Choose Download CSV on a file, or Download all. Every row carries the pack\'s key, which is the same whenever the book, basis and period are the same, so a second copy can be told from a new pack.',
+          'Nothing is sent from here. To feed journals to a general ledger instead, use GL feed beside it.',
         ],
       },
       {
@@ -1824,8 +1877,19 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Choose the fund in the tree, then the Fund tab and Fees and carry. Set From and As Of to the period, usually a month.',
           'Management fee lists each owner with its Rate a year and its Fee for the period. An owner whose class has no fee, such as the general partner, bears none. Choose Book the fee to book the period\'s expense and payable.',
           'Under Carry terms, give Carry (%), Preferred return (% a year), whether it accrues Compounded or Simple, and Catch-up (%), then Save terms. 100 is a full catch-up; 0 is none.',
-          'Carried interest runs the net assets of the owners who pay carry through the tiers as if paid out today: return of capital, preferred return, catch-up and the split. Carry earned on a liquidation today is what the carry receiver would get. Choose Book the carry to book the change since the last period; it is negative when carry has fallen.',
+          'Carried interest runs the net assets of the owners who pay carry through the tiers as if paid out today: return of capital, preferred return, catch-up and the split. Carry earned on a liquidation today is what the carry receiver would get. It is the total of each investor\'s own waterfall, which the Waterfall part shows. Choose Book the carry to book the change since the last period; it is negative when carry has fallen.',
           'Accruals book only where fees and carry are kept here, set under Fund book. Where the administrator keeps them, the figures are a check against the administrator\'s. Accruals booked lists each one; booking a period again replaces it.',
+        ],
+      },
+      {
+        title: "Read a fund's waterfall, and one investor's, across its closes",
+        steps: [
+          'Choose the fund in the tree, then the Fund tab and Waterfall. Set As Of to the day to run it for. The waterfall is run as a liquidation of the fund\'s net assets on that day, with the carry terms saved under Fees and carry. The Fund and Investor buttons at the top switch between the two views.',
+          'Fund shows the tiers added up over every investor that pays carry: Return of contributed capital, Preferred return, GP catch-up and the carry split, each with what passes Through the tier, what goes To the investors and what goes To the carry receiver. Carry earned on a liquidation today is the total, and it is the same figure as Carry earned on Fees and carry.',
+          'Closes lists each investor close: the day, who it Admitted, the Commitments after, what was Paid in and Paid back to rebalance contributions, the Equalisation interest and the Fee catch-up. An earlier investor paid back at a close gets a return of capital that pays no preferred return; a later investor\'s preferred return starts on the day it paid in.',
+          'By investor lists each investor with the close it Came in at, its Capital outstanding, Preferred outstanding, Share of liquidation, Carry, what goes To the investor and its Multiple. Choose an investor\'s name to open its own waterfall.',
+          'Investor shows one investor, chosen in the Investor list: its tiers, and under Contributions, returns and preferred return every call and return from each close with the Days between them, the Preferred accrued, what was Paid to preferred and Paid to capital, and the Capital outstanding and Preferred outstanding after it. The last row grows the preferred return to the As Of day.',
+          'An owner whose class pays no carry, such as the general partner\'s own commitment, is listed under Not in the waterfall. Where it says to set the carry terms, do that under Fees and carry first.',
         ],
       },
       {
@@ -2068,11 +2132,21 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Have the assistant check, book or roll back a posting',
+        steps: [
+          'Open the assistant and say what happened in plain words, such as "we received 30,000 of interest on this facility today". It finds the fund, facility or position and works out the same Check the workflow screens show: each fund\'s share, the journal entries on each basis and the checks. Asking books nothing.',
+          'Read what it shows and tell it to go ahead. A card under its reply lists what will be booked, the journal entries and any warning. Choose Confirm to book it; nothing is booked until you do.',
+          'With maker-checker on, Confirm sends the booking to a second person instead, who approves it in the Inbox under Workflows.',
+          'The same way it can roll a booking back with your reason, run a fund\'s books and post a manual journal: it says what will change, and you choose Confirm on the card.',
+          'It books as you, so it needs your accounting.manage permission on the fund. Approving a booking or a journal, closing a month, capital calls and distributions, fee accruals and recurring journals stay on their screens.',
+        ],
+      },
+      {
         title: 'Find accounting figures on a position',
         steps: [
           'Open the record of the position. The Accounting section lists, for each basis, the cost, amortized cost, unamortized discount, accrued interest, realized and unrealized gain, funded par and mode, from source Accounting engine.',
           'Each figure is kept for every day it held and is rewritten from the day a booking moves it, so As Of and Known read it as the books stood. A paydown or draw reaches the figures within a minute or two of being recorded.',
-          'An election for one fund, position or security (lot relief, paydown relief, amortization, amortization recast or trade recognition) is a dated attribute in the same section. Set it on Setup, Policies, with Applies to one book, or on the facility.',
+          'An election for one fund, position or security (lot relief, paydown relief, amortization, amortization recast, trade recognition or valuation) is a dated attribute in the same section. Set it on Setup, Policies, with Applies to one book, or on the facility.',
         ],
       },
       {
@@ -2088,8 +2162,17 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: [
           'Choose Setup in the tree.',
           'Chart of accounts lists each account under its heading with its type, the statement it reports on, its Statement line (the NAV chart line it adds into on the Statements tab) and the roles posted to it. Posting rules shows the lines each event type posts on the Basis chosen.',
-          'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change or Trade recognition), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
+          'On Policies, under Set a policy, choose the Basis, the Policy (Lot relief on a sale, Lot relief on a paydown, Discount and premium amortization, Amortization when cash flows change, Trade recognition or Carrying investments at value), the Choice, what it Applies to (every book or one) and From, and choose Save policy.',
           'Run the books for the change to restate open days. Methods describes every choice.',
+        ],
+      },
+      {
+        title: 'Keep an IFRS or a Luxembourg tax ledger for a fund',
+        steps: [
+          'Open the book and choose the Close tab. Under the coverage table choose Change coverage, choose IFRS or Luxembourg tax as the Basis, the Coverage and the day Accounting starts, and choose Save coverage. Each basis is a ledger of its own from the same events, beside GAAP and Cash.',
+          'Choose the basis above the tabs to read that ledger. IFRS starts on the same posting rules and policies as GAAP. Luxembourg tax starts with Carrying investments at value set to Lower of cost and value: a mark below cost writes the investment down, a later mark writes it back no further than cost, and a gain is booked only when it is realized.',
+          'To change what either does, choose Setup, then Policies, and set a policy with that Basis; Posting rules shows its rules. The starting choices are a starting point to confirm with your auditor or tax adviser, not advice.',
+          'On these ledgers the Fair value column is what the books carry (amortized cost plus what marks have posted), so on the tax ledger it can differ from the value on file.',
         ],
       },
       {

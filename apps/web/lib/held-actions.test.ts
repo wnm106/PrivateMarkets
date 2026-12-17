@@ -10,7 +10,7 @@ describe('held actions', () => {
   it('releases the exact call it held, for the person it was held for', () => {
     const held = holdAction(call, ada, { secret, now: 0 });
     assert.deepEqual(releaseAction(held.token, ada, { secret, now: 60_000 }), { id: held.id, ...call, kind: 'external' });
-    const own = holdAction({ ...call, name: 'create_entity', tool: 'create_entity', serverName: 'Tapestry', kind: 'internal' }, ada, { secret, now: 0 });
+    const own = holdAction({ ...call, name: 'create_entity', tool: 'create_entity', serverName: 'Tapestrai', kind: 'internal' }, ada, { secret, now: 0 });
     assert.equal(releaseAction(own.token, ada, { secret, now: 0 }).kind, 'internal');
   });
 

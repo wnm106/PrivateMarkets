@@ -67,7 +67,7 @@ export const SETUP_TAB_INFO = {
   },
   policies: {
     label: 'Policies',
-    purpose: 'The choices each basis makes: how a sale and a paydown relieve tax lots (FIFO, LIFO, highest or lowest cost, average, pro rata, specific lots, lowest tax), how discount and premium amortize, and whether trades book on trade or settle date; set for the client, a book or one position, from a day.',
+    purpose: 'The choices each basis makes: how a sale and a paydown relieve tax lots (FIFO, LIFO, highest or lowest cost, average, pro rata, specific lots, lowest tax), how discount and premium amortize, whether trades book on trade or settle date, and what a mark does (carry at value, write down only, or stay at cost, which is how a tax ledger differs); set for the client, a book or one position, from a day.',
     howToRead:
       'The narrowest setting in force wins: a position over its book over the client, then the latest From day; with nothing set, the default applies. A change applies at the next run of each book and restates open days only; locked days keep what was posted, and a difference is booked as a prior-day adjustment.',
   },

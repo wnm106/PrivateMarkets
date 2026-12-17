@@ -162,8 +162,8 @@ export const CASES: PerfCase[] = [
     needs: (f) => f.pageIds.length > 0 && (f.pageAttributeIds?.length ?? 0) > 0,
   },
   {
-    name: 'knowledge_graph_links',
-    why: 'The Knowledge graph pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
+    name: 'data_fabric_links',
+    why: 'The Data Fabric pop-out reads every link the client has over eight quarters, as of the As Of and Known dates, a page of 1,000 at a time',
     signedIn: true,
     // The first slider stop is the quarter end seven quarters before the quarter the As Of date falls in (timePoints).
     sql: `SELECT count(*) FROM public.entity_relationships
@@ -582,6 +582,20 @@ export const CASES: PerfCase[] = [
     sql: `SELECT count(*) FROM public.on_read_attribute_values($1::uuid, $2::date, NULL)`,
     params: (f) => [f.anchorFundId, f.asOf],
     needs: (f) => !!f.anchorFundId,
+  },
+  {
+    name: 'kyc_investor_overviews',
+    why: 'The KYC register: every investor\'s risk and standing at once (16.8 s signed in for 18 investors on 2026-12-16, timed out)',
+    signedIn: true,
+    sql: `SELECT length(public.kyc_investor_overviews(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
+    params: (f) => [f.asOf, f.knowledge],
+  },
+  {
+    name: 'kyc_review_queue',
+    why: 'The KYC Review queue: what waits on compliance across every investor (5.9 s signed in on 2026-12-16)',
+    signedIn: true,
+    sql: `SELECT length(public.kyc_review_queue(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
+    params: (f) => [f.asOf, f.knowledge],
   },
   {
     name: 'data_quality_dashboard',

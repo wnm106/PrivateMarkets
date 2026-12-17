@@ -21,7 +21,7 @@ import { recordSurfaceResolvers } from './record-surfaces';
 import { calculationResolvers } from './calculation';
 import { reconciliationResolvers } from './reconciliation';
 import { entityResolutionResolvers } from './entity-resolution';
-import { knowledgeGraphResolvers } from './knowledge-graph';
+import { dataFabricResolvers } from './data-fabric';
 import { allocationResolvers } from './allocation';
 import { fundSurfaceResolvers } from './fund-surface';
 import { investorSurfaceResolvers } from './investor-surface';
@@ -31,6 +31,7 @@ import { bdcResolvers } from './bdc';
 import { fundHomeResolvers } from './fund-home';
 import { securityBookResolvers } from './security-book';
 import { operationsResolvers } from './operations';
+import { crmResolvers } from './crm';
 import { icMemoResolvers } from './ic-memo';
 import { jobResolvers } from './jobs';
 import { workflowResolvers } from './workflows';
@@ -90,7 +91,7 @@ export const resolvers = {
     mergeCandidates: entityResolutionResolvers.Query.mergeCandidates,
     mergePreview: entityResolutionResolvers.Query.mergePreview,
     entityGraph: entityResolutionResolvers.Query.entityGraph,
-    ...knowledgeGraphResolvers.Query,
+    ...dataFabricResolvers.Query,
     previewAllocation: allocationResolvers.Query.previewAllocation,
     periodReturns: allocationResolvers.Query.periodReturns,
     performanceBook: allocationResolvers.Query.performanceBook,
@@ -105,6 +106,7 @@ export const resolvers = {
     ...fundHomeResolvers.Query,
     ...securityBookResolvers.Query,
     ...operationsResolvers.Query,
+    ...crmResolvers.Query,
     ...jobResolvers.Query,
     ...workflowResolvers.Query,
     ...feedResolvers.Query,
@@ -134,7 +136,9 @@ export const resolvers = {
   PerformanceWindowResult: allocationResolvers.PerformanceWindowResult,
   Mutation: {
     ...entityResolvers.Mutation,
+    ...crmResolvers.Mutation,
     ...fundRecResolvers.Mutation,
+    ...securityBookResolvers.Mutation,
     ...cloResolvers.Mutation,
     ...entityAliasResolvers.Mutation,
     ...dataQualityResolvers.Mutation,

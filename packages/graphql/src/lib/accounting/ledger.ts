@@ -17,7 +17,7 @@ import { FxRates, translateLedger } from './fx';
 import { addFace, daysHeld, relieve, reliefMethod, takeCost, type ReliefMethod } from './lots';
 import { allocate, cents, money } from './money';
 import { nextDay } from './days';
-import { POLICY_KEYS, policyValue } from './policies';
+import { POLICY_KEYS, policyValue, valuationChoice } from './policies';
 import { AccountResolver, postAmounts, postManual, rulesFor } from './posting';
 import type {
   Account, AccountMapRow, AccountingEvent, AccrualSegment, AmortizationSegment, Basis, CommitmentSegment, EventEffect, EventType, FaceMove, JournalEntry, JournalLine,
@@ -129,6 +129,8 @@ const EFFECT_ORDER: Record<EventEffect, number> = {
   CASH_SETTLED: 10.5,
   // A carry goes out after the day's other movements on the holding, and comes in straight after.
   CARRY_OUT: 7.5, CARRY_IN: 7.6,
+  // A split or stock dividend restates the units held coming into the day, before the day's trades. Capital comes back after the day's income.
+  UNITS: 0.5, RETURN_OF_CAPITAL: 5.5,
 };
 
 /** The role a basis defers an up-front fee under: what its rules post there goes into the lots' cost. */
@@ -461,6 +463,40 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
         entry([...posted.lines, ...interest], said ? `${type.label}, with ${said}` : `${type.label}`);
         break;
       }
+      case 'RETURN_OF_CAPITAL': {
+        // Capital handed back on an equity holding: the units stay, the cost comes down, and anything past the cost left is a gain.
+        const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+        if (!held.length) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: `${type.label} on ${date} found no open lots; the whole amount is a gain until the purchase is booked.` });
+        }
+        const costLeft = money(held.reduce((sum, lot) => sum + Math.max(lot.cost, 0), 0));
+        const taken = takeCost(held, Math.min(event.amount, costLeft));
+        for (const part of taken) faceMoves.push({ lotId: part.lotId, positionId: event.positionId, eventId: event.id, date, face: 0, cost: money(-part.cost), cause: 'RETURN_OF_CAPITAL', currency });
+        const costRelieved = money(taken.reduce((sum, part) => sum + part.cost, 0));
+        noRules();
+        const posted = postAmounts(event, { PROCEEDS: event.amount, COST_RELIEVED: costRelieved, AMORTIZATION_RELIEVED: 0, GAIN: money(event.amount - costRelieved), UNREALIZED_REVERSAL: 0 }, rules, resolver, basis.code);
+        flags.push(...posted.flags);
+        entry(posted.lines, costRelieved < event.amount ? `${type.label}, ${shown(money(event.amount - costRelieved))} of it past the cost left` : `${type.label}`);
+        break;
+      }
+      case 'UNITS': {
+        // A split, reverse split or stock dividend: the units of every open lot change in step and the cost does not. Nothing posts.
+        const held = lotsIn(event.positionId, currency).filter((lot) => lot.face > 0);
+        const before = money(held.reduce((sum, lot) => sum + lot.face, 0));
+        if (!held.length || before + event.amount <= 0) {
+          flags.push({ eventId: event.id, positionId: event.positionId, kind: 'NO_LOTS', message: !held.length ? `${type.label} on ${date} found no open lots to restate.` : `${type.label} on ${date} takes away ${shown(-event.amount)} units and only ${shown(before)} are held; nothing was changed.` });
+          break;
+        }
+        const parts = allocate(event.amount, held.map((lot) => lot.face));
+        held.forEach((lot, index) => {
+          if (!cents(parts[index])) return;
+          // The lot's original units are restated too, so what is left of it reads on the new footing.
+          if (lot.face > 0) lot.originalFace = money(lot.originalFace * ((lot.face + parts[index]) / lot.face));
+          lot.face = money(lot.face + parts[index]);
+          faceMoves.push({ lotId: lot.id, positionId: event.positionId, eventId: event.id, date, face: parts[index], cost: 0, cause: 'UNITS', currency });
+        });
+        break;
+      }
       case 'INTEREST_BOUGHT':
       case 'INTEREST_SOLD': {
         // Accrued interest on its own cash flow: a receivable bought or sold, for the coupon period its settle date is in.
@@ -513,12 +549,18 @@ function ledgerPass(input: LedgerInput, engine: readonly PikCapitalization[], pi
       }
       case 'VALUE': {
         if (!accrues) break;
+        // The basis's valuation policy: at value, written down only, or at cost (a mark posts nothing).
+        const valuation = valuationChoice(policyValue(input.policies, basis.code, POLICY_KEYS.valuation, at, 'FAIR_VALUE'));
+        if (valuation === 'NONE') break;
         // Unrealized is fair value over amortized cost.
         const cost = money(lotsIn(event.positionId, currency).reduce((sum, lot) => sum + lot.cost + (lot.amortized || 0), 0));
         if (cents(event.amount) === 0 && cost > 0) {
           flags.push({ eventId: event.id, positionId: event.positionId, kind: 'MARKED_AT_ZERO', message: `${type.label} on ${date} is zero against cost of ${shown(cost)}; all of it is unrealized loss.` });
         }
-        const delta = money(event.amount - cost - (unrealized.get(event.positionId) || 0));
+        const over = money(event.amount - cost);
+        // Lower of cost and value keeps a write-down and never a gain over cost.
+        const carried = valuation === 'LOWER_OF_COST' ? Math.min(0, over) : over;
+        const delta = money(carried - (unrealized.get(event.positionId) || 0));
         unrealized.set(event.positionId, money((unrealized.get(event.positionId) || 0) + delta));
         noRules();
         const posted = postAmounts(event, { UNREALIZED: delta }, rules, resolver, basis.code);

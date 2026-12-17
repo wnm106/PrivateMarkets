@@ -38,7 +38,12 @@ export interface ChatTable {
   rows: unknown[][];
   /** Outer dimension. Rows that share this value nest under one total. */
   groupBy?: string;
+  /** How the model asked for the rows to be drawn. Left out, the screen decides from the rows. */
+  layout?: ChatTableLayout;
 }
+
+/** A grid of rows and columns, or one card per row for a few items with sentences in them. */
+export type ChatTableLayout = 'table' | 'cards';
 
 export interface NestedTableGroup {
   label: string;
@@ -109,6 +114,8 @@ const MAX_METERS = 8;
 const MAX_CHART = 8;
 const MAX_ROWS = 200;
 const MAX_COLS = 8;
+/** A cell holds a sentence or two whole; a card shows it wrapped. */
+const MAX_CELL = 600;
 
 function text(value: unknown, max = 180): string {
   if (typeof value !== 'string' && typeof value !== 'number') return '';
@@ -125,7 +132,7 @@ function cell(value: unknown): string | number | null {
   if (value == null || value === '') return null;
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  if (typeof value === 'string') return value.trim().slice(0, 200);
+  if (typeof value === 'string') return value.trim().slice(0, MAX_CELL);
   return null;
 }
 
@@ -187,6 +194,19 @@ export function answerHref(value: unknown): string | null {
   return null;
 }
 
+/**
+ * An href a table cell may open: what answerHref allows, and a public web page a
+ * source is cited from. The chat route unlinks any web address the turn never read.
+ */
+export function cellHref(value: unknown): string | null {
+  const inApp = answerHref(value);
+  if (inApp) return inApp;
+  if (typeof value !== 'string') return null;
+  const href = value.trim();
+  if (href.length > 500 || /[\s"'<>]/.test(href)) return null;
+  return /^https?:\/\/[^/]+\.[^/]+/i.test(href) ? href : null;
+}
+
 /** The text a cell shows, whether it was written plain or marked. */
 export function cellText(value: unknown): unknown {
   return isTonedCell(value) ? value.text : value;
@@ -235,7 +255,7 @@ function storedCell(value: unknown): string | number | null | TonedCell {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     const bag = value as { text?: unknown; value?: unknown; v?: unknown; tone?: unknown; href?: unknown; status?: unknown };
     const tone = toneName(bag.tone);
-    const href = answerHref(bag.href);
+    const href = cellHref(bag.href);
     const status = statusName(bag.status);
     const inner = bag.text ?? bag.value ?? bag.v;
     const text = cell(inner);
@@ -311,7 +331,40 @@ function oneTable(value: unknown): ChatTable | null {
   if (!columns.length || !rows.length) return null;
   const title = text((value as any).title, 80);
   const groupBy = text((value as any).groupBy, 40);
-  return { ...(title ? { title } : {}), ...(groupBy ? { groupBy } : {}), columns, rows };
+  const asked = (value as any).layout;
+  const layout: ChatTableLayout | null = asked === 'cards' || asked === 'table' ? asked : null;
+  return { ...(title ? { title } : {}), ...(groupBy ? { groupBy } : {}), ...(layout ? { layout } : {}), columns, rows };
+}
+
+/** A cell longer than this reads as a sentence, not a value. */
+const PROSE_CHARS = 60;
+/** More rows than this are compared down a column, so they stay a table. */
+const MAX_CARD_ROWS = 8;
+
+/** Whether a column names where a finding came from. */
+export function isSourceColumn(header: string): boolean {
+  return /\b(sources?|citations?|references?|cited)\b/i.test(header);
+}
+
+/**
+ * How a table is drawn. A few rows whose cells are sentences read as one card per
+ * row; figures, many rows and short cells stay a table. The model's own choice wins.
+ */
+export function tableLayout(table: ChatTable): ChatTableLayout {
+  if (table.columns.length < 2 || table.groupBy) return 'table';
+  if (table.layout) return table.layout;
+  if (table.rows.length > MAX_CARD_ROWS) return 'table';
+  let prose = 0;
+  for (let index = 1; index < table.columns.length; index++) {
+    const lengths = table.rows.map((row) => {
+      const shown = cellText(row[index]);
+      return typeof shown === 'string' ? shown.replace(/\[([^\]\n]+)\]\([^)\s]+\)/g, '$1').length : 0;
+    });
+    const longest = Math.max(0, ...lengths);
+    const mean = lengths.reduce((sum, length) => sum + length, 0) / Math.max(1, lengths.length);
+    if (longest > PROSE_CHARS && mean > PROSE_CHARS / 2) prose += 1;
+  }
+  return prose >= 1 && prose * 2 >= table.columns.length - 1 - table.columns.slice(1).filter(isSourceColumn).length ? 'cards' : 'table';
 }
 
 function moneyColumn(columns: string[]): number {
@@ -624,6 +677,10 @@ Buttons and next questions. "actions" is up to 3 buttons under the answer, each 
 Visuals. Color the direction of a move. On a Change, variance, or growth column, write the signed figure ("+3.0%", "-$6.5M"). The screen paints an increase green and a decrease red. When a lower number is the good outcome, such as debt, leverage, or a cost, set the cell to { "text": "-4.4%", "tone": "up" } or "down" so the color follows the story rather than the sign. tone is "up", "down", or "flat".
 
 Links. Every page, workflow, run, review, file or record the answer names is a link the user can click, when the data gave you its href (or its id and domain code). In a table, set that cell to { "text": "Confirm where each column goes", "href": "/workflows/runs/<id>" }, or for a record { "text": "Acme Fund III", "href": "entity:FUND/<id>" }. A kpi card that stands for one place takes "href" too. The lead may carry markdown links: [Acme Fund III](entity:FUND/<id>). Use only an href the data or the app guide gave you; never make one up.
+
+Web sources. A fact from web_search names its source as a link to the page: in a table, the source cell is { "text": "KBRA Research, Nov 2026", "href": "<the url web_search returned for that source>" }; in the lead, a markdown link. The href is a url exactly as a tool result gave it. A web address no tool returned this conversation is removed before the answer is shown, so a source you cannot link is named plainly and described as unlinked; never write a url from memory, and never name a publisher as the source of a fact the search did not return from it.
+
+Table or cards. A table is for figures, short values and many rows that are compared down a column. A few items (eight or fewer) that each carry sentences, such as a risk with what the market shows and where the company stands, are still written as a table, and the screen draws one card per row: the first column is the card's title, each other column a labelled paragraph, and a Source column is shown as the link under the paragraph before it. So put the Source column straight after the finding it supports, keep a cell to one or two sentences (600 characters at most), and keep headers short. Set "layout": "cards" or "layout": "table" on the table only to overrule the screen's choice.
 
 A plot is a chart, not a second copy of the same points. When the user asks to plot, chart, graph, or show a metric over quarters or time, set chart. Use chartType "line" for a trend and "bar" for a few periods side by side. labels are the periods in order. Each series is one metric, with one value per label. At most eight points and three series. Do not repeat the plotted points as bullets or as another table.
 

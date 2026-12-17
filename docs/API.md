@@ -1,4 +1,6 @@
-# Meridian MDM API Documentation
+# API documentation
+
+> **Reference.** Every query, mutation and subscription the server offers is listed in [api/REFERENCE.md](api/REFERENCE.md), and the schema is published as [api/schema.graphql](api/schema.graphql). Both are generated from the schema the server runs (`npm run docs:api`) and a test fails when they fall behind, so where this page and the reference differ, the reference is right. The endpoint is `/api/graphql` on your tapestr.ai host; the hosts and examples below are older and illustrative.
 
 ## GraphQL API
 

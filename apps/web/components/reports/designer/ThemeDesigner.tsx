@@ -85,7 +85,7 @@ function WorkbookSettings() {
         Write figures read from records as =TAP formulas
       </label>
       <p className="rd-hint">
-        With the Tapestry add-in, Excel refreshes those figures itself from Tapestry. Without it, Excel shows the figures as they were when the file was made until it recalculates. Totals and worked-out columns are Excel formulas either way.
+        With the Tapestrai add-in, Excel refreshes those figures itself from Tapestrai. Without it, Excel shows the figures as they were when the file was made until it recalculates. Totals and worked-out columns are Excel formulas either way.
       </p>
       <p className="rd-hint">Each sheet prints landscape with its columns fitted to the page width; the PDF of a run is that print.</p>
     </div>

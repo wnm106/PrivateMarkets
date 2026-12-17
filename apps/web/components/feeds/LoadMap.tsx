@@ -273,7 +273,7 @@ export function LoadMap({
                           onChange={(next) => onChange(column.index, next)}
                           onUndo={() => onUndo(column)}
                           onShow={onShow ? () => onShow(column) : undefined}
-                          decision={column.pending ? renderDecision(column) : null}
+                          decision={renderDecision}
                           values={renderValues(column)}
                         />
                       ))}
@@ -356,7 +356,8 @@ function ColumnLine({
   onChange: (next: ColumnAssignment) => void;
   onUndo: () => void;
   onShow?: () => void;
-  decision: ReactNode;
+  /** Called only for an open row that is waiting on a decision, so a closed row costs nothing. */
+  decision: (column: LoadMapColumn) => ReactNode;
   values: ReactNode;
 }) {
   const { assignment, pending } = column;
@@ -419,7 +420,7 @@ function ColumnLine({
       {expanded && (
         <div role="row" className="lm-detail">
           <div role="cell">
-            {pending ? decision : (
+            {pending ? decision(column) : (
               <>
                 <p className="lm-why">{assignment.suggestion.reason || 'Placed by you.'}</p>
                 {assignment.role === 'filter' && (

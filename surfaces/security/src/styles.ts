@@ -26,7 +26,6 @@ export const SECURITY_CSS = `
 .security .x-ribbon .da-fact strong { font-size: 17px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .security .da-tabs.x-tabs { margin: 12px 0 0; }
 .security .da-tabs.x-tabs button { display: flex; align-items: center; gap: 6px; flex: none; white-space: nowrap; }
-.security .x-count { font-size: 12px; color: #8a5a00; font-weight: 700; }
 .security .x-panel { display: flex; flex-direction: column; gap: 14px; margin-top: 14px; }
 .security .x-note { margin: 0; font-size: 12px; color: var(--ink-2); line-height: 1.45; }
 
@@ -88,6 +87,30 @@ export const SECURITY_CSS = `
 .security .x-attrs .acct-line-value { max-width: 60%; }
 @media (max-width: 1100px) { .security .x-terms { grid-template-columns: minmax(0, 1fr); } }
 
+/* ---- Valuation: the model's inputs, the run bar and what the run assumed ---- */
+.security .x-fields { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: flex-end; }
+.security .x-field { display: inline-flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); border-bottom: 0; }
+.security .x-field-wide { flex: 1 1 100%; }
+.security .x-field-wide .acct-presets { align-self: flex-start; }
+.security .x-field input { width: calc(var(--x-w, 64px) + 18px); font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink-1, inherit); font-variant-numeric: tabular-nums; }
+.security .x-field input:disabled { background: var(--bg-alt); color: var(--ink-3); }
+.security .x-runbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.security .x-save { margin-top: 10px; padding: 8px 12px; border: 1px solid var(--line-strong); border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); font-size: 12px; line-height: 1.5; color: var(--ink-2); }
+.security .x-save p { margin: 0; max-width: 110ch; }
+.security .x-save-actions { display: flex; gap: 8px; margin-top: 8px; }
+.security .x-save-ok { border-left-color: #15803d; }
+.security .x-save-bad { border-left-color: #b91c1c; color: #991b1b; }
+.security .x-assume { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); line-height: 1.5; }
+.security .x-strong { font-weight: 700; }
+
+/* ---- ABS: the capital stack, the order of payments, where an assumption comes from ---- */
+.security .x-stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.security .x-stack-row { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(120px, 2fr) 72px; align-items: center; gap: 12px; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+.security .x-stack-row.is-this { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); font-weight: 600; }
+.security .x-stack-name { overflow-wrap: anywhere; }
+.security .x-order { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+.security .x-from { font-size: 12px; color: var(--ink-2); }
+
 /* ---- charts ---- */
 .security .x-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 .security .x-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -98,6 +121,8 @@ export const SECURITY_CSS = `
 .security .x-c3 { fill: #3c8c62; stroke: #3c8c62; background: #3c8c62; }
 .security .x-c4 { fill: #b4413b; stroke: #b4413b; background: #b4413b; }
 .security .x-c5 { fill: #8b9bb0; stroke: #8b9bb0; background: #8b9bb0; }
+.security .x-c6 { fill: #7c4dbd; stroke: #7c4dbd; background: #7c4dbd; }
+.security .x-c7 { fill: #2b8a9e; stroke: #2b8a9e; background: #2b8a9e; }
 .security path.x-line { fill: none; stroke-width: 2.25; }
 .security .x-area { stroke: none; opacity: .14; }
 .security rect.x-bar { stroke: none; }

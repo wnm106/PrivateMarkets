@@ -219,6 +219,23 @@ BEGIN
     IF jsonb_array_length(public.kyc_investor_standings(ARRAY[v_inv, v_holdco], NULL, CURRENT_DATE, NOW())) <> 2 THEN RAISE EXCEPTION 'standings list'; END IF;
     RAISE NOTICE 'ok: an administrator fund reads the administrator''s case, and the worst fund wins';
 
+    -- Many investors read at once give each the answer it gets alone: no investor's roles, hits,
+    -- funds or cases leak into another's (20270505100000).
+    IF (SELECT r.risk FROM kyc.assess_risks(ARRAY[v_holdco, v_inv, v_inv], CURRENT_DATE, NOW()) AS r WHERE r.investor_id = v_inv)
+       IS DISTINCT FROM kyc.assess_risk(v_inv, CURRENT_DATE, NOW())
+       OR (SELECT r.risk FROM kyc.assess_risks(ARRAY[v_inv, v_holdco], CURRENT_DATE, NOW()) AS r WHERE r.investor_id = v_holdco)
+       IS DISTINCT FROM kyc.assess_risk(v_holdco, CURRENT_DATE, NOW())
+       OR (SELECT count(*) FROM kyc.assess_risks(ARRAY[v_holdco, v_inv, v_inv, NULL], CURRENT_DATE, NOW())) <> 2 THEN
+        RAISE EXCEPTION 'risk read in a batch differs from risk read alone';
+    END IF;
+    IF (SELECT s.standing FROM kyc.standings_of(ARRAY[v_holdco, v_inv], NULL, CURRENT_DATE, NOW()) AS s WHERE s.investor_id = v_holdco)
+       IS DISTINCT FROM kyc.investor_standing(v_holdco, NULL, CURRENT_DATE, NOW())
+       OR (SELECT s.standing FROM kyc.standings_of(ARRAY[v_holdco, v_inv], NULL, CURRENT_DATE, NOW()) AS s WHERE s.investor_id = v_inv)
+       IS DISTINCT FROM kyc.investor_standing(v_inv, NULL, CURRENT_DATE, NOW()) THEN
+        RAISE EXCEPTION 'standing read in a batch differs from standing read alone';
+    END IF;
+    RAISE NOTICE 'ok: many investors read at once give each the answer it gets alone';
+
     -- The assistant may read values restricted to kyc.read, never identity fields.
     IF NOT (SELECT assistant_may_read FROM tenancy.permissions WHERE permission_code = 'kyc.read')
        OR (SELECT assistant_may_read FROM tenancy.permissions WHERE permission_code = 'kyc.pii.read')

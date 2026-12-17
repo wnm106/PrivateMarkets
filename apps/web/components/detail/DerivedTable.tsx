@@ -84,7 +84,7 @@ export function DerivedTable({ table, onOpen, onOpenDerived, name }: {
         </thead>
         <tbody>
           {table.rows.map((row, i) => (
-            <tr key={`${row.label}-${i}`} className={row.total ? 'is-total' : row.level === 1 ? 'is-member' : 'is-group'}>
+            <tr key={`${row.label}-${i}`} className={row.total ? 'is-total' : row.level === 1 ? 'is-member' : row.plain ? 'is-line' : 'is-group'}>
               <th scope="row">{name(row)}{row.sub ? <small>{row.sub}</small> : null}</th>
               {row.cells.map((c, j) => <td key={j}>{cell(c, table.columns[j] ?? '', row.label)}</td>)}
             </tr>

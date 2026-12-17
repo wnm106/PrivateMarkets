@@ -160,6 +160,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
+    // The Allocation tab's certification control: the client's rule, who saved last, and the saved versions.
+    name: 'deal allocation certification control',
+    question: 'On Project Halyard, does a second person have to certify the allocation before it can be confirmed, who saved it last, and what did the latest saved version change?',
+    recordName: 'Project Halyard',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     // The Funding tab: each fund's split, the steps counted back from the close and each fund's free cash around it.
     name: 'deal funding',
     question: 'On Project Halyard, how is each fund paying for its share, when must the capital call and line draw notices go out, and does the deal take any fund below its cash buffer?',
@@ -184,7 +192,7 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
-    // The Financials tab: reported quarters, then the borrower's forecast plans after the last one reported.
+    // The Financials tab: LTM, then reported quarters from the latest back; the borrower's forecast after the last one reported is published even while the grid hides it (Forecast off).
     name: 'deal financials',
     question: 'What does Cormorant Supply forecast for revenue over the next four quarters on Project Cormorant, and how does that compare with the last quarter it reported?',
     recordName: 'Project Cormorant',
@@ -196,6 +204,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     name: 'deal financials underwritten',
     question: 'On Project Brightwater, how did revenue and EBITDA for the last twelve months come in against our underwritten case, and in which quarter did the gap open up?',
     recordName: 'Project Brightwater',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The Financials tab's twelve months: four quarters added up, or a reported LTM rolled forward (pro forma) when fewer are on file.
+    name: 'deal financials twelve months',
+    question: 'Is the LTM EBITDA on Project Northwind four reported quarters or a pro forma figure, and what does it start from?',
+    recordName: 'Project Northwind',
     expectSurface: true,
     surfaceName: 'Deal record',
   },
@@ -232,10 +248,25 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Client Management',
   },
   {
+    // The CRM's company view: past cadence against its tier, its last touch, people touched and key seats.
+    name: 'crm company coverage',
+    question: 'In the CRM, when did we last speak with Ashgrove Partners, is it past cadence for its tier, who there have we not been in touch with in the last 90 days, and which key seats are missing?',
+    recordName: 'Ashgrove Partners',
+    expectSurface: true,
+    surfaceName: 'CRM',
+  },
+  {
     // The Operations hub's Cash ladder and Calendar for a fund: the lowest point, a shortfall and the steps with their last days.
     name: 'operations cash ladder',
     question: 'In the operations hub, where does Halyard Senior Credit Fund II\'s free cash hit its lowest point over the next year, and which capital call or draw notices must go out in the next two weeks?',
     recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Operations',
+  },
+  {
+    // Expected equity flows: entered dividends, distributions, exits and calls on positions with no schedule.
+    name: 'operations expected equity cash',
+    question: 'In the operations hub, what cash do we expect from equity and fund-interest positions over the next year, which of it was entered by hand, and which positions have nothing expected?',
     expectSurface: true,
     surfaceName: 'Operations',
   },
@@ -378,6 +409,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The Fund tab's Cap table: borrowings, equity by owner and planned sell-downs, read from Financing, Capital and Structure.
+    name: 'accounting cap table',
+    question: 'Who owns Halyard Senior Credit Fund II, what share of its equity does each owner hold, how much debt ranks ahead of them, and is any sell-down still planned?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // A position the engine keeps: its P&L build and accrual terms in the book that keeps it.
     name: 'accounting position',
     question: 'In Accounting, how was the P&L on the Bluewater Marine position built this month: what accrued, what was received, and what rate is it accruing at?',
@@ -405,6 +444,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // The landing view of a facility: its economics, the contract in force and its key activity across holders.
     name: 'accounting facility economics',
     question: 'In Accounting, what is our share of the Bluewater Marine loan facility, what rate is it on, and were there any paydowns or contract rolls this month?',
+    recordName: 'Bluewater Marine loan',
+    expectSurface: true,
+    surfaceName: 'Accounting: facility',
+  },
+  {
+    // The Schedule tab: the principal to come, the kind of schedule and what a prepayment changed.
+    name: 'accounting facility schedule',
+    question: 'In Accounting, what principal is still scheduled to come on the Bluewater Marine loan facility, is it a bullet or amortizing, and has any prepayment changed the schedule?',
     recordName: 'Bluewater Marine loan',
     expectSurface: true,
     surfaceName: 'Accounting: facility',
@@ -497,6 +544,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // Administrator pack: the period's files for a third-party administrator, whether it is final, rows and control totals.
+    name: 'accounting administrator pack',
+    question: 'In Accounting, is the administrator pack for Halyard Senior Credit Fund II final for this period, and how many transactions does it hold?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // Consolidated: the fund and the entities it controls added up, eliminations, and outside owners' part.
     name: 'accounting consolidated view',
     question: 'In Accounting, what are the consolidated net assets of Halyard Senior Credit Fund II with its blocker added in, and how much belongs to outside owners?',
@@ -516,6 +571,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     // Fees and carry: the period's management fee by owner and the carry accrued on the waterfall.
     name: 'accounting fees and carry',
     question: 'In Accounting, what carried interest has Halyard Senior Credit Fund II accrued, and which waterfall tier does it come from?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
+    // The waterfall, investor by investor across the closes: what each came in at, its preferred return and its carry.
+    name: 'accounting waterfall by investor',
+    question: 'In Accounting, which close did each investor in Halyard Senior Credit Fund II come in at, and how much preferred return is outstanding and carry earned on each investor\'s own waterfall?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Accounting',
@@ -778,14 +841,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Documents',
   },
   {
-    // The Knowledge graph pop-out under Tools > Domains, a standalone and client-wide surface: any record with a link is covered,
-    // listed under alsoOn. Its Knowledge graph tab holds the sources behind the records and the links by relationship and date,
+    // The Data Fabric pop-out under Tools > Domains, a standalone and client-wide surface: any record with a link is covered,
+    // listed under alsoOn. Its Data Fabric tab holds the sources behind the records and the links by relationship and date,
     // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
-    name: 'knowledge graph',
-    question: 'In the knowledge graph around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
+    name: 'data fabric',
+    question: 'In the data fabric around Halyard Senior Credit Fund II, which sources supply its values, what does it link to and which of those links are many to one, and how many links began in the latest quarter?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
-    surfaceName: 'Knowledge graph',
+    surfaceName: 'Data Fabric',
   },
   {
     // Performance, a firm-wide surface: a fund is covered and listed under alsoOn, measured over its family. With the fund
@@ -816,10 +879,28 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Performance Portfolio measured over the Overview's pick (scope=; read_surface reads the fund's family): only deals with
+    // a measured position are listed, total ties to Overview, deals with nothing put in are under notMeasured.
+    name: 'performance portfolio scope',
+    question: 'On the Performance portfolio for Meridian Direct Lending IV, which deals are measured, does the total tie to the overview, and which deals on file had nothing put in?',
+    recordName: 'Meridian Direct Lending IV',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
     // Performance Income: ledger income by accounting basis for the fund's family (Halyard keeps Cash and GAAP books).
     // rows by deal (or fund/sector) carry each basis's total, the difference and why (OID accreted on GAAP vs realized on Cash).
     name: 'performance income by basis',
     question: 'On the Performance page, how much OID and discount accretion has Halyard Senior Credit Fund II booked on GAAP versus Cash, and which deals make the two bases differ?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Performance',
+  },
+  {
+    // Performance Investors: every fund is counted, none held out. Halyard Senior Credit Fund II has one LP statement on
+    // file, which opens with a balance: its net opens with that balance at the start of the quarter (first statement on file).
+    name: 'performance investors first statement',
+    question: 'On the Performance investors tab, what net TVPI and IRR do Halyard Senior Credit Fund II\'s investors show, and why does its net start at its first statement rather than inception?',
     recordName: 'Halyard Senior Credit Fund II',
     expectSurface: true,
     surfaceName: 'Performance',
@@ -855,6 +936,54 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
     expectSurface: true,
     surfaceName: 'Fund interest',
+  },
+  {
+    // The bond surface's Valuation tab: a DCF of the projected coupons and principal against the mark.
+    name: 'security bond valuation',
+    question: 'On a DCF, what is the Northbridge Energy 8.125% Notes 2029 worth per 100 against its mark, and what spread is it discounted at?',
+    recordName: 'Northbridge Energy 8.125% Notes 2029',
+    expectSurface: true,
+    surfaceName: 'Bond',
+  },
+  {
+    // The fund interest surface's Valuation tab: Takahashi-Alexander calls, distributions and value against NAV.
+    name: 'security fund interest valuation',
+    question: 'Using the Takahashi-Alexander model, what is our Granite Peak Partners Fund VII interest worth against its NAV, and how much is still to be called?',
+    recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
+    expectSurface: true,
+    surfaceName: 'Fund interest',
+  },
+  {
+    // The investor surface's Waterfall tab: each fund's European waterfall run for this investor, from the same build as Fund > Waterfall.
+    name: 'investor waterfall',
+    question: "How would Northgate Teachers' Retirement get its capital back in Halyard Senior Credit Fund II: how much carry does it bear and what would it receive on a liquidation today?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The investor surface's Campaigns tab: the CRM raises the investor is in, its stage and target, and the tagged activity timeline.
+    name: 'investor campaigns',
+    question: "Which fundraising campaigns is Northgate Teachers' Retirement in, what target have we set for it, and what happened with it most recently?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The asset-backed surface (sample records, supabase/seed/abs_structured_sample.sql): next payment on Overview / Cashflows.
+    name: 'security abs next payment',
+    question: 'When is the next payment on our Merrow Residential Mortgage Trust 2025-1 Class M-1 notes, how much of it is interest and principal, and what do we get through maturity?',
+    recordName: 'Merrow Residential Mortgage Trust 2025-1 Class M-1',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
+    // The asset-backed surface's Structure and Collateral tabs: the capital stack, OC test and collateral assumptions.
+    name: 'security abs structure',
+    question: 'How much credit enhancement sits under the Harrow Point CRE CLO 2026-FL1 Class C notes, is the OC test passing, and what prepayment and default rates is the collateral projected at?',
+    recordName: 'Harrow Point CRE CLO 2026-FL1 Class C',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
   },
   {
     name: 'many records',

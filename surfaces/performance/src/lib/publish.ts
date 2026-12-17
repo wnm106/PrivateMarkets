@@ -6,8 +6,8 @@ import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { Book, Group } from './data';
 import { contextFor, dealSecurities, fundLabel, fundVehicles, metricsData, sectorDealSecurities, spread, vehicleDealSecurities, type Ctx } from './view';
 import { adhocRows, GROUP_BY, MEASURES, STANDARD_PERIODS, type AdhocSpec } from './adhoc';
-import { FLAG_INFO, FLAG_ORDER, heldOutFundIds } from './signals';
-import { dealStory, fundsStory, investorStory, overviewStory, portfolioStory, vehicleStory, type NetScope } from './stories';
+import { FLAG_INFO, FLAG_ORDER } from './signals';
+import { dealStory, fundsStory, investorStory, overviewStory, portfolioStory, vehicleStory } from './stories';
 import { TAB_INFO, type TabKey } from './tab-info';
 import { resolveScope, type OverviewScope } from './scope';
 import { differsWhy, INCOME_GROUP_BY, incomeStory, type IncomeData, type IncomeGroupBy } from './income';
@@ -27,8 +27,8 @@ function period(ctx: Ctx) {
   return { label: ctx.window.label, from: ctx.window.startDate ?? 'inception', to: ctx.window.endDate };
 }
 
-function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
-  const s = overviewStory(ctx, scope, where);
+function overviewData(ctx: Ctx, where: OverviewScope) {
+  const s = overviewStory(ctx, where);
   const firm = where.level === 'firm';
   const rowKey = firm ? 'family' : 'vehicle';
   return {
@@ -42,7 +42,6 @@ function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
         byFamily: {
           grossIrrRange: s.grossRange?.map(r4) ?? null,
           netIrrRange: s.net.range?.map(r4) ?? null,
-          netLeavesOut: s.net.heldOut,
           netStatementsTo: s.net.statementEnd,
         },
         firmAggregate: { gross: g(s.total), note: 'Pooled across every fund: a size of the money at work, not a return. No firm net is quoted.' },
@@ -50,7 +49,7 @@ function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
       : {
         [where.level]: {
           gross: g(s.total),
-          net: s.net.heldOut.length && !scope.ctx ? `held out: ${s.net.heldOut.join(', ')} reads a net TVPI above 3x, so its net is not quoted until its contributions are checked` : n(s.net.group),
+          net: n(s.net.group),
           netStatementsTo: s.net.statementEnd,
         },
       }),
@@ -59,7 +58,7 @@ function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
       [rowKey]: f.row.label,
       grossIrr: r4(f.row.group.gross?.irr), netIrr: r4(f.row.group.net?.irr), netLessGross: r4(f.spread),
       ...(f.row.group.netEndDate ? { netRunsTo: f.row.group.netEndDate, grossIrrToNetEnd: r4(f.row.group.grossAtNetEnd?.irr) } : {}),
-      reportedNetIrrPct: f.reportedNet, heldOut: f.row.heldOut || undefined, flags: f.row.flags.map((k) => FLAG_INFO[k].label),
+      reportedNetIrrPct: f.reportedNet, flags: f.row.flags.map((k) => FLAG_INFO[k].label),
     })),
     whereTheGainCameFrom: firm
       ? {
@@ -95,19 +94,28 @@ function overviewData(ctx: Ctx, scope: NetScope, where: OverviewScope) {
   };
 }
 
-function portfolioData(ctx: Ctx, dealId: string | null) {
+function portfolioData(ctx: Ctx, where: OverviewScope, dealId: string | null) {
   const s = portfolioStory(ctx);
   const list = cap(s.deals, 40);
   const deal = dealId ? dealStory(ctx, dealId) : null;
+  const unmeasured = cap(s.notMeasured, 40);
   return {
     period: period(ctx),
-    firmTotal: g(s.total),
+    scope: where.level === 'firm' ? { level: 'firm', name: 'All funds' } : { level: where.level, name: where.name },
+    total: g(s.total),
+    positionsMeasured: s.total.gross?.legs ?? 0,
     positionsOnNoDeal: s.noDeal,
+    measuredPositionsWithNoIndustry: s.unmapped,
+    notMeasured: {
+      note: 'Deals with positions in these funds that had no money put in during the period. They are in no figure on this tab.',
+      deals: unmeasured.shown.map((d) => ({ deal: d.name, positionsWithValueButNothingPutIn: d.valueOnly, positionsWithNoCashFlowOrValue: d.empty })),
+      more: unmeasured.more,
+    },
     deals: list.shown.map((d) => ({
       deal: d.deal.label,
       sector: d.sector,
       vehicles: d.vehicles.length,
-      shareOfFirmValue: r4(s.valueTotal ? (d.deal.gross?.closing ?? 0) / s.valueTotal : null),
+      shareOfTotalValue: r4(s.valueTotal ? (d.deal.gross?.closing ?? 0) / s.valueTotal : null),
       gross: g(d.deal),
       securities: dealSecurities(ctx, d).map((x) => ({ security: x.name, gross: g(x.group) })),
     })),
@@ -139,7 +147,7 @@ function portfolioData(ctx: Ctx, dealId: string | null) {
       sector: deal.node.sector,
       vehicles: deal.node.vehicles.length,
       families: deal.node.families,
-      shareOfFirmValue: r4(deal.valueShare),
+      shareOfTotalValue: r4(deal.valueShare),
       gross: g(deal.node.deal),
       tranches: deal.node.tranches.map((t) => ({
         tranche: t.name,
@@ -152,13 +160,13 @@ function portfolioData(ctx: Ctx, dealId: string | null) {
   };
 }
 
-function fundsData(ctx: Ctx, scope: NetScope, fundId: string | null) {
-  const s = fundsStory(ctx, scope);
+function fundsData(ctx: Ctx, fundId: string | null) {
+  const s = fundsStory(ctx);
   const list = cap(s.views, 40);
   const v = fundId ? vehicleStory(ctx, fundId) : null;
   return {
     period: period(ctx),
-    firmTotal: { gross: g(s.total), net: s.heldOut.length && !s.netTotal ? 'withheld' : n(s.netTotal), netLeavesOut: s.heldOut },
+    firmTotal: { gross: g(s.total), net: n(s.netTotal) },
     needsAttention: { vehicles: s.attention.vehicles, flagged: s.attention.flagged, byFlag: Object.fromEntries(FLAG_ORDER.map((k) => [FLAG_INFO[k].label, s.attention.counts[k]])) },
     grossIrrMedian: r4(s.irrMedian),
     families: list.shown.map((view) => ({
@@ -172,7 +180,6 @@ function fundsData(ctx: Ctx, scope: NetScope, fundId: string | null) {
       netBasis: s.bases.get(`FAMILY|${view.family.key}`)?.text,
       reportedNetIrrPct: view.fund?.reportedNetIrr ?? null,
       flags: view.flags.map((k) => FLAG_INFO[k].label),
-      heldOutOfPooledNet: view.heldOut || undefined,
       vehicles: view.rows.length > 1 ? view.rows.map((r) => ({ vehicle: r.label, gross: g(r), net: n(r), grossToNetIrr: r4(spread(r)), ...(r.netEndDate ? { netRunsTo: r.netEndDate, grossIrrToNetEnd: r4(r.grossAtNetEnd?.irr) } : {}), netBasis: s.bases.get(`FUND|${r.key}`)?.text, flags: (view.vehicleFlags.get(r.key) ?? []).map((k) => FLAG_INFO[k].label) })) : [],
     })),
     moreFamilies: list.more,
@@ -195,8 +202,8 @@ function fundsData(ctx: Ctx, scope: NetScope, fundId: string | null) {
   };
 }
 
-function investorsData(ctx: Ctx, scope: NetScope) {
-  const s = investorStory(ctx, new Set(heldOutFundIds(ctx)), scope.heldOut);
+function investorsData(ctx: Ctx) {
+  const s = investorStory(ctx);
   const list = cap(s.rows, 40);
   return {
     period: period(ctx),
@@ -209,10 +216,9 @@ function investorsData(ctx: Ctx, scope: NetScope) {
       netIrrRangeAcrossFunds: row.range?.map(r4) ?? null,
       pooledNet: n(row.investor),
       statements: row.dates.length > 1 ? 'mixed dates' : row.dates[0] ?? null,
-      byFund: row.funds.map(({ group, latest, accountId }) => ({
+      byFund: row.funds.map(({ group, latest }) => ({
         fund: group.label,
         net: n(group),
-        heldOut: row.heldOut.has(accountId) || undefined,
         lastStatement: latest ? { periodEnd: latest.periodEnd, commitment: latest.commitment, contributedToDate: latest.contributedItd, distributedToDate: latest.distributedItd, nav: latest.closing, unfunded: latest.unfunded } : null,
       })),
     })),
@@ -282,8 +288,6 @@ function incomeData(book: Book, data: IncomeData, basis: string | null, by: Inco
 export interface BuildInput {
   book: Book | null;
   windowKey: string;
-  /** The book measured without held-out families, for pooled net. Null until it loads, or when none is held out. */
-  netBook?: Book | null;
   /** The deal open on Portfolio and the vehicle open on Funds. */
   dealId?: string | null;
   fundId?: string | null;
@@ -311,38 +315,32 @@ export function buildTabs(input: BuildInput): Record<TabKey, SurfaceTabPayload> 
   const { book } = input;
   const w = book?.windows.find((x) => x.key === input.windowKey) ?? book?.windows[0];
   const ctx = book && w ? contextFor(book, w) : null;
-  const netWindow = input.netBook?.windows.find((x) => x.key === w?.key);
-  const heldOut = ctx ? fundsStory(ctx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) : [];
-  const scope: NetScope = { ctx: input.netBook && netWindow ? contextFor(input.netBook, netWindow) : null, heldOut };
   const scoped = input.scope ? { measuredOver: input.scope } : {};
   const where = ctx ? resolveScope(ctx, input.overview?.scope ?? null) : null;
   const scopedBook = where && where.level !== 'firm' ? input.overview?.book ?? null : book;
   const scopedWindow = scopedBook?.windows.find((x) => x.key === w?.key) ?? scopedBook?.windows[0];
   const overviewCtx = where && where.level !== 'firm' ? (scopedBook && scopedWindow ? contextFor(scopedBook, scopedWindow) : null) : ctx;
-  const overviewNet: NetScope = where && where.level !== 'firm' && overviewCtx
-    ? { ctx: null, heldOut: fundsStory(overviewCtx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) }
-    : scope;
   const fundIdOk = ctx && input.fundId && (ctx.group('FUND', input.fundId) || ctx.group('FAMILY', input.fundId)) ? input.fundId : null;
   return {
     overview: {
       ...TAB_INFO.overview,
-      howToRead: `${TERMS} scope says what the tab is measured over: the whole firm, one fund family, or one fund. For the firm there is no single return: byFamily gives the lowest and highest gross and net IRR of the families, and firmAggregate pools every fund only as a size of the money at work, not a return any investor earned. whereTheGainCameFrom then gives each family's gain and share of firm gain, with the deal that gave that family the most; gains add up, and each position sits in one vehicle, so the families add to the firm. For a family or a fund the figures are that scope's own, and each deal's share is of that scope's gain. A family whose net TVPI reads above 3x is held out of pooled net figures (netLeavesOut) until its contributions are checked; the family net IRR range leaves it out too. Gross runs to the As Of date and net to the last LP statement, so net above gross is usually a date difference, not a result. Coverage counts measured positions against every position of the funds. Marks down QTD counts positions whose market value at the quarter's end is below its value at the start of the quarter. Non-accruals and covenant headroom are not recorded on the platform yet.`,
-      data: overviewCtx && where ? { ...scoped, ...overviewData(overviewCtx, overviewNet, where) } : null,
+      howToRead: `${TERMS} scope says what the tab is measured over: the whole firm, one fund family, or one fund. For the firm there is no single return: byFamily gives the lowest and highest gross and net IRR of the families, and firmAggregate pools every fund only as a size of the money at work, not a return any investor earned. whereTheGainCameFrom then gives each family's gain and share of firm gain, with the deal that gave that family the most; gains add up, and each position sits in one vehicle, so the families add to the firm. For a family or a fund the figures are that scope's own, and each deal's share is of that scope's gain. Every family is counted in pooled net; one whose net TVPI reads above 3x carries the Implausible TVPI flag on its own row. Gross runs to the As Of date and net to the last LP statement, so net above gross is usually a date difference, not a result. Coverage counts measured positions against every position of the funds. Marks down QTD counts positions whose market value at the quarter's end is below its value at the start of the quarter. Non-accruals and covenant headroom are not recorded on the platform yet.`,
+      data: overviewCtx && where ? { ...scoped, ...overviewData(overviewCtx, where) } : null,
     },
     portfolio: {
       ...TAB_INFO.portfolio,
-      howToRead: `${TERMS} A deal pools every measured position on its tranches, in every vehicle. A vehicle row pools that vehicle's positions in the deal; an instrument is one tranche in that vehicle. A tranche pools every vehicle that holds it, so its IRR is one number for the instrument; a vehicle's share of a tranche matches it when its IRR is within 5bps, and a mismatch means it bought in later or at a different price. Share of firm is the deal's value over the firm's value. Deals are gross only: capital accounts are held by fund.`,
-      data: ctx ? { ...scoped, ...portfolioData(ctx, input.dealId ?? null) } : null,
+      howToRead: `${TERMS} scope is what the tab is measured over, the same pick as Overview (All funds, one fund family or one fund), so total ties to Overview's figures for that pick. Only deals, vehicles, sectors and securities with a measured position are listed; notMeasured lists deals on file in those funds whose positions had no money put in during the period, which are in no figure. A deal pools every measured position on its tranches, in every vehicle of the pick. A vehicle row pools that vehicle's positions in the deal; an instrument is one tranche in that vehicle. A tranche pools every vehicle that holds it, so its IRR is one number for the instrument; a vehicle's share of a tranche matches it when its IRR is within 5bps, and a mismatch means it bought in later or at a different price. shareOfTotalValue is the deal's value over the total's value. Deals are gross only: capital accounts are held by fund.`,
+      data: overviewCtx && where ? { ...scoped, ...portfolioData(overviewCtx, where, input.dealId ?? null) } : null,
     },
     funds: {
       ...TAB_INFO.funds,
       howToRead: `${TERMS} A family is a fund and its parallel vehicles (feeders, sleeves, SMAs); its row pools every vehicle. Gross to net is net IRR less gross IRR over the same dates: where net stops at an earlier LP statement (netRunsTo), gross is measured to that date (grossIrrToNetEnd) and gross to net uses it, while grossIrr stays measured to the period end. Negative is the drag of fees, expenses and carry; positive means net is above gross over the same months, which fees cannot explain. Net basis is the date of the LP statements net runs to, or why there is no net. Flags: ${FLAGS} Reported net IRR is the fund's own FUND_NET_IRR attribute, in percent. With a vehicle chosen, share of fund gain is the deal's gain over the vehicle's, and weight is its value over the vehicle's.`,
-      data: ctx ? { ...scoped, ...fundsData(ctx, scope, fundIdOk) } : null,
+      data: ctx ? { ...scoped, ...fundsData(ctx, fundIdOk) } : null,
     },
     investors: {
       ...TAB_INFO.investors,
-      howToRead: `${TERMS} An investor's net IRR range is the lowest and highest net IRR of its funds, not a pooled figure; pooledNet pools its accounts. Commitment, contributed, NAV and unfunded add up the last statement on or before the period end in each fund. Each quarterly statement's contributions and distributions are dated at its period end. A fund marked heldOut belongs to a family held out of pooled net figures.`,
-      data: ctx ? { ...scoped, ...investorsData(ctx, scope) } : null,
+      howToRead: `${TERMS} An investor's net IRR range is the lowest and highest net IRR of its funds, not a pooled figure; pooledNet pools its accounts. Commitment, contributed, NAV and unfunded add up the last statement on or before the period end in each fund. Each quarterly statement's contributions and distributions are dated at its period end. Where an account's earliest statement on file opens with a balance (the statements before it are not on file), its net opens with that balance at the start of that statement's quarter, so its net runs from the first statement on file, not from inception.`,
+      data: ctx ? { ...scoped, ...investorsData(ctx) } : null,
     },
     income: {
       ...TAB_INFO.income,

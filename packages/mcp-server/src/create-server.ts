@@ -22,6 +22,7 @@ import { registerImportMapTools } from './tools/import-map-tools';
 import { registerPositionFileTools } from './tools/position-file-tools';
 import { registerSpecialistTools } from './tools/specialist-tools';
 import { registerComplianceTools } from './tools/compliance-tools';
+import { registerAccountingTools } from './tools/accounting-tools';
 import { registerReportingTools } from './tools/reporting-tools';
 import { registerQueryTools } from './tools/query-data';
 import { registerPopulationTools } from './tools/population-tools';
@@ -61,6 +62,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerPositionFileTools(registry);
   registerSpecialistTools(registry);
   registerComplianceTools(registry);
+  registerAccountingTools(registry);
   registerReportingTools(registry);
   registerQueryTools(registry);
   registerPopulationTools(registry);

@@ -5,7 +5,10 @@
  */
 import type { SurfaceHost } from '@tapestrai/surface-sdk';
 
-export interface OpsFund { id: string; code: string; name: string; parentId: string | null; structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
+export interface OpsFund { id: string; code: string; name: string; parentId: string | null;
+  /** The fund category it is listed under; a child fund carries its top parent's. Absent in a book read before categories were added. */
+  groupKey?: string;
+  structure: string | null; strategy: string | null; nav: number | null; recordedCash: number | null; cashBuffer: number | null; commitments: number | null; liquidityMin: number | null; unfundedBorrower: number | null; currency: string | null; callNoticeDays: number | null; lineNoticeDays: number | null;
   feeRatePct: number | null; feeBasis: string | null; feeStepDownDate: string | null; feeStepDownRatePct: number | null; feeStepDownBasis: string | null;
   expensePct: number | null; unfundedReservePct: number | null }
 export interface OpsAccount { id: string; code: string; name: string; fundId: string; facilityId: string | null; bank: string; number: string; label: string; currency: string; purpose: string | null; restricted: boolean; ledger: number | null; available: number | null; balanceDate: string | null }
@@ -58,14 +61,17 @@ export interface OpsFacilityRule { id: string; code: string; name: string; test:
 export type ProjectedKind =
   | 'INTEREST' | 'FEE_INCOME' | 'AMORTIZATION' | 'MATURITY' | 'PREPAYMENT'
   | 'FACILITY_INTEREST' | 'FACILITY_FEE' | 'FACILITY_MATURITY'
-  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES';
-export interface ProjectedFlow { fundId: string; sourceId: string; date: string; kind: ProjectedKind; amount: number; balance: number; rate: number | null; years: number | null }
+  | 'MANAGEMENT_FEE' | 'FUND_EXPENSES'
+  | 'DIVIDEND' | 'EQUITY_DISTRIBUTION' | 'EQUITY_EXIT' | 'EQUITY_CALL' | 'EXPECTED_IN' | 'EXPECTED_OUT';
+export interface ProjectedFlow { fundId: string; sourceId: string; date: string; kind: ProjectedKind; amount: number; balance: number; rate: number | null; years: number | null; enteredId?: string }
 export interface OpsProjection {
   horizonEnd: string;
   flows: ProjectedFlow[];
   projectedFunds: string[];
   feeFunds: string[];
   positions: { projected: number; projectedPar: number; skipped: Array<{ id: string; fundId: string; par: number; reason: string }> };
+  /** Positions with no schedule: expected flows entered, dividends filled from yield, those with nothing to expect from, and entered flows now overdue. Absent in a book read before it was added. */
+  equity?: { entered: number; fromTerms: number; nothingExpected: Array<{ id: string; fundId: string; value: number }>; overdue: Array<{ id: string; positionId: string; fundId: string; date: string; kind: ProjectedKind; amount: number }> };
   indexes: Array<{ index: string; rate: number; from: number }>;
   assumptions: string[];
   gaps: { noFeeRate: string[]; noExpenseRatio: string[]; noFacilitySpread: string[] };
@@ -75,6 +81,8 @@ export interface OperationsBook {
   asOfDate: string;
   knowledgeDate: string;
   funds: OpsFund[];
+  /** The fund categories in use, in list order (the Funds list's groups). Absent in a book read before they were added. */
+  fundGroups?: Array<{ key: string; label: string }>;
   accounts: OpsAccount[];
   facilities: OpsFacility[];
   positions: OpsPosition[];

@@ -4,12 +4,12 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { graphqlMutation } from '@/lib/graphql';
-import { TASK_POLL_MS, countLabel, kindLabel, placeText, refreshTasks, taskHref, titleWithCount, useTaskStore, whenText, type WorkflowTask } from '@/lib/tasks';
+import { TASK_POLL_MS, countLabel, kindLabel, placeText, refreshTasks, taskHref, useTaskStore, whenText, type WorkflowTask } from '@/lib/tasks';
 import { DECIDE_REVIEW } from '@/lib/workflows';
 
 /**
- * Telling a person there is work waiting for them: the count in the top bar
- * and the browser tab, the inbox it opens, and a short note when a new task
+ * Telling a person there is work waiting for them: the count in the top bar,
+ * the inbox it opens, and a short note when a new task
  * arrives while they are in the app. Everything reads one store, so every
  * place shows the same number.
  */
@@ -34,12 +34,11 @@ function writeSeen(at: number) {
 
 /**
  * Keeps the count fresh: every minute while the tab is in view, when the
- * person comes back to it, and on every page. Puts the count in the tab's
- * title and shows a note for each task that arrives.
+ * person comes back to it, and on every page. Shows a note for each task
+ * that arrives. The browser tab's title carries no count.
  */
 export function TaskWatcher() {
   const pathname = usePathname() || '/';
-  const list = useTaskStore((state) => state.list);
   const arrived = useTaskStore((state) => state.arrived);
   const dismiss = useTaskStore((state) => state.dismissArrived);
 
@@ -57,21 +56,6 @@ export function TaskWatcher() {
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
-
-  // Each page sets its own title; the count goes back in front whenever it does.
-  const total = list?.total ?? 0;
-  useEffect(() => {
-    const apply = () => {
-      const next = titleWithCount(document.title, total);
-      if (next !== document.title) document.title = next;
-    };
-    apply();
-    const head = document.querySelector('head');
-    if (!head) return;
-    const observer = new MutationObserver(apply);
-    observer.observe(head, { subtree: true, childList: true, characterData: true });
-    return () => observer.disconnect();
-  }, [total, pathname]);
 
   // A note for a new task, unless the person is already on its run.
   const shown = arrived.filter((task) => !pathname.startsWith(`/workflows/runs/${task.runId}`));

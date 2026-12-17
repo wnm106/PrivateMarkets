@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, splitArguments, tapCellsToReenter } from './formula';
+import { asOfArgument, buildTapFormula, looksLikeReference, parseTapFormula, quoteExcelString, reenteredTableFormula, reenteredTapFormula, SHORT_NAME_FORMULA, shortNameState, splitArguments, tapCellsToReenter, withCurrentNamespace } from './formula';
 
 describe('buildTapFormula', () => {
   it('writes =TAP when the workbook has the name, and the full name when it does not', () => {
     const formula = { attribute: { kind: 'text' as const, value: 'NAV' }, entity: { kind: 'text' as const, value: 'FUND-1' }, asOf: null };
     expect(buildTapFormula(formula, true)).toBe('=TAP("NAV", "FUND-1")');
-    expect(buildTapFormula(formula, false)).toBe('=TAPESTRY.TAP("NAV", "FUND-1")');
+    expect(buildTapFormula(formula, false)).toBe('=TAPESTRAI.TAP("NAV", "FUND-1")');
   });
 
   it('quotes text and keeps a cell reference as a reference', () => {
@@ -65,8 +65,19 @@ describe('helpers', () => {
     for (const text of ['2026-09-30', 'NAV', 'B', '1']) expect(looksLikeReference(text)).toBe(false);
   });
 
-  it('keeps the as-of optional in the TAP name', () => {
-    expect(SHORT_NAME_FORMULA).toBe('=LAMBDA(attribute, entity, [as_of], TAPESTRY.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))');
+  it('keeps the as-of and the Known optional in the TAP name', () => {
+    expect(SHORT_NAME_FORMULA).toBe('=LAMBDA(attribute, entity, [as_of], [known], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of), IF(ISOMITTED(known), "", known)))');
+  });
+
+  it('tells the current TAP name from an older one and from a TAP name of the workbook\'s own', () => {
+    expect(shortNameState(SHORT_NAME_FORMULA)).toBe('current');
+    // As Excel may hand it back: no spaces, _xlfn./_xlpm. prefixes.
+    expect(shortNameState('=_xlfn.LAMBDA(_xlpm.attribute,_xlpm.entity,[_xlpm.as_of],[_xlpm.known],TAPESTRAI.TAP(_xlpm.attribute,_xlpm.entity,IF(_xlfn.ISOMITTED(_xlpm.as_of),"",_xlpm.as_of),IF(_xlfn.ISOMITTED(_xlpm.known),"",_xlpm.known)))')).toBe('current');
+    expect(shortNameState('=LAMBDA(attribute, entity, [as_of], TAPESTRAI.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))')).toBe('older');
+    expect(shortNameState('=LAMBDA(attribute, entity, [as_of], TAPESTRY.TAP(attribute, entity, IF(ISOMITTED(as_of), "", as_of)))')).toBe('older');
+    expect(shortNameState('=Sheet1!$A$1')).toBe('other');
+    expect(shortNameState('=LAMBDA(x, x*2)')).toBe('other');
+    expect(shortNameState(undefined)).toBe('other');
   });
 });
 
@@ -74,18 +85,18 @@ describe('TAP cells Excel read before the add-in loaded', () => {
   const asOf = "'Live settings'!$B$4";
   it('reads the forms Excel shows for them', () => {
     for (const formula of [
-      `=@TAPESTRY.TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
-      `=_xldudf_TAPESTRY_TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
-      `='FUNCRES.XLAM'!_xldudf_TAPESTRY_TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
+      `=@TAPESTRAI.TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
+      `=_xldudf_TAPESTRAI_TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
+      `='FUNCRES.XLAM'!_xldudf_TAPESTRAI_TAP("STATEMENT_INTEREST","Halyard Systems Mar 2026",${asOf})`,
     ]) {
       expect(reenteredTapFormula(formula, true)).toBe(`=TAP("STATEMENT_INTEREST", "Halyard Systems Mar 2026", ${asOf})`);
-      expect(reenteredTapFormula(formula, false)).toBe(`=TAPESTRY.TAP("STATEMENT_INTEREST", "Halyard Systems Mar 2026", ${asOf})`);
+      expect(reenteredTapFormula(formula, false)).toBe(`=TAPESTRAI.TAP("STATEMENT_INTEREST", "Halyard Systems Mar 2026", ${asOf})`);
     }
   });
 
   it('writes again only the cells showing #NAME? or a stored form', () => {
     const formulas = [
-      ['=TAPESTRY.TAP("A","X")', '=@TAPESTRY.TAP("B","X")', '=SUM(A1:B1)', 'text'],
+      ['=TAPESTRAI.TAP("A","X")', '=@TAPESTRAI.TAP("B","X")', '=SUM(A1:B1)', 'text'],
       ['=TAP("C","X")', '=TAP("D","X")', 42, ''],
     ];
     const values = [
@@ -100,15 +111,65 @@ describe('TAP cells Excel read before the add-in loaded', () => {
 });
 
 describe('table functions read from a file', () => {
-  it('writes the stored name back as TAPESTRY.X, without the implicit @', () => {
-    expect(reenteredTableFormula(`=_xldudf_TAPESTRY_ROWFIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`))
-      .toBe(`=TAPESTRY.ROWFIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`);
-    expect(reenteredTableFormula('=@TAPESTRY.ROWCOUNT("tranches",B5,B4,B11)')).toBe('=TAPESTRY.ROWCOUNT("tranches",B5,B4,B11)');
+  it('writes the stored name back as TAPESTRAI.X, without the implicit @', () => {
+    expect(reenteredTableFormula(`=_xldudf_TAPESTRAI_ROWFIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`))
+      .toBe(`=TAPESTRAI.ROWFIELD("tranches","TRANCHE_SIZE",3,'Live settings'!$B$5,'Live settings'!$B$4,'Live settings'!$B$11)`);
+    expect(reenteredTableFormula('=@TAPESTRAI.ROWCOUNT("tranches",B5,B4,B11)')).toBe('=TAPESTRAI.ROWCOUNT("tranches",B5,B4,B11)');
     expect(reenteredTableFormula('=SUM(A1:A4)')).toBeNull();
   });
 
   it('is picked up with TAP cells that need writing again', () => {
-    const found = tapCellsToReenter([['=_xldudf_TAPESTRY_ROWCOUNT("q",B5,B4,B11)', '=TAPESTRY.ROWCOUNT("q",B5,B4,B11)']], [['#NAME?', 3]], false);
-    expect(found).toEqual([{ row: 0, column: 0, formula: '=TAPESTRY.ROWCOUNT("q",B5,B4,B11)' }]);
+    const found = tapCellsToReenter([['=_xldudf_TAPESTRAI_ROWCOUNT("q",B5,B4,B11)', '=TAPESTRAI.ROWCOUNT("q",B5,B4,B11)']], [['#NAME?', 3]], false);
+    expect(found).toEqual([{ row: 0, column: 0, formula: '=TAPESTRAI.ROWCOUNT("q",B5,B4,B11)' }]);
+  });
+});
+
+describe('the Known argument', () => {
+  it('writes and reads a fourth argument, as =TAP when the workbook has the TAP name', () => {
+    const formula = { attribute: { kind: 'text' as const, value: 'NAV' }, entity: { kind: 'text' as const, value: 'FUND-1' }, asOf: { kind: 'expression' as const, value: "'Live settings'!$B$4" }, known: { kind: 'expression' as const, value: "'Live settings'!$B$6" } };
+    const text = buildTapFormula(formula, true);
+    expect(text).toBe(`=TAP("NAV", "FUND-1", 'Live settings'!$B$4, 'Live settings'!$B$6)`);
+    expect(parseTapFormula(text)).toEqual(formula);
+    // A report's cells arrive stored as the function; they are written again as =TAP.
+    expect(reenteredTapFormula(`=_xldudf_TAPESTRAI_TAP("NAV","FUND-1",'Live settings'!$B$4,'Live settings'!$B$6)`, true)).toBe(text);
+    // Without the TAP name (another TAP name, or no LAMBDA), the function itself.
+    expect(buildTapFormula(formula, false)).toBe(`=TAPESTRAI.TAP("NAV", "FUND-1", 'Live settings'!$B$4, 'Live settings'!$B$6)`);
+    // A Known with no as-of keeps the as-of blank.
+    expect(buildTapFormula({ ...formula, asOf: null }, true)).toBe(`=TAP("NAV", "FUND-1", "", 'Live settings'!$B$6)`);
+  });
+});
+
+describe('the old TAPESTRY namespace', () => {
+  it('renames every call, in each form Excel shows it, and leaves quoted text alone', () => {
+    expect(withCurrentNamespace('=TAPESTRY.TAP("NAV","FUND-1")')).toBe('=TAPESTRAI.TAP("NAV","FUND-1")');
+    expect(withCurrentNamespace('=@tapestry.tap("NAV","FUND-1")')).toBe('=@TAPESTRAI.TAP("NAV","FUND-1")');
+    expect(withCurrentNamespace(`='FUNCRES.XLAM'!_xldudf_TAPESTRY_ROWCOUNT("q",B5,B4,B11)`)).toBe(`='FUNCRES.XLAM'!_xldudf_TAPESTRAI_ROWCOUNT("q",B5,B4,B11)`);
+    expect(withCurrentNamespace('=SUM(TAPESTRY.ALLROWS("ltm","X",B5,B4,B12,FALSE),TAPESTRY.TAP("A","B"))*2'))
+      .toBe('=SUM(TAPESTRAI.ALLROWS("ltm","X",B5,B4,B12,FALSE),TAPESTRAI.TAP("A","B"))*2');
+    expect(withCurrentNamespace('=TAPESTRY.TAP("TAPESTRY.TAP(", "a ""TAPESTRY.ROWFIELD("" b")')).toBe('=TAPESTRAI.TAP("TAPESTRY.TAP(", "a ""TAPESTRY.ROWFIELD("" b")');
+    expect(withCurrentNamespace('=MYTAPESTRY.TAP(1)')).toBe('=MYTAPESTRY.TAP(1)');
+    expect(withCurrentNamespace('=SUM(A1:B1)')).toBe('=SUM(A1:B1)');
+  });
+
+  it('still reads an old call as a TAP formula', () => {
+    expect(parseTapFormula('=TAPESTRY.TAP("NAV", "FUND-1")')).toEqual(parseTapFormula('=TAPESTRAI.TAP("NAV", "FUND-1")'));
+    expect(reenteredTapFormula('=_xldudf_TAPESTRY_TAP("NAV","FUND-1")', false)).toBe('=TAPESTRAI.TAP("NAV", "FUND-1")');
+    expect(reenteredTableFormula('=@TAPESTRY.ROWCOUNT("q",B5,B4,B11)')).toBe('=TAPESTRAI.ROWCOUNT("q",B5,B4,B11)');
+  });
+
+  it('writes again every cell that calls the old namespace, even when it still shows a value', () => {
+    const formulas = [[
+      '=TAPESTRY.TAP("A","X")',
+      '=IF(TAPESTRY.ROWCOUNT("q",B5,B4,B11)>6,"more","")',
+      '=TAPESTRY.TAP("A","X")*2',
+      '=TAPESTRAI.TAP("A","X")',
+      '="TAPESTRY.TAP(1)"',
+    ]];
+    const values = [[1, 'more', 2, 1, 'TAPESTRY.TAP(1)']];
+    expect(tapCellsToReenter(formulas, values, true)).toEqual([
+      { row: 0, column: 0, formula: '=TAP("A", "X")' },
+      { row: 0, column: 1, formula: '=IF(TAPESTRAI.ROWCOUNT("q",B5,B4,B11)>6,"more","")' },
+      { row: 0, column: 2, formula: '=TAPESTRAI.TAP("A","X")*2' },
+    ]);
   });
 });

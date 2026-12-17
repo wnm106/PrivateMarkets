@@ -3517,14 +3517,14 @@ type EntityGraph {
   edges: [EntityGraphEdge!]!
 }
 
-# The client's entity model as one graph, for the knowledge graph pop-out:
+# The client's entity model as one graph, for the data fabric pop-out:
 # records, the links between them, the sources behind their values and the dates on each.
-type KnowledgeGraphSourceUse {
+type DataFabricSourceUse {
   sourceCode: String!
   values: Int!
 }
 
-type KnowledgeGraphNode {
+type DataFabricNode {
   id: ID!
   code: String!
   name: String!
@@ -3532,11 +3532,11 @@ type KnowledgeGraphNode {
   since: String!
   degree: Int!
   valueCount: Int!
-  sources: [KnowledgeGraphSourceUse!]!
+  sources: [DataFabricSourceUse!]!
   records: Int
 }
 
-type KnowledgeGraphEdge {
+type DataFabricEdge {
   id: ID!
   parentId: ID!
   childId: ID!
@@ -3549,7 +3549,7 @@ type KnowledgeGraphEdge {
   counts: [Int!]
 }
 
-type KnowledgeGraphSource {
+type DataFabricSource {
   code: String!
   name: String!
   type: String!
@@ -3558,7 +3558,7 @@ type KnowledgeGraphSource {
   entities: Int!
 }
 
-type KnowledgeGraphAttribute {
+type DataFabricAttribute {
   code: String!
   name: String!
   dataType: String!
@@ -3567,19 +3567,19 @@ type KnowledgeGraphAttribute {
   values: Int!
 }
 
-type KnowledgeGraphDomain {
+type DataFabricDomain {
   code: String!
   name: String!
   groupName: String!
   color: String!
   entities: Int!
-  attributes: [KnowledgeGraphAttribute!]!
+  attributes: [DataFabricAttribute!]!
   attributeCount: Int!
   timeVaryingCount: Int!
   referenceCount: Int!
 }
 
-type KnowledgeGraphLinkType {
+type DataFabricLinkType {
   code: String!
   name: String!
   parentDomain: String
@@ -3589,7 +3589,7 @@ type KnowledgeGraphLinkType {
   links: Int!
 }
 
-type KnowledgeGraphTotals {
+type DataFabricTotals {
   linksRead: Int!
   entitiesLinked: Int!
   truncated: Boolean!
@@ -3597,17 +3597,17 @@ type KnowledgeGraphTotals {
   sampledRecords: Int!
 }
 
-type KnowledgeGraph {
+type DataFabric {
   level: String!
   asOfDate: String!
   knowledgeDate: String
   focusId: ID
-  nodes: [KnowledgeGraphNode!]!
-  edges: [KnowledgeGraphEdge!]!
-  sources: [KnowledgeGraphSource!]!
-  domains: [KnowledgeGraphDomain!]!
-  linkTypes: [KnowledgeGraphLinkType!]!
-  totals: KnowledgeGraphTotals!
+  nodes: [DataFabricNode!]!
+  edges: [DataFabricEdge!]!
+  sources: [DataFabricSource!]!
+  domains: [DataFabricDomain!]!
+  linkTypes: [DataFabricLinkType!]!
+  totals: DataFabricTotals!
 }
 
 input MergeCandidateFilter {
@@ -3883,6 +3883,8 @@ type PerformanceStatement {
   contributions: Float!
   distributions: Float!
   closing: Float!
+  # The balance the statement opens with (CAPACCT_OPENING).
+  opening: Float
   commitment: Float
   contributedItd: Float
   distributedItd: Float
@@ -5421,6 +5423,31 @@ type Certification {
   revokeReason: String
 }
 
+"""A client's certification rule for a process on a record, with who last changed what it certifies."""
+type CertificationRule {
+  processCode: String!
+  subjectEntityId: ID!
+  """The person who made the last change cannot certify it. Someone else must."""
+  secondPerson: Boolean!
+  """The step after needs a certification in force. For a deal's allocation that step is confirming it."""
+  requiredToProceed: Boolean!
+  setBy: String
+  setAt: DateTime
+  """Whether the caller may change the rule (compliance.manage in the record's client)."""
+  canSet: Boolean!
+  lastChangedBy: String
+  lastChangedAt: DateTime
+  lastChangedByCaller: Boolean!
+}
+
+"""One saved change to what a process certifies, with its key figures as saved: { key: { label, value } }."""
+type CertificationChange {
+  id: ID!
+  figures: JSON!
+  changedBy: String
+  changedAt: DateTime!
+}
+
 input CertifyInput {
   processCode: String!
   subjectEntityId: ID!
@@ -5471,7 +5498,7 @@ type Query {
 
   """Answer TAP formulas from Excel, in request order: one attribute of one record, as of a date. References match exactly, ignoring case. At most 500 at once."""
   tapValues(requests: [TapRequestInput!]!, knowledgeDate: DateTime): [TapValue!]!
-  """Rows of report template queries for the Excel table functions (TAPESTRY.ALLROWS, TAPESTRY.ROWFIELD, TAPESTRY.ROWCOUNT)."""
+  """Rows of report template queries for the Excel table functions (TAPESTRAI.ALLROWS, TAPESTRAI.ROWFIELD, TAPESTRAI.ROWCOUNT)."""
   tapRows(requests: [TapRowsRequestInput!]!, knowledgeDate: DateTime): [TapRowsResult!]!
 
   """Other names stored for one record, such as a project name for a borrower."""
@@ -5516,8 +5543,8 @@ type Query {
   mergeCandidates(filter: MergeCandidateFilter): MergeCandidateResult!
   mergePreview(survivorId: ID!, retiredId: ID!, ruleCode: String): MergePreview!
   entityGraph(entityId: ID!, depth: Int, relationshipCodes: [String!]): EntityGraph!
-  knowledgeGraph(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): KnowledgeGraph!
-  entityTypeGraph(asOfDate: Date, knowledgeDate: DateTime): KnowledgeGraph!
+  dataFabric(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): DataFabric!
+  entityTypeGraph(asOfDate: Date, knowledgeDate: DateTime): DataFabric!
   previewAllocation(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!
   # Returns over any period. No start date is inception to date. The codes are series calcs such as DEAL_IRR_ITD.
   periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!
@@ -5535,6 +5562,10 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
+  """The fundraising campaigns (the CRM's raises) one investor is in: each campaign's terms, the investor's stage, the target we set for it and what it has indicated or committed, where the campaign stands, and a timeline of activity tagged to the campaign and with the investor, with each recorded change of its stage, target and amount."""
+  investorCampaigns(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """How one investor gets its capital back in each fund it is in: the fund's European waterfall told for this investor (capital, preferred return, catch-up, split, its carry and what it would receive on a liquidation at net assets), or why a fund is not run."""
+  investorWaterfall(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
   investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
   """Every investor's KYC standing for an audit or a regulator: standing, rating, approval and next review, ownership identified, beneficial owners verified and screened, open items, tax and eligibility classifications. Needs kyc.read."""
@@ -5561,10 +5592,22 @@ type Query {
   bdcBook(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund's book as a tree, fund > strategy > deal > position, for the fund home: each level's market value, cost, unrealized, income and gross IRR, each strategy's and deal's own figures (leverage and interest cover for corporate lending, advance rate for asset-based, loan to value and debt service cover for real estate), the fund's shape facts, and which levels the fund has (no strategy level when every deal is one strategy)."""
   fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
-  """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on."""
+  """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund) or ABS (a class of an asset-backed vehicle), the surface it opens on."""
   securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund)."""
+  securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
+  """One class of an asset-backed vehicle (an SPV or securitization trust) as the ABS surface shows it: the vehicle's collateral pool lines projected month by month (residential and commercial mortgages: amortization, interest-only, balloons, lockout, prepayment at a CPR, defaults at a CDR, severity and recovery lag), stepped down the note stack each payment date (fees, note interest by priority, OC test and turbo, loss cure, sequential or pro rata principal, write-downs, clean-up call, equity), every class's next payment, payments to maturity, average life and yield at the mark, and every fund's share of this class's payments. assumptions overrides cprPct, cdrPct, severityPct, recoveryLagMonths, rateShiftBps and exerciseCall."""
+  absStructure(securityId: ID!, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this."""
+  crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else."""
+  crmInteraction(id: ID!): JSON
+  """CRM interactions whose subject or body has the words, newest first, with a highlighted extract."""
+  crmSearch(query: String!, limit: Int): JSON!
+  """Who each email address is in the CRM: the contact holding it, else the company whose Email Domains has its domain, and whether it is our own, staged or dismissed."""
+  crmMatchAddresses(addresses: [String!]!): JSON!
   """One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date."""
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
@@ -5581,6 +5624,10 @@ type Query {
   certification(processCode: String!, subjectEntityId: ID!, periodEnd: Date): Certification
   """Every certification of a record, reopened ones included, newest first."""
   certificationHistory(subjectEntityId: ID!, processCode: String): [Certification!]!
+  """The certification rule in force for a process on a record: whether a second person must certify and whether the step after needs a certification. Both are off until the record's client sets them."""
+  certificationRule(processCode: String!, subjectEntityId: ID!): CertificationRule!
+  """Every saved change to what a process certifies on a record (each committed allocation of a deal), newest first, with the key figures as saved."""
+  certificationChanges(processCode: String!, subjectEntityId: ID!): [CertificationChange!]!
   """One borrower's quarter: statement lines by quarter, how the key lines moved, each covenant with its limit, our calculation and the borrower's certificate, and what is open."""
   borrowerFinancials(borrowerId: ID!, periodEnd: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Positional cash flows matched to the fund's bank transactions, with the tie-out."""
@@ -5678,6 +5725,8 @@ type Query {
   dqReviewer: DqReviewer!
   """The data quality failures in scope as groups (one per rule and type, one per missing required attribute and type), ranked by impact, for choosing what a reviewer run covers."""
   dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!
+  """What a full pass would send now: groups no open review holds, narrowed to records the reviewer has not seen with their current value (every record when fresh), and roughly what it costs. Reads every group's records, so ask for it on demand."""
+  dqFullReviewPreview(domainCode: String, entityId: ID, fresh: Boolean): DqFullReviewPreview!
   dqRuleWriteAccess: DQRuleWriteAccess!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
@@ -5962,6 +6011,40 @@ type Query {
 }
 
 type Mutation {
+  """Save a CRM email, meeting, call, note or task. input: {id, kind, subject, occurredAt, endsAt, direction, bodyText, location, private, dueOn, done, parties: [{entityId, address, name, role}]}. Addresses are matched to contacts; an unknown one is staged."""
+  crmSaveInteraction(input: JSON!): JSON!
+  """Take a CRM interaction off the record. It stays known as it was before now."""
+  crmRemoveInteraction(id: ID!): Boolean!
+  """Publish an email from Outlook to the CRM: its subject, body, people and attachments, tagged to every contact and company it involves and any further records given. Publishing the same email again updates it. Unknown addresses are staged."""
+  crmPublishEmail(input: JSON!): JSON!
+  """Tag a saved interaction to more records (add) or untag them (remove), by entity id. The people on it stay. Returns the interaction."""
+  crmTagInteraction(id: ID!, add: [ID!], remove: [ID!]): JSON!
+  """Decide a staged address: APPROVE (a new contact, with contact: {firstName, lastName, companyId, role, title}), MERGE (into contactId), DISMISS, INTERNAL (one of our own people) or REOPEN (undo any decision)."""
+  crmDecideStaged(id: ID!, action: String!, contactId: ID, note: String, contact: JSON): JSON!
+  """Add a contact, with their affiliation when a company is given. input: {firstName, lastName, email, phoneWork, phoneMobile, companyId, role, title}."""
+  crmCreateContact(input: JSON!): JSON!
+  """Add a person's affiliation with a company. input: {contactId, companyId, role, title, primary, start}."""
+  crmCreateAffiliation(input: JSON!): ID!
+  """Add a company, optionally linking role records (an Issuer, a Sponsor...) to it. input: {name, values: {ATTRIBUTE_CODE: value}, roleRecordIds}."""
+  crmCreateCompany(input: JSON!): ID!
+  """Point role records (an Issuer, a Sponsor, an Investor...) at a company."""
+  crmLinkRoleRecords(companyId: ID!, recordIds: [ID!]!): Int!
+  """One company per firm for role records with none: records with the same firm name share one, and a company of that name already there is used."""
+  crmMakeCompanies(recordIds: [ID!]!): JSON!
+  """Replace the client's own email domains. People writing from them are our side and never staged."""
+  crmSaveInternalDomains(domains: [String!]!): [String!]!
+  """Change a company's coverage in the CRM: values {COMPANY_COVERAGE_TIER, COMPANY_COVERAGE_OWNER, COMPANY_LENSES, COMPANY_EXPOSURE, COMPANY_STATUS: value}. Each is a manual entry with the reason."""
+  crmSetCompany(companyId: ID!, values: JSON!, reason: String): JSON!
+  """Act on a signal found in a CRM interaction: action TASK (makes a task, task: {subject, dueOn, companyId, teamMember}), DISMISS, or CLEAR to take either back."""
+  crmDecideSignal(interactionId: ID!, signalType: String!, action: String!, task: JSON): JSON!
+  """Keep role records (placeholders) out of CRM company mapping, or bring them back with exclude false. Returns how many changed."""
+  crmExcludeRecords(recordIds: [ID!]!, exclude: Boolean!, reason: String): Int!
+  """Add a fundraise. input: {name, target, hardCap, firstClose, owner, fundId}."""
+  crmCreateRaise(input: JSON!): ID!
+  """Add an investor company to a fundraise. input: {raiseId, companyId, stage, ask, note}. A company already in the raise is not added twice."""
+  crmAddRaiseInvestor(input: JSON!): ID!
+  """Change an investor's stage, ask or amount in a fundraise, with the stage rules applied: a stage that holds an amount takes the ask when the amount is zero, an earlier stage sets it to zero, and an amount on an earlier stage moves it to soft circle. input: {id, stage, ask, amount, note, reason}."""
+  crmSetRaiseInvestor(input: JSON!): JSON!
   saveSurfaceCatalog(surfaceCode: String!, tabs: JSON!): SurfaceCatalog!
   "Set the surface an entity type's records open on. A client row with no surfaceUrl keeps that client on the record page."
   saveRecordSurface(input: SaveRecordSurfaceInput!): RecordSurface!
@@ -6031,6 +6114,14 @@ type Mutation {
   reorderTemplateAttributes(input: ReorderTemplateAttributesInput!): ReorderTemplateAttributesResult!
   unassignAttributeFromTemplate(templateId: ID!, attributeId: ID!): MutationResult!
   applyStatementTemplate(input: ApplyStatementTemplateInput!): ApplyStatementTemplateResult!
+  """
+  Enter a borrower's twelve-month figures (an LTM, or a full year) by hand, from the CIM, the model or a lender
+  presentation. They go onto the borrower's statement record for that period end, period type and basis (made when
+  there is none) as Manual Entry values, valid from the period end, with the reason. With fewer than four quarters on
+  file the deal's Financials roll them forward as a pro forma twelve months. figures maps a statement line code to an
+  amount in the stored sign (costs positive), whole units. Returns entityId, entityCode, entityName, created, written.
+  """
+  enterStatementFigures(issuerId: ID!, periodEnd: Date!, periodType: String!, basis: String, figures: JSON!, reason: String!): JSON!
   updateTemplateSourcePreference(input: UpdateTemplateSourcePreferenceInput!): UpdateTemplateSourcePreferenceResult!
   mergeEntities(survivorId: ID!, retiredId: ID!, fieldChoices: [MergeFieldChoiceInput!], matchScore: Int, matchReasons: JSON): MergeEntitiesResult!
   updateMatchRule(input: UpdateMatchRuleInput!): UpdateMatchRuleResult!
@@ -6044,6 +6135,8 @@ type Mutation {
   certify(input: CertifyInput!): Certification!
   """Reopen: the certification stops pinning its page. It is kept, with who reopened it and why. The reason is required."""
   revokeCertification(id: ID!, reason: String!): Certification!
+  """Set, for the record's client, whether a second person must certify the process and whether the step after needs a certification in force. Needs compliance.manage. Every setting is kept."""
+  setCertificationRule(processCode: String!, subjectEntityId: ID!, secondPerson: Boolean!, requiredToProceed: Boolean!): CertificationRule!
   # Run the deal performance model on the committed allocation and store its outputs as attribute values.
   refreshDealPerformance(dealId: ID!, asOfDate: Date): DealPerformanceRefresh!
   
@@ -6258,6 +6351,8 @@ type Mutation {
   certifyRecClose(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Start the review of a stored administrator pack on a fund: the run is pinned to that fund. Starts nothing more when the file already has an open run, and leaves it to a report trigger where one starts the workflow, unless startNow."""
   submitNavPack(fundId: ID!, fileId: ID!, periodEnd: Date, fileName: String, startNow: Boolean): JSON!
+  """Write the model valuation as Valuation Model values on the security and its positions, dated As Of. The server runs the valuation again from the inputs."""
+  saveSecurityValuationMark(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
   """Enters by hand a value a NAV close's input is missing (inputKey marks: POSITION_MARK or POSITION_AGENT_MARK on a position; terms: a fund fee or waterfall term on the fund). Written as a Manual Entry value dated at periodEnd, with the reason, who and when. The close uses the file's own value once one arrives. data: valueId."""
   fillRecInput(fundId: ID!, periodEnd: Date!, inputKey: String!, entityId: ID!, attributeCode: String!, value: String!, reason: String!): JSON!
   """Withdraws a value entered by hand on a NAV close: it is no longer known from now, and the gap shows again. Earlier Known dates still see it."""
@@ -6429,6 +6524,8 @@ type Mutation {
   loadAdminEntries(bookId: ID!, file: JSON!, entries: JSON!, checkOnly: Boolean): AccountingResult!
   """Records or changes one entity's holding in another: share is the fraction held (0 to 1), method is FAIR_VALUE, EQUITY_PICKUP, PASS_THROUGH or COST (ENDED closes it). Refused when it would make a loop. Needs accounting.manage on the holder."""
   setEntityHolding(bookId: ID!, investeeId: ID!, method: String!, share: Float!, startsOn: Date!, note: String): AccountingResult!
+  """Records or changes the plan to sell part of one owner's interest in a book on, for the cap table: fraction is the part of the interest still to sell (0 ends the plan), dueOn the day it is due, toName who it is meant for, and bridge marks an interest held only until it is sold. It books nothing; the sale is a TRANSFER capital event. Needs accounting.manage."""
+  setSellDownPlan(bookId: ID!, interestCode: String!, fraction: Float!, dueOn: Date, toName: String, bridge: Boolean, note: String): AccountingResult!
   """Books the period's pickup from an entity the book holds, worked out on the server from the investee's locked figures by the holding's method. capital is what the holder itself put in less took out in the period; left out, its share of the investee's capital movement is used. Needs accounting.manage on the holder."""
   postEntityPickup(bookId: ID!, investeeId: ID!, basis: String!, from: Date!, to: Date!, capital: Float): AccountingResult!
   """Books every pickup that is ready across the family of entities joined to a book by holdings, for the period: each holding whose investee is locked through the end day and whose holder has not booked the period's pickup, worked out on the server as postEntityPickup does. data.booked lists the pickups booked and data.refused the ones refused with the reason (for example a holder the caller cannot manage); one refusal does not stop the rest. Needs accounting.manage on each holder."""
@@ -6451,7 +6548,7 @@ type Mutation {
   cancelOwnerAllocation(bookId: ID!, basis: String!, periodEnd: Date!, reason: String!): AccountingResult!
   """Cancels a capital event with a reason; every version is kept. Needs accounting.manage."""
   cancelCapitalEvent(bookId: ID!, key: String!, reason: String!): AccountingResult!
-  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE) or TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE). Applies at each book's next run. Needs accounting.manage."""
+  """Sets an accounting policy on a basis from a day, for the client, one book or one position: LOT_RELIEF, PAYDOWN_RELIEF (FIFO, LIFO, HIGHEST_COST, LOWEST_COST, AVERAGE, PRO_RATA, SPECIFIC, LOWEST_TAX), AMORTIZATION_METHOD (EFFECTIVE_INTEREST, STRAIGHT_LINE, NONE), AMORTIZATION_RECAST (PROSPECTIVE, RETROSPECTIVE), TRADE_RECOGNITION (TRADE_DATE, SETTLE_DATE) or VALUATION (FAIR_VALUE, LOWER_OF_COST, NONE: what a mark does on the basis). Applies at each book's next run. Needs accounting.manage."""
   setAccountingPolicy(basis: String!, key: String!, value: String!, bookId: ID, positionId: ID, validFrom: Date, securityId: ID): AccountingResult!
   """Books a workflow (kind NEW_LOAN, GLOBAL_PAYDOWN, CONTRACT_ROLL, CROSS_TRANSFER or RESTRUCTURING): works it out again from what is on file, writes its cash flows, positions, tranches, issuers and contracts as one batch, and asks every book it touches to run. Needs accounting.manage on every book. data: the batch and the plan."""
   bookAccountingWorkflow(kind: String!, input: JSON!): AccountingResult!
@@ -6500,6 +6597,8 @@ type Mutation {
   setUpDqReviewer: DqReviewerResult!
   """Starts a data quality review of the records given. When an open review already covers them it is returned as existing and nothing starts, unless force is true."""
   askDqReviewer(filters: JSON!, groups: [String!], focus: String, force: Boolean): DqAskResult!
+  """Starts a full pass: every group in scope with records the reviewer has not seen with their current value (all records when fresh), most valuable first, in runs of at most maxGroups, all done in the background. Groups an open run already holds are left out. Each run is given only its groups' new and changed records."""
+  startDqFullReview(domainCode: String, entityId: ID, focus: String, fresh: Boolean): DqFullReviewResult!
   """Turns reviewing new data quality failures automatically on or off. Runs start as the caller."""
   setDqAutoReview(on: Boolean!): DqReviewerResult!
   """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
@@ -8988,8 +9087,10 @@ type DqReviewer {
   """The trigger that reviews new failures automatically, when there is one."""
   autoReview: WorkflowTrigger
   runs: [DqReviewerRun!]!
+  """The latest full pass, and how far its runs have got. Null when none was started."""
+  fullPass: DqFullPass
   suggestions: [DqRuleSuggestion!]!
-  """The reviews of the latest runs still waiting for a person, with how far the choices have got."""
+  """Every reviewer review still waiting for a person (the latest runs' and a full pass's), with how far the choices have got."""
   openReviews: [DqOpenReview!]!
   """Every change in those reviews, keyed to the record and attribute, or the rule, it touches. The data quality screen marks its rows with them."""
   openItems: [DqSuggestion!]!
@@ -9074,6 +9175,92 @@ type DqReviewPlan {
   maxGroups: Int!
   """A rough cost in dollars of a run over 1, 2, ... groups."""
   costPerRun: [Float!]!
+  """What a full pass over every group in scope takes."""
+  fullPass: DqPassPlan!
+}
+
+type DqPassPlan {
+  groups: Int!
+  records: Int!
+  """Runs of at most maxGroups each."""
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+}
+
+"""A full pass of the data quality reviewer: every group in scope, split into runs done in the background."""
+type DqFullPass {
+  id: ID!
+  startedAt: DateTime!
+  plannedRuns: Int!
+  runs: [DqPassRun!]!
+  groups: Int!
+  queued: Int!
+  running: Int!
+  """Runs whose proposals wait for a person's review."""
+  waiting: Int!
+  done: Int!
+  """Runs that failed or were cancelled."""
+  stopped: Int!
+  """Groups in runs the agent has finished."""
+  groupsReviewed: Int!
+  """No run is queued or running."""
+  finished: Boolean!
+}
+
+type DqFullReviewPreview {
+  """Groups and records a pass would send."""
+  groups: Int!
+  records: Int!
+  runs: Int!
+  """Rough cost in dollars, summed run by run."""
+  cost: Float!
+  inScopeGroups: Int!
+  inScopeRecords: Int!
+  """Groups left out because a review under way or waiting for you holds them."""
+  heldGroups: Int!
+  """Groups, and records, left out because the reviewer has seen them with their current value."""
+  seenGroups: Int!
+  seenRecords: Int!
+  """Whether the reviewer's memory is kept (false until the database has it: every record then counts as new)."""
+  remembers: Boolean!
+  fresh: Boolean!
+  """The first 20 groups it would send, most valuable first."""
+  top: [DqPreviewGroup!]!
+}
+
+type DqPreviewGroup {
+  key: String!
+  label: String!
+  domainCode: String
+  """Records sent: new or changed since the reviewer last saw them."""
+  records: Int!
+  """Records in the group now."""
+  inGroup: Int!
+}
+
+type DqPassRun {
+  id: ID!
+  run: Int!
+  groups: Int!
+  """QUEUED, RUNNING, WAITING, DONE or STOPPED."""
+  state: String!
+}
+
+type DqFullReviewStart {
+  id: ID!
+  """Runs started, of those planned."""
+  runs: Int!
+  plannedRuns: Int!
+  groups: Int!
+  records: Int!
+  """Rough cost in dollars; null when not every run started."""
+  cost: Float
+}
+
+type DqFullReviewResult {
+  pass: DqFullReviewStart
+  errors: [MutationError!]!
 }
 
 """One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""

@@ -443,6 +443,32 @@ describe('the table the import loads', () => {
   });
 });
 
+describe('a twelve-month column', () => {
+  it('loads as a statement of its own period type beside the quarter, and is still checked against its quarters', () => {
+    const reading = readStatements([readingTableFromGrid({
+      id: 't', name: 't', preamble: ['USD in thousands'],
+      headers: ['Line', 'Q3 2026', 'LTM Q3 2026', 'FY 2025'],
+      rows: [{ Line: 'Revenue', 'Q3 2026': '51,528', 'LTM Q3 2026': '190,000', 'FY 2025': '170,000' }],
+    })], CATALOG);
+    expect(reading.statements.map((statement) => statement.end)).toEqual(['2026-09-30']);
+    expect((reading.twelveMonths || []).map((statement) => [statement.end, statement.periodType, statement.figures.S_REVENUE?.value])).toEqual([
+      ['2025-12-31', 'YEAR', 170000000],
+      ['2026-09-30', 'LTM', 190000000],
+    ]);
+    const codes = ['ISS-1-STMT-202606'];
+    const table = statementLoadTable(reading, {
+      issuer: { code: 'ISS-1', name: 'ISS-1' },
+      recordFor: (end, basis, periodType) => ({ code: statementCode(codes, 'ISS-1', end, basis, periodType), name: end, existing: false }),
+      catalog: CATALOG,
+    });
+    expect(table.rows.map((row) => [row.Statement, row['Period type'], row.Revenue])).toEqual([
+      ['ISS-1-STMT-202512-YEAR', 'YEAR', '170000000'],
+      ['ISS-1-STMT-202609', 'QUARTER', '51528000'],
+      ['ISS-1-STMT-202609-LTM', 'LTM', '190000000'],
+    ]);
+  });
+});
+
 describe('the code a new statement gets', () => {
   it('names the period type and basis when they are not a reported quarter', () => {
     const codes = ['ISS-1-STMT-202606'];

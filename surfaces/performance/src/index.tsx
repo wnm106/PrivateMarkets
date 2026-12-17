@@ -11,8 +11,7 @@ import { contextFor } from './lib/view';
 import { buildTabs } from './lib/publish';
 import { TAB_INFO, TAB_MOVED, TABS, type TabKey } from './lib/tab-info';
 import { fmtDay } from './lib/format';
-import { heldOutFundIds } from './lib/signals';
-import { fundsStory, investorStory, overviewStory, portfolioStory, type PortfolioGroupBy } from './lib/stories';
+import { fundsStory, investorStory, overviewStory, type PortfolioGroupBy } from './lib/stories';
 import { BusyBar, ErrorPanel, Loading, Spinner } from './components/common';
 import { OverviewTab } from './components/OverviewTab';
 import { DealView, PortfolioTab, type DealLayout } from './components/PortfolioTab';
@@ -44,7 +43,6 @@ function Performance() {
   const [groupParam, setGroupParam] = useUrlState('group');
   const [layoutParam, setLayoutParam] = useUrlState('layout');
   const [showParam, setShowParam] = useUrlState('show');
-  const [lpParam, setLpParam] = useUrlState('lp');
   const [scopeParam, setScopeParam] = useUrlState('scope');
   const [basisParam, setBasisParam] = useUrlState('basis');
   const [incomeByParam, setIncomeByParam] = useUrlState('incomeBy');
@@ -57,7 +55,6 @@ function Performance() {
 
   const [fundIds, setFundIds] = useState<string[] | null>(null);
   const [book, setBook] = useState<Book | null>(null);
-  const [netBook, setNetBook] = useState<Book | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -87,14 +84,6 @@ function Performance() {
     setLoading(false);
     if (r.error || !r.book) { setError(r.error || 'Nothing came back.'); return; }
     setBook(r.book);
-    // A family whose net TVPI is implausible is held out of pooled net: measure the firm again without it.
-    const first = r.book.windows[0];
-    const held = first ? heldOutFundIds(contextFor(r.book, first)) : [];
-    setNetBook(null);
-    if (held.length) {
-      const ex = await loadBook(host, funds.ids, null, { excludeFundIds: held });
-      if (ticket === bookRun.current && ex.book) setNetBook(ex.book);
-    }
   }, [host]);
 
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate]);
@@ -126,11 +115,6 @@ function Performance() {
   const adhocResult = isDefaultSpec(applied) ? book : adhocBook;
   const window = book?.windows.find((w) => w.key === periodParam) ?? book?.windows[0] ?? null;
   const ctx = useMemo(() => (book && window ? contextFor(book, window) : null), [book, window]);
-  const netWindow = netBook?.windows.find((w) => w.key === window?.key);
-  const netCtx = useMemo(() => (netBook && netWindow ? contextFor(netBook, netWindow) : null), [netBook, netWindow]);
-  const heldOut = useMemo(() => (ctx ? fundsStory(ctx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) : []), [ctx]);
-  const scope = useMemo(() => ({ ctx: netCtx, heldOut }), [netCtx, heldOut]);
-  const heldFunds = useMemo(() => (ctx ? heldOutFundIds(ctx) : []), [ctx]);
 
   // The Overview's scope: All funds, a family or a fund. A family or fund is measured as its own book.
   const where = useMemo(() => (ctx ? resolveScope(ctx, scopeParam) : FIRM_SCOPE), [ctx, scopeParam]);
@@ -148,7 +132,6 @@ function Performance() {
   const scopedWindow = scopedBook?.windows.find((w) => w.key === window?.key) ?? scopedBook?.windows[0];
   const scopedCtx = useMemo(() => (scopedBook && scopedWindow ? contextFor(scopedBook, scopedWindow) : null), [scopedBook, scopedWindow]);
   const overviewCtx = where.level === 'firm' ? ctx : scopedCtx;
-  const overviewNet = useMemo(() => (where.level === 'firm' ? scope : { ctx: null, heldOut: scopedCtx ? fundsStory(scopedCtx, { ctx: null, heldOut: [] }).views.filter((v) => v.heldOut).map((v) => v.family.label) : [] }), [where.level, scope, scopedCtx]);
   const tree = useMemo(() => (ctx ? scopeTree(ctx) : []), [ctx]);
 
   // Income by basis from the ledger, over the window the other tabs use. Read once the book is in,
@@ -169,14 +152,17 @@ function Performance() {
   const incomeData = income?.key === incomeKey ? income.data : null;
   const story = useMemo(() => (book && incomeData ? incomeStory(book, incomeData, basisParam, incomeBy) : null), [book, incomeData, basisParam, incomeBy]);
 
-  const dealId = tab === 'portfolio' && dealParam && ctx?.group('DEAL', dealParam) ? dealParam : null;
+  // Portfolio is measured over the same pick as Overview, so its rows and totals tie to Overview's.
+  const scopeUsed = tab === 'overview' || tab === 'portfolio';
+  const scopeLoading = where.level !== 'firm' && !scopedCtx && !(scoped?.key === where.key && scoped.error);
+  const dealId = tab === 'portfolio' && dealParam && (overviewCtx ? overviewCtx.group('DEAL', dealParam) : scopeLoading) ? dealParam : null;
   const fundId = tab === 'funds' && fundParam && ctx && (ctx.group('FUND', fundParam) || ctx.group('FAMILY', fundParam)) ? fundParam : null;
   const openTab = (t: TabKey) => { setDealParam(null); setFundParam(null); setTabParam(t === 'overview' ? null : t); };
-  const openScope = (key: string | null) => { setTabParam(null); setScopeParam(key); };
+  const openScope = (key: string | null) => { setDealParam(null); if (tab !== 'portfolio') setTabParam(null); setScopeParam(key); };
   const openDeal = (id: string) => { setFundParam(null); setTabParam('portfolio'); setDealParam(id); };
   const openFund = (id: string) => { setDealParam(null); setTabParam('funds'); setFundParam(id); };
 
-  const sub = dealId ? ctx?.group('DEAL', dealId)?.label : fundId ? (ctx?.group('FUND', fundId) ?? ctx?.group('FAMILY', fundId))?.label : null;
+  const sub = dealId ? (overviewCtx ?? ctx)?.group('DEAL', dealId)?.label : fundId ? (ctx?.group('FUND', fundId) ?? ctx?.group('FAMILY', fundId))?.label : null;
   const scopeCrumbs = tab === 'overview' && where.level !== 'firm' && where.familyId
     ? [
       { label: 'Overview', href: host.basePath },
@@ -191,16 +177,14 @@ function Performance() {
     ...(sub ? [{ label: sub }] : []),
   ]);
   host.usePublishFocus(null);
-  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', netBook, dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) }, overview: { scope: where.key, book: scopedBook }, income: { data: incomeData, basis: basisParam, groupBy: incomeBy } }), [book, window, netBook, dealId, fundId, adhocResult, applied, spec, where.key, scopedBook, incomeData, basisParam, incomeBy]);
+  const tabs = useMemo(() => buildTabs({ book, windowKey: window?.key ?? 'ITD', dealId, fundId, adhoc: { book: adhocResult, spec: applied, stale: queryKey(spec) !== queryKey(applied) }, overview: { scope: where.key, book: scopedBook }, income: { data: incomeData, basis: basisParam, groupBy: incomeBy } }), [book, window, dealId, fundId, adhocResult, applied, spec, where.key, scopedBook, incomeData, basisParam, incomeBy]);
   host.usePublishTabs(tabs);
 
-  const exclude = lpParam === 'ex' && Boolean(netCtx);
   let body;
   if (loading && !book) body = <Loading text="Measuring every fund, deal and investor…" />;
   else if (error && !book) body = <ErrorPanel message={`Could not load performance: ${error}`} onRetry={() => void load()} />;
   else if (!book || !ctx) body = <ErrorPanel message="Nothing came back." onRetry={() => void load()} />;
   else {
-    const investorCtx = exclude && netCtx ? netCtx : ctx;
     body = (
       <>
         {error && <ErrorPanel message={`Could not refresh: ${error}`} onRetry={() => void load()} />}
@@ -208,38 +192,38 @@ function Performance() {
           {tab === 'overview' && (
             <OverviewTab tree={tree} selected={where.key} onScope={openScope}
               loading={where.level !== 'firm' && !scoped?.error}
-              ctx={overviewCtx} netCtx={where.level === 'firm' ? netCtx : null}
-              story={overviewCtx ? overviewStory(overviewCtx, overviewNet, where) : null}
+              ctx={overviewCtx}
+              story={overviewCtx ? overviewStory(overviewCtx, where) : null}
               onTab={openTab} onDeal={openDeal} />
           )}
-          {tab === 'overview' && where.level !== 'firm' && scoped?.key === where.key && scoped.error && <ErrorPanel message={`Could not measure ${where.name}: ${scoped.error}`} onRetry={() => setScopeRetry((n) => n + 1)} />}
+          {scopeUsed && where.level !== 'firm' && scoped?.key === where.key && scoped.error && <ErrorPanel message={`Could not measure ${where.name}: ${scoped.error}`} onRetry={() => setScopeRetry((n) => n + 1)} />}
           {tab === 'portfolio' && (dealId
-            ? <DealView ctx={ctx} dealId={dealId} layout={layout} onLayout={(l) => setLayoutParam(l === 'tranche' ? null : l)} onFund={openFund} />
-            : <PortfolioTab ctx={ctx} story={portfolioStory(ctx)} groupBy={groupBy} onGroupBy={(g) => setGroupParam(g === 'deal' ? null : g)} onDeal={openDeal} onFund={openFund} />)}
+            ? (overviewCtx ? <DealView ctx={overviewCtx} scope={where} dealId={dealId} layout={layout} onLayout={(l) => setLayoutParam(l === 'tranche' ? null : l)} onFund={openFund} /> : <Loading text="Measuring the funds you picked…" />)
+            : <PortfolioTab tree={tree} selected={where.key} onScope={openScope} scope={where} loading={scopeLoading} ctx={overviewCtx}
+              groupBy={groupBy} onGroupBy={(g) => setGroupParam(g === 'deal' ? null : g)} onDeal={openDeal} onFund={openFund} />)}
           {tab === 'funds' && (fundId
             ? <VehicleView ctx={ctx} fundId={fundId} onDeal={openDeal} />
-            : <FundsTab ctx={ctx} netCtx={netCtx} story={fundsStory(ctx, scope)} filter={fundsFilter} onFilter={(f) => setShowParam(f === 'all' ? null : f)} onFund={openFund} />)}
+            : <FundsTab ctx={ctx} story={fundsStory(ctx)} filter={fundsFilter} onFilter={(f) => setShowParam(f === 'all' ? null : f)} onFund={openFund} />)}
           {tab === 'income' && (
             <IncomeTab story={story} loading={!incomeData && !income?.error} error={income?.key === incomeKey ? income.error : null}
               onRetry={() => setIncomeRetry((n) => n + 1)}
               onBasis={(code) => setBasisParam(story?.bases[0] && code === (story.bases.find((b) => b.kind === 'GAAP') ?? story.bases[0]).code ? null : code)}
               onGroupBy={(g) => setIncomeByParam(g === 'deal' ? null : g)} />
           )}
-          {tab === 'investors' && <InvestorsTab ctx={investorCtx} story={investorStory(investorCtx, new Set(exclude ? [] : heldFunds), heldOut)} exclude={exclude} onExclude={(on) => setLpParam(on ? 'ex' : null)} />}
+          {tab === 'investors' && <InvestorsTab ctx={ctx} story={investorStory(ctx)} />}
         </div>
         {tab === 'explore' && (
-          <ExploreTab base={book} result={adhocResult} loading={adhocLoading} error={adhocError} spec={spec} applied={applied} heldOut={{ names: heldOut, fundIds: heldFunds }}
+          <ExploreTab base={book} result={adhocResult} loading={adhocLoading} error={adhocError} spec={spec} applied={applied}
             onChange={setSpec}
             onRetry={() => void measure(spec)}
-            onReset={() => { setSpec(DEFAULT_SPEC); }}
-            onExcludeHeldOut={() => setSpec({ ...spec, funds: { mode: 'except', values: [...new Set([...(spec.funds.mode === 'except' ? spec.funds.values : []), ...heldFunds])] } })} />
+            onReset={() => { setSpec(DEFAULT_SPEC); }} />
         )}
       </>
     );
   }
 
-  const title = tab === 'overview' ? (where.level === 'firm' ? 'All funds, firm aggregate' : where.name) : TAB_INFO[tab].label;
-  const statementEnd = tab === 'overview' ? (overviewCtx ? overviewNetEnd(overviewCtx) : null) : ctx ? overviewNetEnd(ctx) : null;
+  const title = tab === 'overview' ? (where.level === 'firm' ? 'All funds, firm aggregate' : where.name) : tab === 'portfolio' ? `${TAB_INFO[tab].label} · ${where.name}` : TAB_INFO[tab].label;
+  const statementEnd = scopeUsed ? (overviewCtx ? overviewNetEnd(overviewCtx) : null) : ctx ? overviewNetEnd(ctx) : null;
   return (
     <div className="view-fade da performance">
       <style>{PERF_CSS}</style>

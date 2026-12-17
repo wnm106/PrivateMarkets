@@ -234,7 +234,7 @@ async function replaceClauses(supabase: SupabaseClient, ruleId: string, clauses:
 /**
  * The links of the client's graph. With no window, the links in force now. With a window, the links
  * valid on `asOf` or at any point since `from`, as recorded by `known` (an instant), each carrying
- * its valid and recorded dates: what the knowledge graph pop-out draws and slides through time.
+ * its valid and recorded dates: what the data fabric pop-out draws and slides through time.
  * Pages after the first are read together once the first has said how many there are.
  */
 export interface EdgeWindow {

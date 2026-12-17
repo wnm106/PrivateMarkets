@@ -24,7 +24,7 @@ export interface HeldCall {
   /** What the person is shown. */
   serverName: string;
   tool: string;
-  /** Whose tool: one of the client's MCP servers, or one of Tapestry's own. */
+  /** Whose tool: one of the client's MCP servers, or one of Tapestrai's own. */
   kind?: 'external' | 'internal';
   /**
    * The change in the person's words, made by the server from these arguments
