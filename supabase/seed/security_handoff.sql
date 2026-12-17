@@ -10,7 +10,7 @@
 -- security that no handoff takes keeps its record page.
 --
 -- Needs migration 20270170100000_security_surfaces (and 20270540100000_abs_structured_vehicles for the
--- asset-backed rule's attributes, 20270580100000_private_equity_investments for the private equity one). Safe to run again.
+-- asset-backed rule's attributes, 20270590100000_private_equity_investments for the private equity one). Safe to run again.
 
 INSERT INTO public.surface_handoffs (
     surface_id, handoff_code, handoff_name, description, target_surface_code,
