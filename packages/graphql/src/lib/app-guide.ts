@@ -161,11 +161,32 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'home',
     title: 'Home',
     paths: ['/'],
-    summary: 'Your briefing: what is waiting on you, what your agents and feeds did, and where to go next.',
+    summary: 'Your briefing as a grid of widgets you arrange: your daily brief, what is waiting on you, fund NAV and compliance, what your agents and feeds did, and where to go next.',
     tasks: [
       {
         title: 'Choose what my home shows',
-        steps: ['Choose Customize.', 'Turn sections on or off and pin the surfaces you work in.', 'Reset to default puts it back as it was.'],
+        steps: [
+          'Choose Edit home.',
+          'Under Add a widget, choose Add beside a widget. Drag a widget by its heading to move it, or use its arrows. S, M and L change its size, and × removes it.',
+          'Under Pin a surface, pin the surfaces you work in; they show in Jump back in.',
+          "Reset to my role's home puts it back to your role profile's home. Choose Done when finished.",
+        ],
+      },
+      {
+        title: 'Keep a widget on one scope',
+        steps: [
+          'Choose Edit home.',
+          'On a Funds or Compliance widget, pick a scope in its scope list in place of Follow the top bar. To add a new one with a scope, pick it beside New widgets read, then choose Add.',
+          'The widget shows that scope in its heading and keeps it whatever the top bar shows. Add the same widget again to see two scopes side by side.',
+        ],
+      },
+      {
+        title: "Set the home a role profile opens with",
+        steps: [
+          'You need the right to manage roles. Choose Edit home.',
+          'Under Editing, choose Template: and the profile. Add, move, size and remove widgets as for your own home; each change is saved to the template.',
+          'People with that profile open on it until they arrange their own home. Remove this template returns them to the default.',
+        ],
       },
       {
         title: 'Follow a record or feed',
@@ -183,6 +204,11 @@ export const PAGE_GUIDES: PageGuide[] = [
           'When nothing covers it, the assistant can start a workflow. Check the workflow and records it shows, then choose Confirm. The run appears under Agents at work.',
         ],
       },
+    ],
+    terms: [
+      { term: 'Widget', meaning: 'One tile of the home page. S takes one column, M two, and L two columns and two rows.' },
+      { term: 'Follow the top bar', meaning: "A widget that lists records reads the scope chosen under Scope in the top bar. One kept on its own scope shows that scope's name in its heading." },
+      { term: 'Template', meaning: "The home a role profile opens with, set by someone who manages roles. Your own arrangement wins over it; Reset to my role's home goes back to it." },
     ],
   },
   {
@@ -572,7 +598,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'data-quality',
     title: 'Data quality',
     paths: ['/quality'],
-    summary: 'How complete and correct the data is (the Dashboard tab: which rules fail, which values are missing or stale, and what changed), and the rules that check it (the Rules tab).',
+    summary: 'How complete and correct the data is (the Dashboard tab: which rules fail, which values are missing or stale, and what changed), the rules that check it (the Rules tab), and what looks wrong in data no rule checks yet (the Patterns tab).',
     tasks: [
       {
         title: 'Work the exceptions',
@@ -603,7 +629,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'The cards and rows show only suggestions for the records in view. Change Domain or turn off My Records to see those for other records.',
           'Open the row. On Availability the records are listed under each kind of suggestion: one value for one reason, such as Set to US Dollar with Why: SOFR-priced line, so USD. The heading shows the reason once and how many records it covers; the same value for another reason is a separate heading. Tick Select all on that heading, or tick records one by one, then choose Approve selected or Reject selected.',
           'Each suggestion also sits beside the record it would change: choose Approve or Reject, or Open in run to see it with the rest of the run.',
-          'Changes to rules are listed under Rule suggestions at the top of Quality.',
+          'The Quality card counts the two kinds apart: value fixes for records failing a rule, and rule changes. Changes to rules are listed under Rule suggestions at the top of Quality.',
           'Your choices are kept on the run\'s review. When every change has one, choose Reviewer at the top of the page, then Finish review. Nothing changes until then.',
         ],
       },
@@ -642,8 +668,19 @@ export const PAGE_GUIDES: PageGuide[] = [
           'Select a rule to open it. Choose + New Rule to add one.',
         ],
       },
+      {
+        title: 'Find what looks wrong where no rule checks',
+        steps: [
+          'Choose the Patterns tab. It lists what the latest data profile found in attributes no rule measures: values far outside the usual range, off the usual format, a value that belongs to another kind of record (such as a fixed-rate security with a floating spread), values missing where their kind has them, breaks of industry norms, big moves since the quarter before, and attributes something reads that nothing checks.',
+          'Choose Profile the data to profile every attribute of every record type at the As Of and Known dates in the top bar. It runs in the background and the page reads it again when it finishes. The line at the top says which dates the list was profiled at.',
+          'Pick a record type in the tree on the left, then an attribute, to narrow the list. Candidate rule is a rule that would catch what was found; the reviewer previews it before it suggests it.',
+          'Choose Normal for this data on a finding, say why, and choose Save to set it aside. It comes back only if more records show it. Choose Marked normal to see those, and Open again to undo.',
+          'The reviewer works open findings too: each is a group in its Review plan, and a full pass includes them.',
+        ],
+      },
     ],
     terms: [
+      { term: 'Data pattern', meaning: 'Something the data profile found that looks wrong in values no rule checks yet. It is not a failure until a rule is filed for it.' },
       { term: 'Consensus', meaning: 'How much the sources agree about a value. Low consensus means sources disagree.' },
       { term: 'Stale', meaning: 'No source has sent a value newer than the rule allows.' },
       { term: 'Held at the gate', meaning: 'A source value a gating rule kept out of the golden record because it fails the rule. The next source won instead; when every source is held, the field is blank.' },

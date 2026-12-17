@@ -906,6 +906,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Investor Capital tab: every quarter is also split by fund; read_surface returns byFund for the tab and each quarter.
+    name: 'investor capital by fund',
+    question: 'How much has Northgate Teachers\' Retirement paid in and got back from each fund it is in, and which fund drove its biggest quarter of contributions?',
+    recordName: 'Northgate Teachers\' Retirement',
+    expectSurface: true,
+    surfaceName: 'Investors',
+  },
+  {
     // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
     name: 'security loan',
     question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',

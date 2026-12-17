@@ -121,6 +121,16 @@ describe('buildInvestorBook', () => {
     expect(quarters[4]).toMatchObject({ cumulativeCalled: 104 * M, cumulativeDistributed: 8 * M });
   });
 
+  it('splits every quarter by fund so the parts add up to the quarter', () => {
+    const quarters = buildInvestorBook(input(), 'inv')!.quarters;
+    for (const quarter of quarters) {
+      expect(quarter.funds.reduce((sum, fund) => sum + fund.contributions, 0)).toBeCloseTo(quarter.contributions, 6);
+      expect(quarter.funds.reduce((sum, fund) => sum + fund.distributions, 0)).toBeCloseTo(quarter.distributions, 6);
+    }
+    expect(quarters[0].funds).toHaveLength(1);
+    expect(quarters[2].funds.find((fund) => fund.statementNav != null)?.statementNav).toBe(71 * M);
+  });
+
   it('gives no IRR when the statements start part way through', () => {
     const late = input();
     late.accounts = late.accounts.slice(1);
