@@ -1056,10 +1056,11 @@ const DQ_REVIEWER_READS = [
   'list_dq_rules',
   'preview_dq_rule',
   'list_dq_rule_suggestions',
+  'list_data_patterns',
 ];
 
 /** The changes the reviewer may propose: fixes to records, the client's own rules, and suggestions for shared ones. */
-export const DQ_REVIEWER_CHANGES = ['submit_manual_override', 'resolve_dq_exception', 'add_attribute_list_value', 'save_dq_rule', 'set_dq_rule_for_client', 'suggest_dq_rule_change'];
+export const DQ_REVIEWER_CHANGES = ['submit_manual_override', 'resolve_dq_exception', 'add_attribute_list_value', 'save_dq_rule', 'set_dq_rule_for_client', 'suggest_dq_rule_change', 'set_data_pattern_status'];
 
 /** What the setup on the data quality screen creates for a client that has no reviewer agent yet. */
 export const DQ_REVIEWER_AGENT = {
@@ -1077,7 +1078,7 @@ export const DQ_REVIEWER_AGENT = {
 
 const DQ_REVIEW_INSTRUCTIONS = `Review the data quality of the groups this run covers, in context, and propose what would improve it.
 
-The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them. A run of a full pass (input.pass) covers, in each group, only the records new to the reviewer or whose value changed since it last saw them: the pack says so in onlyNewOrChanged, and propose_group_change covers only those.
+The "Group the failures" step grouped them before you started, within the records the "Select records" step chose when it chose any: one group per rule failing on one entity type, one per required attribute missing on one type, and one per data pattern (PATTERN: what the latest data profile found in data no rule measures), ranked by impact. Each group comes with an evidence pack: how many records it covers and how many are checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records. Work on those groups and no others, and do not propose a change to a record outside them. otherGroups lists what this run leaves for later; say in your summary that you left them. A run of a full pass (input.pass) covers, in each group, only the records new to the reviewer or whose value changed since it last saw them: the pack says so in onlyNewOrChanged, and propose_group_change covers only those.
 
 The run may say what the person asked you to look at in {{input.focus}}. Start there, and still report anything serious you find on the way.
 
@@ -1090,6 +1091,12 @@ Decide each group once, not record by record. For each group, most valuable firs
    - A single record that needs its own change: propose_changes, one change.
    - A rule that is wrong for the group: see below. Do not also propose fixes to values the rule should not have failed.
    - A failure that is not a problem: resolve_dq_exception with FALSE_POSITIVE only if an exception record exists; otherwise say so in the summary.
+
+A PATTERN group is not a failure: no rule checks its values yet, and its pack's pattern says what the profile found (a value far outside the usual range, off the usual format, a value that belongs to another kind of record such as a fixed-rate security with a floating spread, a move far larger than usual, an industry norm broken, or an attribute with no rule that a compliance test or report reads), with the evidence and, when one can be written, a candidate rule. Decide it once, as for the others, in one of three ways:
+   - It calls for a rule: start from the candidate rule, widen or narrow it with analyze_attribute_values, try it with preview_dq_rule, and propose it as below. Name the pattern's figures in the rationale ("8 of 26 fixed-rate securities carry a spread; every floating one does").
+   - Its records are wrong: propose the fixes as for any group (propose_group_change or propose_changes), with the evidence.
+   - It is how this data really is: set_data_pattern_status with NORMAL and the reason in plain words ("Delayed-draw loans carry a ticking fee only before they fund"). It is not raised again unless it grows.
+   A pattern that is both (a rule is right and a few records break it) gets the rule and the fixes. A move between dates cannot be a rule yet: fix the records or say it is normal, and say in the summary that a rule would need to compare periods.
 
 Then look at the rules. Derive them from all of the data, not from these groups: analyze_attribute_values reads the attribute on every record of the type, with outliers, shapes, closed lists, moves since an earlier date (compareTo) and differences by group (groupBy). Look for:
 - A rule that fails many records the same way, where the data is right: too strict or written wrongly.
@@ -1107,13 +1114,13 @@ Give every fix a reason: why, in a few plain words, worded exactly the same for 
 
 Write evidence and rationale for a business reader: name the source, the period and the value, in plain words, and never a tool name, a field code in code formatting, a rule code, or a record id. Name a rule by its display name. "The administrator's September pack gives NAV 412.6m" is evidence; "get_field_lineage returned 412600000" is not.
 
-In your summary, say which groups you decided and how (how many records each decision covers and how sure you are), what you left and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
+In your summary, say which groups you decided and how (data patterns included) (how many records each decision covers and how sure you are), what you left and why, any pattern that points upstream (a source, a mapping), and the rule suggestions you made.`;
 
 const DQ_REVIEW_TEMPLATE: WorkflowTemplate = {
   code: DQ_REVIEW_WORKFLOW_CODE,
   name: 'Data quality review',
   description:
-    'The failures in scope are grouped first (one group per rule and entity type, one per missing required attribute and type) and ranked by impact, with an evidence pack for each. An agent decides each group once, in context, and proposes one change for every record it covers; it also suggests new or better data quality rules. A person approves what is applied.',
+    'The failures in scope are grouped first (one group per rule and entity type, one per missing required attribute and type, and one per data pattern the latest data profile found in data no rule measures) and ranked by impact, with an evidence pack for each. An agent decides each group once, in context, and proposes one change for every record it covers; it also suggests new or better data quality rules. A person approves what is applied.',
   inputExample: { filters: FILTERS_EXAMPLE, groups: ['MISSING:POSITION_CURRENCY:POSITION'], focus: 'Missing maturity dates on loans' },
   graph: {
     nodes: [

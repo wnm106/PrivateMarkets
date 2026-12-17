@@ -6,7 +6,7 @@ import { useSurfaceHost } from '@tapestrai/surface-sdk/react';
 import type { Holding, Vehicle } from '../lib/data';
 import { ATTR } from '../lib/data';
 import { onIssuer, onPosition, onSecurity, recordPath } from '../lib/binds';
-import { collateralHow, countHow, diversityHow } from '../lib/how';
+import { collateralHow, countHow, diversityHow, parHow } from '../lib/how';
 import { fmtBps, fmtDay, fmtNum, fmtPct, fmtUsd, fmtYears, words } from '../lib/format';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, type CollateralView, byIndustry, byMaturityYear, byObligor, byRating, flagWords, type Bucket } from '../lib/view';
 import { Bound, BoundOr, Derived, Empty, RecordLink } from './common';
@@ -33,10 +33,24 @@ function Flags({ h }: { h: Holding }) {
   );
 }
 
-/** How a sum of par over some holdings is worked out: the holdings behind it, largest first. */
-function parHow(title: string, par: number, formula: string, holdings: readonly Holding[]) {
-  const top = [...holdings].sort((a, b) => b.par - a.par);
-  return { ...countHow(title, fmtUsd(par), formula, top.slice(0, 12).map((h) => ({ label: h.name, value: fmtUsd(h.par), bind: onPosition(h, ATTR.par, 'Funded par') ?? undefined }))), more: Math.max(0, top.length - 12) || undefined };
+/**
+ * An issuer attribute as this CLO reads it. When the manager has set their own value it shows that value, marked,
+ * and right-click says what the global value is, why it was replaced and by whom; else the attribute's own sources.
+ */
+function IssuerValue({ h, code, name, value }: { h: Holding; code: string; name: string; value: string | null }) {
+  const o = h.overrides[code];
+  if (!o) return <BoundOr bind={onIssuer(h, code, name)} value={value} shown={value || ''} />;
+  const shown = value || o.value;
+  return (
+    <Derived name={`${name}, overridden`} how={() => countHow(`${h.issuer} · ${name}`, shown, `The manager of this CLO has set their own ${name.toLowerCase()} for ${h.issuer}. The compliance engine reads it in place of the global value for this CLO only, so the tests, pro forma and reports use it too.`, [
+      { label: 'Global value', value: o.globalValue ?? '—', bind: onIssuer(h, code, name) ?? undefined },
+      { label: 'This CLO reads', value: shown },
+      { label: 'Reason', value: o.reason },
+      { label: 'Set by', value: o.by || '—', sub: `from ${fmtDay(o.validFrom)}` },
+    ])}>
+      {shown} <span className="x-chip x-ovtag" title={`Overridden for this CLO: the global value is ${o.globalValue ?? 'not recorded'}`}>override</span>
+    </Derived>
+  );
 }
 
 /** Every holding, in the platform grid: search, sort, a filter under each header, totals over the rows left. */
@@ -61,9 +75,9 @@ function HoldingsGrid({ v, sort }: { v: Vehicle; sort: [string | null, (value: s
     {
       id: 'group', header: 'Obligor group', kind: 'text', minWidth: 160, flex: 1,
       value: (h) => h.obligorGroup,
-      cell: (h) => <BoundOr bind={onIssuer(h, ATTR.obligorGroup, 'Obligor group')} value={h.obligorGroup} shown={h.obligorGroup || ''} />,
+      cell: (h) => <IssuerValue h={h} code={ATTR.obligorGroup} name="Obligor group" value={h.obligorGroup} />,
     },
-    { id: 'industry', header: 'Industry', kind: 'text', minWidth: 170, flex: 1, value: (h) => h.industry, cell: (h) => <BoundOr bind={onIssuer(h, ATTR.industry, 'Moody’s industry')} value={h.industry} shown={h.industry || ''} /> },
+    { id: 'industry', header: 'Industry', kind: 'text', minWidth: 170, flex: 1, value: (h) => h.industry, cell: (h) => <IssuerValue h={h} code={ATTR.industry} name="Moody’s industry" value={h.industry} /> },
     {
       id: 'par', header: 'Par', kind: 'number', minWidth: 110, value: (h) => h.par,
       cell: (h) => <Bound {...onPosition(h, ATTR.par, 'Funded par')} value={fmtUsd(h.par)}>{fmtUsd(h.par)}</Bound>,

@@ -55,14 +55,19 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
   variables?: TVariables,
   requestPolicy?: 'cache-first' | 'cache-and-network' | 'network-only' | 'cache-only',
   signal?: AbortSignal,
+  /**
+   * A view scope for this read alone (a scope id, ALL or MY_FOLLOWS), in place of the top bar's pick:
+   * a home widget pinned to a scope. The cache does not key on it, so such a read is always network-only.
+   */
+  viewScope?: string | null,
 ): Promise<{ data?: TData; error?: any; aborted?: boolean }> {
   try {
     const result = await graphqlClient.query(query, variables, {
-      requestPolicy: requestPolicy || 'cache-first',
+      requestPolicy: viewScope ? 'network-only' : requestPolicy || 'cache-first',
       fetchOptions: () => {
         const token = readBrowserAccessToken();
         return {
-          headers: { authorization: token ? `Bearer ${token}` : '', ...viewScopeHeaders() },
+          headers: { authorization: token ? `Bearer ${token}` : '', ...(viewScope ? { 'X-View-Scope': viewScope } : viewScopeHeaders()) },
           ...(signal ? { signal } : {}),
         };
       },
@@ -3494,6 +3499,45 @@ export const LINK_ATTRIBUTE_TO_LIST_MUTATION = `
     linkAttributeToList(attributeId: $attributeId, listCode: $listCode) {
       success
       attribute { id attributeCode referenceListCode dataType }
+      errors { field message code }
+    }
+  }
+`;
+
+/** Data patterns: the latest data profile and its findings (docs/DATA_PATTERNS.md). */
+export const DATA_PATTERNS_QUERY = `
+  query DataPatterns($status: String) {
+    dataPatterns(status: $status) {
+      available
+      run {
+        id asOf knowledge compareTo finishedAt recordTypes attributes records valuesRead findings notes
+        coverage { domainCode records attributes measured unmeasured findings unmeasuredAttributes { code name populated usedBy } }
+      }
+      job { id status createdAt startedAt finishedAt error }
+      findings {
+        id key kind domainCode attributeCode otherAttributeCode label summary evidence expression
+        records population strength status decidedReason decidedAt firstSeenAt lastSeenAt
+        members { id code name value with }
+      }
+    }
+  }
+`;
+
+export const REQUEST_DATA_PROFILE_MUTATION = `
+  mutation RequestDataProfile($asOfDate: Date, $knowledgeDate: String) {
+    requestDataProfile(asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+      status
+      jobRunId
+      errors { field message code }
+    }
+  }
+`;
+
+export const SET_DATA_PATTERN_STATUS_MUTATION = `
+  mutation SetDataPatternStatus($key: String!, $status: String!, $reason: String) {
+    setDataPatternStatus(key: $key, status: $status, reason: $reason) {
+      key
+      status
       errors { field message code }
     }
   }

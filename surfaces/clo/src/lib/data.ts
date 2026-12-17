@@ -38,7 +38,12 @@ export interface Holding {
   ratingMoodysUsed: string | null; ratingSpUsed: string | null;
   factor: number | null; ccc: boolean; recovery: number | null; outlook: string | null; currency: string | null; acquired: string | null;
   carryValue: number | null; sharePct: number | null;
+  /** Values this CLO's manager has set in place of the global ones, by attribute code. The industry and obligor group above are the manager's when listed here. */
+  overrides: Record<string, HoldingOverride>;
 }
+
+/** A manager's override as a holding shows it: what it reads now, what the global value is, and why. */
+export interface HoldingOverride { id: string; value: string; globalValue: string | null; reason: string; by: string | null; validFrom: string }
 
 export interface Kpi { metric: Metric; label: string; rank: number | null; value: number | null; limit: number | null; direction: 'MAX' | 'MIN'; status: string; cushion: number | null; cushionPct: number | null; ruleCode: string | null; ruleName: string | null }
 

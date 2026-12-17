@@ -9,7 +9,9 @@
  * are real Excel formulas over the sheet's cells; the value the report worked out is
  * kept as the formula's result. With `tap`, a figure read from a record is written as
  * =TAPESTRAI.TAP(attribute, record, as of, known), so the add-in can refresh it. The add-in
- * writes each such cell again as =TAP(...) once it lands in a workbook with the TAP name.
+ * writes each such cell again as =TAP(...), and each table function as =TAPROW, =TAPROWS or
+ * =TAPCOUNT, once it lands in a workbook (tapCellsToReenter): the file keeps the functions'
+ * own stored names, which Excel ties to the add-in on open.
  */
 import type { Binding } from './bindings';
 import { SETTINGS_SHEET_NAME, SHEET_SEPARATOR, STAMP_LABELS } from '../report-workbook-stamp';
@@ -482,8 +484,8 @@ export function buildWorkbook(
           : []),
         { r: 6, c: 1, v: STAMP_LABELS.known, display: STAMP_LABELS.known, style: 'label' },
         knownCell,
-        note(7, 'Figures read from Tapestrai are =TAP formulas whose last two arguments are this As of cell (\'Live settings\'!$B$4) and this Known cell ($B$6). Known is the date Tapestrai\'s knowledge is read as at: blank reads what Tapestrai knows when you refresh. Change either and click Refresh TAP formulas in the Tapestrai add-in to read every figure again; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run, or Run in the add-in\'s Report.'),
-        note(8, 'Open the Tapestrai add-in once after opening this file: its Refresh re-enters any =TAP cell Excel could not read before the add-in loaded.'),
+        note(7, 'Figures read from Tapestrai are =TAP formulas (=TAPROW, =TAPROWS and =TAPCOUNT in tables) that read this As of cell (\'Live settings\'!$B$4) and this Known cell ($B$6). Known is the date Tapestrai\'s knowledge is read as at: blank reads what Tapestrai knows when you refresh. Change either and click Refresh TAP formulas in the Tapestrai add-in to read every figure again; the figures worked out from them follow. The rows, headings and text are as the report ran: a new quarter or position needs a new run, or Run in the add-in\'s Report.'),
+        note(8, 'Open the Tapestrai add-in once after opening this file: it writes each figure as =TAP (or =TAPROW, =TAPROWS, =TAPCOUNT) and reads it.'),
       ],
       heights: follow ? { 7: 64, 8: 32, 9: 32 } : { 7: 64, 8: 32 },
       merges: follow ? [[7, 1, 7, 3], [8, 1, 8, 3], [9, 1, 9, 3]] : [[7, 1, 7, 3], [8, 1, 8, 3]],

@@ -78,7 +78,7 @@ export async function attributeOf(supabase: any, code: string): Promise<{ id: st
 }
 
 /** Every active record of a type the caller can read, page by page. */
-async function recordsOf(supabase: any, domainCode: string, max: number): Promise<{ rows: Row[]; total: number }> {
+export async function recordsOf(supabase: any, domainCode: string, max: number): Promise<{ rows: Row[]; total: number }> {
   const rows: Row[] = [];
   let total = 0;
   for (let from = 0; from < max; from += 1000) {
@@ -93,16 +93,34 @@ async function recordsOf(supabase: any, domainCode: string, max: number): Promis
   return { rows, total: Math.max(total, rows.length) };
 }
 
-/** The winning value of some attributes on many records on a date, through the shared reader. */
-export async function valuesOf(supabase: any, entityIds: string[], attributeIds: string[], asOf: string): Promise<Map<string, Row>> {
+/** The most value rows one read asks for, inside PostgREST's 1,000-row page. */
+const VALUE_ROWS = 900;
+
+/** A Known date as the instant the shared reader takes: a day means the end of that day, and none (or a later one) means now. */
+export function knowledgeInstant(value: unknown): string {
+  const now = new Date().toISOString();
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return now;
+  const instant = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T23:59:59.999Z` : raw;
+  const parsed = Date.parse(instant);
+  return Number.isFinite(parsed) && parsed < Date.now() ? new Date(parsed).toISOString() : now;
+}
+
+/**
+ * The winning value of some attributes on many records on a date, as known at an
+ * instant (default now), through the shared reader. Records are read in chunks
+ * small enough that every value of every attribute fits one page.
+ */
+export async function valuesOf(supabase: any, entityIds: string[], attributeIds: string[], asOf: string, knowledge?: string | null): Promise<Map<string, Row>> {
   const out = new Map<string, Row>();
-  const knowledge = new Date().toISOString();
-  for (let index = 0; index < entityIds.length; index += VALUE_CHUNK) {
+  const known = knowledgeInstant(knowledge);
+  const chunk = Math.max(1, Math.min(VALUE_CHUNK, Math.floor(VALUE_ROWS / Math.max(1, attributeIds.length))));
+  for (let index = 0; index < entityIds.length; index += chunk) {
     const { data, error } = await supabase.schema('golden_master').rpc('winning_attribute_values', {
-      p_entity_ids: entityIds.slice(index, index + VALUE_CHUNK),
+      p_entity_ids: entityIds.slice(index, index + chunk),
       p_attribute_ids: attributeIds,
       p_as_of: asOf,
-      p_knowledge: knowledge,
+      p_knowledge: known,
       p_require_text: false,
     });
     if (error) throw new Error(error.message);
@@ -134,7 +152,7 @@ export function textOf(row: Row | undefined): string | null {
 export const profileAttributeTool: ToolDefinition = {
   name: 'analyze_attribute_values',
   description:
-    `How one attribute's values are spread across EVERY record of a type the caller can read (up to ${PROFILE_MAX.toLocaleString()}), to derive a data quality rule from the data rather than a sample. Returns how many records have a value and examples of those that do not; for numbers the range, percentiles, mean, how many are negative or zero, and outliers beyond three interquartile ranges with examples; for text the distinct values, the most common ones, whether the values look like a closed list, and the common shapes (A for a letter, 9 for a digit) with the values off the main shape; for dates the earliest and latest, and how many fall after the as-of date or before 1900. With compareTo (an earlier date), how each record's value moved since then: the spread of moves, how many moved more than 10%, 25%, 50% and 100%, sign flips, and the largest moves. With groupBy (another attribute code, such as STRATEGY or CURRENCY), the same figures group by group, so a rule can differ where the data does. Use it before proposing a rule: the bounds, list or shape a rule enforces should come from here, with the records that would fail named.`,
+    `How one attribute's values are spread across EVERY record of a type the caller can read (up to ${PROFILE_MAX.toLocaleString()}), to derive a data quality rule from the data rather than a sample. Returns how many records have a value and examples of those that do not; for numbers the range, percentiles, mean, how many are negative or zero, and outliers beyond three interquartile ranges with examples; for text the distinct values, the most common ones, whether the values look like a closed list, and the common shapes (A for a letter, 9 for a digit) with the values off the main shape; for dates the earliest and latest, and how many fall after the as-of date or before 1900. With compareTo (an earlier date), how each record's value moved since then: the spread of moves, how many moved more than 10%, 25%, 50% and 100%, sign flips, and the largest moves. With groupBy (another attribute code, such as STRATEGY or CURRENCY), the same figures group by group, so a rule can differ where the data does. Values are read as of asOfDate and as known at knowledgeDate, the dates the person has set. Use it before proposing a rule: the bounds, list or shape a rule enforces should come from here, with the records that would fail named.`,
   category: 'dq',
   effect: 'read',
   inputSchema: {
@@ -142,7 +160,9 @@ export const profileAttributeTool: ToolDefinition = {
     properties: {
       domainCode: { type: 'string', description: 'Entity type code, such as FUND or LOAN.' },
       attributeCode: { type: 'string' },
-      asOf: { type: 'string', description: 'The date to read values at (YYYY-MM-DD). Default today.' },
+      asOfDate: { type: 'string', description: 'The date to read values at (YYYY-MM-DD). Default today.' },
+      knowledgeDate: { type: 'string', description: 'Read values as known at this date or instant (YYYY-MM-DD or ISO time). Default now.' },
+      asOf: { type: 'string', description: 'Older name for asOfDate.' },
       compareTo: { type: 'string', description: 'An earlier date to compare with (YYYY-MM-DD), for moves period over period.' },
       groupBy: { type: 'string', description: 'Another attribute code to break the figures down by.' },
     },
@@ -150,7 +170,9 @@ export const profileAttributeTool: ToolDefinition = {
   },
   execute: async (args, supabase) => {
     const domainCode = String(args.domainCode || '').trim().toUpperCase();
-    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(String(args.asOf || '')) ? String(args.asOf) : new Date().toISOString().slice(0, 10);
+    const asked = String(args.asOfDate || args.asOf || '').slice(0, 10);
+    const asOf = /^\d{4}-\d{2}-\d{2}$/.test(asked) ? asked : new Date().toISOString().slice(0, 10);
+    const knowledge = knowledgeInstant(args.knowledgeDate);
     const compareTo = /^\d{4}-\d{2}-\d{2}$/.test(String(args.compareTo || '')) ? String(args.compareTo) : null;
     const attribute = await attributeOf(supabase, String(args.attributeCode || '').trim());
     if (!attribute) throw new Error(`Unknown attribute ${args.attributeCode}. Find it with search_attributes.`);
@@ -160,8 +182,8 @@ export const profileAttributeTool: ToolDefinition = {
     const records = await recordsOf(supabase, domainCode, PROFILE_MAX);
     if (records.rows.length === 0) return { records: 0, note: `There are no active ${domainCode} records you can read.` };
     const ids = records.rows.map((row) => String(row.id));
-    const current = await valuesOf(supabase, ids, [attribute.id, ...(group ? [group.id] : [])], asOf);
-    const previous = compareTo ? await valuesOf(supabase, ids, [attribute.id], compareTo) : null;
+    const current = await valuesOf(supabase, ids, [attribute.id, ...(group ? [group.id] : [])], asOf, knowledge);
+    const previous = compareTo ? await valuesOf(supabase, ids, [attribute.id], compareTo, knowledge) : null;
 
     const rows: ProfiledValue[] = records.rows.map((record) => {
       const value = current.get(`${record.id}|${attribute.id}`);
@@ -182,6 +204,7 @@ export const profileAttributeTool: ToolDefinition = {
       attributeCode: attribute.code,
       dataType: attribute.dataType,
       asOf,
+      knownAt: knowledge,
       ...(compareTo ? { compareTo } : {}),
       ...(group ? { groupBy: group.code } : {}),
       ...(records.total > records.rows.length ? { note: `Profiled ${records.rows.length.toLocaleString()} of ${records.total.toLocaleString()} records.` } : {}),

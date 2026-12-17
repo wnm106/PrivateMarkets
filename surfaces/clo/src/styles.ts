@@ -77,7 +77,7 @@ export const CLO_CSS = `
 .clo .x-table td.x-name { min-width: 180px; }
 .clo .x-table tbody td.x-name { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 .clo .x-table thead th.x-name { left: 0; z-index: 3; }
-.clo .x-table tr.x-total td { background: var(--bg-alt); font-weight: 600; }
+.clo .x-table tr.x-total td, .clo .x-table tbody tr.x-total td.x-name { background: var(--bg-alt); font-weight: 600; }
 .clo .x-table tr.x-click { cursor: pointer; }
 .clo .x-table tr.x-click:hover td { background: var(--bg-alt); }
 .clo .x-table tr.x-on td { background: #e7f1f4; }
@@ -146,6 +146,37 @@ export const CLO_CSS = `
 .clo .x-chg { font-weight: 600; }
 
 /* ---- model portfolio: views, targets with the reshape panel, drift bars ---- */
+.clo .x-band > h2 { margin: 0 0 8px; padding: 6px 10px; background: #e7f1f4; border-left: 4px solid #0b5d73; border-radius: 4px; font-size: 16px; font-weight: 700; color: #0b5d73; }
+.clo .x-hypobar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.clo .x-hypopick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-2); }
+.clo .x-hypopick select, .clo .x-hypoName { font: inherit; font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+.clo .x-savestate { font-size: 12px; color: var(--ink-3); }
+.clo .x-chat { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 10px; }
+.clo .x-chatlog { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow: auto; font-size: 13px; }
+.clo .x-chatlog code { font-size: 12px; background: var(--bg-alt); padding: 1px 4px; border-radius: 4px; }
+.clo .x-msg { display: flex; }
+.clo .x-msg span { max-width: 80%; padding: 6px 10px; border-radius: 10px; line-height: 1.4; overflow-wrap: anywhere; }
+.clo .x-msg.you { justify-content: flex-end; }
+.clo .x-msg.you span { background: #0b5d73; color: #fff; }
+.clo .x-msg.hypo span { background: var(--bg-alt); color: var(--ink-2); }
+.clo .x-chatbox { display: flex; gap: 8px; align-items: flex-end; }
+.clo .x-chatbox textarea { flex: 1; font: inherit; font-size: 13px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; min-height: 40px; }
+.clo .x-parbox { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.clo .x-parbox input { font: inherit; font-size: 13px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; font-variant-numeric: tabular-nums; }
+.clo .x-chip { font: inherit; font-size: 12px; padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
+.clo .x-chip.on { background: #0b5d73; border-color: #0b5d73; color: #fff; }
+.clo .x-chip:disabled { opacity: 0.5; cursor: default; }
+.clo .x-ovtag { padding: 0 6px; border-color: #b7791f; background: #fdf3e0; color: #7a4a05; font-size: 12px; cursor: inherit; }
+.clo .x-ovform { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 14px; margin: 0 0 8px; }
+.clo .x-ovform label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--ink-2); min-width: 180px; }
+.clo .x-ovform label.x-ovwide { flex: 1 1 320px; }
+.clo .x-ovform select, .clo .x-ovform input { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+.clo .x-ovform .x-error { flex-basis: 100%; margin: 0; }
+.clo .x-wrap { white-space: normal; max-width: 320px; }
+.clo .x-cands { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.clo .x-table tr.x-out td { background: #fdf3f2; }
+.clo .x-table td.x-why { white-space: normal; min-width: 200px; font-size: 13px; }
+.clo .x-sub { color: var(--ink-3); font-weight: 400; }
 .clo .x-subtabs { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .clo .x-subtabs button { font: inherit; font-size: 13px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--ink-2); cursor: pointer; }
 .clo .x-subtabs button.on { background: #0b5d73; border-color: #0b5d73; color: #fff; }

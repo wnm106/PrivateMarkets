@@ -7,6 +7,11 @@ import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from
 import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
 import { loadCloModel } from '@tapestrai/graphql/src/lib/clo-model-store';
+import { loadCloHypo } from '@tapestrai/graphql/src/lib/clo-hypo-store';
+import { listCloHypos } from '@tapestrai/graphql/src/lib/clo-hypo-saved';
+import { listOverrideAttributes, listPortfolioOverrides } from '@tapestrai/graphql/src/lib/portfolio-overrides';
+import type { Hypo, SavedHypo } from '../../../../surfaces/clo/src/lib/hypo';
+import type { OverridesData } from '../../../../surfaces/clo/src/lib/overrides';
 import { loadEntities, loadEntitiesOfDomain, loadFundSurface } from '@tapestrai/graphql/src/lib/fund-surface';
 import { fundFamilyIds, loadPerformanceBook } from '@tapestrai/graphql/src/lib/performance-store';
 import { loadPerformanceIncome } from '@tapestrai/graphql/src/lib/performance-income';
@@ -106,7 +111,18 @@ registerReadableSurface(cloManifest.code, {
     const vehicle = cloBook.vehicles.find((x) => x.id === fundId) ?? null;
     // The model portfolio, as the page warms it with the book when the CLO has one.
     const model = vehicle?.modelId && (!requested || wants('model')) ? await loadCloModel(supabase, { fundId, ...dates }) : null;
+    // The hypos kept for the CLO are listed with every read. The one changed last stands in for the open one and is
+    // scored only when the Hypo tab is asked for by name, as the page scores it when it is opened.
+    const saved = (await listCloHypos(supabase, fundId).catch(() => [])) as unknown as SavedHypo[];
+    const latest = saved[0] ?? null;
+    const hypoResult = wants('hypo') && latest?.trades.length ? ((await loadCloHypo(supabase, { fundId, trades: latest.trades, ...dates })) as unknown as Hypo) : null;
+    // The manager's overrides for the CLO, read with the book at its dates: the tests above already read them.
+    const overrides = (await Promise.all([listOverrideAttributes(supabase), listPortfolioOverrides(supabase, fundId, cloBook.asOfDate, cloBook.knowledgeDate)])
+      .then(([attributes, rows]) => ({ fundId, asOfDate: cloBook.asOfDate, knowledgeDate: cloBook.knowledgeDate, attributes, overrides: rows }) as unknown as OverridesData)
+      .catch(() => null));
     return buildCloTabs({
+      overrides,
+      hypo: wants('hypo') ? { trades: latest?.trades ?? [], result: hypoResult, saved, activeId: latest?.id ?? null } : { trades: [], result: null, saved, activeId: null, notScored: true },
       book: cloBook,
       vehicle,
       model: model as unknown as CloModel | null,

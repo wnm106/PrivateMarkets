@@ -95,7 +95,7 @@ export function AgentNoticesPanel({ item, view, onItem, onOpen, onChanged }: Des
           <small className="acct-sub">{NOTICE_DESK_TAB_INFO[item].purpose} Read on <Text name="Agent notices read on" value={view.date} formula="The As Of date in the top bar: a notice's facility is read on the notice's own effective day, as known on the Knowledge date. Notices received after the Knowledge date are left out." /></small>
         </div>
       </div>
-      <Tabs keys={NOTICE_DESK_ITEMS} labels={{ ...DESK_TABS, queue: { label: review ? `Queue (${review} to review)` : 'Queue' } }} tab={item} onTab={onItem} />
+      <Tabs keys={NOTICE_DESK_ITEMS} labels={DESK_TABS} tab={item} onTab={onItem} />
       {item === 'queue' ? (
         <div className="acct-tab">
           <div className="acct-tiles">

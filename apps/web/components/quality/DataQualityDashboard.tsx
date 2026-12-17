@@ -20,7 +20,7 @@ import { DqReviewerPanel } from './DqReviewerPanel';
 import { DqGatedPanel } from './DqGatedPanel';
 import { DQ_GATE_SUMMARY_QUERY, GATE_READING, gateFigures, gateLine, gateTabData, type GateSummary } from '@/lib/dq-gate';
 import { GroupDecisions, RuleSuggestionsStrip, onlyChoices, SuggestionLines, SuggestionMark, SuggestionTypeHead, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
-import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
+import { FIX_NOUN, RULE_NOUN, fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type MarkNoun, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
@@ -1292,7 +1292,7 @@ export function DataQualityDashboard({
               </>
             ) : 'Loading required attributes'}
           </div>
-          <PillarSuggestions items={pillarFixes.other} what="missing and other values" />
+          <PillarSuggestions items={pillarFixes.other} what="missing and other values" noun={FIX_NOUN} />
         </button>
         <button
           type="button"
@@ -1330,7 +1330,8 @@ export function DataQualityDashboard({
               {' · '}<Derived name="Sources held" how={gateHow.sources}>{gateLine(gate).split(' · ')[1]}</Derived>
             </div>
           )}
-          <PillarSuggestions items={[...pillarFixes.quality, ...suggestionIndex.rules]} what="rule failures and rules" />
+          <PillarSuggestions items={pillarFixes.quality} what="values failing a rule" noun={FIX_NOUN} />
+          <PillarSuggestions items={suggestionIndex.rules} what="rules" noun={RULE_NOUN} />
         </button>
         <button
           type="button"
@@ -3958,12 +3959,12 @@ function entityChangeColumns(fromDate: string, toDate: string, entity: QualityEn
 }
 
 /** How many reviewer suggestions wait under a pillar, below its counts so the counts line up across the cards. Nothing when none do. */
-function PillarSuggestions({ items, what }: { items: readonly Suggestion[]; what: string }) {
+function PillarSuggestions({ items, what, noun }: { items: readonly Suggestion[]; what: string; noun?: MarkNoun }) {
   const open = undecided(items);
   if (open.length === 0) return null;
   return (
     <div className="pillar-sug">
-      <SuggestionMark items={items} title={`Reviewer suggestions for ${what}`} />
+      <SuggestionMark items={items} title={`Reviewer suggestions for ${what}`} noun={noun} />
     </div>
   );
 }
