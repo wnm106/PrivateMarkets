@@ -930,6 +930,22 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund interest',
   },
   {
+    // The asset-backed surface (sample records, supabase/seed/abs_structured_sample.sql): next payment on Overview / Cashflows.
+    name: 'security abs next payment',
+    question: 'When is the next payment on our Merrow Residential Mortgage Trust 2025-1 Class M-1 notes, how much of it is interest and principal, and what do we get through maturity?',
+    recordName: 'Merrow Residential Mortgage Trust 2025-1 Class M-1',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
+    // The asset-backed surface's Structure and Collateral tabs: the capital stack, OC test and collateral assumptions.
+    name: 'security abs structure',
+    question: 'How much credit enhancement sits under the Harrow Point CRE CLO 2026-FL1 Class C notes, is the OC test passing, and what prepayment and default rates is the collateral projected at?',
+    recordName: 'Harrow Point CRE CLO 2026-FL1 Class C',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

@@ -24,9 +24,11 @@ import type { Home as FundHomeBook } from '../../../../surfaces/fund-home/src/li
 import { manifest as fundHomeManifest } from '../../../../surfaces/fund-home/src/manifest';
 import { loadSecurityBook } from '@tapestrai/graphql/src/lib/security-book-store';
 import { loadSecurityValuation } from '@tapestrai/graphql/src/lib/security-valuation-store';
+import { loadAbsStructure } from '@tapestrai/graphql/src/lib/abs-structure-store';
+import type { AbsStructure as SecurityAbs } from '../../../../surfaces/security/src/lib/abs';
 import { buildTabs as buildSecurityTabs, PANE_BY_CLASS as SECURITY_PANE, TABS_BY_CLASS as SECURITY_TABS, TAB_INFO_BY_CLASS as SECURITY_TAB_INFO } from '../../../../surfaces/security/src/lib/publish';
 import { VALUES as SECURITY_VALUES, type AssetClass as SecurityAssetClass, type SecurityBook, type Valuation as SecurityValuation } from '../../../../surfaces/security/src/lib/data';
-import { bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
+import { absManifest, bondManifest, equityManifest, fundManifest as fundInterestManifest, loanManifest } from '../../../../surfaces/security/src/manifest';
 import { buildTabs as buildCloTabs, PANE as CLO_PANE, TAB_INFO as CLO_TAB_INFO } from '../../../../surfaces/clo/src/lib/publish';
 import type { Book, Drift, Opportunities } from '../../../../surfaces/clo/src/lib/data';
 import type { CloModel } from '../../../../surfaces/clo/src/lib/model';
@@ -158,12 +160,13 @@ registerReadableSurface(fundHomeManifest.code, {
 });
 
 /**
- * The security surfaces (loan, bond, equity, interest in a fund), read on the server. A security
+ * The security surfaces (loan, bond, equity, interest in a fund, asset-backed), read on the server. A security
  * opens on the one its asset class picks (the SECURITY_SURFACE handoffs in the database). Every tab
  * is built by the surface's own builder from the same securityBook load the page makes, for the
- * same asset class, so the assistant reads the figures the page draws at the same dates.
+ * same asset class, so the assistant reads the figures the page draws at the same dates. An
+ * asset-backed class also runs the absStructure projection with its default inputs, as the page does.
  */
-for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BOND'], [equityManifest, 'EQUITY'], [fundInterestManifest, 'FUND']] as const) {
+for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BOND'], [equityManifest, 'EQUITY'], [fundInterestManifest, 'FUND'], [absManifest, 'ABS']] as const) {
   const info = SECURITY_TAB_INFO[assetClass as SecurityAssetClass];
   registerReadableSurface(manifest.code, {
     name: manifest.title,
@@ -172,12 +175,13 @@ for (const [manifest, assetClass] of [[loanManifest, 'LOAN'], [bondManifest, 'BO
     read: async (supabase, securityId, { asOfDate, knowledgeDate }) => {
       const dates = { securityId, assetClass, asOfDate: asOfDate ?? null, knowledgeDate: knowledgeDate ?? null };
       // The Valuation tab runs the model with its default inputs, as the page does before anyone changes them.
-      const [book, valuation] = await Promise.all([
+      const [book, valuation, abs] = await Promise.all([
         loadSecurityBook(supabase, dates),
         SECURITY_VALUES(assetClass as SecurityAssetClass) ? loadSecurityValuation(supabase, dates).catch(() => null) : Promise.resolve(null),
+        assetClass === 'ABS' ? loadAbsStructure(supabase, dates).catch(() => null) : Promise.resolve(null),
       ]);
-      // The book and the valuation are the JSON the surface's securityBook and securityValuation queries return.
-      return buildSecurityTabs(assetClass, book as unknown as SecurityBook, valuation as unknown as SecurityValuation | null);
+      // The book, the valuation and the projection are the JSON the surface's securityBook, securityValuation and absStructure queries return.
+      return buildSecurityTabs(assetClass, book as unknown as SecurityBook, valuation as unknown as SecurityValuation | null, abs as unknown as SecurityAbs | null);
     },
   });
 }
