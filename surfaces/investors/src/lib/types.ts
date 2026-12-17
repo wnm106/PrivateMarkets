@@ -138,6 +138,16 @@ export interface Statement {
   difference: number | null;
 }
 
+export interface QuarterFund {
+  fundId: string;
+  fundName: string;
+  contributions: number;
+  distributions: number;
+  statementNav: number | null;
+  statements: number;
+  estimated: boolean;
+}
+
 export interface Quarter {
   periodEnd: string;
   label: string;
@@ -148,6 +158,7 @@ export interface Quarter {
   cumulativeDistributed: number;
   statementNav: number | null;
   statements: number;
+  funds: QuarterFund[];
   estimated: boolean;
 }
 

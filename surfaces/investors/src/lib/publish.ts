@@ -35,7 +35,7 @@ export const TAB_INFO: Record<PublishKey, { label: string; purpose: string; howT
   capital: {
     label: 'Capital',
     purpose: 'What the investor paid in and was paid back each quarter across all its funds, running totals, and the NAV on the statements dated each quarter end.',
-    howToRead: 'Amounts are US dollars. net is distributions less contributions: negative is cash paid in. statementNav adds only the funds with a statement dated that quarter end, so it is not the investor\'s whole NAV when a statement is missing. estimated means part of the quarter is a commitment share of a fund\'s own activity.',
+    howToRead: 'Amounts are US dollars. net is distributions less contributions: negative is cash paid in. byFund splits each quarter, and the whole tab, by fund; the quarter figures are those funds added up. statementNav adds only the funds with a statement dated that quarter end, so it is not the investor\'s whole NAV when a statement is missing. estimated means part of the quarter is a commitment share of a fund\'s own activity.',
   },
   waterfall: {
     label: 'Waterfall',
@@ -167,7 +167,15 @@ export function buildTabs(args: {
         quarter: quarter.label, periodEnd: quarter.periodEnd, contributions: quarter.contributions, distributions: quarter.distributions, net: quarter.net,
         calledToDate: quarter.cumulativeCalled, distributedToDate: quarter.cumulativeDistributed, statementNav: quarter.statementNav,
         statements: quarter.statements, estimated: quarter.estimated,
+        // The same quarter fund by fund; the page lets the user pick funds and open a quarter to see these.
+        byFund: quarter.funds.map((fund) => ({ fund: fund.fundName, contributions: fund.contributions, distributions: fund.distributions, statementNav: fund.statementNav, estimated: fund.estimated })),
       })),
+      byFund: [...new Set(open.holdings.map((holding) => holding.fundId))].map((fundId) => {
+        const rows = open.quarters.map((quarter) => quarter.funds.find((fund) => fund.fundId === fundId)).filter((fund) => !!fund);
+        const contributions = rows.reduce((sum, fund) => sum + fund!.contributions, 0);
+        const distributions = rows.reduce((sum, fund) => sum + fund!.distributions, 0);
+        return { fund: open.holdings.find((holding) => holding.fundId === fundId)?.fundName, contributions, distributions, net: distributions - contributions };
+      }),
     })),
     lookthrough: detail('lookthrough', (open) => ({
       lookedThrough: open.lookthrough.total, holdings: open.lookthrough.positions, issuers: open.lookthrough.issuers,

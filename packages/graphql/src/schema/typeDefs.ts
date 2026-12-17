@@ -4693,6 +4693,16 @@ type InvestorStatement {
   difference: Float
 }
 
+type InvestorQuarterFund {
+  fundId: ID!
+  fundName: String!
+  contributions: Float!
+  distributions: Float!
+  statementNav: Float
+  statements: Int!
+  estimated: Boolean!
+}
+
 type InvestorQuarter {
   periodEnd: String!
   label: String!
@@ -4703,6 +4713,7 @@ type InvestorQuarter {
   cumulativeDistributed: Float!
   statementNav: Float
   statements: Int!
+  funds: [InvestorQuarterFund!]!
   estimated: Boolean!
 }
 
