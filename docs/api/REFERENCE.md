@@ -6,12 +6,14 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 277 | 133 |
+| Queries | 278 | 134 |
 | Mutations | 360 | 158 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
 
+- `absStructure(securityId: ID!, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
+  One class of an asset-backed vehicle (an SPV or securitization trust) as the ABS surface shows it: the vehicle's collateral pool lines projected month by month (residential and commercial mortgages: amortization, interest-only, balloons, lockout, prepayment at a CPR, defaults at a CDR, severity and recovery lag), stepped down the note stack each payment date (fees, note interest by priority, OC test and turbo, loss cure, sequential or pro rata principal, write-downs, clean-up call, equity), every class's next payment, payments to maturity, average life and yield at the mark, and every fund's share of this class's payments. assumptions overrides cprPct, cdrPct, severityPct, recoveryLagMonths, rateShiftBps and exerciseCall.
 - `accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!`  
   The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these.
 - `accountingAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
@@ -365,7 +367,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Match a record by its name, another stored name, a related name, or a parent name. ALIAS means the other name matched. Parent domains rank before child domains.
 - `securities(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
-  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on.
+  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund) or ABS (a class of an asset-backed vehicle), the surface it opens on.
 - `securityCapacity(security: String!, asOfDate: Date!, knowledgeDate: DateTime, limitKind: String): SecurityCapacityReport!`
 - `securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
   A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund).

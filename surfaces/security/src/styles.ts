@@ -103,6 +103,14 @@ export const SECURITY_CSS = `
 .security .x-assume { margin: 10px 0 0; padding-left: 18px; font-size: 12px; color: var(--ink-2); line-height: 1.5; }
 .security .x-strong { font-weight: 700; }
 
+/* ---- ABS: the capital stack, the order of payments, where an assumption comes from ---- */
+.security .x-stack { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; }
+.security .x-stack-row { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(120px, 2fr) 72px; align-items: center; gap: 12px; padding: 2px 6px; border-radius: 6px; font-size: 13px; }
+.security .x-stack-row.is-this { background: color-mix(in srgb, var(--accent) 8%, var(--surface)); font-weight: 600; }
+.security .x-stack-name { overflow-wrap: anywhere; }
+.security .x-order { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
+.security .x-from { font-size: 12px; color: var(--ink-2); }
+
 /* ---- charts ---- */
 .security .x-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
 .security .x-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -113,6 +121,8 @@ export const SECURITY_CSS = `
 .security .x-c3 { fill: #3c8c62; stroke: #3c8c62; background: #3c8c62; }
 .security .x-c4 { fill: #b4413b; stroke: #b4413b; background: #b4413b; }
 .security .x-c5 { fill: #8b9bb0; stroke: #8b9bb0; background: #8b9bb0; }
+.security .x-c6 { fill: #7c4dbd; stroke: #7c4dbd; background: #7c4dbd; }
+.security .x-c7 { fill: #2b8a9e; stroke: #2b8a9e; background: #2b8a9e; }
 .security path.x-line { fill: none; stroke-width: 2.25; }
 .security .x-area { stroke: none; opacity: .14; }
 .security rect.x-bar { stroke: none; }

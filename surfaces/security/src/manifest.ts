@@ -2,7 +2,7 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest, type SurfaceGuide } from '@t
 
 /**
  * Server-safe: no React, so the host can read these without loading the surface. One package
- * mounts four surfaces, one per asset class. Which one a security opens on is decided by the
+ * mounts five surfaces, one per asset class. Which one a security opens on is decided by the
  * SECURITY_SURFACE handoffs in the database (supabase/seed/security_handoff.sql), not here.
  */
 
@@ -120,4 +120,36 @@ export const fundManifest: SurfaceManifest = {
   },
 };
 
-export const SECURITY_MANIFESTS = [loanManifest, bondManifest, equityManifest, fundManifest] as const;
+export const absManifest: SurfaceManifest = {
+  code: 'security-abs',
+  title: 'Asset-backed',
+  description: 'One class of notes or equity in an asset-backed vehicle (RMBS, CMBS, CRE CLO, whole-loan SPV): its mortgage collateral projected month by month, the capital stack and the waterfall each payment date steps down, the next payment and every payment to maturity for the class and each fund\'s position, returns and terms.',
+  sdkVersion: SURFACE_SDK_VERSION,
+  version: '1.0.0',
+  listed: false,
+  domains: [...DOMAINS, 'ABS_COLLATERAL_POOL'],
+  guide: {
+    summary: 'The page a note or equity class of a securitization or SPV opens on. It answers what the collateral is projected to pay, how that steps down the notes, what this class and each fund\'s position are projected to receive next and to maturity, and what it has returned so far.',
+    tasks: [
+      ...SHARED_TASKS,
+      { title: 'See the next payment to us', steps: ['Open Overview, or Cashflows for every payment.', 'Next payment to us shows the date, interest and principal for every fund\'s par together; By fund splits it by position.', 'Our share is par held over the class\'s current balance: each projected payment to the class is shared the same way.'] },
+      { title: 'See what the collateral holds and will pay', steps: ['Open Collateral.', 'Pool lines lists each group of residential or commercial mortgages with its balance, rate, term, interest-only and lockout months, LTV, FICO or DSCR and delinquency, and the CPR, CDR, Severity and Recovery lag it runs at, with where each comes from.', 'Projected collections shows interest, scheduled, prepaid and recovered principal, defaults and losses by year; open a year for its months.'] },
+      { title: 'See how cash steps down the notes', steps: ['Open Structure.', 'Capital stack shows each class from the most senior note to the equity with its rate, balance, credit enhancement, next payment, average life and yield at the mark; this class is highlighted.', 'Payment rules lists the order of payments, fees, sequential or pro rata, the OC trigger and the clean-up call.', 'Waterfall by payment date shows what each class gets on each date, the OC ratio and whether the test passes.'] },
+      { title: 'Run the collateral at other assumptions', steps: ['On Overview, Collateral, Structure or Cashflows, type CPR (%), CDR (%), Severity (%), Recovery lag (months) or SOFR move (bp) and pick Clean-up call Exercised or Not exercised.', 'Press Run projection (or Enter). Every tab reruns at those inputs; Reset inputs goes back to each line\'s own assumptions.', 'The inputs stay in the page address, so a link opens the same run. Nothing is saved.'] },
+      { title: 'See what the class has returned', steps: ['Open Performance.', 'Read IRR and MOIC from the purchase and every payment received, then each fund\'s, then the payments by quarter.'] },
+    ],
+    terms: [
+      { term: 'CPR', meaning: 'Conditional prepayment rate: the share of the performing balance prepaid in a year, applied monthly.' },
+      { term: 'CDR', meaning: 'Conditional default rate: the share of the performing balance that defaults in a year, applied monthly.' },
+      { term: 'Severity', meaning: 'The share of a defaulted balance lost; the rest is recovered after the recovery lag.' },
+      { term: 'Waterfall', meaning: 'The order in which each payment date\'s collections pay fees, each class\'s interest, then principal, from the most senior class down, with what is left going to the equity.' },
+      { term: 'Credit enhancement', meaning: 'The collateral below a class (the pool less this class and every class senior to it), over the pool: losses up to it fall on junior classes first.' },
+      { term: 'OC test', meaning: 'Overcollateralization: collateral over the notes. Below the trigger, interest that would go to the equity pays down the senior notes until it passes.' },
+      { term: 'Factor', meaning: 'Balance now over original balance.' },
+      { term: 'WAL', meaning: 'Weighted average life: the average time to each projected principal payment, weighted by its size, from the As Of date.' },
+      { term: 'Clean-up call', meaning: 'The right to buy the collateral back once the pool falls below a share of its original balance; all classes are then paid off.' },
+    ],
+  },
+};
+
+export const SECURITY_MANIFESTS = [loanManifest, bondManifest, equityManifest, fundManifest, absManifest] as const;
