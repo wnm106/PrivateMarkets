@@ -122,6 +122,24 @@ export const INVESTOR_CSS = `
 .inv .x-bar-out { fill: var(--green); }
 .inv .x-bar-in { fill: var(--accent-2); }
 .inv .x-bar-in.est { fill-opacity: 0.55; }
+.inv .x-seg.est { fill-opacity: 0.55; }
+.inv .x-qcol { cursor: pointer; }
+.inv .x-qcol .x-hit { fill: transparent; }
+.inv .x-qcol:hover .x-hit { fill: var(--bg-alt); fill-opacity: 0.6; }
+.inv .x-qcol .x-seg { stroke: var(--surface); stroke-width: 1; }
+
+/* ---- capital: fund filter, swatches and the quarter drill-down ---- */
+.inv .x-fundpick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.inv .x-chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font: inherit; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+.inv .x-chip:hover { background: var(--bg-alt); }
+.inv .x-chip.on { border-color: var(--accent-2); background: var(--bg-alt); color: var(--ink); font-weight: 600; }
+.inv .x-swatch { display: inline-block; flex: none; width: 10px; height: 10px; margin-right: 6px; border-radius: 2px; vertical-align: baseline; }
+.inv .x-chip .x-swatch { margin-right: 0; }
+.inv .x-twist { width: 20px; margin-right: 4px; padding: 0; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink-3); cursor: pointer; }
+.inv .x-capital caption { padding: 8px 10px; font-size: 13px; font-weight: 600; text-align: left; color: var(--ink-2); }
+.inv .x-capital tr.x-open td { background: var(--bg-alt); }
+.inv .x-capital tr.x-fundrow td { font-size: 13px; background: var(--bg-alt); }
+.inv .x-capital tr.x-fundrow td:first-child { padding-left: 34px; }
 
 /* ---- KYC and Parties: a tree of cases or parties beside one panel ---- */
 .inv .x-kyc { display: grid; grid-template-columns: minmax(240px, 300px) minmax(0, 1fr); gap: 12px; align-items: start; margin-top: 12px; }
