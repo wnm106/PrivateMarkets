@@ -74,7 +74,7 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     area: 'assistant',
     title: 'Every tab is published to the assistant',
     rule: 'All tabs publish label, purpose and data (and howToRead where a term or sign could be misread), open or not. A tab still loading publishes data: null.',
-    howTo: 'One load: usePublishTabs. Each tab loads its own data: usePublishTab with useWarmTabs, rendering each tab in <div hidden>. An SDK surface calls host.usePublishTabs. Build data from the same variables the tab draws; cap lists, totals first; strip sources with withoutSources.',
+    howTo: 'One load: usePublishTabs. Each tab loads its own data: usePublishTab with useOpenedTabs (only the open tab loads; unopened tabs publish data null and the assistant reads them with read_surface), rendering each opened tab in <div hidden>. An SDK surface calls host.usePublishTabs. Build data from the same variables the tab draws; cap lists, totals first; strip sources with withoutSources.',
     accept: [
       'Every tab and top-level view is in the published record, open or not, with label, purpose and data.',
       'A tab that has not loaded publishes data: null.',
@@ -128,9 +128,9 @@ export const SURFACE_STANDARDS: SurfaceStandard[] = [
     id: 'fetch-what-you-show',
     area: 'data',
     title: 'Fetch only what the tab shows',
-    rule: 'A tab asks the server for the records it shows and no others: one borrower\u2019s statements, one fund\u2019s positions, one deal\u2019s tranches. It never loads every record of an entity type and filters them in the browser. It loads when it is first opened or warmed, and again only when something it shows has changed (its dates, its record, a save it reads), not on every edit elsewhere on the page.',
+    rule: 'A tab asks the server for the records it shows and no others: one borrower\u2019s statements, one fund\u2019s positions, one deal\u2019s tranches. It never loads every record of an entity type and filters them in the browser. It loads when it is first opened, never before, and again only when something it shows has changed (its dates, its record, a save it reads), not on every edit elsewhere on the page.',
     howTo: 'Filter in the query. Link to the open record with hasChild or hasParent on entities (entityId or entityIds, plus the relationshipCode), and follow links a level at a time: the statements of a borrower, then the structures of those statements, then their tranches, each with entityIds from the level before. Never fetch pagination: { first: 800 } and then .filter() on childRelationships. Key each load on what it reads (record id, As Of and Knowledge dates), not on the page\u2019s editing state. Measure before and after: the duration and decodedBodySize of each /api/graphql call (performance.getEntriesByType(\u2018resource\u2019)), and records returned against records shown. DealCapitalStructure.tsx and DealFinancials.tsx are the worked example: 13 of 156 statement periods, 1.3 MB down to a few KB.',
-    howToSdk: 'Filter in host.query: link to the open record with hasChild or hasParent on entities (entityId or entityIds, plus the relationshipCode), a level at a time, and pass host.asOfDate and the Knowledge date. Never fetch a whole entity type and filter in the browser. Load a tab when it is opened or warmed and again only when its record or dates change.',
+    howToSdk: 'Filter in host.query: link to the open record with hasChild or hasParent on entities (entityId or entityIds, plus the relationshipCode), a level at a time, and pass host.asOfDate and the Knowledge date. Never fetch a whole entity type and filter in the browser. Load a tab when it is opened, never before, and again only when its record or dates change.',
     accept: [
       'The acceptance script reports no data response over 500 KB and no data call over 3 seconds on every tab.',
       'Each query that lists records filters by the open record (hasChild, hasParent or an id list); none lists a whole entity type and filters it in the browser.',

@@ -62,6 +62,30 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'CLO Manager',
   },
   {
+    // The CLO surface's KPIs tab: the comparison also lines CLOs up by composition (industry, Moody's rating, maturity, spread), in compositionAcrossClos.
+    name: 'clo composition across clos',
+    question: 'How does the industry and rating mix of Cedar Point CLO 2027-1 compare with our other CLOs?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
+    // The CLO surface's Hypo tab: trades live on the page, so read off it the tab says where they are entered.
+    name: 'clo hypo',
+    question: 'What would Cedar Point CLO 2027-1 look like if we added a what-if trade, and where do I enter one?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
+    // The CLO surface's Overrides tab: values the manager set for this CLO in place of the global ones, read when the page is closed.
+    name: 'clo overrides',
+    question: 'Has the manager of Cedar Point CLO 2027-1 classified any issuer differently from the global industry, and why?',
+    recordName: 'Cedar Point CLO 2027-1',
+    expectSurface: true,
+    surfaceName: 'CLO Manager',
+  },
+  {
     // The CLO surface's Model tab: a warehousing CLO's targets against its fills, and the Model, Blended and Filled portfolios scored on its tests.
     name: 'clo model',
     question: 'How far has Cedar Point CLO 2027-1 filled its model portfolio, and which indenture tests fail in the blended portfolio?',
@@ -552,6 +576,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Accounting',
   },
   {
+    // The waterfall, investor by investor across the closes: what each came in at, its preferred return and its carry.
+    name: 'accounting waterfall by investor',
+    question: 'In Accounting, which close did each investor in Halyard Senior Credit Fund II come in at, and how much preferred return is outstanding and carry earned on each investor\'s own waterfall?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Accounting',
+  },
+  {
     // The owners: each investor's commitment, called, unfunded and what is receivable or payable.
     name: 'accounting capital accounts',
     question: 'In Accounting, how much of each investor\'s commitment to Halyard Senior Credit Fund II has been called, and what is still unfunded or receivable?',
@@ -874,6 +906,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Performance',
   },
   {
+    // Investor Capital tab: every quarter is also split by fund; read_surface returns byFund for the tab and each quarter.
+    name: 'investor capital by fund',
+    question: 'How much has Northgate Teachers\' Retirement paid in and got back from each fund it is in, and which fund drove its biggest quarter of contributions?',
+    recordName: 'Northgate Teachers\' Retirement',
+    expectSurface: true,
+    surfaceName: 'Investors',
+  },
+  {
     // The loan surface: a security with a lien opens on it. Spread to maturity and credit marks are on its Risk tab.
     name: 'security loan',
     question: 'What spread is the Atlas Industrial Controls first lien term loan earning at its current price, and is anything wrong with its credit?',
@@ -920,6 +960,87 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     recordName: 'Granite Peak Partners Fund VII, L.P. (LP interest)',
     expectSurface: true,
     surfaceName: 'Fund interest',
+  },
+  {
+    // The investor surface's Waterfall tab: each fund's European waterfall run for this investor, from the same build as Fund > Waterfall.
+    name: 'investor waterfall',
+    question: "How would Northgate Teachers' Retirement get its capital back in Halyard Senior Credit Fund II: how much carry does it bear and what would it receive on a liquidation today?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The investor surface's Campaigns tab: the CRM raises the investor is in, its stage and target, and the tagged activity timeline.
+    name: 'investor campaigns',
+    question: "Which fundraising campaigns is Northgate Teachers' Retirement in, what target have we set for it, and what happened with it most recently?",
+    recordName: "Northgate Teachers' Retirement",
+    expectSurface: true,
+    surfaceName: 'Investor surface',
+  },
+  {
+    // The asset-backed surface (sample records, supabase/seed/abs_structured_sample.sql): next payment on Overview / Cashflows.
+    name: 'security abs next payment',
+    question: 'When is the next payment on our Merrow Residential Mortgage Trust 2025-1 Class M-1 notes, how much of it is interest and principal, and what do we get through maturity?',
+    recordName: 'Merrow Residential Mortgage Trust 2025-1 Class M-1',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
+    // The asset-backed surface's Structure and Collateral tabs: the capital stack, OC test and collateral assumptions.
+    name: 'security abs structure',
+    question: 'How much credit enhancement sits under the Harrow Point CRE CLO 2026-FL1 Class C notes, is the OC test passing, and what prepayment and default rates is the collateral projected at?',
+    recordName: 'Harrow Point CRE CLO 2026-FL1 Class C',
+    expectSurface: true,
+    surfaceName: 'Asset-backed',
+  },
+  {
+    // The private equity surface (sample records, supabase/seed/pe_investment_sample.sql): the class's place in the stack.
+    name: 'security pe cap table',
+    question: 'What is the Corvane Industrial Software Series A Preferred worth at the mark, what is our fully diluted ownership, and how much debt sits ahead of it?',
+    recordName: 'Corvane Industrial Software Series A Preferred',
+    expectSurface: true,
+    surfaceName: 'Private equity',
+  },
+  {
+    // The private equity surface's Valuation tab: the class through the waterfall now and at the exit.
+    name: 'security pe valuation',
+    question: 'What are Corvane Industrial Software Common Units worth through the waterfall per unit against the mark, and what does the exit pay them at a multiple one turn lower?',
+    recordName: 'Corvane Industrial Software Common Units',
+    expectSurface: true,
+    surfaceName: 'Private equity',
+  },
+  {
+    // The deal page's Waterfall and Equity cashflows tabs: cash down the stack at each event, the bridge taken out by the term loan.
+    name: 'deal pe waterfall',
+    question: 'On the Pellridge Veterinary Partners buyout, what happens to the sponsor bridge when the term loan takes it out, what does each class get at the exit, and what does each of our vehicles put in and get back?',
+    recordName: 'Pellridge Veterinary Partners buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The deal page's Balance sheet tab: the company's reported quarters tied to the cap table.
+    name: 'deal pe balance sheet',
+    question: 'What does the Corvane Industrial Software balance sheet show for debt and cash last quarter, and does it tie to the cap table?',
+    recordName: 'Corvane Industrial Software buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // A private equity deal's Capital structure tab is the company's cap table (there is no separate Cap table tab),
+    // read with Equity cashflows (PRIVATE_EQUITY experience), pro forma before closing.
+    name: 'deal pe cap table',
+    question: 'On the Pellridge Veterinary Partners buyout, how is the cap table split between our funds, the founder and management, and how much does each of our vehicles fund at closing?',
+    recordName: 'Pellridge Veterinary Partners buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // On a private equity deal the Capital structure tab is the cap table: debt to incentive pool, fully diluted.
+    name: 'deal pe capital structure',
+    question: 'Walk me through the Corvane Industrial Software capital structure: each class from the term loan down to the incentive units, leverage through the debt, and our funds\' fully diluted share.',
+    recordName: 'Corvane Industrial Software buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
   },
   {
     name: 'many records',

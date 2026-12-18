@@ -3,7 +3,7 @@
  * from the same book the tab draws, with the user's dates applied. No React: the assistant's
  * reader (read_surface) builds the same tabs on the server from the same load.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { Book, Portfolio, Quarter } from './data';
 
 export const TABS = ['quarter', 'earnings', 'dividends', 'returns', 'exposure', 'liquidity', 'tax', 'capital', 'compliance'] as const;
@@ -210,3 +210,38 @@ export function buildTabs(input: {
     },
   };
 }
+
+/**
+ * What the Outlook pane shows for a BDC (pane summary, docs/SURFACE_TABS.md), by tab, from the data
+ * buildTabs publishes: the latest quarter, leverage and liquidity. The server reader adds Compliance after these.
+ */
+export const PANE: SurfacePaneSummary = {
+  quarter: [
+    { label: 'Latest quarter', path: 'latestQuarter' },
+    { label: 'NAV per share', path: 'latest.navPerShare', format: 'number' },
+    { label: 'NII per share', path: 'latest.niiPerShare', format: 'number' },
+    { label: 'Dividends per share', path: 'latest.dividendsPerShare', format: 'number' },
+    { label: 'Base dividend coverage', path: 'latest.baseCoveragePct', format: 'percent' },
+    { label: 'Non-accrual at fair value', path: 'latest.nonAccrualAtFvPct', format: 'percent' },
+    { label: 'Debt to equity', path: 'latest.debtToEquity', format: 'multiple' },
+    { label: 'Price to NAV', path: 'latest.priceToNav', format: 'multiple' },
+  ],
+  capital: [
+    { label: 'Debt to equity', path: 'totals.debtToEquity', format: 'multiple' },
+    { label: 'Target range', path: 'totals.targetRange' },
+    { label: 'Asset coverage', path: 'totals.assetCoveragePct', format: 'percent' },
+    { label: 'Minimum asset coverage', path: 'totals.minimumAssetCoveragePct', format: 'percent' },
+    { label: 'Debt', path: 'totals.debt', format: 'amount' },
+    { label: 'Net assets', path: 'totals.netAssets', format: 'amount' },
+    { label: 'Undrawn', path: 'totals.undrawn', format: 'amount' },
+    { label: 'Due within a year', path: 'totals.dueWithinYear', format: 'amount' },
+  ],
+  liquidity: [
+    { label: 'Cash', path: 'sources.cash', format: 'amount' },
+    { label: 'Undrawn facilities', path: 'sources.undrawnFacilities', format: 'amount' },
+    { label: 'Sources', path: 'sources.total', format: 'amount' },
+    { label: 'Uses', path: 'uses.total', format: 'amount' },
+    { label: 'Unfunded commitments', path: 'uses.unfundedCommitments', format: 'amount' },
+    { label: 'Coverage', path: 'coverage', format: 'multiple' },
+  ],
+};

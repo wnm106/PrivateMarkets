@@ -1,6 +1,6 @@
 'use client';
 
-import { bookTree, type BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
+import { bookTree, ROLE_LABELS, type BookHolding } from '@tapestrai/graphql/src/lib/accounting/book-tree';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -693,9 +693,17 @@ export function AccountingWorkspace() {
   const fundRows = [...byBook.values()].map(strongest).sort((a, b) => a.bookName.localeCompare(b.bookName));
   // Funds by strategy, a master kept with its feeders and blockers: the order and indent of the fund rows.
   const tree = bookTree(fundRows, holdings);
+  // Under a fund, the funds that hold it are listed as Investors and the ones it holds as Investments, each group under its own label.
   const placed = tree.strategies.flatMap((strategy) => [
-    ...(tree.byStrategy ? [{ strategy: strategy.label, funds: strategy.funds, row: null, depth: 0, relation: null as string | null, short: null as string | null }] : []),
-    ...strategy.families.flatMap((family) => family.members.map((member) => ({ strategy: strategy.label, funds: 0, row: fundRows.find((row) => row.bookId === member.bookId) || null, depth: member.depth, relation: member.relation, short: member.short }))),
+    ...(tree.byStrategy ? [{ strategy: strategy.label, funds: strategy.funds, row: null, depth: 0, relation: null as string | null, short: null as string | null, group: null as string | null }] : []),
+    ...strategy.families.flatMap((family) => {
+      const labelled = new Set<string>();
+      return family.members.flatMap((member) => {
+        const key = `${member.parentId}:${member.role}`;
+        const head = member.role && !labelled.has(key) ? (labelled.add(key), [{ strategy: strategy.label, funds: 0, row: null, depth: member.depth, relation: null as string | null, short: null as string | null, group: ROLE_LABELS[member.role] as string | null }]) : [];
+        return [...head, { strategy: strategy.label, funds: 0, row: fundRows.find((row) => row.bookId === member.bookId) || null, depth: member.depth, relation: member.relation, short: member.short, group: null as string | null }];
+      });
+    }),
   ]);
   const branches = [{ mode: 'ALL', rows: fundRows }];
 
@@ -965,7 +973,14 @@ export function AccountingWorkspace() {
                   <span className="resp-scope"><Text name="Funds with books" rows={[...branch.rows.map((row) => ({ label: row.bookName, sub: COVERAGE_LABELS[row.mode], value: '1' })), { label: '= Funds', value: String(branch.rows.length) }]} value={branch.rows.length} formula="The funds the client keeps books for, each with its coverage." /></span>
                 </div>
                 <ul role="group">
-                  {placed.map((item) => {
+                  {placed.map((item, index) => {
+                    if (!item.row && item.group) {
+                      return (
+                        <li key={`group:${index}`} role="presentation">
+                          <div className="acct-tree-group" style={{ paddingLeft: 12 + (tree.byStrategy ? 10 : 0) + item.depth * 12 }}>{item.group}</div>
+                        </li>
+                      );
+                    }
                     if (!item.row) {
                       return (
                         <li key={`strategy:${item.strategy}`} role="treeitem" aria-expanded aria-selected={false}>
@@ -986,6 +1001,7 @@ export function AccountingWorkspace() {
                         <div className={`resp-node acct-fund-node${active ? ' is-selected' : ''}`} style={{ paddingLeft: 12 + indent }}>
                           <button type="button" className="resp-pick" aria-current={active ? 'true' : undefined} onClick={() => choose(row.bookId)}>
                             <span className="resp-node-name acct-fund-name" title={[row.bookName, item.relation, row.lockedThrough ? `Locked through ${row.lockedThrough}` : 'Not locked', flags > 0 ? `${flags} flagged` : null].filter(Boolean).join(' · ')}>{row.bookName}</span>
+                            {item.short && <span className="acct-held-tag">{item.short}</span>}
                             {row.lockedThrough && row.lockedThrough >= to && (
                               <Derived className="acct-lock" name={`${row.bookName} locked`} how={() => ({ title: `${row.bookName} locked`, value: `Locked through ${row.lockedThrough}`, formula: 'The lock icon shows when the book is locked through the As Of date: nothing on or before that day can change without rolling the lock back.', rows: [{ label: 'Locked through', value: row.lockedThrough! }, { label: 'As Of', value: to }] })}>
                                 <svg width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={`Locked through ${row.lockedThrough}`}><rect x="2.5" y="6" width="9" height="6.5" rx="1.2" fill="currentColor" /><path d="M4.5 6V4.5a2.5 2.5 0 0 1 5 0V6" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>

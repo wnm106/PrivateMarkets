@@ -11,7 +11,9 @@
  *   SPLIT       what is left, shared at the tier's share; `upTo` ends the tier after that much has
  *               gone through it, so a further hurdle with its own split is one more tier.
  *
- * Whole fund. Deal by deal, loss carry-forward and performance fees on unit classes are not here yet.
+ * European (whole fund), run owner by owner: `waterfall-story.ts` gives each owner its own dated
+ * flows and share and adds them up for the fund. Deal by deal, loss carry-forward and performance
+ * fees on unit classes are not here yet.
  */
 import { daysInclusive } from './allocate';
 
@@ -82,42 +84,80 @@ export function standardTiers(terms: Pick<CarryTerms, 'carryRate' | 'catchUpShar
   ];
 }
 
+export interface DatedFlow {
+  date: string; amount: number;
+  /** A return of capital that pays no preferred return: what an investor close pays an earlier owner back when it rebalances contributions. The return accrued to that day stays owed. */
+  capitalOnly?: boolean;
+}
+export interface PreferredStep {
+  /** The flow's day, or the as-of day for the last step. */
+  date: string;
+  /** The flow that moved the owner's position on that day, or null for the as-of step. */
+  flow: DatedFlow | null;
+  /** Days since the step before and the preferred return accrued in them. */
+  days: number; accrued: number;
+  /** Of a distribution: what paid the preferred return and what returned capital. */
+  toPreferred: number; toCapital: number;
+  /** The position after the step. */
+  capital: number; preferred: number;
+}
+
 /**
- * The owners' position to a day from their dated flows (a contribution positive, a distribution
- * negative): capital not yet returned, and the preferred return accrued and unpaid. Distributions
- * pay the preferred return first, then return capital, each on its own day.
+ * The owner's position step by step from its dated flows: each flow's accrual since the one before,
+ * how a distribution was applied, and the capital and preferred return outstanding after it. The
+ * last step is the as-of day. One interpreter: `preferredPosition` is its last step.
  */
-export function preferredPosition(flows: ReadonlyArray<{ date: string; amount: number }>, terms: Pick<CarryTerms, 'preferredRate' | 'compounding' | 'yearDays'>, asOf: string) {
+export function preferredLedger(flows: ReadonlyArray<DatedFlow>, terms: Pick<CarryTerms, 'preferredRate' | 'compounding' | 'yearDays'>, asOf: string): { steps: PreferredStep[]; capital: number; preferred: number; accrued: number } {
   const yearDays = terms.yearDays || 365;
   const ordered = flows.filter((flow) => flow.date <= asOf && flow.amount !== 0).sort((a, b) => a.date.localeCompare(b.date));
   let capital = 0;
   let preferred = 0;
   let accruedTotal = 0;
   let day: string | null = null;
+  const steps: PreferredStep[] = [];
   const accrue = (to: string) => {
+    let days = 0;
+    let gained = 0;
     if (day && to > day && terms.preferredRate > 0) {
-      const days = daysInclusive(day, to) - 1;
+      days = daysInclusive(day, to) - 1;
       const base = terms.compounding === 'COMPOUND' ? capital + preferred : capital;
       const add = terms.compounding === 'COMPOUND' ? base * (Math.pow(1 + terms.preferredRate, days / yearDays) - 1) : base * terms.preferredRate * (days / yearDays);
-      preferred += Math.max(0, add);
-      accruedTotal += Math.max(0, add);
-    }
+      gained = Math.max(0, add);
+      preferred += gained;
+      accruedTotal += gained;
+    } else if (day && to > day) days = daysInclusive(day, to) - 1;
     day = to;
+    return { days, gained };
   };
   for (const flow of ordered) {
-    accrue(flow.date);
+    const gone = accrue(flow.date);
+    let toPreferred = 0;
+    let toCapital = 0;
     if (flow.amount > 0) capital += flow.amount;
     else {
       let paid = -flow.amount;
-      const toPreferred = Math.min(paid, preferred);
+      toPreferred = flow.capitalOnly ? 0 : Math.min(paid, preferred);
       preferred -= toPreferred;
       paid -= toPreferred;
+      toCapital = Math.min(paid, capital);
       capital = Math.max(0, capital - paid);
     }
+    steps.push({ date: flow.date, flow, days: gone.days, accrued: gone.gained, toPreferred, toCapital, capital, preferred });
   }
-  accrue(asOf);
+  const last = accrue(asOf);
+  steps.push({ date: asOf, flow: null, days: last.days, accrued: last.gained, toPreferred: 0, toCapital: 0, capital, preferred });
   const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-  return { capital: round(capital), preferred: round(preferred), accrued: round(accruedTotal) };
+  return { steps, capital: round(capital), preferred: round(preferred), accrued: round(accruedTotal) };
+}
+
+/**
+ * The owners' position to a day from their dated flows (a contribution positive, a distribution
+ * negative): capital not yet returned, and the preferred return accrued and unpaid. Distributions
+ * pay the preferred return first, then return capital, each on its own day.
+ */
+export function preferredPosition(flows: ReadonlyArray<DatedFlow>, terms: Pick<CarryTerms, 'preferredRate' | 'compounding' | 'yearDays'>, asOf: string) {
+  const { capital, preferred, accrued } = preferredLedger(flows, terms, asOf);
+  return { capital, preferred, accrued };
 }
 
 /**

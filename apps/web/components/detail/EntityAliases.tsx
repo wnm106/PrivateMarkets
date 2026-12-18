@@ -38,6 +38,15 @@ const DELETE_ALIAS = `
   }
 `;
 
+/** The Aliases tab's name and words, for its own entry and the record page's placeholder. */
+export function aliasesTabInfo(entityName: string) {
+  return {
+    label: 'Aliases',
+    purpose: `Other names people use for ${entityName}, besides its record name.`,
+    howToRead: 'A kind such as Project name says which name this is. Search and import match these names to this record.',
+  };
+}
+
 export function EntityAliases({
   entityId,
   entityName,
@@ -83,9 +92,7 @@ export function EntityAliases({
   const kindName = (code: string) => kinds.find((kind) => kind.aliasCode === code)?.aliasLabel || 'Name';
 
   usePublishTab('aliases', {
-    label: 'Aliases',
-    purpose: `Other names people use for ${entityName}, besides its record name.`,
-    howToRead: 'A kind such as Project name says which name this is. Search and import match these names to this record.',
+    ...aliasesTabInfo(entityName),
     data: aliases ? {
       record: entityName,
       names: aliases.map((alias) => ({ name: alias.aliasLabel, kind: kindName(alias.aliasCode) })),

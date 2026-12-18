@@ -8,7 +8,8 @@ import { NextRequest, NextResponse } from 'next/server';
  * It is read_surface's read (packages/graphql/src/lib/surface-reader.ts), so a deal reads as
  * the deal page publishes its tabs, a fund as the fund surface, and so on, with the caller's
  * row security. The mounted surfaces' readers are registered by the assistant's surface
- * tools, loaded here on first use. Each tab comes reduced to its headline figures.
+ * tools, loaded here on first use. `pane` is the tabs as the pane shows them: each surface's pane
+ * summary (packages/graphql/src/lib/pane-summary.ts), important tabs first, the rest at their first figures.
  */
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
     await import('@tapestrai/mcp-server/src/tools/surface-tools');
     const { readEntitySurface } = await import('@tapestrai/graphql/src/lib/surface-reader');
     const tabs = Array.isArray(body?.tabs) ? body.tabs.map(String).slice(0, 12) : undefined;
-    const read = await readEntitySurface(context.supabase, { entityId, asOfDate, knowledgeDate: null, tabs });
+    const read = await readEntitySurface(context.supabase, { entityId, asOfDate, knowledgeDate: null, tabs, pane: true });
     return NextResponse.json(read);
   } catch (error) {
     return NextResponse.json({ found: false, note: error instanceof Error ? error.message : 'The record could not be read.' }, { status: 200 });

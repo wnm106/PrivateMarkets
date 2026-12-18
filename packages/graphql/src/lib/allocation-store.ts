@@ -7,6 +7,7 @@
  * The golden-record preference keeps the manual value in front.
  */
 
+import { isMissingFunction } from './missing-function';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { OPEN_SYSTEM_TO, writeGoldenValues, type GoldenListItem } from './golden-write';
 import {
@@ -666,7 +667,7 @@ export async function solveCapacityLines(supabase: SupabaseClient, args: {
     for (let index = 0; index < funds.length; index += size) batches.push(funds.slice(index, index + size));
     const rowsByBatch: DealObservationRow[][] = [];
     await inParallel(batches.map((batch, index) => ({ batch, index })), CAPACITY_CALLS_IN_FLIGHT, async ({ batch, index }) => {
-      const { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', {
+      const ask = {
         p_fund_ids: batch,
         p_legs: legs,
         p_as_of_date: asOf,
@@ -674,7 +675,11 @@ export async function solveCapacityLines(supabase: SupabaseClient, args: {
         p_deal_code: dealCode,
         p_rule_codes: ruleCodes,
         p_all_groups: allGroups,
-      });
+      };
+      // Kept until anything it reads changes, and kept ready by the warm job
+      // (20270630100000); the live function until the database has it.
+      let { data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations_kept', ask);
+      if (error && isMissingFunction(error)) ({ data, error } = await supabase.schema('compliance').rpc('deal_capacity_observations', ask));
       if (error) throw new Error(error.message);
       rowsByBatch[index] = (data || []) as DealObservationRow[];
     });

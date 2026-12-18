@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { InspectValue } from '@/components/detail/InspectValue';
 import { StoredValueText } from '@/components/detail/StoredValueText';
@@ -14,7 +14,9 @@ import {
   confidenceWord,
   groupDecisions,
   markLabel,
+  RULE_NOUN,
   undecided,
+  type MarkNoun,
   type OpenReview,
   type Suggestion,
   type SuggestionIndex,
@@ -60,10 +62,10 @@ function runHref(item: Pick<Suggestion, 'runId'>) {
 }
 
 /** How a marker's count is worked out, for right-click. */
-function markHow(title: string, items: readonly Suggestion[]): () => Derivation {
+function markHow(title: string, items: readonly Suggestion[], noun?: MarkNoun): () => Derivation {
   return () => ({
     title,
-    value: markLabel(items),
+    value: markLabel(items, noun),
     formula: 'Changes the data quality reviewer proposed in a review still waiting for a person, for this row. "Need you" counts the ones it flagged for a closer look.',
     rows: items.slice(0, 20).map((item) => ({
       label: item.kind === 'RULE' ? ruleDisplayName(item.ruleCode, item.ruleName) : item.entityName || item.summary,
@@ -75,12 +77,12 @@ function markHow(title: string, items: readonly Suggestion[]): () => Derivation 
 }
 
 /** The marker on a row that has open suggestions. Renders nothing when it has none. */
-export function SuggestionMark({ items, title }: { items: readonly Suggestion[]; title: string }) {
+export function SuggestionMark({ items, title, noun }: { items: readonly Suggestion[]; title: string; noun?: MarkNoun }) {
   if (items.length === 0) return null;
   const open = undecided(items).length;
   return (
-    <Derived name="Reviewer suggestions" className={`dqs-mark ${open === 0 ? 'is-decided' : ''}`} how={markHow(title, items)}>
-      <span aria-hidden>✦</span> {markLabel(items)}
+    <Derived name="Reviewer suggestions" className={`dqs-mark ${open === 0 ? 'is-decided' : ''}`} how={markHow(title, items, noun)}>
+      <span aria-hidden>✦</span> {markLabel(items, noun)}
     </Derived>
   );
 }
@@ -183,7 +185,7 @@ export function RuleSuggestionsStrip({ filed }: { filed: number }) {
       <div className="dqs-strip-head">
         <strong>Rule suggestions</strong>
         <span className="dqr-quiet">
-          {index.rules.length > 0 && <SuggestionMark items={index.rules} title="Rule changes waiting for a person" />}
+          {index.rules.length > 0 && <SuggestionMark items={index.rules} title="Rule changes waiting for a person" noun={RULE_NOUN} />}
           {filed > 0 && <> {filed} filed for a tenant admin, in the reviewer card</>}
         </span>
       </div>
@@ -232,10 +234,20 @@ export function RuleSuggestionsStrip({ filed }: { filed: number }) {
  * to choose, and Approve all or Reject all. Each record's change stays listed
  * beside it, to be changed one by one.
  */
-export function GroupDecisions({ items }: { items: readonly Suggestion[] }) {
+export function GroupDecisions({ items, records }: {
+  items: readonly Suggestion[];
+  /** The records one decision covers, drawn under its line when it is opened. */
+  records?: (items: Suggestion[]) => ReactNode;
+}) {
   const { reviews, chooseMany, saving } = useSuggestions();
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const groups = groupDecisions(items);
   if (groups.length === 0) return null;
+  const toggle = (key: string) => setOpened((now) => {
+    const next = new Set(now);
+    if (!next.delete(key)) next.add(key);
+    return next;
+  });
   return (
     <div className="dqs-groups">
       {groups.map((group) => {
@@ -245,8 +257,10 @@ export function GroupDecisions({ items }: { items: readonly Suggestion[] }) {
         const open = undecided(group.items);
         const approved = group.items.filter((item) => item.choice === 'APPROVE').length;
         const busy = group.items.some((item) => saving.has(itemKey(item)));
+        const isOpen = opened.has(group.key);
         return (
-          <div className="dqs-rule dqs-group" key={group.key}>
+          <div className="dqs-group-block" key={group.key}>
+          <div className="dqs-rule dqs-group">
             <div className="dqs-text">
               <span className="dqs-tag">✦ One decision for {group.items.length.toLocaleString()} records</span>{' '}
               <strong>{group.label}</strong>
@@ -273,8 +287,13 @@ export function GroupDecisions({ items }: { items: readonly Suggestion[] }) {
               {open.length < group.items.length && (
                 <button type="button" className="btn btn-sm dq-cta" title={blocker || undefined} disabled={busy || Boolean(blocker)} onClick={() => chooseMany(group.items, null)}>Undo</button>
               )}
+              {records && (
+                <button type="button" className="btn btn-sm dq-cta" aria-expanded={isOpen} onClick={() => toggle(group.key)}>{isOpen ? 'Hide records' : 'Show records'}</button>
+              )}
               <Link className="dqs-link" href={runHref(first)}>Open in run</Link>
             </div>
+          </div>
+          {records && isOpen && <div className="dqs-group-records">{records(group.items)}</div>}
           </div>
         );
       })}

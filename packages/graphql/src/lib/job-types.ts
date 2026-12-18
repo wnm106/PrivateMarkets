@@ -49,12 +49,28 @@ export const JOB_TYPES: readonly JobTypeDef[] = [
     payloadExample: {},
   },
   {
+    code: 'kept.warm',
+    label: 'Keep pages ready',
+    description:
+      'Keeps the slow pages people used in the last 7 days ready before they open them: the Data quality dashboard, each CLO book and Deal allocation capacity. For each one someone asked for, as that person and only under the access they asked with, it works the answer out again when what it reads has changed (once the changes have been still for 30 seconds), when the day changes, or before the kept copy passes its 10-minute limit while someone is using it. Newest asks first, within budgetMs and at most limit pages a run. Runs every minute for every client, from a platform schedule the kept_warm seed creates.',
+    scope: 'PLATFORM',
+    payloadExample: { budgetMs: 20000, limit: 12 },
+  },
+  {
     code: 'dq.scan',
     label: 'Data quality scan',
     description:
       "Records the data quality dashboard's headline figures: availability, failing checks, and what changed since the day before. Runs as the person who created the schedule, who must belong to this client only.",
     scope: 'CLIENT',
     payloadExample: { domainCode: '' },
+  },
+  {
+    code: 'dq.profile',
+    label: 'Data profile',
+    description:
+      'Profiles every attribute of every record type the client has, as of asOf and as known at knowledge (both default to now), and stores what looks wrong in data no rule measures: values far outside their range, off their usual format or list, dates out of range, moves since the quarter before far larger than usual, values that go with another kind of record, and industry norms broken. The findings show on Data quality, Patterns, and go to the data quality reviewer as pattern groups. Runs as the client\'s workflow service account; reads only, and changes no record.',
+    scope: 'CLIENT',
+    payloadExample: { asOf: '', knowledge: '' },
   },
   {
     code: 'stale.scan',

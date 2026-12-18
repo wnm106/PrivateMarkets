@@ -211,7 +211,7 @@ export const CRM_CSS = `.crm .da-fact > span, .crm .da-fact > small { font-size:
 .crm .x-reason { color: #0b5d73; }
 .crm .x-acthead.x-staged { grid-template-columns: 104px 86px minmax(0, 1fr) auto; }
 
-/* ---- deals and raises ---- */
+/* ---- deals and campaigns ---- */
 .crm .x-stepper { display: flex; flex-wrap: wrap; gap: 0; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .crm .x-stepper li { flex: 1 1 90px; padding: 6px 8px; border: 1px solid var(--line); margin-left: -1px; background: var(--surface); color: var(--ink-3); text-align: center; }
 .crm .x-stepper li.done { background: #e3f3ea; color: #1b6f46; }

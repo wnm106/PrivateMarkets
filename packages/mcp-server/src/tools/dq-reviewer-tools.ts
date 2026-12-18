@@ -1,6 +1,7 @@
 import { ToolRegistry } from '../lib/tool-registry';
 import { ToolDefinition } from '../lib/types';
-import { DEFAULT_GROUPS, MAX_GROUPS, missingGroupsOf, planAttributeCodes, planGroups, type PlanGroup } from '@tapestrai/graphql/src/lib/dq-review-plan';
+import { DEFAULT_GROUPS, MAX_GROUPS, missingGroupsOf, patternAttributeCodes, patternGroups, planAttributeCodes, planGroups, rankGroups, type PlanGroup } from '@tapestrai/graphql/src/lib/dq-review-plan';
+import { readPatterns } from '@tapestrai/graphql/src/lib/dq-patterns';
 import { allGroupMembers, groupMembers } from '@tapestrai/graphql/src/lib/dq-review-members';
 import { attributeOf, profileAttributeTool, textOf, valuesOf } from './dq-rule-tools';
 
@@ -138,15 +139,22 @@ async function readDashboard(supabase: any, args: Record<string, unknown>, asOf:
 }
 
 async function readPlan(supabase: any, args: Record<string, unknown>, asOf: string) {
-  const dashboard = await readDashboard(supabase, args, asOf);
-  const codes = planAttributeCodes(dashboard);
+  const read = await readDashboard(supabase, args, asOf);
+  // What the latest data profile found in data no rule measures: PATTERN groups, ranked with the rest.
+  const patterns = await readPatterns(supabase, { withMembers: true });
+  const dashboard: PlanRow = { ...read, patterns: patterns.findings };
+  const codes = [...new Set([...planAttributeCodes(dashboard), ...patternAttributeCodes(patterns.findings)])].slice(0, 60);
   const usage = codes.length > 0 ? await supabase.rpc('dq_attribute_usage', { p_attribute_codes: codes }) : { data: [], error: null };
   if (usage.error) throw usage.error;
   const ids = idList(args.entityIds);
   const ruleCodes = idList(args.ruleCodes);
   // Records chosen by a run (a record's page, or new failures) keep the required values they miss.
   const missingWithin = ids.length === 1 ? 'as-read' as const : ids.length > 1 && ruleCodes.length === 0 ? await missingAmong(supabase, dashboard, ids, asOf) : null;
-  const groups = planGroups(dashboard, (usage.data as PlanRow[] | null) || [], { entityIds: ids, ruleCodes, missingWithin });
+  const rows = (usage.data as PlanRow[] | null) || [];
+  const groups = rankGroups([
+    ...planGroups(dashboard, rows, { entityIds: ids, ruleCodes, missingWithin }),
+    ...patternGroups(patterns.findings, rows, { entityIds: ids, ruleCodes, domainCode: typeof args.domainCode === 'string' ? args.domainCode : null }),
+  ]);
   return { dashboard, groups };
 }
 
@@ -161,10 +169,10 @@ async function missingAmong(supabase: any, dashboard: PlanRow, ids: string[], as
 /** The records in one group: who fails the rule, or who lacks the attribute. */
 
 /** The profile of the group's attribute across every record of its type, cut to what decides a fix. */
-async function profileOf(supabase: any, group: PlanGroup): Promise<unknown> {
+async function profileOf(supabase: any, group: PlanGroup, asOf: string, knowledgeDate: unknown): Promise<unknown> {
   if (!group.attributeCode || !group.domainCode) return null;
   try {
-    const profile = (await profileAttributeTool.execute({ domainCode: group.domainCode, attributeCode: group.attributeCode }, supabase)) as PlanRow;
+    const profile = (await profileAttributeTool.execute({ domainCode: group.domainCode, attributeCode: group.attributeCode, asOfDate: asOf, knowledgeDate }, supabase)) as PlanRow;
     const text = JSON.stringify(profile);
     return text.length <= 3000 ? profile : { ...Object.fromEntries(Object.entries(profile).filter(([key]) => !/examples|outliers|offShape/i.test(key))), note: 'Examples left out to keep the pack short; analyze_attribute_values has them.' };
   } catch (error) {
@@ -200,7 +208,7 @@ async function passRecords(supabase: any, args: Record<string, unknown>, groupKe
 const getDqReviewPlan: ToolDefinition = {
   name: 'get_dq_review_plan',
   description:
-    'The data quality failures in scope, grouped: one group per rule failing on one entity type, and one per required attribute missing on one type, ranked by impact (records affected, rule severity, and how much reads the attribute). With groups (keys from an earlier plan) it builds an evidence pack for each: the records affected and checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records to read in full. Without groups it packs the top maxGroups (default 5). The other groups are listed with their counts. Use it first: decide each group once, from its pack, and propose one change for the whole group with propose_group_change.',
+    'The data quality failures in scope, grouped: one group per rule failing on one entity type, one per required attribute missing on one type, and one per data pattern (PATTERN: what the latest data profile found in data no rule measures, such as an outlier, a value off its usual format, or a value that belongs to another kind of record), ranked by impact (records affected, rule severity or how sure the pattern is, and how much reads the attribute). A PATTERN group\'s pack has pattern: what was found, the evidence, and a candidate rule expression when one can be written. With groups (keys from an earlier plan) it builds an evidence pack for each: the records affected and checked, the failing values most often seen, what reads the attribute, its profile across every record of the type, the rule as written, and a few sample records to read in full. Without groups it packs the top maxGroups (default 5). The other groups are listed with their counts. Use it first: decide each group once, from its pack, and propose one change for the whole group with propose_group_change.',
   category: 'dq',
   effect: 'read',
   inputSchema: {
@@ -213,6 +221,7 @@ const getDqReviewPlan: ToolDefinition = {
       maxGroups: { type: 'number', description: `How many groups to pack when groups is not given. Default ${DEFAULT_GROUPS}, at most ${MAX_GROUPS}.` },
       ...PASS_ARGS,
       asOfDate: { type: 'string', description: 'YYYY-MM-DD. Default today.' },
+      knowledgeDate: { type: 'string', description: 'Read profiles as known at this date or instant. Default now.' },
     },
   },
   execute: async (args, supabase) => {
@@ -225,7 +234,8 @@ const getDqReviewPlan: ToolDefinition = {
     const packs = [];
     for (const group of chosen) {
       const all = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
-      const given = await passRecords(supabase, args, group.key);
+      // A full pass remembers a data pattern as one finding, so its run covers all of the pattern's records.
+      const given = group.kind === 'PATTERN' ? null : await passRecords(supabase, args, group.key);
       const members = given ? all.filter((row) => given.has(row.id)) : all;
       const rule = group.ruleCode ? rules.get(group.ruleCode.toUpperCase()) : null;
       packs.push({
@@ -233,7 +243,19 @@ const getDqReviewPlan: ToolDefinition = {
         records: members.length || group.records,
         ...(given ? { inGroup: all.length, onlyNewOrChanged: `This run covers the ${members.length} of the group's ${all.length} records that are new to the reviewer or whose value changed since it last saw them. The others were reviewed before; leave them.` } : {}),
         rule: rule ? { failsWhen: rule.ruleExpression ?? null, description: rule.ruleDescription ?? null, passing: rule.passingCount ?? null, accepted: rule.acceptedCount ?? null } : null,
-        profile: await profileOf(supabase, group),
+        ...(group.pattern ? {
+          pattern: {
+            kind: group.pattern.kind,
+            whatWasFound: group.pattern.summary,
+            candidateRule: group.pattern.expression,
+            readWith: group.pattern.otherAttributeCode,
+            evidence: group.pattern.evidence,
+            readOn: group.pattern.population,
+            strength: group.pattern.strength,
+            note: 'No rule checks this yet. Decide whether it calls for a rule (try candidateRule with preview_dq_rule first), fixes to its records, or is normal for this data (set_data_pattern_status, with the reason).',
+          },
+        } : {}),
+        profile: await profileOf(supabase, group, asOf, args.knowledgeDate),
         samples: members.slice(0, PACK_SAMPLES),
         note: members.length > PACK_SAMPLES ? `${members.length - PACK_SAMPLES} more records in this group; get_dq_group_members lists them${given ? ' (pass passId and passRun to list only this run\'s)' : ''}, and can narrow them by another attribute.` : null,
       });
@@ -287,9 +309,9 @@ async function members(args: Record<string, unknown>, supabase: any) {
   const [kind, , domain] = key.split(':');
   const { dashboard, groups } = await readPlan(supabase, { domainCode: args.domainCode || (domain && domain !== 'ALL' ? domain : null), entityIds: args.entityIds }, asOf);
   const group = groups.find((candidate) => candidate.key.toUpperCase() === key);
-  if (!group || (kind !== 'RULE' && kind !== 'MISSING')) throw new Error(`No group ${args.groupKey} in scope today. Read get_dq_review_plan for the current keys.`);
+  if (!group || (kind !== 'RULE' && kind !== 'MISSING' && kind !== 'PATTERN')) throw new Error(`No group ${args.groupKey} in scope today. Read get_dq_review_plan for the current keys.`);
   let rows = await groupMembers(supabase, dashboard, group, asOf, idList(args.entityIds));
-  const given = await passRecords(supabase, args, group.key);
+  const given = group.kind === 'PATTERN' ? null : await passRecords(supabase, args, group.key);
   if (given) rows = rows.filter((row) => given.has(row.id));
   const where = args.where && typeof args.where === 'object' ? (args.where as PlanRow) : null;
   let narrowed: string | null = null;

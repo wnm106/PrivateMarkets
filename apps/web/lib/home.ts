@@ -574,11 +574,13 @@ export function homePageData(input: {
   agents: string;
   /** The morning brief as the page shows it: the overview and one line per topic card. */
   brief?: Record<string, unknown> | null;
+  /** The widgets in the order the page shows them, each with what it shows once it has loaded. */
+  widgets?: Array<{ title: string; size: string; scope: string | null; data: unknown }>;
 }): Record<string, unknown> {
   return {
     page: 'Home',
-    purpose: 'The briefing a person sees first: their analyst brief (an overview and a card per followed topic), what is waiting on them, what their agents did, and where to go next.',
-    howToRead: 'Decide items are proposals or files waiting on a call. Fix items are things that broke. Rows are ordered most urgent first, then newest. Each item\'s href opens it: link its title to that href when you name it.',
+    purpose: 'The briefing a person sees first, as a grid of widgets they arrange: their analyst brief (an overview and a card per followed topic), what is waiting on them, fund NAV and compliance, what their agents did, and where to go next.',
+    howToRead: 'Decide items are proposals or files waiting on a call. Fix items are things that broke. Rows are ordered most urgent first, then newest. Each item\'s href opens it: link its title to that href when you name it. Under widgets, each widget that lists records says which view scope it reads: the one in the top bar, or one pinned to that widget. Funds and Compliance add up the funds the Fund surface lists in that scope; a widget with data null has not loaded.',
     headline: input.headline,
     scope: input.scope === 'mine' ? 'Narrowed to the records this person follows or is responsible for' : 'Everything this person can see',
     waiting: input.groups
@@ -600,5 +602,6 @@ export function homePageData(input: {
       : null,
     agents: input.agents,
     brief: input.brief ?? null,
+    widgets: input.widgets ?? [],
   };
 }

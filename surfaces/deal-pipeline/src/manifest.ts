@@ -13,10 +13,12 @@ export const manifest: SurfaceManifest = {
     tasks: [
       { title: "Open a deal", steps: ["Choose the deal to open its allocation and its other tabs."] },
       { title: "Focus on what needs attention", steps: ["Filter by stage, or to Needs attention, and use Group by.", "Switch between List and Timeline. Expand all and Collapse all open or close the groups."] },
+      { title: "See asset-based finance by sub type", steps: ["Asset-Based Finance deals are split by their ABF Sub Type (residential mortgages, commercial mortgages, auto, consumer, equipment and so on): a row under Asset-Based Finance in the strategy and stage grid, and a group under it in the list.", "Choose a sub type's row or cell to list only those deals. Set a deal's sub type in its ABF Sub Type field."] },
     ],
     terms: [
       { term: "Our target hold", meaning: "How much of the facility we mean to keep across our funds." },
       { term: "Allocated", meaning: "How much of the hold is placed in our funds so far." },
+      { term: "ABF Sub Type", meaning: "For an Asset-Based Finance deal, the kind of asset that backs it. Deals with none are listed as No sub type." },
     ],
   },
 };

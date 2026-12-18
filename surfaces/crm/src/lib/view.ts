@@ -597,7 +597,7 @@ export class Ctx {
 
   scopeLabel(scope: Scope): string {
     if (scope.kind === 'firm') return 'All relationships';
-    return this.nameOf(scope.id) || (scope.kind === 'company' ? 'Company' : scope.kind === 'contact' ? 'Contact' : scope.kind === 'deal' ? 'Deal' : 'Raise');
+    return this.nameOf(scope.id) || (scope.kind === 'company' ? 'Company' : scope.kind === 'contact' ? 'Contact' : scope.kind === 'deal' ? 'Deal' : 'Campaign');
   }
 }
 
@@ -675,7 +675,7 @@ function lensStory(ctx: Ctx, kind: string, rows: CompanyRow[]): string {
   if (kind === 'raises') {
     const open = (ctx.book.raises || []).filter((r) => !ctx.raiseDone(r)).map((r) => ctx.raiseRow(r.id))
       .sort((a, b) => String(a.firstClose || '9999').localeCompare(String(b.firstClose || '9999')));
-    if (!open.length) return 'No open raise';
+    if (!open.length) return 'No open campaign';
     const next = open[0];
     const inRaise = next.lines.filter((l) => l.company && ids.has(l.company.id));
     const touched = inRaise.filter((l) => l.company && ctx.row(l.company.id).touches90 > 0).length;

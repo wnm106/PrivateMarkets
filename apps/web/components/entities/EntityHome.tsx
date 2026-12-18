@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { DataQualityDashboard, unopenedQualityTabs } from '@/components/quality/DataQualityDashboard';
-import { EntityReports } from '@/components/reporting/EntityReports';
+import { EntityReports, REPORTS_TAB_INFO } from '@/components/reporting/EntityReports';
 import { DOMAIN_TYPES_QUERY, INTERSECTION_TYPES_QUERY, RELATIONSHIP_TYPES_QUERY, graphqlQuery } from '@/lib/graphql';
 import { definingParentDomains, mergeParentColumns, parentEntityColumns, toParentLinkCounts, type ParentEntityColumn } from '@/lib/parent-entities';
 import { supabaseBrowserClient } from '@/lib/supabase-browser';
-import { usePublishTab, usePublishTabs, useWarmTabs } from '@/lib/view-context';
+import { useOpenedTabs, usePublishTab, usePublishTabs } from '@/lib/view-context';
 import { EntityAttributeTable, type RelatedAttributeColumn } from './EntityAttributeTable';
 import { viewHref } from '@/lib/views-page';
 
@@ -44,9 +44,9 @@ export function EntityHome({
   const [tab, setTab] = useState<HomeTab>('records');
   /** The client's name for each entity type, so the quality tabs read its names. */
   const [typeNames, setTypeNames] = useState<Record<string, string>>({});
-  // Data Quality is not warmed: its figures are read only when the user opens that tab.
-  // Until then the page publishes the tab's name and purpose with a note saying so.
-  const warmed = useWarmTabs(['records', 'dashboards'], tab);
+  // Only the open tab loads (docs/SURFACE_TABS.md). Data Quality publishes its name and
+  // purpose with a note until it is opened.
+  const warmed = useOpenedTabs(tab);
   const qualityOpened = warmed.has('quality');
   usePublishTabs(qualityOpened ? {} : unopenedQualityTabs({ domainCode }, typeNames));
   const [selected, setSelected] = useState<SelectedEntity | null>(null);
@@ -60,10 +60,10 @@ export function EntityHome({
   const parentsReady = parents?.domainCode === domainCode || parentWaitOver === domainCode;
   // With a record chosen, EntityReports publishes the Reports tab. Without one the
   // tab shows only a prompt, and says so (docs/SURFACE_TABS.md).
-  usePublishTab('dashboards', selected ? null : {
-    label: 'Reports',
-    purpose: 'The reports, dashboards and narratives defined for this type of record, run for the record being viewed.',
-    data: { note: 'No record is chosen. Reports, dashboards and narratives run for one record: choose one on the Records tab.' },
+  // Until the tab is opened it publishes its name and purpose, not loaded.
+  usePublishTab('dashboards', selected && warmed.has('dashboards') ? null : {
+    ...REPORTS_TAB_INFO,
+    data: selected ? null : { note: 'No record is chosen. Reports, dashboards and narratives run for one record: choose one on the Records tab.' },
   });
 
   useEffect(() => {
@@ -144,7 +144,7 @@ export function EntityHome({
         </div>
       </div>
 
-      {/* Every tab stays mounted once warmed so the assistant sees all of them. */}
+      {/* A tab mounts when first opened and stays mounted, hidden, after that. */}
       {warmed.has('records') && (
         <div hidden={tab !== 'records'} className="entity-home-pane">
           <EntityAttributeTable

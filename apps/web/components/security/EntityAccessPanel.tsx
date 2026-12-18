@@ -16,6 +16,13 @@ interface AccessRecord {
 }
 
 /** Whether the signed-in person may set who can open records. Null until known. */
+/** The Access tab's name and words, for its own entry and the record page's placeholder. */
+export const ACCESS_TAB_INFO = {
+  label: 'Access',
+  purpose: 'Who can open this record. Assigning a role closes the record, and every child under it, to everyone else in the client.',
+  howToRead: 'restricted false means everyone in the client can open it. Each grant gives a role or a person READ or WRITE access; includeChildren means the grant covers the records under this one.',
+};
+
 export function useCanManageEntityAccess(): boolean | null {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   useEffect(() => {
@@ -55,9 +62,7 @@ export function EntityAccessPanel({ entityId, publishAs }: { entityId: string; /
   }, [load]);
 
   usePublishTab(publishAs || 'access', publishAs ? {
-    label: 'Access',
-    purpose: 'Who can open this record. Assigning a role closes the record, and every child under it, to everyone else in the client.',
-    howToRead: 'restricted false means everyone in the client can open it. Each grant gives a role or a person READ or WRITE access; includeChildren means the grant covers the records under this one.',
+    ...ACCESS_TAB_INFO,
     data: !record ? null : {
       restricted: record.restricted,
       grants: record.grants.map((grant) => ({

@@ -20,7 +20,7 @@ export interface Metrics {
   excluded: number;
 }
 
-export type AssetClass = 'LOAN' | 'BOND' | 'EQUITY' | 'FUND';
+export type AssetClass = 'LOAN' | 'BOND' | 'EQUITY' | 'FUND' | 'ABS' | 'PE';
 
 export type Severity = 'HIGH' | 'WARN' | 'INFO';
 

@@ -20,7 +20,7 @@ function ticks(lo: number, hi: number, count = 4): number[] {
   return out;
 }
 
-export interface Series { name: string; color: 1 | 2 | 3 | 4 | 5; values: Array<number | null> }
+export interface Series { name: string; color: 1 | 2 | 3 | 4 | 5 | 6 | 7; values: Array<number | null> }
 
 const LEFT = 64;
 const BOTTOM = 24;
@@ -36,13 +36,15 @@ function Legend({ series, line }: { series: Series[]; line?: boolean }) {
 }
 
 /** Lines over a run of dates (oldest first), on one axis. */
-export function LineChart({ labels, series, fmt, label }: { labels: string[]; series: Series[]; fmt: (v: number) => string; label: string }) {
+export function LineChart({ labels, series, fmt, label, zero }: { labels: string[]; series: Series[]; fmt: (v: number) => string; label: string; /** Start the axis at zero when nothing is below it (balances). */ zero?: boolean }) {
   const values = series.flatMap((s) => s.values).filter((v): v is number => v != null && Number.isFinite(v));
   if (labels.length < 2 || !values.length) return <p className="acct-muted">Not enough history on file to draw this.</p>;
   let lo = Math.min(...values);
   let hi = Math.max(...values);
   const pad = (hi - lo || Math.abs(hi) || 1) * 0.08;
+  const floorAtZero = zero && lo >= 0;
   lo -= pad; hi += pad;
+  if (floorAtZero) lo = 0;
   const axis = ticks(lo, hi);
   lo = Math.min(lo, axis[0]); hi = Math.max(hi, axis[axis.length - 1]);
   return (
@@ -53,7 +55,8 @@ export function LineChart({ labels, series, fmt, label }: { labels: string[]; se
           const y0 = height - BOTTOM;
           const x = (i: number) => LEFT + (i / Math.max(1, labels.length - 1)) * (x1 - LEFT);
           const y = (v: number) => y0 - ((v - lo) / (hi - lo || 1)) * (y0 - TOP);
-          const stride = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor((x1 - LEFT) / 70))));
+          const slot = Math.max(70, Math.max(...labels.map((l) => l.length)) * 7 + 18);
+          const stride = Math.max(1, Math.ceil(labels.length / Math.max(2, Math.floor((x1 - LEFT) / slot))));
           return (
             <>
               {axis.map((t) => (

@@ -1,6 +1,6 @@
 ﻿'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { EntityData } from './types';
 import { SourceAttributedFieldRow, type FieldData } from './SourceAttributedFieldRow';
 import type { PinnedSource, SourceDocument } from './attribute-source';
@@ -8,19 +8,19 @@ import { type SourceKey } from '@/lib/data';
 import { useTemporalStore } from '@/lib/store';
 import { useDomainNames } from '@/lib/domain-names';
 import { ATTRIBUTE_SECTIONS_QUERY, graphqlQuery } from '@/lib/graphql';
-import { EntityReports } from '@/components/reporting/EntityReports';
+import { EntityReports, REPORTS_TAB_INFO } from '@/components/reporting/EntityReports';
 import { DataQualityDashboard, unopenedQualityTabs } from '@/components/quality/DataQualityDashboard';
 import { RelationshipEntityGrids } from './RelationshipEntityGrids';
 import { RecordTemplateChoices } from './RecordTemplateChoices';
-import { RecordDocuments } from '@/components/documents/RecordDocuments';
-import { EntityAliases } from './EntityAliases';
+import { RecordDocuments, documentsTabInfo } from '@/components/documents/RecordDocuments';
+import { EntityAliases, aliasesTabInfo } from './EntityAliases';
 import { classifyRecordRelationships } from '@/lib/relationship-grids';
 import { attributeSectionLinks, fieldsForVisibility, fieldsMatchingSearch, groupForDisplay, type AttributeSectionOrder, type FieldVisibility } from '@/lib/attribute-layout';
 import { decompileCalcExpression } from '@/lib/calc-expression';
-import { usePublishTabs, useWarmTabs } from '@/lib/view-context';
-import { EntityTimeline } from './EntityTimeline';
+import { useOpenedTabs, usePublishTabs, type TabPayload } from '@/lib/view-context';
+import { EntityTimeline, TIMELINE_TAB_INFO } from './EntityTimeline';
 import { ActivityGrid } from './ActivityGrid';
-import { EntityAccessPanel, useCanManageEntityAccess } from '@/components/security/EntityAccessPanel';
+import { ACCESS_TAB_INFO, EntityAccessPanel, useCanManageEntityAccess } from '@/components/security/EntityAccessPanel';
 import type { ActivityData } from './types';
 import { RecordValuesProvider } from '@/components/forms/RecordValues';
 import { restrictedLabel, useRestrictedFields } from '@/lib/restricted-values';
@@ -259,12 +259,25 @@ export function GoldenRecordSections({
   const shown = related;
   const relationshipCount = shown.parents.length + shown.children.length;
 
-  // The assistant sees every tab of the record, not only the open one. Timeline, documents
-  // and dashboards are mounted hidden below and publish themselves. Data quality is read
-  // only when the user opens its tab; until then its tabs are published with a note saying so.
-  const warmed = useWarmTabs(['timeline', 'documents', 'aliases', 'dashboards', 'access'], tab);
+  // The assistant sees every tab of the record, not only the open one. Only the open tab
+  // loads (docs/SURFACE_TABS.md): timeline, documents, aliases, reports and access mount when
+  // first opened and then publish themselves. Until then each is published by name, not loaded,
+  // and Data quality's tabs with a note saying they are read when that tab is opened.
+  const warmed = useOpenedTabs(tab);
   const typeNames = useDomainNames();
-  usePublishTabs(warmed.has('quality') ? {} : unopenedQualityTabs({ domainCode: entity.domainCode, entityId: entity.id }, typeNames));
+  const recordName = entity.entityName || entity.entityCode;
+  usePublishTabs(useMemo(() => {
+    const unopened: Record<string, TabPayload> = {};
+    const add = (key: string, info: Omit<TabPayload, 'data'>) => {
+      if (!warmed.has(key)) unopened[key] = { ...info, data: null };
+    };
+    add('timeline', TIMELINE_TAB_INFO);
+    add('documents', documentsTabInfo(recordName));
+    add('aliases', aliasesTabInfo(recordName));
+    add('dashboards', REPORTS_TAB_INFO);
+    if (canManageAccess) add('access', ACCESS_TAB_INFO);
+    return warmed.has('quality') ? unopened : { ...unopened, ...unopenedQualityTabs({ domainCode: entity.domainCode, entityId: entity.id }, typeNames) };
+  }, [warmed, recordName, canManageAccess, entity.domainCode, entity.id, typeNames]));
   const storedLinks = new Map<string, { relationship?: string; domain?: string | null; name?: string | null; code?: string | null; primary?: boolean | null }>();
   for (const rel of entity.parentRelationships || []) {
     storedLinks.set(rel.parentEntityId, { relationship: rel.relationshipType, domain: rel.parentDomainCode, name: rel.parentEntityName, code: rel.parentEntityCode, primary: rel.isPrimary });

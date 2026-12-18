@@ -2,7 +2,7 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest, type SurfaceGuide } from '@t
 
 /**
  * Server-safe: no React, so the host can read these without loading the surface. One package
- * mounts four surfaces, one per asset class. Which one a security opens on is decided by the
+ * mounts six surfaces, one per asset class. Which one a security opens on is decided by the
  * SECURITY_SURFACE handoffs in the database (supabase/seed/security_handoff.sql), not here.
  */
 
@@ -120,4 +120,66 @@ export const fundManifest: SurfaceManifest = {
   },
 };
 
-export const SECURITY_MANIFESTS = [loanManifest, bondManifest, equityManifest, fundManifest] as const;
+export const absManifest: SurfaceManifest = {
+  code: 'security-abs',
+  title: 'Asset-backed',
+  description: 'One class of notes or equity in an asset-backed vehicle (RMBS, CMBS, CRE CLO, whole-loan SPV): its mortgage collateral projected month by month, the capital stack and the waterfall each payment date steps down, the next payment and every payment to maturity for the class and each fund\'s position, returns and terms.',
+  sdkVersion: SURFACE_SDK_VERSION,
+  version: '1.0.0',
+  listed: false,
+  domains: [...DOMAINS, 'ABS_COLLATERAL_POOL'],
+  guide: {
+    summary: 'The page a note or equity class of a securitization or SPV opens on. It answers what the collateral is projected to pay, how that steps down the notes, what this class and each fund\'s position are projected to receive next and to maturity, and what it has returned so far.',
+    tasks: [
+      ...SHARED_TASKS,
+      { title: 'See the next payment to us', steps: ['Open Overview, or Cashflows for every payment.', 'Next payment to us shows the date, interest and principal for every fund\'s par together; By fund splits it by position.', 'Our share is par held over the class\'s current balance: each projected payment to the class is shared the same way.'] },
+      { title: 'See what the collateral holds and will pay', steps: ['Open Collateral.', 'Pool lines lists each group of residential or commercial mortgages with its balance, rate, term, interest-only and lockout months, LTV, FICO or DSCR and delinquency, and the CPR, CDR, Severity and Recovery lag it runs at, with where each comes from.', 'Projected collections shows interest, scheduled, prepaid and recovered principal, defaults and losses by year; open a year for its months.'] },
+      { title: 'See how cash steps down the notes', steps: ['Open Structure.', 'Capital stack shows each class from the most senior note to the equity with its rate, balance, credit enhancement, next payment, average life and yield at the mark; this class is highlighted.', 'Payment rules lists the order of payments, fees, sequential or pro rata, the OC trigger and the clean-up call.', 'Waterfall by payment date shows what each class gets on each date, the OC ratio and whether the test passes.'] },
+      { title: 'Run the collateral at other assumptions', steps: ['On Overview, Collateral, Structure or Cashflows, type CPR (%), CDR (%), Severity (%), Recovery lag (months) or SOFR move (bp) and pick Clean-up call Exercised or Not exercised.', 'Press Run projection (or Enter). Every tab reruns at those inputs; Reset inputs goes back to each line\'s own assumptions.', 'The inputs stay in the page address, so a link opens the same run. Nothing is saved.'] },
+      { title: 'See what the class has returned', steps: ['Open Performance.', 'Read IRR and MOIC from the purchase and every payment received, then each fund\'s, then the payments by quarter.'] },
+    ],
+    terms: [
+      { term: 'CPR', meaning: 'Conditional prepayment rate: the share of the performing balance prepaid in a year, applied monthly.' },
+      { term: 'CDR', meaning: 'Conditional default rate: the share of the performing balance that defaults in a year, applied monthly.' },
+      { term: 'Severity', meaning: 'The share of a defaulted balance lost; the rest is recovered after the recovery lag.' },
+      { term: 'Waterfall', meaning: 'The order in which each payment date\'s collections pay fees, each class\'s interest, then principal, from the most senior class down, with what is left going to the equity.' },
+      { term: 'Credit enhancement', meaning: 'The collateral below a class (the pool less this class and every class senior to it), over the pool: losses up to it fall on junior classes first.' },
+      { term: 'OC test', meaning: 'Overcollateralization: collateral over the notes. Below the trigger, interest that would go to the equity pays down the senior notes until it passes.' },
+      { term: 'Factor', meaning: 'Balance now over original balance.' },
+      { term: 'WAL', meaning: 'Weighted average life: the average time to each projected principal payment, weighted by its size, from the As Of date.' },
+      { term: 'Clean-up call', meaning: 'The right to buy the collateral back once the pool falls below a share of its original balance; all classes are then paid off.' },
+    ],
+  },
+};
+
+export const peManifest: SurfaceManifest = {
+  code: 'security-pe',
+  title: 'Private equity',
+  description: 'One class of a private equity portfolio company (bridge, preferred, common or incentive units), on the same tabs as every security: the investment at a glance with the class\'s place in the capital stack, which funds hold it, the class valued through the company\'s waterfall now and at the exit with its sensitivity, returns and terms. The company\'s cap table, balance sheet, exit, waterfall and equity cash flows are on its deal page.',
+  sdkVersion: SURFACE_SDK_VERSION,
+  version: '1.0.0',
+  listed: false,
+  domains: [...DOMAINS, 'CAP_TABLE_HOLDING', 'PE_PLAN_LINE', 'DEAL'],
+  guide: {
+    summary: 'The page a class of a private equity portfolio company opens on, laid out like every security: Overview, Positions, Valuation, Performance and Terms. It answers where the class sits in the company\'s capital stack, which of our funds hold it, what it is worth through the waterfall now and what the exit pays it at other multiples. The whole company (cap table, balance sheet, exit, waterfall at each event and equity cash flows by fund) is on the deal page.',
+    tasks: [
+      ...SHARED_TASKS,
+      { title: 'Value the class through the waterfall', steps: ['Open Valuation.', 'Through the waterfall now shows what the class is paid at the enterprise value plus cash, per unit against the mark on file, its claim, where it attaches and what reaches our funds; the grid under it is the whole stack at the mark with this class in bold.'] },
+      { title: 'Change the exit', steps: ['Open Valuation.', 'Type Exit multiple (x), Exit EBITDA, Exit date or Partial sale (%) and press Run the plan (or Enter); Reset inputs goes back to the plan on file.', 'At the exit shows what the exit pays this class and that over its value now, and the grid under it what the class is paid with the plan run again at multiples around the exit.', 'The inputs stay in the page address, so a link opens the same run. Nothing is saved.'] },
+      { title: 'See the whole company', steps: ['Open the deal from the Overview\'s company or the deal pipeline.', 'Its Capital structure (the company\'s full cap table), Balance sheet, Exit, Waterfall and Equity cashflows tabs tell the company\'s story from the same run.'] },
+      { title: 'Plan an infusion, a bridge or a realization', steps: ['Add a PE plan line record (its kind, date, amount, and for a realization its EBITDA and multiple) linked to the company, and to the class it funds or repays.', 'Reload the page: the plan is stepped in date order from the As Of date.'] },
+      { title: 'See a deal before it closes', steps: ['Open the deal from the pipeline.', 'Until the deal closes our proposed positions are shown pro forma, as if they closed on the target close date.'] },
+    ],
+    terms: [
+      { term: 'Fully diluted', meaning: 'Common and incentive units as they are, preferred as converted (units x conversion ratio). Debt counts none.' },
+      { term: 'Preference', meaning: 'What a preferred class takes before common: paid in x the liquidation multiple, plus dividends accrued at its rate. A non-participating class takes the preference or converts, whichever pays more.' },
+      { term: 'Waterfall', meaning: 'Enterprise value plus cash paid down the cap table: debt by rank, then each preferred its preference, then common, converted preferred and vested incentive units over their strike at one value per common unit.' },
+      { term: 'Value through the waterfall', meaning: 'What a holding is paid in the waterfall at the enterprise value on file. Fair value on file is the mark kept on each position and may differ.' },
+      { term: 'Attachment', meaning: 'Where a class starts and stops taking value, as a share of the enterprise value: the claims of the classes above it, to that plus its own.' },
+      { term: 'Pro forma', meaning: 'A deal not yet closed: our proposed positions are shown as if they closed on the target close date, each paid in then.' },
+      { term: 'Residual', meaning: 'What is left after the last plan line when the plan has no exit, valued at the mark: a value, not cash.' },
+    ],
+  },
+};
+
+export const SECURITY_MANIFESTS = [loanManifest, bondManifest, equityManifest, fundManifest, absManifest, peManifest] as const;

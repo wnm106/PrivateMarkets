@@ -12,6 +12,8 @@ const PURPOSE = 'The full record over effective time: one row for each day any f
 const HOW_TO_READ = 'Rows are versions of the record, newest first. Each is in force from effectiveFrom to effectiveTo (null means it still is). '
   + 'changes lists the fields that differ from the version before it, with the prior and new value; on the oldest version every field is new. '
   + 'Values are the winning golden values as believed at the Knowledge date, as stored (list codes and raw numbers). current is the record on the newest version.';
+/** The Timeline tab's name and words, for its own entry and the record page's placeholder. */
+export const TIMELINE_TAB_INFO = { label: 'Timeline', purpose: PURPOSE, howToRead: HOW_TO_READ };
 
 function formatDay(value: string | null) {
   if (!value) return 'Open';
@@ -80,9 +82,7 @@ export function EntityTimeline({
   }, [timeline, changingOnly, changingCodes]);
 
   usePublishTab('timeline', {
-    label: 'Timeline',
-    purpose: PURPOSE,
-    howToRead: HOW_TO_READ,
+    ...TIMELINE_TAB_INFO,
     data: !timeline ? null : {
       record: entityLabel || null,
       versionCount: changes.length,

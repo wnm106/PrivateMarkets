@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ENGINE_OFF, engineState, runBook, runCoveredBooks } from '@tapestrai/graphql/src/lib/accounting/run';
 import { jobScopeProblem, jobType } from '@tapestrai/graphql/src/lib/job-types';
+import { profileData, saveDataProfile } from '@tapestrai/mcp-server/src/tools/dq-profile-tools';
 import { mapFileLoader } from './feed-loader';
 import { notifyDeliverHandler } from './notify';
 import { portalCodeHandler } from './portal-code';
@@ -254,6 +255,22 @@ export function dqScanHandler(supabase: SupabaseClient): JobHandler {
   };
 }
 
+/**
+ * A data profile of the run's client (docs/DATA_PATTERNS.md): every attribute of every
+ * record type, read as the client's workflow service account through the shared value
+ * reader, as of payload.asOf and as known at payload.knowledge. Stores the findings.
+ */
+export function dqProfileHandler(clientFor: (clientId: string) => Promise<SupabaseClient>): JobHandler {
+  return async (run) => {
+    if (!run.clientId) throw new JobError('A data profile is for one client.');
+    const pick = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+    const session = await clientFor(run.clientId);
+    const outcome = await profileData(session, { asOf: pick(run.payload.asOf), knowledge: pick(run.payload.knowledge) });
+    const saved = await saveDataProfile(session, run.clientId, outcome, { jobRunId: run.id, requestedBy: run.requestedBy });
+    return { runId: saved?.runId ?? null, recordTypes: outcome.recordTypes, records: outcome.records, findings: outcome.findings.length, open: saved?.open ?? null, gone: saved?.gone ?? null };
+  };
+}
+
 /** Counts prevailing values not received for payload.olderThanDays (default 30), read as the job's owner. */
 export function staleScanHandler(supabase: SupabaseClient): JobHandler {
   return async (run) => {
@@ -334,6 +351,21 @@ export function complianceWatchHandler(supabase: SupabaseClient): JobHandler {
 }
 
 /**
+ * Keeps the kept answers people asked for in the last 7 days ready (kept.warm,
+ * supabase/migrations/20270630100000_kept_warm.sql). Every minute, from a platform schedule.
+ */
+export function keptWarmHandler(supabase: SupabaseClient): JobHandler {
+  return async (run) => {
+    const { data, error } = await supabase.rpc('job_run_kept_warm', {
+      p_budget_ms: wholeNumber(run.payload.budgetMs, 20000, 1000, 45000),
+      p_limit: wholeNumber(run.payload.limit, 12, 1, 50),
+    });
+    if (error) throw new Error(error.message);
+    return (data || {}) as Record<string, unknown>;
+  };
+}
+
+/**
  * Connectors refuse private and loopback addresses. FEED_ALLOW_PRIVATE_HOSTS=true
  * lifts that, for testing against a server on this machine. Never set it where
  * the worker can reach an internal network.
@@ -370,6 +402,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
   const tools = workflowTools(supabase, toolEnv());
   const handlers: Record<string, JobHandler> = {
     'dq.scan': dqScanHandler(supabase),
+    'dq.profile': dqProfileHandler((clientId) => tools.clientFor(clientId)),
     'stale.scan': staleScanHandler(supabase),
     'accounting.process': accountingProcessHandler(supabase),
     'accounting.as_known': accountingAsKnownHandler(supabase),
@@ -377,6 +410,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'calc.process': calcProcessHandler(supabase),
     'compliance.evaluate': complianceEvaluateHandler(supabase),
     'compliance.watch': complianceWatchHandler(supabase),
+    'kept.warm': keptWarmHandler(supabase),
     'loader.run': loaderRunHandler(supabase),
     'feed.poll': feedPollHandler({ supabase, loadFile: mapFileLoader(supabase), http: connectorOptions() }),
     'feed.check': feedCheckHandler({ supabase }),

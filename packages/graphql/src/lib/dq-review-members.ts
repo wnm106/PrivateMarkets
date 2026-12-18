@@ -4,7 +4,7 @@
  * from; a missing-value group's from dq_availability_detail. Shared by the
  * reviewer's plan tools and the full pass, so both see the same records.
  */
-import type { PlanGroup } from './dq-review-plan';
+import { findingKeyOf, type PlanGroup } from './dq-review-plan';
 
 type Row = Record<string, any>;
 
@@ -23,11 +23,19 @@ const MISSING_AT_ONCE = 4;
 export async function groupMembers(
   supabase: any,
   dashboard: Row,
-  group: Pick<PlanGroup, 'kind' | 'ruleCode' | 'domainCode' | 'attributeCode'>,
+  group: Pick<PlanGroup, 'kind' | 'ruleCode' | 'domainCode' | 'attributeCode'> & { key?: string },
   asOf: string | null,
   entityIds: readonly string[] = [],
 ): Promise<MemberRow[]> {
   const only = entityIds.length > 0 ? new Set(entityIds.map(String)) : null;
+  if (group.kind === 'PATTERN') {
+    // A data pattern's records are the ones its profile found, kept with the finding (dashboard.patterns, read with them).
+    const findingKey = findingKeyOf(group.key || '');
+    const finding = ((dashboard.patterns as Row[] | undefined) || []).find((row) => String(row.key || '').toUpperCase() === findingKey);
+    return ((finding?.members as Row[] | undefined) || [])
+      .filter((row) => row.id && (!only || only.has(String(row.id))))
+      .map((row) => ({ id: String(row.id), code: row.code ?? null, name: row.name ?? null, domainCode: group.domainCode ?? null, value: row.value === null || row.value === undefined ? null : String(row.value) }));
+  }
   if (group.kind === 'RULE') {
     const rule = ((dashboard.quality as Row[] | undefined) || []).find((row) => String(row.ruleCode || '').toUpperCase() === group.ruleCode?.toUpperCase());
     return ((rule?.failingEntities as Row[] | undefined) || [])
@@ -52,7 +60,7 @@ export async function groupMembers(
 /** Every group's records, a few missing-value reads at a time. */
 export async function allGroupMembers(supabase: any, dashboard: Row, groups: readonly PlanGroup[], asOf: string | null, entityIds: readonly string[] = []): Promise<Map<string, MemberRow[]>> {
   const out = new Map<string, MemberRow[]>();
-  for (const group of groups.filter((candidate) => candidate.kind === 'RULE')) out.set(group.key, await groupMembers(supabase, dashboard, group, asOf, entityIds));
+  for (const group of groups.filter((candidate) => candidate.kind === 'RULE' || candidate.kind === 'PATTERN')) out.set(group.key, await groupMembers(supabase, dashboard, group, asOf, entityIds));
   const missing = groups.filter((candidate) => candidate.kind === 'MISSING');
   for (let start = 0; start < missing.length; start += MISSING_AT_ONCE) {
     const batch = missing.slice(start, start + MISSING_AT_ONCE);

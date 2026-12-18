@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardActivity, cardFacts, labelOf, staleText, tabFacts } from './insight';
+import { cardActivity, cardFacts, labelOf, paneSections, paneValue, staleText, tabFacts } from './insight';
 
 const company = {
   kind: 'company', company: 'Ashgrove Partners', roles: ['Sponsor'], tier: 'Tier 1', owner: 'Dana Ruiz',
@@ -42,5 +42,30 @@ describe('pane insight', () => {
   it('labels keys in plain words', () => {
     expect(labelOf('peopleTouched90')).toBe('People touched90');
     expect(labelOf('net_irr')).toBe('Net irr');
+  });
+});
+
+describe('pane summary values', () => {
+  it('writes each value by its format', () => {
+    expect(paneValue(250_000_000, 'amount')).toBe('250.0m');
+    expect(paneValue(582_800_000, 'amount')).toBe('582.8m');
+    expect(paneValue(0, 'amount')).toBe('0');
+    expect(paneValue(-1_500, 'amount')).toBe('(1.5k)');
+    expect(paneValue(1_250_000_000, 'amount')).toBe('1.25bn');
+    expect(paneValue(10.1, 'percent')).toBe('10.1%');
+    expect(paneValue(0.1234, 'fraction')).toBe('12.3%');
+    expect(paneValue(1.3, 'multiple')).toBe('1.30x');
+    expect(paneValue(525, 'bps')).toBe('525 bps');
+    expect(paneValue(2.5, 'points')).toBe('2.5 pts');
+    expect(paneValue('DIRECT_LENDING', 'label')).toBe('Direct lending');
+    expect(paneValue('Brightwater Health', 'label')).toBe('Brightwater Health');
+    expect(paneValue('2026-12-19', 'date')).toBe('19 Dec 2026');
+    expect(paneValue(false, 'yesNo')).toBe('No');
+    expect(paneValue(131, 'number')).toBe('131');
+  });
+
+  it('keeps the first four tabs', () => {
+    const tab = (key: string) => ({ key, label: key, summary: true, facts: [{ label: 'A', value: 1 }] });
+    expect(paneSections(['a', 'b', 'c', 'd', 'e'].map(tab)).map((section) => section.label)).toEqual(['a', 'b', 'c', 'd']);
   });
 });

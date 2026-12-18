@@ -4,10 +4,10 @@ The assistant answers from what the user has on screen before it queries anythin
 
 ## The rule
 
-1. **Every tab is published, open or not.** The assistant sees all of them at once under `tabs` in its page data. Never publish only the open tab, and never rely on the visible-page scan for a surface's tabs.
+1. **Every tab is published, open or not, and only the open tab loads.** The assistant sees all of them at once under `tabs` in its page data. Never publish only the open tab, and never rely on the visible-page scan for a surface's tabs. A tab loads its data in the browser only once the user opens it (Bill's decision, Dec 18 2026): until then it is published with its label, purpose and `howToRead` and `data: null`, and the assistant reads it on the server with `read_surface`, built by the same tab builder. Never warm unopened tabs in the browser.
 2. **Publish the story, not the records.** Each tab publishes the figures and labels as the tab derives them: the totals, groupings, flags and rankings the user reads. Do not hand over raw rows for the assistant to reshape.
 3. **Each tab carries three things.** `label` is the tab name the user sees. `purpose` is one sentence on what the tab is for and the question it answers. `howToRead` holds the terms and rules needed to read the data, such as which level to report at, a sign convention or what a flag means. Omit `howToRead` only when nothing needs explaining.
-4. **A tab that has not loaded says so.** Publish `data: null`. The assistant then tells the user the tab has not loaded and does not guess its figures.
+4. **A tab that has not loaded says so.** Publish `data: null`. The assistant is told the tab has not loaded on the page (`UNLOADED_TAB_NOTE` in `apps/web/lib/view-context.ts`), reads it with `read_surface` naming the tab, and never guesses its figures.
 5. **The user's dates apply.** Build every tab from data loaded with the user's As Of and Knowledge dates, the same data the tab draws.
 6. **Cap the size.** Limit long lists to a sensible number of rows (the existing surfaces use 40 to 120). Put the totals and flags first so a capped list still tells the story.
 7. **Strip what only the UI needs.** Remove attribute source references, element ids and styling hints. `withoutSources` in `apps/web/lib/view-context.ts` removes the source references.
@@ -33,19 +33,19 @@ usePublishTabs({
 
 Never publish `{}` while loading: the assistant would see no tabs at all. Publish every tab with `data: null` until it loads (rule 4).
 
-**A surface whose tabs each load their own data** has each tab component publish itself with `usePublishTab(key, payload)`, and keeps every tab mounted so all of them publish. Use `useWarmTabs(keys, activeTab)` and render each tab in `<div hidden={tab !== key}>` once `warmed.has(key)`. The open tab mounts at once and the others follow one at a time, so the page does not open with a burst of requests. See `components/allocation/AllocationBoard.tsx` and the `Deal*` tabs. A tab that has not mounted yet publishes nothing itself, so the surface also publishes a placeholder for every tab with `data: null` through `usePublishTabs`; the tab's own entry replaces it once it has data. Export each tab's `label` and `purpose` from its component so both use the same words (`DEAL_TAB_INFO` in `AllocationBoard.tsx`).
+**A surface whose tabs each load their own data** has each tab component publish itself with `usePublishTab(key, payload)` once it mounts. Use `useOpenedTabs(activeTab)` and render each tab in `<div hidden={tab !== key}>` once `opened.has(key)`: the open tab mounts, and a tab stays mounted, hidden, after it has been opened, so going back to it is instant. A tab that has not been opened publishes nothing itself, so the surface also publishes a placeholder for every tab with `data: null` through `usePublishTabs`; the tab's own entry replaces it once it has data. Export each tab's `label`, `purpose` and `howToRead` from its component so both use the same words (`DEAL_TAB_INFO` in `AllocationBoard.tsx`; `TIMELINE_TAB_INFO`, `documentsTabInfo`, `aliasesTabInfo`, `REPORTS_TAB_INFO` and `ACCESS_TAB_INFO` used by `GoldenRecordSections.tsx`). Tabs that share one load (the deal page's real estate and private equity tabs) start it when the first of them is opened.
 
 **A surface built on the surface SDK** (`surfaces/<code>/`) calls `host.usePublishTabs(...)` with the same payload. It must not import from `apps/web`.
 
 If a section renders live content that cannot be derived without opening it, such as an embedded dashboard, publish its label, purpose and a `note` saying its figures are read when the tab is open. Say so in the tab's `data`; do not publish an empty tab.
 
-**A tab that is costly to load waits until the user opens it.** The Data Quality tab on an entity list and on a record is the case: its figures are read only when that tab is selected. Leave such a tab out of the `useWarmTabs` keys, so it mounts when it becomes the open tab and stays mounted after that. Until then the surface still publishes it, with its label, purpose and a `note` in `data` saying the figures are read when the tab is opened. See `unopenedQualityTabs` in `components/quality/DataQualityDashboard.tsx`, used by `EntityHome` and `GoldenRecordSections`. Do this only for a tab whose load is heavy enough to slow the open tab; every other tab warms.
+**A tab with no server reader yet** (the Data Quality tab on an entity list and on a record) publishes its label, purpose and a `note` in `data` saying the figures are read when the tab is opened, so the assistant asks the user to open it. See `unopenedQualityTabs` in `components/quality/DataQualityDashboard.tsx`, used by `EntityHome` and `GoldenRecordSections`.
 
 ## Components mounted on a hidden tab
 
 A tab kept mounted but hidden must not take over the page. Do these:
 
-- Render it as `<div hidden={tab !== key}>` once `warmed.has(key)`. If a layout rule targets the tab's markup as a direct child, add a rule for the wrapper and a `[hidden] { display: none }` rule, because a class that sets `display` overrides `hidden`. See `.entity-home-pane` in `styles/globals.css`.
+- Render it as `<div hidden={tab !== key}>` once `opened.has(key)`. If a layout rule targets the tab's markup as a direct child, add a rule for the wrapper and a `[hidden] { display: none }` rule, because a class that sets `display` overrides `hidden`. See `.entity-home-pane` in `styles/globals.css`.
 - A component that publishes its page focus (`usePublishViewContext`) takes an `active` prop and passes `null` when it is not active. See `DataQualityDashboard`.
 - Give a reusable tab component (a grid, a documents list) an opt-in way to publish, such as `publishAs`, so it publishes only where it is a tab. See `EntityAttributeTable`.
 - The page's visible-page scan ignores anything inside `[hidden]`, so a hidden tab is described only by what it publishes.
@@ -60,13 +60,14 @@ Admin screens whose tabs are forms for editing configuration are not covered yet
 
 - [ ] Every tab is published with `label`, `purpose` and `data`.
 - [ ] `howToRead` covers every term, level or sign convention a reader could get wrong.
-- [ ] A tab still loading publishes `data: null`.
+- [ ] A tab still loading, or not yet opened, publishes `data: null`; only the open tab loads in the browser.
 - [ ] Data is built from the same variables the tab draws, with the user's dates applied.
 - [ ] Long lists are capped, totals first.
 - [ ] No source references or ids that only the UI uses.
 - [ ] `npm run test` in `apps/web` passes, including `view-context.test.ts`.
 - [ ] The surface is readable off its page: its tab builder has no React and is the one the page publishes, and it is registered (see "What the assistant does with it"). A changed tab changes in `read_surface` with no second edit.
 - [ ] Its case in `apps/web/lib/chat-evals/surface-routing-cases.ts` passes `npm run eval:surfaces`.
+- [ ] A readable surface for a kind of record people email about declares a pane summary for its important tabs (see "Pane summary"), and a changed tab's summary still points at fields it publishes.
 
 ## What the assistant does with it
 
@@ -83,3 +84,11 @@ For a surface to be readable this way, its tab builder must be a plain function 
 **A standalone surface** that no surface rule opens a record on (Client Management at `/s/ocio` for a client program, and Commitment Pipeline at `/s/ocio-pipeline` for a deal) registers with `covers(record)`. `read_surface` reads the record's own surface and lists the standalone surface under `alsoOn`; the assistant then reads it with `surface`. An SDK surface's own loaders run on the server through `serverHost` in `packages/mcp-server/src/tools/surface-tools.ts`, whose `query` is the in-process runner and whose `mutate` refuses. Performance, a firm-wide surface, covers a fund the same way and is measured over the fund's family; its tabs then say so in `measuredOver`, which the page, measuring the whole firm, does not publish.
 
 **Check the routing with the eval.** `TAP_EVAL_TOKEN=<access token> npm run eval:surfaces` asks the real chat route, from the home page, the questions in `apps/web/lib/chat-evals/surface-routing-cases.ts`. It passes a case when the first data call is `read_surface` for the record asked about, on the expected surface, and most figures in the answer are in what the surface returned; a question across many records must not read one record's surface. It runs against a development server only (`app/api/evals/surface-routing`) and adds a conversation per case to that user's chat history. Add a case when you make a surface readable.
+
+## Pane summary
+
+The Outlook pane (`docs/CRM.md`, "Outlook add-in") shows a record's surface in a side pane: four tabs, a handful of lines each. Which lines is not left to the order fields happen to be written in. A readable surface declares a **pane summary** (`pane` on its registration; types and reader in `packages/graphql/src/lib/pane-summary.ts`, `SurfacePaneSummary` in the SDK): for each tab that matters, the fields to show, each with a plain label, a dotted `path` into the tab's published `data` (or a `value` worked out from it, or `rows` labelled by the data), and a `format` (`amount`, `percent` for a figure already in percent, `fraction` for a share such as 0.12, `multiple`, `bps`, `points`, `label` for an upper-case code, `date`, `number`, `yesNo`). The keys' order is the order the pane shows the tabs, most important first.
+
+The values come from the tab's own data, built by the same builder the page publishes, so they carry the user's access and the As Of and Known dates like everything else read here. A summary is read only when the pane asks for it (`readEntitySurface(..., { pane: true })`); it adds nothing to what the assistant reads. Tabs the surface rules do not render for the record are skipped and the next one moves up. Tabs with no summary follow the declared ones with their first eight figures. A line with no value is left out.
+
+Declared today: the deal page (`apps/web/lib/deal-tabs/pane.ts`: Allocation, Capital structure, IC memo, Compliance, then Performance, Servicing, Financials, Closing, Funding, Syndicate, Collateral, Borrowing base), the fund surface (`FUND_PANE`: NAV, Returns, Liquidity, Compliance, then the rest), the fund home, BDC, CLO, loan, bond, equity and fund interest surfaces (`PANE` / `PANE_BY_CLASS` in each surface's `lib/publish.ts`), and the investor surface. Every Compliance tab built by `entityComplianceTab` uses `ENTITY_COMPLIANCE_PANE`. When a record opens on no surface but a standalone one with a pane summary covers it (an investor), the pane reads that one.

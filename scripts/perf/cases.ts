@@ -54,6 +54,7 @@ export interface Fixtures {
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
   hasAccountingWatch?: boolean;
   hasComplianceWatch?: boolean;
+  hasKeptWarm?: boolean;
   /** Whether the database can score legs as a fund's only positions (20270300110000; checked each run). */
   hasLegsAlone?: boolean;
   /** metadata_register.list_property exists (20270350100000). */
@@ -91,6 +92,13 @@ export const CASES: PerfCase[] = [
     why: 'The Rules tab of the Data quality page lists every rule with its owner, whether it is switched off here, and the client\'s copies (20261224100000)',
     signedIn: true,
     sql: `SELECT jsonb_array_length(public.dq_rules_for_client(NULL, $1))`,
+    params: (f) => [f.clientId],
+  },
+  {
+    name: 'dq_profile_findings',
+    why: 'The Patterns tab of the Data quality page and the reviewer\'s plan read the latest data profile and every finding, members cut to 8 (20270570100000)',
+    signedIn: true,
+    sql: `SELECT jsonb_array_length(public.dq_profile_findings('ALL', $1) -> 'findings')`,
     params: (f) => [f.clientId],
   },
   {
@@ -508,6 +516,15 @@ export const CASES: PerfCase[] = [
     sql: `SELECT public.job_run_compliance_watch()::text`,
     params: () => [],
     needs: (f) => !!f.hasComplianceWatch,
+  },
+  {
+    name: 'kept_warm',
+    why: 'The warm job, every minute: each kept answer asked for in the last 7 days, as its asker. With nothing changed (the measured calls) it is a token per ask and no work',
+    signedIn: false,
+    asWorker: true,
+    sql: `SELECT public.job_run_kept_warm(20000, 12)::text`,
+    params: () => [],
+    needs: (f) => !!f.hasKeptWarm,
   },
   {
     name: 'compliance_rule_versions',

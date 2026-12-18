@@ -15,7 +15,7 @@ export const COLLATERAL_TAB = {
 
 export const KPI_TAB = {
   label: 'KPIs',
-  purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO.',
+  purpose: 'The headline measures the indenture holds the open CLO to (WARF, WAS, WAL, WARR, diversity, the CCC bucket, and OC and IC by class), each against its limit, and the same measures across every CLO, with each CLO’s composition by industry, Moody’s rating, maturity and spread.',
 };
 
 export const DRIFT_TAB = {
@@ -41,4 +41,14 @@ export const MATRIX_TAB = {
 export const MODEL_TAB = {
   label: 'Model',
   purpose: 'The open CLO’s model portfolio while it warehouses: each target against its fills, and three portfolios side by side (Model: the targets alone; Blended: the fills plus the rest of each target at today’s price; Filled: what is booked), each scored on every indenture test, with drift in KPIs and in distribution, and reshaping the model from a date.',
+};
+
+export const HYPO_TAB = {
+  label: 'Hypo',
+  purpose: 'What the open CLO would look like after a set of buys and sells typed on one line, each security picked from a search after an @ (@Name $5M, @Name -3M, @Name max), or promoted from an idea: the engine’s pro forma on every test, the tracked measures before and after, cash, collateral and the industry and rating mix. Each test and each bucket opens to its pro forma detail or the positions in it.',
+};
+
+export const OVERRIDES_TAB = {
+  label: 'Overrides',
+  purpose: 'The values the open CLO’s manager has set in place of the global ones (an issuer’s Moody’s industry, which is open to manager discretion): each with the global value it replaces, the reason, who set it and from when. Every test, pro forma and report on this CLO reads the manager’s value; no other CLO does.',
 };

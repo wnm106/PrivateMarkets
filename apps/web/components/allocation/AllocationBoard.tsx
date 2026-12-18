@@ -21,6 +21,8 @@ import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
 import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './RealEstateCredit';
+import { PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
+import { isPeDeal, RETIRED_CAP_TABLE_KEY } from '@/lib/deal-tabs/private-equity';
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
 import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
@@ -34,13 +36,24 @@ import { certifyBlockedBy, type Figures } from '@/lib/certification';
 import { CertifiedBanner, ReopenButton, SurfaceDatesProvider, useCertification } from '@/components/certification/CertificationScope';
 
 import { ALLOCATION_PROCESS, allocationFigures } from '@tapestrai/graphql/src/lib/allocation-figures';
-import { CertificationControlBar, useCertificationControl } from '@/components/certification/CertificationControl';
+import { useCertificationControl } from '@/components/certification/CertificationControl';
 import { savedVersions } from '@/lib/certification-control';
 
 export { allocationFigures };
 
+/**
+ * How wide a tranche's segment is in the strip: its size, with a floor of a twelfth of the
+ * stack so a tranche of $0 (a variable funding note undrawn at close) still reads, and equal
+ * shares when every tranche is $0. A flex weight of 0 shrinks the segment to its minimum width.
+ */
+function segmentWeight(size: number, all: Array<{ size: number }>): number {
+  const total = all.reduce((sum, item) => sum + Math.max(0, Number(item.size) || 0), 0);
+  if (total <= 0) return 1;
+  return Math.max(Number(size) || 0, total / 12);
+}
+
 const LOCKED = 'This allocation is certified. Reopen it to change it.';
-import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
+import { usePublishTab, usePublishTabs, useOpenedTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
 
 
 /** Each deal tab the page can show, as the assistant is told of it before it loads. */
@@ -93,6 +106,7 @@ const REASONS = [
 ] as const;
 
 const RE_KEYS: ReadonlySet<string> = new Set(RE_PANEL_KEYS);
+const PE_KEYS: ReadonlySet<string> = new Set(PE_PANEL_KEYS);
 
 const STRATEGY_LABEL: Record<string, string> = {
   DIRECT_LENDING: 'Direct Lending',
@@ -100,6 +114,7 @@ const STRATEGY_LABEL: Record<string, string> = {
   ASSET_BASED_FINANCE: 'Asset-Based Finance',
   SPECIAL_SITUATIONS: 'Special Situations',
   REAL_ESTATE_CREDIT: 'Real Estate Credit',
+  PRIVATE_EQUITY: 'Private Equity',
 };
 const COLOR: Record<string, string> = {
   LOAN: '#0B5D73',
@@ -220,7 +235,7 @@ function EditableValue({
   );
 }
 
-const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', 'narrative', ...RE_PANEL_KEYS] as const;
+const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', 'narrative', ...RE_PANEL_KEYS, ...PE_PANEL_KEYS] as const;
 type DealTabKey = typeof DEAL_TAB_KEYS[number];
 
 export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName?: string }) {
@@ -233,6 +248,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const { asOfDate, knowledgeDate } = scope.dates;
   // Certified, in either view: the allocation cannot change until it is reopened.
   const locked = Boolean(scope.certification);
+  // The client's rule may ask for a certification in force before Confirm allocation; the server refuses it otherwise.
+  const needsCertification = Boolean(control.rule?.requiredToProceed && !scope.certification);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [holds, setHolds] = useState<Record<string, number>>({});
   const [baselineHolds, setBaselineHolds] = useState<Record<string, number>>({});
@@ -253,7 +270,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   // The open tab is in the URL (?tab=compliance), so a reload or a shared link opens it.
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const askedTab = searchParams.get('tab');
+  // The retired Cap table tab of a private equity deal is its Capital structure now, so an old link opens that.
+  const askedTab = searchParams.get('tab') === RETIRED_CAP_TABLE_KEY ? 'capStructure' : searchParams.get('tab');
   const [tab, setOpenTab] = useState<DealTabKey>(askedTab && (DEAL_TAB_KEYS as readonly string[]).includes(askedTab) ? (askedTab as DealTabKey) : 'capital');
   const setTab = useCallback((next: DealTabKey) => {
     setOpenTab(next);
@@ -263,7 +281,6 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     // History API, not router.replace: Next keeps useSearchParams in sync without re-rendering the page on the server.
     window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
   }, [pathname]);
-  // Every tab stays mounted once warmed, so the assistant sees all of them, not only the open one.
   // Raised after each commit, so the saved allocation is scored again in the background.
   const [scoreVersion, setScoreVersion] = useState(0);
   const complianceScore = useDealComplianceScore({
@@ -277,23 +294,25 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     enabled: scope.ready && seeded,
     version: scoreVersion,
   });
-  // Which tabs the deal has is decided at once. Their panels warm once the grid is up.
-  const releaseTabs = seeded;
   const live = useLiveSurface('DEAL_PIPELINE', dealId);
   // The surface has answered, or failed and the fallback tabs stand in.
   const surfaceSettled = live.pages.length > 0 || Boolean(live.error);
-  const warmKeys = useMemo(() => {
-    if (!releaseTabs || !surfaceSettled) return [];
-    const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital' && !RE_KEYS.has(key));
-  }, [live.pages, releaseTabs, surfaceSettled]);
+  // A private equity deal (the surface qualified the PRIVATE_EQUITY experience): its Capital structure tab is the
+  // company's cap table, drawn from the same run as the other private equity tabs, not the credit stack.
+  const peDeal = useMemo(() => isPeDeal(live.pages.filter((page) => page.status === 'RENDERED').map((page) => page.panelKey)), [live.pages]);
   // Real estate tabs show only when the surface qualified them for this deal (the RE_CREDIT experience).
-  // They load together and publish themselves, so they are not warmed one by one.
+  // They load together and publish themselves.
   const reShown = useMemo(
     () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is ReTabKey => Boolean(key) && RE_KEYS.has(key as string)),
     [live.pages],
   );
-  const warmed = useWarmTabs(warmKeys, tab);
+  // Private equity tabs likewise show only where the surface qualified them (the PRIVATE_EQUITY experience).
+  const peShown = useMemo(
+    () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is PeDealTabKey => Boolean(key) && PE_KEYS.has(key as string)),
+    [live.pages],
+  );
+  // Only the open tab loads; a tab stays mounted, hidden, once opened (docs/SURFACE_TABS.md).
+  const warmed = useOpenedTabs(tab);
   // Every tab is published from the start, as not loaded (docs/SURFACE_TABS.md rule 4).
   // Each tab's own entry replaces its placeholder once it has loaded.
   const shownKeys = useMemo(() => {
@@ -301,8 +320,13 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     return (open.length ? open : FALLBACK_KEYS).filter((key) => key in DEAL_TAB_INFO);
   }, [live.pages]);
   usePublishTabs(useMemo(
-    () => Object.fromEntries(shownKeys.map((key) => [key, { ...DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
-    [shownKeys],
+    () => ({
+      ...Object.fromEntries(shownKeys.map((key) => [key, { ...(peDeal && key === 'capStructure' ? PE_CAP_STRUCTURE_TAB : DEAL_TAB_INFO[key]), data: null } satisfies TabPayload])),
+      // Real estate and private equity tabs publish themselves once their load starts; until then, by name.
+      ...Object.fromEntries(reShown.map((key) => [key, { ...RE_TAB_INFO[key], data: null } satisfies TabPayload])),
+      ...Object.fromEntries(peShown.map((key) => [key, { ...PE_DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
+    }),
+    [peDeal, shownKeys, reShown, peShown],
   ));
   // A full before-and-after test of every rule is a Hypo run the user starts. It never saves the allocation.
   const hypo = useDealHypo({ dealId, asOfDate, holds, adjustments });
@@ -626,7 +650,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     performance: 'Performance',
     collateral: 'Collateral',
     borrowingBase: 'Borrowing base',
-  } as Record<string, string>)[tab] || (RE_KEYS.has(tab) ? RE_TAB_INFO[tab as ReTabKey].label : tab);
+  } as Record<string, string>)[tab] || (RE_KEYS.has(tab) ? RE_TAB_INFO[tab as ReTabKey].label : PE_KEYS.has(tab) ? PE_DEAL_TAB_INFO[tab as PeDealTabKey].label : tab);
   // The stage is read on its own, at As Of and as known at Known, and again when the board's stage changes.
   const dealStage = useDealStage(dealId, asOfDate, knowledgeDate, preview?.stage);
   const stageControl = useDealStageControl({
@@ -870,7 +894,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </div>
       )}
 
-      {warmed.has('capStructure') && preview && (
+      {warmed.has('capStructure') && preview && surfaceSettled && !peDeal && (
         <div hidden={tab !== 'capStructure'}>
           <DealCapitalStructure
             dealId={dealId}
@@ -981,11 +1005,15 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </div>
       )}
 
-      {reShown.length > 0 && (
+      {/* Real estate and private equity tabs share one load each: it starts when one of them is first opened. */}
+      {reShown.some((key) => warmed.has(key)) && (
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
-      {tab === 'capital' && scope.ready && <CertificationControlBar control={control} versions={scope.versions} proceedLabel="confirming the allocation" />}
+      {peDeal && (peShown.some((key) => warmed.has(key)) || warmed.has('capStructure')) && (
+        <PrivateEquityDeal dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={peShown} />
+      )}
+
       {tab === 'capital' && preview && (
         <>
           <section className="da-sec">
@@ -1003,11 +1031,11 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                   </>
                 );
                 return tranche.securityId ? (
-                  <Link key={tranche.id} href={`${domainHref('SECURITY')}/${tranche.securityId}`} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: tranche.size, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
+                  <Link key={tranche.id} href={`${domainHref('SECURITY')}/${tranche.securityId}`} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: `${segmentWeight(tranche.size, tranches)} 1 0`, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
                     {segment}
                   </Link>
                 ) : (
-                  <div key={tranche.id} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: tranche.size, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
+                  <div key={tranche.id} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: `${segmentWeight(tranche.size, tranches)} 1 0`, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
                     {segment}
                   </div>
                 );
@@ -1104,9 +1132,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                   <button
                     type="button"
                     className="btn"
-                    disabled={saving || running || !scope.ready || scope.pinned || !hasSavedAllocation || differsFromSaved}
+                    disabled={saving || running || !scope.ready || scope.pinned || !hasSavedAllocation || differsFromSaved || needsCertification}
                     title={scope.pinned ? 'Switch to Current data to change the deal’s stage'
                       : !hasSavedAllocation || differsFromSaved ? 'Commit the allocation before confirming it.'
+                        : needsCertification ? `Your firm asks for a certification before confirming. Certify the allocation first.${control.rule?.secondPerson ? ' A second person certifies it.' : ''}`
                         : 'Move the deal to Closing and book each fund’s saved amount into its position: the position is created when the fund holds none, and the amount added when it does.'}
                     onClick={() => { void confirmDeal(true); }}
                   >Confirm allocation</button>

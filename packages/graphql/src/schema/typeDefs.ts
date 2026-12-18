@@ -4693,6 +4693,16 @@ type InvestorStatement {
   difference: Float
 }
 
+type InvestorQuarterFund {
+  fundId: ID!
+  fundName: String!
+  contributions: Float!
+  distributions: Float!
+  statementNav: Float
+  statements: Int!
+  estimated: Boolean!
+}
+
 type InvestorQuarter {
   periodEnd: String!
   label: String!
@@ -4703,6 +4713,7 @@ type InvestorQuarter {
   cumulativeDistributed: Float!
   statementNav: Float
   statements: Int!
+  funds: [InvestorQuarterFund!]!
   estimated: Boolean!
 }
 
@@ -5562,6 +5573,10 @@ type Query {
   investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!
   """One investor across every fund it is in: investments, capital, returns, statements and look-through."""
   investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!
+  """The fundraising campaigns (the CRM's raises) one investor is in: each campaign's terms, the investor's stage, the target we set for it and what it has indicated or committed, where the campaign stands, and a timeline of activity tagged to the campaign and with the investor, with each recorded change of its stage, target and amount."""
+  investorCampaigns(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """How one investor gets its capital back in each fund it is in: the fund's European waterfall told for this investor (capital, preferred return, catch-up, split, its carry and what it would receive on a liquidation at net assets), or why a fund is not run."""
+  investorWaterfall(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read."""
   investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!
   """Every investor's KYC standing for an audit or a regulator: standing, rating, approval and next review, ownership identified, beneficial owners verified and screened, open items, tax and eligibility classifications. Needs kyc.read."""
@@ -5588,12 +5603,20 @@ type Query {
   bdcBook(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One fund's book as a tree, fund > strategy > deal > position, for the fund home: each level's market value, cost, unrealized, income and gross IRR, each strategy's and deal's own figures (leverage and interest cover for corporate lending, advance rate for asset-based, loan to value and debt service cover for real estate), the fund's shape facts, and which levels the fund has (no strategy level when every deal is one strategy)."""
   fundHome(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
-  """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on."""
+  """One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund), ABS (a class of an asset-backed vehicle) or PE (a class of a private equity portfolio company), the surface it opens on."""
   securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund)."""
   securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
+  """One class of an asset-backed vehicle (an SPV or securitization trust) as the ABS surface shows it: the vehicle's collateral pool lines projected month by month (residential and commercial mortgages: amortization, interest-only, balloons, lockout, prepayment at a CPR, defaults at a CDR, severity and recovery lag), stepped down the note stack each payment date (fees, note interest by priority, OC test and turbo, loss cure, sequential or pro rata principal, write-downs, clean-up call, equity), every class's next payment, payments to maturity, average life and yield at the mark, and every fund's share of this class's payments. assumptions overrides cprPct, cdrPct, severityPct, recoveryLagMonths, rateShiftBps and exerciseCall."""
+  absStructure(securityId: ID!, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!
+  """A deal's collateral pool as its Collateral tab adds it up: the collateral type the deal names (DEAL_COLLATERAL_TYPE), that type's visible fields (with how each adds up: aggregationType SUM or WEIGHTED_AVG by weightAttributeCode, and listValues for a stratum), and every record of the type linked to the deal (an equipment lease, a receivable pool, a mortgage loan on a tape), each with its values as one string per field in the fields' order, as of the dates. noType is true when the deal names none."""
+  collateralPool(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """One private equity investment as the private equity surface and the deal page's PE tabs show it: the portfolio company's whole capitalization (term loans, bonds, bridge financing, preferred, common and incentive units) with every holder (our funds and vehicles through positions, everyone else through cap table holdings) and their fully diluted share; what each class and holder is worth at the enterprise value on file through the waterfall (debt by rank, preferred preference or conversion, common and incentive units over their strike); the company's plan (infusions, follow-ons, bridge draws and takeouts, dividend recaps, partial realizations, the exit) stepped into each holder's cash flows; each of our funds' actual and projected flows, IRR and multiple; and the exit with a multiple sensitivity. Give securityId (a class of the company) or dealId. scenario overrides exitMultiple, exitEbitda, exitDate and partialSoldPct. Nothing is saved."""
+  peInvestment(securityId: ID, dealId: ID, asOfDate: Date, knowledgeDate: DateTime, scenario: JSON): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The cache token of each kept question named (OPERATIONS_BOOK, FUND_REC_BOARD, DATA_QUALITY_DASHBOARD, ...) for the caller: it moves when anything the question reads changes for the caller's clients. A page keeps a copy of a kept answer in the browser with the token it was read under and uses it while the token is the same, for at most ten minutes. Unknown questions are left out."""
+  keptTokens(questions: [String!]!): JSON!
   """The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this."""
   crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else."""
@@ -5606,6 +5629,14 @@ type Query {
   cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO."""
   cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """A hypothetical set of trades for one CLO, scored together by the compliance engine's pro forma. Each trade is {key, securityId or query (a name as typed after an @), par (signed: positive buys, negative sells) or max (the most the tests allow given the other trades), price}. Returns the legs resolved to securities, the tracked measures before and after, every test that moves or is not passing, cash, collateral and the industry and rating split before and after. Writes nothing."""
+  cloHypo(fundId: ID!, trades: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The securities whose name, or whose issuer's name, fits what is typed after an @ in the Hypo chat, the CLO's own holdings first: a list of {securityId, name, issuer, held}."""
+  cloHypoSecurities(fundId: ID!, query: String!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The hypos kept for one CLO, most recently changed first: each a name and its trades as typed ({key, query, securityId, par, max, price, from}). The pro forma is not kept; cloHypo scores the trades again."""
+  cloHypos(fundId: ID!): JSON!
+  """The attributes a manager may override per portfolio, and the overrides in force for one CLO at the As Of and Knowledge dates."""
+  cloOverrides(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline."""
   cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The certification in force for a record (and period): the As Of date and knowledge instant its page is pinned to. Null when it is not certified."""
@@ -5716,6 +5747,8 @@ type Query {
   """What a full pass would send now: groups no open review holds, narrowed to records the reviewer has not seen with their current value (every record when fresh), and roughly what it costs. Reads every group's records, so ask for it on demand."""
   dqFullReviewPreview(domainCode: String, entityId: ID, fresh: Boolean): DqFullReviewPreview!
   dqRuleWriteAccess: DQRuleWriteAccess!
+  """The latest data profile of the open client and what it found in data no rule measures (docs/DATA_PATTERNS.md). status is OPEN (default), NORMAL, GONE or ALL."""
+  dataPatterns(status: String): DataPatterns!
   """The workflow runs in flight, which agent is behind each, and the standing of every agent. With mine, only runs the caller started or that touch their universe."""
   agentsAtWork(mine: Boolean): AgentsAtWork!
   """One covenant tested on a date, with its definition line by line and quarter-end history."""
@@ -5785,6 +5818,8 @@ type Query {
   assistantFollows: [AssistantFollow!]!
   """Where the caller's home page differs from their role default, for the client in this session."""
   homeLayout: HomeLayout!
+  """Every role profile in the caller's client with its home template (role.manage)."""
+  homeWidgetTemplates: [HomeWidgetTemplate!]!
   """Recent changes to what the caller follows, newest first."""
   homeActivity(days: Int, first: Int): [HomeActivityItem!]!
   """The caller's latest assistant brief, and whether the assistant is on."""
@@ -6325,6 +6360,14 @@ type Mutation {
   cloReshapeModel(fundId: ID!, changes: JSON!, effectiveDate: Date!, reason: String!, reasonCode: String): JSON!
   """Labels a CLO's model portfolio as known now (a baseline), so the Model tab can later compare against the targets as they stand today."""
   cloSaveModelBaseline(fundId: ID!, label: String!, asOfDate: Date!): JSON!
+  """Keeps a CLO hypo: a new one when hypoId is omitted (named Hypo N unless a name is given), else the name and trades of the one given. Nothing is booked. Returns the kept hypo."""
+  cloSaveHypo(fundId: ID!, hypoId: ID, name: String, trades: JSON): JSON!
+  """Deletes a CLO hypo. Returns whether one was deleted."""
+  cloDeleteHypo(hypoId: ID!): Boolean!
+  """Set a CLO's own value for a record's attribute (an issuer's industry) from a date, with a reason. The compliance engine reads it in place of the global value for that CLO only. Returns cloOverrides."""
+  cloSetOverride(fundId: ID!, entityId: ID!, attributeCode: String!, value: String!, reason: String!, validFrom: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """End a CLO's override from a date: the global value reads again from then. Returns cloOverrides."""
+  cloClearOverride(fundId: ID!, entityId: ID!, attributeCode: String!, from: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!
   """Take a submitted review back so it can be changed. The decisions stay as they are."""
   withdrawRecReview(fundId: ID!, periodEnd: Date!, asOfDate: Date): JSON!
   """Mark a fund close certified on its records. The reconciliation is read again first: refused unless the review is submitted and nothing has reopened, and, where the fund asks for a second person, unless someone other than the submitter certifies."""
@@ -6583,9 +6626,17 @@ type Mutation {
   setDqAutoReview(on: Boolean!): DqReviewerResult!
   """A tenant admin accepts (and so makes) or declines a suggestion for a shared data quality rule. scope SHARED (default) changes it for every client; CLIENT only for the client that suggested it."""
   decideDqRuleSuggestion(id: ID!, outcome: String!, note: String, scope: String): DqRuleSuggestionResult!
+  """Queues a data profile of the open client as of a date and as known at an instant (the dates on screen). One at a time: a second request while one runs returns it."""
+  requestDataProfile(asOfDate: Date, knowledgeDate: String): DataProfileRequestResult!
+  """Marks a data pattern NORMAL for this data (with the reason; it comes back if it grows) or OPEN again. Needs data quality management in the client."""
+  setDataPatternStatus(key: String!, status: String!, reason: String): DataPatternResult!
   deliverAssistantBrief: MutationResult!
   """Saves the caller's home page choices. Null for a list returns it to the default."""
   saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!
+  """Saves the caller's home widgets. Null returns them to the role profile template, else the default."""
+  saveHomeWidgets(widgets: [HomeWidgetInput!]): SaveHomeLayoutResult!
+  """Sets the home widgets a role profile opens with (role.manage). Null removes the template."""
+  saveHomeWidgetTemplate(roleId: ID!, widgets: [HomeWidgetInput!]): SaveHomeWidgetTemplateResult!
 }
 
 # Root Subscription Type
@@ -9202,6 +9253,8 @@ type DqFullReviewPreview {
   """Groups, and records, left out because the reviewer has seen them with their current value."""
   seenGroups: Int!
   seenRecords: Int!
+  """Of the groups sent, those that are data patterns rather than rule failures or missing values."""
+  patternGroups: Int!
   """Whether the reviewer's memory is kept (false until the database has it: every record then counts as new)."""
   remembers: Boolean!
   fresh: Boolean!
@@ -9246,10 +9299,13 @@ type DqFullReviewResult {
 """One failure on one kind of record: a rule failing on a type, or a required attribute missing on a type."""
 type DqPlanGroup {
   key: String!
-  """RULE or MISSING."""
+  """RULE, MISSING or PATTERN (what the latest data profile found in data no rule measures)."""
   kind: String!
   domainCode: String
   label: String!
+  """A PATTERN group's finding in words, and the rule expression that would catch it when one can be written."""
+  patternSummary: String
+  patternExpression: String
   ruleCode: String
   ruleName: String
   severity: String
@@ -9262,6 +9318,110 @@ type DqPlanGroup {
   readBy: [String!]!
   impact: Float!
   why: String!
+}
+
+"""The latest data profile of a client and its findings (docs/DATA_PATTERNS.md)."""
+type DataPatterns {
+  """False until the database keeps data profiles."""
+  available: Boolean!
+  run: DataProfileRun
+  """The job making the latest or next profile."""
+  job: DataProfileJob
+  findings: [DataPattern!]!
+}
+
+type DataProfileRun {
+  id: ID!
+  asOf: String!
+  knowledge: String!
+  compareTo: String
+  finishedAt: String!
+  recordTypes: Int!
+  attributes: Int!
+  records: Int!
+  valuesRead: Int!
+  findings: Int!
+  coverage: [DataProfileCoverage!]!
+  notes: [String!]!
+}
+
+type DataProfileCoverage {
+  domainCode: String!
+  records: Int!
+  """Attributes with at least one value."""
+  attributes: Int!
+  """Of those, with an active rule or a required flag."""
+  measured: Int!
+  unmeasured: Int!
+  findings: Int!
+  unmeasuredAttributes: [DataProfileAttribute!]!
+}
+
+type DataProfileAttribute {
+  code: String!
+  name: String!
+  populated: Int!
+  usedBy: Int!
+}
+
+type DataProfileJob {
+  id: ID!
+  """QUEUED, RUNNING, SUCCEEDED, FAILED or CANCELLED."""
+  status: String!
+  createdAt: String
+  startedAt: String
+  finishedAt: String
+  error: String
+}
+
+"""One finding of a data profile: something that looks wrong in data no rule measures."""
+type DataPattern {
+  id: ID!
+  key: String!
+  """OUTLIER, NEGATIVE, OFF_SHAPE, RARE_VALUE, DATE_RANGE, JUMP, GOES_WITH, MISSING_WITH, NORM or UNMEASURED."""
+  kind: String!
+  domainCode: String!
+  attributeCode: String
+  otherAttributeCode: String
+  label: String!
+  summary: String!
+  """The figures behind it, as JSON."""
+  evidence: JSON
+  """A rule expression (TRUE for a failing record) that would catch it, when one can be written today."""
+  expression: String
+  records: Int!
+  population: Int!
+  strength: Float!
+  """OPEN, NORMAL or GONE."""
+  status: String!
+  decidedReason: String
+  decidedAt: String
+  firstSeenAt: String
+  lastSeenAt: String
+  """The records involved, the first few."""
+  members: [DataPatternMember!]!
+}
+
+type DataPatternMember {
+  id: ID!
+  code: String
+  name: String
+  value: String
+  """The value it is read with: the kind of record, or the earlier value."""
+  with: String
+}
+
+type DataProfileRequestResult {
+  """QUEUED or ALREADY_RUNNING."""
+  status: String
+  jobRunId: ID
+  errors: [MutationError!]!
+}
+
+type DataPatternResult {
+  key: String
+  status: String
+  errors: [MutationError!]!
 }
 
 type DqPlanValue {
@@ -9821,7 +9981,47 @@ type HomeLayout {
   hiddenModules: [String!]
   """Place keys the caller pinned, in order. Null means every place they can open."""
   pinnedPlaces: [String!]
+  """The caller's own widgets, in order. Null means their role profile's template, else the built-in default."""
+  widgets: [HomeWidget!]
+  """The template set for one of the caller's role profiles, when one is."""
+  template: HomeWidgetTemplate
+  """Whether the caller may set role profile templates (role.manage)."""
+  canEditTemplates: Boolean!
   updatedAt: DateTime
+}
+
+"""One widget on the home page."""
+type HomeWidget {
+  """Unique within the list, so the same kind can be added twice with different scopes."""
+  id: String!
+  """The kind of widget, such as brief, needs-you or funds."""
+  widget: String!
+  """S, M or L."""
+  size: String!
+  """A view scope pinned to this widget (a scope id, ALL or MY_FOLLOWS). Null follows the top bar's scope."""
+  scope: String
+}
+
+input HomeWidgetInput {
+  id: String!
+  widget: String!
+  size: String!
+  scope: String
+}
+
+"""The home widgets one role profile opens with in the client."""
+type HomeWidgetTemplate {
+  roleId: ID!
+  roleCode: String
+  roleName: String!
+  """Null when no template is set for the profile."""
+  widgets: [HomeWidget!]
+  updatedAt: DateTime
+}
+
+type SaveHomeWidgetTemplateResult {
+  template: HomeWidgetTemplate
+  errors: [MutationError!]!
 }
 
 input SaveHomeLayoutInput {

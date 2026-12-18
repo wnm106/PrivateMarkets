@@ -10,7 +10,7 @@ import type { InvestorKyc, KycQueue, KycRegister } from './lib/kyc-types';
 import { money, multiple, pct } from './lib/format';
 import { PROFILE_ATTR } from './lib/how';
 import { buildTabs, TAB_INFO } from './lib/publish';
-import { KYC_TABS, TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
+import { KYC_TABS, KYC_VIEW_LABEL, ROW_KEYS, TAB_KEYS, type DocumentRow, type Investor, type Pipeline, type PipelineRow, type Profile, type TabKey } from './lib/types';
 import { ErrorPanel, Loading } from './components/common';
 import { CapitalTab, InvestmentsTab, LookthroughTab, Ribbon, StatementsTab, StructureTab, type ProfileEdit } from './components/Detail';
 import { PipelineView } from './components/Pipeline';
@@ -18,6 +18,9 @@ import { HoldBanner, KycFacts, KycTab, PartiesTab } from './components/Kyc';
 import { AlertsTab } from './components/Alerts';
 import { ReviewQueue } from './components/ReviewQueue';
 import { KycRegisterView } from './components/Register';
+import { CampaignsTab } from './components/Campaigns';
+import { WaterfallTab } from './components/Waterfall';
+import { loadCampaigns, loadWaterfall, type InvestorCampaigns, type InvestorWaterfall } from './lib/campaigns';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
 function useUrlState(name: string): [string | null, (value: string | null) => void] {
@@ -69,10 +72,13 @@ function InvestorSurface() {
   const [partyParam, setPartyParam] = useUrlState('party');
   const [hitParam, setHitParam] = useUrlState('hit');
   const [viewParam, setViewParam] = useUrlState('view');
+  const [raiseParam, setRaiseParam] = useUrlState('campaign');
+  const [wfundParam, setWfundParam] = useUrlState('wfund');
   // KYC records are restricted: the KYC and Parties tabs exist only for someone who may read them.
   const kycReader = host.permissions.includes('kyc.read');
   const tabKeys = kycReader ? TAB_KEYS : TAB_KEYS.filter((key) => !KYC_TABS.includes(key));
   const tab: TabKey = (tabKeys as string[]).includes(tabParam || '') ? (tabParam as TabKey) : 'investments';
+  const rowKeys = ROW_KEYS.filter((key) => tabKeys.includes(key));
   // With no investor open: the pipeline, or (for KYC readers) everything waiting on a KYC decision, or the KYC register.
   const view: 'pipeline' | 'review' | 'register' = kycReader && (viewParam === 'review' || viewParam === 'register') ? viewParam : 'pipeline';
 
@@ -91,6 +97,10 @@ function InvestorSurface() {
   const [queueError, setQueueError] = useState<string | null>(null);
   const [register, setRegister] = useState<KycRegister | null>(null);
   const [registerError, setRegisterError] = useState<string | null>(null);
+  const [campaigns, setCampaigns] = useState<InvestorCampaigns | null>(null);
+  const [campaignsError, setCampaignsError] = useState<string | null>(null);
+  const [waterfall, setWaterfall] = useState<InvestorWaterfall | null>(null);
+  const [waterfallError, setWaterfallError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(0);
   const [undoCount, setUndoCount] = useState(0);
@@ -129,6 +139,23 @@ function InvestorSurface() {
     setKycError(result.error);
   }, []);
 
+  // Campaigns and the waterfall each have their own read, warmed with the investor so every tab publishes whether open or not.
+  const refreshCampaigns = useCallback(async (id: string) => {
+    setCampaignsError(null);
+    const result = await loadCampaigns(live.current, id);
+    if (wanted.current !== id) return;
+    setCampaigns(result.data);
+    setCampaignsError(result.error);
+  }, []);
+
+  const refreshWaterfall = useCallback(async (id: string) => {
+    setWaterfallError(null);
+    const result = await loadWaterfall(live.current, id);
+    if (wanted.current !== id) return;
+    setWaterfall(result.data);
+    setWaterfallError(result.error);
+  }, []);
+
   const refreshQueue = useCallback(async () => {
     setQueueError(null);
     const result = await loadQueue(live.current);
@@ -153,12 +180,18 @@ function InvestorSurface() {
     setDocuments(null);
     setKyc(null);
     setKycError(null);
+    setCampaigns(null);
+    setCampaignsError(null);
+    setWaterfall(null);
+    setWaterfallError(null);
     setSaveError(null);
     if (investorParam) {
       void refreshInvestor(investorParam);
       if (kycReader) void refreshKyc(investorParam);
+      void refreshCampaigns(investorParam);
+      void refreshWaterfall(investorParam);
     } else wanted.current = null;
-  }, [investorParam, refreshInvestor, refreshKyc, kycReader, host.asOfDate, host.knowledgeDate]);
+  }, [investorParam, refreshInvestor, refreshKyc, refreshCampaigns, refreshWaterfall, kycReader, host.asOfDate, host.knowledgeDate]);
   useEffect(() => {
     void loadOwners(live.current).then(setOwners);
     void loadLists(live.current).then(setLists);
@@ -166,6 +199,8 @@ function InvestorSurface() {
 
   const open = investor && investor.profile.id === investorParam ? investor : null;
   const openKyc = kyc && kyc.investorId === investorParam ? kyc : null;
+  const openCampaigns = campaigns && campaigns.investorId === investorParam ? campaigns : null;
+  const openWaterfall = waterfall && waterfall.investorId === investorParam ? waterfall : null;
   const openParty = useCallback((id: string | null) => { setPartyParam(id); setTabParam('parties'); }, [setPartyParam, setTabParam]);
   const openName = open?.profile.name || pipeline?.investors.find((row) => row.profile.id === investorParam)?.profile.name || null;
 
@@ -199,8 +234,10 @@ function InvestorSurface() {
       kyc: kycReader ? { data: openKyc, failed: kycError } : null,
       queue: kycReader ? { data: queue, failed: queueError } : null,
       register: kycReader ? { data: register, failed: registerError } : null,
+      campaigns: { data: openCampaigns, failed: campaignsError },
+      waterfall: { data: openWaterfall, failed: waterfallError },
     }),
-    [pipeline, shown, owners, open, investorParam, investorError, documents, kycReader, openKyc, kycError, queue, queueError, register, registerError],
+    [pipeline, shown, owners, open, investorParam, investorError, documents, kycReader, openKyc, kycError, queue, queueError, register, registerError, openCampaigns, campaignsError, openWaterfall, waterfallError],
   );
   host.usePublishTabs(tabs);
 
@@ -267,11 +304,14 @@ function InvestorSurface() {
           {openKyc && <HoldBanner kyc={openKyc} onOpenParty={(id) => openParty(id)} />}
           <div className="x-tabrow">
             <div className="da-tabs x-tabs" role="tablist">
-              {tabKeys.map((key) => (
-                <button key={key} className={tab === key ? 'on' : ''} role="tab" aria-selected={tab === key} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
+              {rowKeys.map((key) => {
+                const on = tab === key || (key === 'kyc' && KYC_TABS.includes(tab));
+                return (
+                <button key={key} className={on ? 'on' : ''} role="tab" aria-selected={on} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key === 'investments' ? null : key)}>
                   {TAB_INFO[key].label}
                 </button>
-              ))}
+                );
+              })}
             </div>
             <div className="x-tabacts">
               {saving > 0 && <span className="da-note" role="status">Saving…</span>}
@@ -287,12 +327,29 @@ function InvestorSurface() {
         {tab === 'lookthrough' && <LookthroughTab investor={open} />}
         {tab === 'statements' && <StatementsTab investor={open} documents={documents} documentsError={documentsError} />}
         {tab === 'structure' && <StructureTab investor={open} />}
+        {tab === 'campaigns' && (
+          campaignsError && !openCampaigns ? <ErrorPanel message={`The campaigns could not be read: ${campaignsError}`} onRetry={() => void refreshCampaigns(open.profile.id)} />
+            : !openCampaigns ? <Loading text="Loading the campaigns the investor is in and their activity…" />
+              : <CampaignsTab data={openCampaigns} raiseId={raiseParam} onRaise={setRaiseParam} />
+        )}
+        {tab === 'waterfall' && (
+          waterfallError && !openWaterfall ? <ErrorPanel message={`The waterfall could not be run: ${waterfallError}`} onRetry={() => void refreshWaterfall(open.profile.id)} />
+            : !openWaterfall ? <Loading text="Running each fund's waterfall for the investor…" />
+              : <WaterfallTab data={openWaterfall} fundId={wfundParam} onFund={setWfundParam} />
+        )}
         {KYC_TABS.includes(tab) && (
           kycError && !openKyc ? <ErrorPanel message={`The KYC records could not be read: ${kycError}`} onRetry={() => void refreshKyc(open.profile.id)} />
             : !openKyc ? <Loading text="Loading KYC cases, parties and screening…" />
-              : tab === 'kyc' ? <KycTab kyc={openKyc} caseId={caseParam} onCase={setCaseParam} />
+              : <>
+                <div className="x-subtabs" role="tablist" aria-label="KYC views">
+                  {(['kyc', 'alerts', 'parties'] as const).map((key) => (
+                    <button key={key} role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} title={TAB_INFO[key].purpose} onClick={() => setTabParam(key)}>{KYC_VIEW_LABEL[key]}</button>
+                  ))}
+                </div>
+                {tab === 'kyc' ? <KycTab kyc={openKyc} caseId={caseParam} onCase={setCaseParam} />
                 : tab === 'alerts' ? <AlertsTab kyc={openKyc} hitId={hitParam} onHit={setHitParam} onChanged={() => { void refreshKyc(open.profile.id); void refreshQueue(); }} />
-                  : <PartiesTab kyc={openKyc} partyId={partyParam} onParty={setPartyParam} />
+                  : <PartiesTab kyc={openKyc} partyId={partyParam} onParty={setPartyParam} />}
+              </>
         )}
       </>
     );

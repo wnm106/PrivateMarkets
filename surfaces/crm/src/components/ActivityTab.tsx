@@ -223,7 +223,7 @@ function ActivityRow({ ctx, items, editable, tagOptions, onSaved, onSelect }: {
                 {editable && <button type="button" className="x-x" aria-label={`Take the tag ${t.name} off`} disabled={busy} onClick={() => void tag([], [t.id])}>×</button>}
               </span>
             ))}
-            {editable && suggested && <button type="button" className="x-suggest" disabled={busy} onClick={() => void tag([suggested.id], [])} title="Suggested: the company's open deal, else a raise it is in">+ {suggested.name}</button>}
+            {editable && suggested && <button type="button" className="x-suggest" disabled={busy} onClick={() => void tag([suggested.id], [])} title="Suggested: the company's open deal, else a campaign it is in">+ {suggested.name}</button>}
             {editable && single && item.kind !== 'TASK' && (
               <select className="x-addtag" aria-label="Add a tag" value="" disabled={busy} onChange={(e) => { if (e.target.value) void tag([e.target.value], []); }}>
                 <option value="">+ Tag</option>
@@ -297,7 +297,7 @@ function HitRow({ ctx, hit }: { ctx: Ctx; hit: SearchHit }) {
   );
 }
 
-/** Log an email, meeting, call, note or task, with the people and companies ticked and a deal or raise tag. */
+/** Log an email, meeting, call, note or task, with the people and companies ticked and a deal or campaign tag. */
 function LogForm({ ctx, scope, tagOptions, tagTo, onDone }: { ctx: Ctx; scope: Scope; tagOptions: Array<{ id: string; label: string }>; tagTo: string | null; onDone: () => void }) {
   const host = useSurfaceHost();
   const companyId = scope.kind === 'company' ? scope.id : scope.kind === 'contact' ? ctx.mainAffiliation(scope.id)?.companyId ?? null : null;
@@ -349,7 +349,7 @@ function LogForm({ ctx, scope, tagOptions, tagTo, onDone }: { ctx: Ctx; scope: S
         {kind === 'MEETING' && <label>Where<input value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Their office, video call…" /></label>}
         <label>Tag
           <select value={tag} onChange={(e) => setTag(e.target.value)}>
-            <option value="">No deal or raise</option>
+            <option value="">No deal or campaign</option>
             {tagOptions.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
           </select>
         </label>

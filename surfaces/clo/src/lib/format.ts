@@ -105,3 +105,15 @@ export function fmtTest(t: { metric: string | null; unit: string | null }, n: nu
   if (t.unit === 'PERCENTAGE') return fmtPct(n);
   return fmtNum(n, 2);
 }
+
+/** The tests a buy fails: each one it puts into breach plus each failing test it makes worse. */
+export function failCount(s: { newBreaches: number; worsensFailing: number }): number {
+  return (s.newBreaches || 0) + (s.worsensFailing || 0);
+}
+
+/** The engine's verdict on a buy, as its pill reads: Approved, or 1 Fail, 2 Fails and so on. */
+export function verdictLabel(s: { approved: boolean; newBreaches: number; worsensFailing: number }): string {
+  if (s.approved) return 'Approved';
+  const n = failCount(s);
+  return n ? `${n} Fail${n === 1 ? '' : 's'}` : 'Fails';
+}

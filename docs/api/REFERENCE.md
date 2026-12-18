@@ -6,12 +6,14 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 275 | 131 |
-| Mutations | 360 | 158 |
+| Queries | 287 | 143 |
+| Mutations | 368 | 166 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
 
+- `absStructure(securityId: ID!, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
+  One class of an asset-backed vehicle (an SPV or securitization trust) as the ABS surface shows it: the vehicle's collateral pool lines projected month by month (residential and commercial mortgages: amortization, interest-only, balloons, lockout, prepayment at a CPR, defaults at a CDR, severity and recovery lag), stepped down the note stack each payment date (fees, note interest by priority, OC test and turbo, loss cure, sequential or pro rata principal, write-downs, clean-up call, equity), every class's next payment, payments to maturity, average life and yield at the mark, and every fund's share of this class's payments. assumptions overrides cprPct, cdrPct, severityPct, recoveryLagMonths, rateShiftBps and exerciseCall.
 - `accountingAdminBalances(bookId: ID!, to: Date!, excludingRef: String): JSON!`  
   The administrator's balance on each of its own accounts to a day, from the journals loaded on a book (debit positive), optionally leaving out the journal with one reference, and how many loaded journals are dated later. A trial balance file is turned into a journal of movements against these.
 - `accountingAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
@@ -107,10 +109,20 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall.
 - `cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   One CLO at each quarter end up to the As Of date, and at the As Of date: its headline tests, collateral and notes, each scored by the compliance engine at that date.
+- `cloHypo(fundId: ID!, trades: JSON!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  A hypothetical set of trades for one CLO, scored together by the compliance engine's pro forma. Each trade is {key, securityId or query (a name as typed after an @), par (signed: positive buys, negative sells) or max (the most the tests allow given the other trades), price}. Returns the legs resolved to securities, the tracked measures before and after, every test that moves or is not passing, cash, collateral and the industry and rating split before and after. Writes nothing.
+- `cloHypos(fundId: ID!): JSON!`  
+  The hypos kept for one CLO, most recently changed first: each a name and its trades as typed ({key, query, securityId, par, max, price, from}). The pro forma is not kept; cloHypo scores the trades again.
+- `cloHypoSecurities(fundId: ID!, query: String!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The securities whose name, or whose issuer's name, fits what is typed after an @ in the Hypo chat, the CLO's own holdings first: a list of {securityId, name, issuer, held}.
 - `cloModel(fundId: ID!, baselineId: ID, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   One CLO's model portfolio while it warehouses: each target against its fills (open, partial, filled, over, unplanned, dropped) with cost and price drift, and three sets scored by the compliance engine: Filled (the booked book and the warehouse fund's fills), Blended (Filled plus each target's remaining par at today's price) and Model (the targets alone). Each test, KPI and split is lined up across the three. baselineId reads the targets as they were known at that baseline.
 - `cloOpportunities(fundId: ID!, limit: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO.
+- `cloOverrides(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The attributes a manager may override per portfolio, and the overrides in force for one CLO at the As Of and Knowledge dates.
+- `collateralPool(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  A deal's collateral pool as its Collateral tab adds it up: the collateral type the deal names (DEAL_COLLATERAL_TYPE), that type's visible fields (with how each adds up: aggregationType SUM or WEIGHTED_AVG by weightAttributeCode, and listValues for a stratum), and every record of the type linked to the deal (an equipment lease, a receivable pool, a mortgage loan on a tape), each with its values as one string per field in the fields' order, as of the dates. noType is true when the deal names none.
 - `complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String, entityIds: [ID!]): ComplianceDashboard!`
 - `complianceEvaluationRun(id: ID!): ComplianceEvaluationRun`
 - `complianceEvaluationRuns(ruleId: ID, first: Int): [ComplianceEvaluationRun!]!`
@@ -142,6 +154,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `dataFabric(asOfDate: Date, knowledgeDate: DateTime, focusEntityId: ID, maxNodes: Int): DataFabric!`
 - `dataLoader(id: ID, code: String): DataLoader`
 - `dataLoaders(connectionId: ID, isActive: Boolean): [DataLoader!]!`
+- `dataPatterns(status: String): DataPatterns!`  
+  The latest data profile of the open client and what it found in data no rule measures (docs/DATA_PATTERNS.md). status is OPEN (default), NORMAL, GONE or ALL.
 - `dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DataQualityDashboard!`  
   With mine, only the records the caller is accountable for under Data quality: the nearest assignment names them.
 - `dataSource(id: ID, code: String): DataSource`
@@ -236,6 +250,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   What the caller follows, each with its latest change.
 - `homeLayout: HomeLayout!`  
   Where the caller's home page differs from their role default, for the client in this session.
+- `homeWidgetTemplates: [HomeWidgetTemplate!]!`  
+  Every role profile in the caller's client with its home template (role.manage).
 - `icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!`
 - `identifierSuggestions(domainCode: String!): IdentifierSuggestionsResult!`
 - `importMap(id: ID!): ImportMap`
@@ -247,6 +263,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `intersectionType(id: ID, intersectionCode: String): IntersectionType`
 - `intersectionTypes: [IntersectionType!]!`
 - `investmentCapacity(anchorEntityId: ID!, securityId: ID, securityCode: String, asOfDate: Date!, knowledgeDate: DateTime, sourceScope: String, ruleCodes: [String!], limitKind: String, legs: [ComplianceProformaLegInput!], probeAttributes: JSON, probeParAttributes: [String!], bookedPar: Float): ComplianceCapacity!`
+- `investorCampaigns(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  The fundraising campaigns (the CRM's raises) one investor is in: each campaign's terms, the investor's stage, the target we set for it and what it has indicated or committed, where the campaign stands, and a timeline of activity tagged to the campaign and with the investor, with each recorded change of its stage, target and amount.
 - `investorKyc(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorKycResult!`  
   One investor's KYC and AML: where it stands, its risk score, its cases and their requirements, who owns and controls it, and its screenings. Needs kyc.read; identity fields need kyc.pii.read.
 - `investorPipeline(asOfDate: Date, knowledgeDate: DateTime): InvestorPipelineResult!`  
@@ -254,6 +272,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `investors(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `investorSurface(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): InvestorSurfaceResult!`  
   One investor across every fund it is in: investments, capital, returns, statements and look-through.
+- `investorWaterfall(investorId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  How one investor gets its capital back in each fund it is in: the fund's European waterfall told for this investor (capital, preferred return, catch-up, split, its carry and what it would receive on a liquidation at net assets), or why a fund is not run.
 - `issuers(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `jobRuns(status: String, scheduleId: ID, first: Int): [JobRun!]!`  
   Recent job runs, newest first.
@@ -261,6 +281,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Schedules for the caller's clients. Tenant admins also see platform schedules.
 - `jobTypes: [JobType!]!`  
   Job types the worker can run.
+- `keptTokens(questions: [String!]!): JSON!`  
+  The cache token of each kept question named (OPERATIONS_BOOK, FUND_REC_BOARD, DATA_QUALITY_DASHBOARD, ...) for the caller: it moves when anything the question reads changes for the caller's clients. A page keeps a copy of a kept answer in the browser with the token it was read under and uses it while the token is the same, for at most ten minutes. Unknown questions are left out.
 - `kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!`  
   One screening hit compared with our record, and the open review that decides it.
 - `kycRegister(asOfDate: Date, knowledgeDate: DateTime): KycRegisterResult!`  
@@ -304,6 +326,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   The open onboarding runs that made a record, for Finish onboarding on its page.
 - `operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary.
+- `peInvestment(securityId: ID, dealId: ID, asOfDate: Date, knowledgeDate: DateTime, scenario: JSON): JSON!`  
+  One private equity investment as the private equity surface and the deal page's PE tabs show it: the portfolio company's whole capitalization (term loans, bonds, bridge financing, preferred, common and incentive units) with every holder (our funds and vehicles through positions, everyone else through cap table holdings) and their fully diluted share; what each class and holder is worth at the enterprise value on file through the waterfall (debt by rank, preferred preference or conversion, common and incentive units over their strike); the company's plan (infusions, follow-ons, bridge draws and takeouts, dividend recaps, partial realizations, the exit) stepped into each holder's cash flows; each of our funds' actual and projected flows, IRR and multiple; and the exit with a multiple sensitivity. Give securityId (a class of the company) or dealId. scenario overrides exitMultiple, exitEbitda, exitDate and partialSoldPct. Nothing is saved.
 - `performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!`
 - `performanceIncome(fundIds: [ID!]!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!`
 - `periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!`
@@ -361,7 +385,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Match a record by its name, another stored name, a related name, or a parent name. ALIAS means the other name matched. Parent domains rank before child domains.
 - `securities(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
-  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY or FUND (an interest in another fund), the surface it opens on.
+  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund), ABS (a class of an asset-backed vehicle) or PE (a class of a private equity portfolio company), the surface it opens on.
 - `securityCapacity(security: String!, asOfDate: Date!, knowledgeDate: DateTime, limitKind: String): SecurityCapacityReport!`
 - `securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
   A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund).
@@ -482,12 +506,20 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `clearManualOverride(input: ClearManualOverrideInput!): ClearManualOverrideResult!`
 - `cloChooseMatrixPoint(fundId: ID!, diversity: Float!, spreadBps: Float!, effectiveDate: Date!, reason: String!): JSON!`  
   Moves a CLO fund to a point on its Moody's test matrix from effectiveDate: writes the point and the limits it gives (maximum WARF, minimum spread, minimum diversity) on the CLO transaction, and moves the fund's WARF, WAS and diversity targets from that date (the old ones end the day before). Returns the cell's WARF, the targets moved and any matrix rule the fund is not enrolled in. A reason is required.
+- `cloClearOverride(fundId: ID!, entityId: ID!, attributeCode: String!, from: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  End a CLO's override from a date: the global value reads again from then. Returns cloOverrides.
+- `cloDeleteHypo(hypoId: ID!): Boolean!`  
+  Deletes a CLO hypo. Returns whether one was deleted.
 - `cloReshapeModel(fundId: ID!, changes: JSON!, effectiveDate: Date!, reason: String!, reasonCode: String): JSON!`  
   Reshapes a CLO's model portfolio from a date, with a reason: each change resizes, reprices, sets the max price, drops or restores a target (targetId), or adds a security as a new target (securityId, name, par). reasonCode is one of the CLO_TARGET_CHANGE_REASON list (INITIAL, FILLED, PRICE_MOVED, SUBSTITUTION, RATING_CHANGE, RISK_VIEW, REBALANCE, OTHER). Written as new values: the model as it stood stays readable at an earlier Knowledge date.
+- `cloSaveHypo(fundId: ID!, hypoId: ID, name: String, trades: JSON): JSON!`  
+  Keeps a CLO hypo: a new one when hypoId is omitted (named Hypo N unless a name is given), else the name and trades of the one given. Nothing is booked. Returns the kept hypo.
 - `cloSaveModelBaseline(fundId: ID!, label: String!, asOfDate: Date!): JSON!`  
   Labels a CLO's model portfolio as known now (a baseline), so the Model tab can later compare against the targets as they stand today.
 - `closeAccountingPeriod(bookId: ID!, basis: String!, periodEnd: Date!, action: String!, note: String): AccountingResult!`  
   One step of a book's month-end close on a basis. action is SUBMIT (for review), RETURN (send back to the preparer, with a note), CLOSE (lock the month's days if they are not locked, and certify the book for the month end) or REOPEN (withdraw the certification, with a note). Months close in order. With maker-checker on, a month is submitted first and the person who submitted it cannot close it. Needs accounting.manage.
+- `cloSetOverride(fundId: ID!, entityId: ID!, attributeCode: String!, value: String!, reason: String!, validFrom: Date!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  Set a CLO's own value for a record's attribute (an issuer's industry) from a date, with a reason. The compliance engine reads it in place of the global value for that CLO only. Returns cloOverrides.
 - `commitAllocation(dealId: ID!, asOfDate: Date, holds: [AllocationHoldInput!], adjustments: [AllocationAdjustmentInput!]): AllocationPreview!`
 - `completeWorkflowStage(id: ID!, outcome: String!, result: JSON): WorkflowStageResult!`
 - `confirmAgentNoticeFacility(id: ID!, securityId: ID): AccountingResult!`  
@@ -723,6 +755,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `reprocessDocument(id: ID!): DocumentResult!`
 - `requestAccountingWorkflowApproval(kind: String!, input: JSON!, batchId: ID, approverId: ID, note: String): AccountingResult!`  
   Sends a workflow for approval by a second person: saved as a draft (refused while a check stops it), then asked of approverId, or of anyone who can approve when blank. data: the batch.
+- `requestDataProfile(asOfDate: Date, knowledgeDate: String): DataProfileRequestResult!`  
+  Queues a data profile of the open client as of a date and as known at an instant (the dates on screen). One at a time: a second request while one runs returns it.
 - `requestWorkflowPortalCode(token: String!): WorkflowPortalCodeResult!`  
   Asks for a sign-in code for a form that requires one. The worker emails it to the form's address. At most one a minute.
 - `resolveConsensus(input: ResolveConsensusInput!): ResolveConsensusResult!`
@@ -774,6 +808,10 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `saveFeedConnection(input: SaveFeedConnectionInput!): FeedConnectionResult!`
 - `saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!`  
   Saves the caller's home page choices. Null for a list returns it to the default.
+- `saveHomeWidgets(widgets: [HomeWidgetInput!]): SaveHomeLayoutResult!`  
+  Saves the caller's home widgets. Null returns them to the role profile template, else the default.
+- `saveHomeWidgetTemplate(roleId: ID!, widgets: [HomeWidgetInput!]): SaveHomeWidgetTemplateResult!`  
+  Sets the home widgets a role profile opens with (role.manage). Null removes the template.
 - `saveJobSchedule(input: SaveJobScheduleInput!): JobScheduleResult!`
 - `saveJournalDraft(id: ID, bookId: ID!, date: Date, description: String, lines: JSON!, options: JSON): AccountingResult!`  
   Saves a journal the person has not booked yet (id to change one already saved). Needs accounting.manage.
@@ -824,6 +862,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `setClientModules(clientId: ID!, curated: Boolean!, moduleCodes: [String!]!): MutationResult!`
 - `setClientTypeHidden(clientId: ID!, domainCode: String!, hidden: Boolean!): ClientCatalogTypeResult!`
 - `setClientTypeName(clientId: ID!, domainCode: String!, displayName: String): ClientCatalogTypeResult!`
+- `setDataPatternStatus(key: String!, status: String!, reason: String): DataPatternResult!`  
+  Marks a data pattern NORMAL for this data (with the reason; it comes back if it grows) or OPEN again. Needs data quality management in the client.
 - `setDealStage(dealId: ID!, stage: String!, asOfDate: Date, reason: String): DealStageResult!`  
   Move a deal to a stage from asOfDate. Moving to IC approved or later while the IC memo does not show approval needs a reason. Moving to or from Closing or Funded books or takes back the allocation.
 - `setDqAutoReview(on: Boolean!): DqReviewerResult!`  
