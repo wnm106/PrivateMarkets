@@ -152,15 +152,25 @@ function knownBy(knowledgeDate: string, createdAt: string | null | undefined): b
   return !Number.isFinite(known) || created <= known;
 }
 
+/** What the board reads, kept for the next visit (host.remember). */
+interface PipelineBoard {
+  experience: RecordExperience | null;
+  deals: DealCard[];
+  subtypeValues: SubtypeValue[];
+}
+
 function DealPipeline() {
   const host = useSurfaceHost();
   const { asOfDate, knowledgeDate } = host;
   const [strategyParam, setStrategyParam] = host.useQueryParam('strategy');
   const [subParam, setSubParam] = host.useQueryParam('sub');
-  const [subtypeValues, setSubtypeValues] = useState<SubtypeValue[]>([]);
-  const [experience, setExperience] = useState<RecordExperience | null>(null);
-  const [deals, setDeals] = useState<DealCard[]>([]);
-  const [loading, setLoading] = useState(true);
+  // The board this tab last showed at these dates, shown at once while it is read again.
+  const boardAsk = { asOfDate, knowledgeDate };
+  const [remembered] = useState(() => host.recall?.<PipelineBoard>('board', boardAsk)?.value ?? null);
+  const [subtypeValues, setSubtypeValues] = useState<SubtypeValue[]>(() => remembered?.subtypeValues ?? []);
+  const [experience, setExperience] = useState<RecordExperience | null>(() => remembered?.experience ?? null);
+  const [deals, setDeals] = useState<DealCard[]>(() => remembered?.deals ?? []);
+  const [loading, setLoading] = useState(!remembered);
   const [error, setError] = useState<string | null>(null);
   const [strategy, setStrategy] = useState(() => strategyParam || 'all');
   const [sub, setSub] = useState(() => subParam || 'all');
@@ -203,11 +213,17 @@ function DealPipeline() {
       setLoading(false);
       return;
     }
-    setExperience((experiences.data?.recordExperiences || []).find((item) => item.pipeline) || null);
-    setDeals((entities.data?.entities?.edges || []).map((edge) => edge.node));
-    // The sub type labels are optional: without the list the codes are shown.
-    setSubtypeValues([...(subtypes.data?.referenceList?.values || [])].sort((a, b) => a.displayOrder - b.displayOrder));
+    const board: PipelineBoard = {
+      experience: (experiences.data?.recordExperiences || []).find((item) => item.pipeline) || null,
+      deals: (entities.data?.entities?.edges || []).map((edge) => edge.node),
+      // The sub type labels are optional: without the list the codes are shown.
+      subtypeValues: [...(subtypes.data?.referenceList?.values || [])].sort((a, b) => a.displayOrder - b.displayOrder),
+    };
+    setExperience(board.experience);
+    setDeals(board.deals);
+    setSubtypeValues(board.subtypeValues);
     setLoading(false);
+    host.remember?.('board', { asOfDate, knowledgeDate }, board);
     // host identity is stable for the life of the surface
   }, [host, asOfDate, knowledgeDate]);
 
