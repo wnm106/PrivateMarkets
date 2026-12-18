@@ -21,6 +21,7 @@ import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
 import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './RealEstateCredit';
+import { PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
 import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
@@ -104,6 +105,7 @@ const REASONS = [
 ] as const;
 
 const RE_KEYS: ReadonlySet<string> = new Set(RE_PANEL_KEYS);
+const PE_KEYS: ReadonlySet<string> = new Set(PE_PANEL_KEYS);
 
 const STRATEGY_LABEL: Record<string, string> = {
   DIRECT_LENDING: 'Direct Lending',
@@ -111,6 +113,7 @@ const STRATEGY_LABEL: Record<string, string> = {
   ASSET_BASED_FINANCE: 'Asset-Based Finance',
   SPECIAL_SITUATIONS: 'Special Situations',
   REAL_ESTATE_CREDIT: 'Real Estate Credit',
+  PRIVATE_EQUITY: 'Private Equity',
 };
 const COLOR: Record<string, string> = {
   LOAN: '#0B5D73',
@@ -231,7 +234,7 @@ function EditableValue({
   );
 }
 
-const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', 'narrative', ...RE_PANEL_KEYS] as const;
+const DEAL_TAB_KEYS = ['capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', 'narrative', ...RE_PANEL_KEYS, ...PE_PANEL_KEYS] as const;
 type DealTabKey = typeof DEAL_TAB_KEYS[number];
 
 export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName?: string }) {
@@ -298,12 +301,17 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const warmKeys = useMemo(() => {
     if (!releaseTabs || !surfaceSettled) return [];
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital' && !RE_KEYS.has(key));
+    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital' && !RE_KEYS.has(key) && !PE_KEYS.has(key));
   }, [live.pages, releaseTabs, surfaceSettled]);
   // Real estate tabs show only when the surface qualified them for this deal (the RE_CREDIT experience).
   // They load together and publish themselves, so they are not warmed one by one.
   const reShown = useMemo(
     () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is ReTabKey => Boolean(key) && RE_KEYS.has(key as string)),
+    [live.pages],
+  );
+  // Private equity tabs likewise show only where the surface qualified them (the PRIVATE_EQUITY experience).
+  const peShown = useMemo(
+    () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is PeDealTabKey => Boolean(key) && PE_KEYS.has(key as string)),
     [live.pages],
   );
   const warmed = useWarmTabs(warmKeys, tab);
@@ -639,7 +647,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     performance: 'Performance',
     collateral: 'Collateral',
     borrowingBase: 'Borrowing base',
-  } as Record<string, string>)[tab] || (RE_KEYS.has(tab) ? RE_TAB_INFO[tab as ReTabKey].label : tab);
+  } as Record<string, string>)[tab] || (RE_KEYS.has(tab) ? RE_TAB_INFO[tab as ReTabKey].label : PE_KEYS.has(tab) ? PE_DEAL_TAB_INFO[tab as PeDealTabKey].label : tab);
   // The stage is read on its own, at As Of and as known at Known, and again when the board's stage changes.
   const dealStage = useDealStage(dealId, asOfDate, knowledgeDate, preview?.stage);
   const stageControl = useDealStageControl({
@@ -996,6 +1004,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
 
       {reShown.length > 0 && (
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
+      )}
+
+      {peShown.length > 0 && (
+        <PrivateEquityDeal dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={peShown} />
       )}
 
       {tab === 'capital' && preview && (

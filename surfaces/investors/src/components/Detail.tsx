@@ -10,8 +10,8 @@ import {
   industryBind, pooledIrrHow, positionBind, profileBind, quarterHow, ratioHow, rollHow, shareHow, sourceHow, statementBind, sumHow, totalRatioHow,
   PROFILE_ATTR, type CapitalField,
 } from '../lib/how';
-import type { DocumentRow, Group, Holding, Investor, LookBar, Statement } from '../lib/types';
-import { Bound, Derived, Editable, Empty, Figure, ShareBar } from './common';
+import type { DocumentRow, Group, Holding, Investor, LookBar, Quarter, Statement } from '../lib/types';
+import { Bound, Derived, Editable, Empty, Figure, ShareBar, type Derivation } from './common';
 
 /** One profile value changed in place: which attribute, the value to store, and how it reads. */
 export interface ProfileEdit { key: keyof typeof PROFILE_ATTR; value: string; label: string }
@@ -228,34 +228,93 @@ export function InvestmentsTab({ investor }: { investor: Investor }) {
 
 // ---------- capital ----------
 
-function FlowChart({ investor }: { investor: Investor }) {
-  const quarters = investor.quarters;
+// Fund colours are fixed by the fund's place in the investor's list, so a fund keeps its colour as others are filtered out.
+const FUND_COLORS = ['#0e7490', '#b45309', '#6d28d9', '#be185d', '#15803d', '#1d4ed8', '#a16207', '#be123c', '#0f766e', '#7c3aed'];
+
+/** A quarter as one fund (or the selected funds together) lived it. Cumulative figures run over that scope alone. */
+type Part = Quarter & { fundId: string; fundName: string };
+
+/** The quarters reduced to the funds picked, cumulative figures worked out again over only those. */
+function scopeQuarters(all: Quarter[], keep: Set<string> | null): { quarters: Quarter[]; parts: Map<string, Part[]> } {
+  let called = 0;
+  let distributed = 0;
+  const running = new Map<string, { called: number; distributed: number }>();
+  const parts = new Map<string, Part[]>();
+  const quarters: Quarter[] = [];
+  for (const quarter of all) {
+    const funds = quarter.funds.filter((fund) => !keep || keep.has(fund.fundId));
+    const rows = quarter.funds.map((fund): Part => {
+      const total = running.get(fund.fundId) || { called: 0, distributed: 0 };
+      total.called += fund.contributions;
+      total.distributed += fund.distributions;
+      running.set(fund.fundId, total);
+      return {
+        periodEnd: quarter.periodEnd, label: quarter.label, fundId: fund.fundId, fundName: fund.fundName,
+        contributions: fund.contributions, distributions: fund.distributions, net: fund.distributions - fund.contributions,
+        cumulativeCalled: total.called, cumulativeDistributed: total.distributed,
+        statementNav: fund.statementNav, statements: fund.statements, funds: [fund], estimated: fund.estimated,
+      };
+    }).filter((part) => !keep || keep.has(part.fundId));
+    if (!funds.length) continue;
+    const contributions = funds.reduce((sum, fund) => sum + fund.contributions, 0);
+    const distributions = funds.reduce((sum, fund) => sum + fund.distributions, 0);
+    called += contributions;
+    distributed += distributions;
+    const navs = funds.filter((fund) => fund.statementNav != null);
+    quarters.push({
+      periodEnd: quarter.periodEnd, label: quarter.label, contributions, distributions, net: distributions - contributions,
+      cumulativeCalled: called, cumulativeDistributed: distributed,
+      statementNav: navs.length ? navs.reduce((sum, fund) => sum + (fund.statementNav ?? 0), 0) : null,
+      statements: funds.reduce((sum, fund) => sum + fund.statements, 0), funds, estimated: funds.some((fund) => fund.estimated),
+    });
+    parts.set(quarter.periodEnd, rows);
+  }
+  return { quarters, parts };
+}
+
+function FlowChart({ quarters, order, onPick, openQuarter }: { quarters: Quarter[]; order: string[]; onPick: (periodEnd: string) => void; openQuarter: string | null }) {
   const peak = Math.max(1, ...quarters.map((quarter) => Math.max(quarter.contributions, quarter.distributions)));
-  // Drawn in pixels at the size it is shown (docs/CHARTS.md): a wider card spaces the quarters out, never the type.
+  const color = (fundId: string) => FUND_COLORS[Math.max(0, order.indexOf(fundId)) % FUND_COLORS.length];
+  // Drawn in pixels at the size shown (docs/CHARTS.md): a wider card spaces the quarters out, never the type.
   return (
-    <ChartFrame className="x-chart" label="Contributions and distributions by quarter" height={200}>
+    <ChartFrame className="x-chart" label="Contributions and distributions by quarter, stacked by fund" height={220}>
       {({ width, height }) => {
-        const mid = 96;
-        const scale = 76 / peak;
+        const mid = 106;
+        const scale = 84 / peak;
         const left = 80;
         const pitch = Math.max(1, (width - left - 8) / Math.max(quarters.length, 1));
         const bar = Math.min(34, pitch * 0.55);
         const stride = labelStride(pitch, 56);
-        // A bar's own figure is shown only where the bar is wide enough to carry it.
         const figures = pitch >= 56;
         return (
           <>
             <line className="x-gl" x1="68" x2={width - 8} y1={mid} y2={mid} />
-            <text className="x-ax" x="0" y={mid - 60}>Returned</text>
-            <text className="x-ax" x="0" y={mid + 66}>Paid in</text>
+            <text className="x-ax" x="0" y={mid - 66}>Returned</text>
+            <text className="x-ax" x="0" y={mid + 72}>Paid in</text>
             {quarters.map((quarter, index) => {
               const x = left + index * pitch + (pitch - bar) / 2;
               const up = quarter.distributions * scale;
               const down = quarter.contributions * scale;
+              const stack = [...quarter.funds].sort((a, b) => order.indexOf(a.fundId) - order.indexOf(b.fundId));
+              let above = mid;
+              let below = mid;
               return (
-                <g key={quarter.periodEnd}>
-                  {up > 0 && <rect className="x-bar-out" x={x} y={mid - up} width={bar} height={up} rx="2"><title>{`${quarter.label} distributions: ${money(quarter.distributions)}`}</title></rect>}
-                  {down > 0 && <rect className={`x-bar-in${quarter.estimated ? ' est' : ''}`} x={x} y={mid} width={bar} height={down} rx="2"><title>{`${quarter.label} contributions: ${money(quarter.contributions)}`}</title></rect>}
+                <g key={quarter.periodEnd} className={`x-qcol${openQuarter === quarter.periodEnd ? ' on' : ''}`} onClick={() => onPick(quarter.periodEnd)}>
+                  <rect className="x-hit" x={left + index * pitch} y={0} width={pitch} height={height} />
+                  {stack.map((fund) => {
+                    const o = fund.distributions * scale;
+                    const i = fund.contributions * scale;
+                    above -= o;
+                    const top = above;
+                    const bottom = below;
+                    below += i;
+                    return (
+                      <g key={fund.fundId}>
+                        {o > 0 && <rect className="x-seg" fill={color(fund.fundId)} x={x} y={top} width={bar} height={o}><title>{`${quarter.label} ${fund.fundName} distributions: ${money(fund.distributions)}`}</title></rect>}
+                        {i > 0 && <rect className={`x-seg${fund.estimated ? ' est' : ''}`} fill={color(fund.fundId)} x={x} y={bottom} width={bar} height={i}><title>{`${quarter.label} ${fund.fundName} contributions: ${money(fund.contributions)}`}</title></rect>}
+                      </g>
+                    );
+                  })}
                   {figures && up > 0 && <text className="x-lb" x={x + bar / 2} y={mid - up - 4} textAnchor="middle">{money(quarter.distributions)}</text>}
                   {figures && down > 0 && <text className="x-lb" x={x + bar / 2} y={mid + down + 13} textAnchor="middle">{money(quarter.contributions)}</text>}
                   {(quarters.length - 1 - index) % stride === 0 && <text className="x-ax" x={x + bar / 2} y={height - 4} textAnchor="middle">{quarter.label}</text>}
@@ -270,56 +329,136 @@ function FlowChart({ investor }: { investor: Investor }) {
 }
 
 export function CapitalTab({ investor }: { investor: Investor }) {
-  const quarters = investor.quarters;
+  // Nothing picked means every fund. Picking funds narrows the chart, the table and the totals to them.
+  const [picked, setPicked] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState<string[]>([]);
   const t = investor.totals;
-  if (!quarters.length) return <Empty>No contributions or distributions on or before the As Of date. They come from capital account statements, or from a fund's own calls and distributions where no statement is on file.</Empty>;
+  const order = useMemo(() => [...new Set(investor.holdings.map((holding) => holding.fundId))], [investor.holdings]);
+  const nameOf = (fundId: string) => investor.holdings.find((holding) => holding.fundId === fundId)?.fundName || 'Fund';
+  const keep = useMemo(() => (picked.length ? new Set(picked) : null), [picked]);
+  const { quarters, parts } = useMemo(() => scopeQuarters(investor.quarters, keep), [investor.quarters, keep]);
+  if (!investor.quarters.length) return <Empty>No contributions or distributions on or before the As Of date. They come from capital account statements, or from a fund's own calls and distributions where no statement is on file.</Empty>;
   const newest = [...quarters].reverse();
   const paidIn = quarters.reduce((sum, quarter) => sum + quarter.contributions, 0);
   const paidOut = quarters.reduce((sum, quarter) => sum + quarter.distributions, 0);
+  const scope = keep ? `${picked.length} fund${picked.length === 1 ? '' : 's'} picked` : 'all funds';
+  const scoped = investor.holdings.filter((holding) => !keep || keep.has(holding.fundId));
+  const colorOf = (fundId: string) => FUND_COLORS[Math.max(0, order.indexOf(fundId)) % FUND_COLORS.length];
+  const toggle = (list: string[], set: (next: string[]) => void, key: string) => set(list.includes(key) ? list.filter((item) => item !== key) : [...list, key]);
+  const fundTotals = order.filter((fundId) => !keep || keep.has(fundId)).map((fundId) => {
+    const rows = investor.quarters.map((quarter) => quarter.funds.find((fund) => fund.fundId === fundId)).filter((fund): fund is NonNullable<typeof fund> => !!fund);
+    const contributions = rows.reduce((sum, fund) => sum + fund.contributions, 0);
+    const distributions = rows.reduce((sum, fund) => sum + fund.distributions, 0);
+    const lastNav = [...investor.quarters].reverse().map((quarter) => quarter.funds.find((fund) => fund.fundId === fundId)).find((fund) => fund?.statementNav != null);
+    return { fundId, name: nameOf(fundId), contributions, distributions, net: distributions - contributions, nav: lastNav?.statementNav ?? null, estimated: rows.some((fund) => fund.estimated) };
+  });
+  const fundHow = (row: typeof fundTotals[number], field: 'contributions' | 'distributions' | 'net'): Derivation => {
+    const labels = { contributions: 'Contributions', distributions: 'Distributions', net: 'Net cash' };
+    const list = investor.quarters.map((quarter) => ({ quarter, fund: quarter.funds.find((fund) => fund.fundId === row.fundId) })).filter((item) => item.fund);
+    return {
+      title: `${labels[field]} to date, ${row.name}`, value: money(row[field]),
+      formula: field === 'net' ? 'Distributions less contributions to this fund, over every quarter. Negative is cash still out.' : `${labels[field]} in this fund in every quarter, added up.`,
+      rows: list.slice(-12).reverse().map(({ quarter, fund }) => ({ label: quarter.label, value: money(field === 'net' ? fund!.distributions - fund!.contributions : fund![field]) })),
+      more: Math.max(0, list.length - 12) || undefined,
+    };
+  };
   return (
     <section>
       <div className="da-sechead x-sechead">
-        <div><h2>Capital by quarter</h2><p>What the investor paid in and was paid back each quarter, across all its funds, and where that left it.</p></div>
+        <div><h2>Capital by quarter</h2><p>What the investor paid in and was paid back each quarter, and where that left it. Pick funds to narrow it, open a quarter to see it fund by fund.</p></div>
       </div>
-      <div className="x-card"><FlowChart investor={investor} /></div>
-      <div className="da-gridwrap x-gridwrap">
-        <table className="da-grid x-capital">
-          <thead>
-            <tr>
-              <th>Quarter</th><th className="num">Contributions</th><th className="num">Distributions</th><th className="num">Net cash</th>
-              <th className="num">Called to date</th><th className="num">Distributed to date</th><th className="num">NAV on statements</th><th>Statements</th>
-            </tr>
-          </thead>
-          <tbody>
-            {newest.map((quarter) => {
-              const cell = (field: Parameters<typeof quarterHow>[1], value: number | null, tone = '') => (
-                <td className="num"><Derived name={field} how={() => quarterHow(quarter, field, investor.statements)} className={`${quarter.estimated && field !== 'statementNav' ? 'x-est' : ''} ${tone}`.trim()}>{money(value)}</Derived></td>
-              );
-              return (
-                <tr key={quarter.periodEnd}>
-                  <td><b>{quarter.label}</b><small>to {day(quarter.periodEnd)}</small></td>
-                  {cell('contributions', quarter.contributions)}
-                  {cell('distributions', quarter.distributions)}
-                  {cell('net', quarter.net, quarter.net < 0 ? 'x-neg' : '')}
-                  {cell('cumulativeCalled', quarter.cumulativeCalled)}
-                  {cell('cumulativeDistributed', quarter.cumulativeDistributed)}
-                  {quarter.statementNav == null ? <td className="num x-nil">no statement</td> : cell('statementNav', quarter.statementNav)}
-                  <td>{quarter.statements ? `${quarter.statements} on file` : 'None on file'}{quarter.estimated ? <small>includes an estimate</small> : null}</td>
+      <div className="x-fundpick" role="group" aria-label="Funds shown">
+        <button type="button" className={`x-chip${!keep ? ' on' : ''}`} onClick={() => setPicked([])}>All funds</button>
+        {order.map((fundId) => (
+          <button key={fundId} type="button" className={`x-chip${keep?.has(fundId) ? ' on' : ''}`} aria-pressed={!!keep?.has(fundId)} onClick={() => toggle(picked, setPicked, fundId)}>
+            <i className="x-swatch" style={{ background: colorOf(fundId) }} />{nameOf(fundId)}
+          </button>
+        ))}
+      </div>
+      {!quarters.length ? <Empty>The funds picked have no contributions or distributions on or before the As Of date.</Empty> : (
+        <>
+          <div className="x-card"><FlowChart quarters={quarters} order={order} openQuarter={null} onPick={(periodEnd) => toggle(expanded, setExpanded, periodEnd)} /></div>
+          <div className="da-gridwrap x-gridwrap">
+            <table className="da-grid x-capital x-byfund">
+              <caption>By fund, to date</caption>
+              <thead>
+                <tr><th>Fund</th><th className="num">Contributions</th><th className="num">Distributions</th><th className="num">Net cash</th><th className="num">Latest NAV on statements</th><th /></tr>
+              </thead>
+              <tbody>
+                {fundTotals.map((row) => (
+                  <tr key={row.fundId}>
+                    <td><i className="x-swatch" style={{ background: colorOf(row.fundId) }} /><b>{row.name}</b></td>
+                    <td className="num"><Derived name="Contributions to date" how={() => fundHow(row, 'contributions')}>{money(row.contributions)}</Derived></td>
+                    <td className="num"><Derived name="Distributions to date" how={() => fundHow(row, 'distributions')}>{money(row.distributions)}</Derived></td>
+                    <td className="num"><Derived name="Net cash to date" how={() => fundHow(row, 'net')} className={row.net < 0 ? 'x-neg' : ''}>{money(row.net)}</Derived></td>
+                    <td className="num">{row.nav == null ? <span className="x-nil">no statement</span> : <Derived name="Latest NAV on statements" how={() => ({ title: `Latest NAV on statements, ${row.name}`, value: money(row.nav), formula: 'Closing capital on the most recent capital account statement for this fund.' })}>{money(row.nav)}</Derived>}</td>
+                    <td>{row.estimated ? <small>includes an estimate</small> : null}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="da-gridwrap x-gridwrap">
+            <table className="da-grid x-capital">
+              <caption>By quarter, {scope}</caption>
+              <thead>
+                <tr>
+                  <th>Quarter</th><th className="num">Contributions</th><th className="num">Distributions</th><th className="num">Net cash</th>
+                  <th className="num">Called to date</th><th className="num">Distributed to date</th><th className="num">NAV on statements</th><th>Statements</th>
                 </tr>
-              );
-            })}
-          </tbody>
-          <tfoot>
-            <tr>
-              <td>To date</td>
-              <td className="num"><Derived name="Contributions to date" how={() => ({ title: 'Contributions to date', value: money(paidIn), formula: 'Contributions in every quarter shown. It equals Called in the ribbon when the statements on file run from each fund\'s first contribution.', rows: [{ label: 'Called, all investments', value: money(t.called) }] })}>{money(paidIn)}</Derived></td>
-              <td className="num"><Derived name="Distributions to date" how={() => ({ title: 'Distributions to date', value: money(paidOut), formula: 'Distributions in every quarter shown.', rows: [{ label: 'Distributed, all investments', value: money(t.distributed) }] })}>{money(paidOut)}</Derived></td>
-              <td className="num"><Derived name="Net cash to date" how={() => ({ title: 'Net cash to date', value: money(paidOut - paidIn), formula: 'Distributions less contributions, over every quarter shown. Negative is cash still out.' })} className={paidOut - paidIn < 0 ? 'x-neg' : ''}>{money(paidOut - paidIn)}</Derived></td>
-              <td colSpan={4} />
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+              </thead>
+              <tbody>
+                {newest.map((quarter) => {
+                  const open = expanded.includes(quarter.periodEnd);
+                  const row = (item: Quarter, forFund: string | null) => {
+                    const stmts = forFund ? investor.statements.filter((statement) => statement.fundId === forFund) : investor.statements.filter((statement) => !keep || keep.has(statement.fundId));
+                    const cell = (field: Parameters<typeof quarterHow>[1], value: number | null, tone = '') => (
+                      <td className="num"><Derived name={field} how={() => quarterHow(item, field, stmts)} className={`${item.estimated && field !== 'statementNav' ? 'x-est' : ''} ${tone}`.trim()}>{money(value)}</Derived></td>
+                    );
+                    return (
+                      <>
+                        {cell('contributions', item.contributions)}
+                        {cell('distributions', item.distributions)}
+                        {cell('net', item.net, item.net < 0 ? 'x-neg' : '')}
+                        {cell('cumulativeCalled', item.cumulativeCalled)}
+                        {cell('cumulativeDistributed', item.cumulativeDistributed)}
+                        {item.statementNav == null ? <td className="num x-nil">no statement</td> : cell('statementNav', item.statementNav)}
+                        <td>{item.statements ? `${item.statements} on file` : 'None on file'}{item.estimated ? <small>includes an estimate</small> : null}</td>
+                      </>
+                    );
+                  };
+                  return (
+                    <Fragment key={quarter.periodEnd}>
+                      <tr className={open ? 'x-open' : ''}>
+                        <td>
+                          <button type="button" className="x-twist" aria-expanded={open} aria-label={`${open ? 'Hide' : 'Show'} ${quarter.label} by fund`} onClick={() => toggle(expanded, setExpanded, quarter.periodEnd)}>{open ? '▾' : '▸'}</button>
+                          <b>{quarter.label}</b><small>to {day(quarter.periodEnd)}</small>
+                        </td>
+                        {row(quarter, null)}
+                      </tr>
+                      {open && (parts.get(quarter.periodEnd) || []).map((part) => (
+                        <tr key={part.fundId} className="x-fundrow">
+                          <td><i className="x-swatch" style={{ background: colorOf(part.fundId) }} />{part.fundName}</td>
+                          {row(part, part.fundId)}
+                        </tr>
+                      ))}
+                    </Fragment>
+                  );
+                })}
+              </tbody>
+              <tfoot>
+                <tr>
+                  <td>To date, {scope}</td>
+                  <td className="num"><Derived name="Contributions to date" how={() => ({ title: 'Contributions to date', value: money(paidIn), formula: `Contributions in every quarter shown, for ${scope}. For all funds it equals Called in the ribbon when the statements on file run from each fund's first contribution.`, rows: [{ label: keep ? 'Called, funds picked' : 'Called, all investments', value: money(keep ? scoped.reduce((sum, holding) => sum + (holding.called ?? 0), 0) : t.called) }] })}>{money(paidIn)}</Derived></td>
+                  <td className="num"><Derived name="Distributions to date" how={() => ({ title: 'Distributions to date', value: money(paidOut), formula: `Distributions in every quarter shown, for ${scope}.`, rows: [{ label: keep ? 'Distributed, funds picked' : 'Distributed, all investments', value: money(keep ? scoped.reduce((sum, holding) => sum + (holding.distributed ?? 0), 0) : t.distributed) }] })}>{money(paidOut)}</Derived></td>
+                  <td className="num"><Derived name="Net cash to date" how={() => ({ title: 'Net cash to date', value: money(paidOut - paidIn), formula: `Distributions less contributions, over every quarter shown, for ${scope}. Negative is cash still out.` })} className={paidOut - paidIn < 0 ? 'x-neg' : ''}>{money(paidOut - paidIn)}</Derived></td>
+                  <td colSpan={4} />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </>
+      )}
     </section>
   );
 }

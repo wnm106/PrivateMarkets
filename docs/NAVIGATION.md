@@ -94,3 +94,12 @@ If none fits, stop and ask the person where it goes. Do not append it to the end
 - [ ] A ribbon with a tab menu under it is wrapped in `.da-stick`, and stays in view when the page is scrolled at 1440x900 and 1920x1080.
 - [ ] Every piece of new content was placed by the steps in "Where a new piece of content goes", and anything that did not fit was asked about.
 - [ ] The acceptance script's "One subject per panel" and "Page fits in three screens" lines pass on every tab.
+
+## The sidebar's catalog: icons, sections and order
+
+Every sidebar link (tool, surface and Admin link) has one entry in `apps/web/lib/nav-catalog.ts`: its icon, its section (`top`, `finance`, `tools`, `admin`) and its position. Nothing else sets them. A tool's switch on Admin, Clients, Users & Roles and a surface's link read the same entry.
+
+- **Adding a link:** add it to its list (`TOOL_FEATURES`, `ADMIN_LINKS`, or the surface registry), then add its entry. Pick a position in a gap (steps of 10) so no other item is renumbered. A surface's key is `surface:<code>`.
+- **Adding an icon:** add its name to `NAV_ICON_NAMES` and its drawing to `components/layout/NavIcon.tsx`. The drawing record is checked by the type system.
+- **Rules `nav-catalog.test.ts` enforces:** every item has an entry; no two items in a section share an icon or a position; no item uses a section header's icon (`NAV_RESERVED_ICONS`). A `/s/<code>` tool and its surface are one page and share an entry's place.
+- **Admin order** runs data, rules and quality, surfaces and reports, agents, then access, by position ranges (1-99, 100s, 200s, 300s, 400s).

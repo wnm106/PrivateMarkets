@@ -20,7 +20,7 @@ import { DqReviewerPanel } from './DqReviewerPanel';
 import { DqGatedPanel } from './DqGatedPanel';
 import { DQ_GATE_SUMMARY_QUERY, GATE_READING, gateFigures, gateLine, gateTabData, type GateSummary } from '@/lib/dq-gate';
 import { GroupDecisions, RuleSuggestionsStrip, onlyChoices, SuggestionLines, SuggestionMark, SuggestionTypeHead, SuggestionsProvider, itemKey, useSuggestions, type SuggestionsApi } from './DqSuggestions';
-import { fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type Suggestion } from '@/lib/dq-suggestions';
+import { FIX_NOUN, RULE_NOUN, fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type MarkNoun, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
@@ -1292,7 +1292,7 @@ export function DataQualityDashboard({
               </>
             ) : 'Loading required attributes'}
           </div>
-          <PillarSuggestions items={pillarFixes.other} what="missing and other values" />
+          <PillarSuggestions items={pillarFixes.other} what="missing and other values" noun={FIX_NOUN} />
         </button>
         <button
           type="button"
@@ -1330,7 +1330,8 @@ export function DataQualityDashboard({
               {' · '}<Derived name="Sources held" how={gateHow.sources}>{gateLine(gate).split(' · ')[1]}</Derived>
             </div>
           )}
-          <PillarSuggestions items={[...pillarFixes.quality, ...suggestionIndex.rules]} what="rule failures and rules" />
+          <PillarSuggestions items={pillarFixes.quality} what="values failing a rule" noun={FIX_NOUN} />
+          <PillarSuggestions items={suggestionIndex.rules} what="rules" noun={RULE_NOUN} />
         </button>
         <button
           type="button"
@@ -1577,7 +1578,7 @@ export function DataQualityDashboard({
                 </button>
                 {open && (
                   <div className="dq-detail">
-                    <GroupDecisions items={forRule(suggestionIndex, rule)} />
+                    <GroupDecisions items={forRule(suggestionIndex, rule)} records={(groupItems) => <GroupRecords items={groupItems} failing={rule.failingEntities} />} />
                     {rule.ruleDescription && <p>{rule.ruleDescription}</p>}
                     {!rule.evaluated && <div className="dq-empty">{rule.evaluationMessage || 'This expression is not evaluated automatically.'}</div>}
                     {rule.evaluated && rule.failingEntities.length === 0 && rule.acceptedEntities.length === 0 && (
@@ -2271,6 +2272,101 @@ function allChanges(dashboard: Dashboard | null) {
 /** The overrides one record shows under the chosen scope. */
 function recordMatches(dashboard: Dashboard | null, recordId: string, scope: 'ready' | 'all') {
   return (dashboard?.overrideMatches ?? []).filter((match) => match.id === recordId && (scope === 'all' || match.ready));
+}
+
+/**
+ * The records one grouped decision covers: each with its value now and the value
+ * the reviewer proposes, and its own Approve and Reject, so a record can be left
+ * out before Approve all. The grid scrolls in its own frame and draws only the
+ * rows in view, so a group of thousands stays usable.
+ */
+export function GroupRecords({ items, failing }: { items: Suggestion[]; failing: ReadonlyArray<{ id: string; actualValue: string | null }> }) {
+  const { choose, saving, reviews, asOf } = useSuggestions();
+  const current = useMemo(() => new Map(failing.map((entity) => [entity.id, entity.actualValue] as const)), [failing]);
+  const attributeCode = items[0]?.attributeCode ?? '';
+  const shown = useMemo(() => items.slice().sort((a, b) => (a.entityName || '').localeCompare(b.entityName || '')), [items]);
+  const values = useAttributeText(useMemo(
+    () => shown.slice(0, 400).flatMap((item) => [{ attributeCode, value: item.value }, { attributeCode, value: current.get(item.entityId || '') ?? null }]),
+    [shown, current, attributeCode],
+  ));
+  const bindOf = (item: Suggestion) => valueBind({ id: item.entityId || '', entityName: item.entityName || '', domainCode: item.domainCode || '' }, item.attributeCode || attributeCode, item.attributeCode || attributeCode, asOf);
+  const columns = useMemo<ColDef<Suggestion>[]>(() => [
+    {
+      colId: 'record',
+      headerName: 'Record',
+      flex: 1.4,
+      minWidth: 220,
+      valueGetter: (params) => params.data?.entityName || '',
+      cellRenderer: (params: any) => (
+        <div className="dqs-rec-name">
+          {params.data.entityId && params.data.domainCode
+            ? <Link href={entityHref(params.data.domainCode, params.data.entityId)}>{params.data.entityName}</Link>
+            : params.data.entityName}
+          {params.data.entityId && <RecordWithin id={params.data.entityId} name={params.data.entityName || ''} inline />}
+        </div>
+      ),
+    },
+    {
+      colId: 'now',
+      headerName: 'Current value',
+      flex: 1,
+      minWidth: 160,
+      valueGetter: (params) => values.text(attributeCode, current.get(params.data?.entityId || '') ?? null),
+      cellRenderer: (params: any) => (
+        <Value bind={bindOf(params.data)} value={current.get(params.data.entityId || '') ?? null}>{params.value || '—'}</Value>
+      ),
+    },
+    {
+      colId: 'proposed',
+      headerName: 'Proposed value',
+      flex: 1,
+      minWidth: 160,
+      valueGetter: (params) => values.text(attributeCode, params.data?.value ?? null),
+      cellRenderer: (params: any) => (
+        <Value bind={bindOf(params.data)} value={params.data.value}><strong>{params.value || '—'}</strong></Value>
+      ),
+    },
+    {
+      colId: 'choice',
+      headerName: 'Decision',
+      width: 110,
+      valueGetter: (params) => (params.data?.choice === 'APPROVE' ? 'Approved' : params.data?.choice === 'REJECT' ? 'Rejected' : 'To choose'),
+    },
+    {
+      colId: 'act',
+      headerName: '',
+      width: 190,
+      sortable: false,
+      filter: false,
+      cellRenderer: (params: any) => {
+        const item: Suggestion = params.data;
+        const review = reviews.get(item.reviewId);
+        const blocked = review ? !review.canReview : false;
+        const busy = saving.has(itemKey(item));
+        return item.choice ? (
+          <button type="button" className="btn btn-sm dq-cta" disabled={busy || blocked} onClick={() => choose(item, null)}>Undo</button>
+        ) : (
+          <span className="dqs-rec-actions">
+            <button type="button" className="btn btn-sm btn-primary dq-cta" disabled={busy || blocked} onClick={() => choose(item, 'APPROVE')}>Approve</button>
+            <button type="button" className="btn btn-sm dq-cta" title="Leave this record out of Approve all" disabled={busy || blocked} onClick={() => choose(item, 'REJECT')}>Reject</button>
+          </span>
+        );
+      },
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  ], [values.version, current, attributeCode, reviews, saving, choose, asOf]);
+  return (
+    <AppGrid
+      rows={shown}
+      columns={columns}
+      getRowId={(row) => itemKey(row)}
+      layoutKey={values.version}
+      autoHeight={shown.length <= 8}
+      height={Math.min(360, 64 + shown.length * 36)}
+      suppressContextMenu
+      emptyMessage="No records."
+    />
+  );
 }
 
 /** A short grid grows with its rows. A longer one scrolls in its own frame, so its header stays in view. */
@@ -3863,12 +3959,12 @@ function entityChangeColumns(fromDate: string, toDate: string, entity: QualityEn
 }
 
 /** How many reviewer suggestions wait under a pillar, below its counts so the counts line up across the cards. Nothing when none do. */
-function PillarSuggestions({ items, what }: { items: readonly Suggestion[]; what: string }) {
+function PillarSuggestions({ items, what, noun }: { items: readonly Suggestion[]; what: string; noun?: MarkNoun }) {
   const open = undecided(items);
   if (open.length === 0) return null;
   return (
     <div className="pillar-sug">
-      <SuggestionMark items={items} title={`Reviewer suggestions for ${what}`} />
+      <SuggestionMark items={items} title={`Reviewer suggestions for ${what}`} noun={noun} />
     </div>
   );
 }

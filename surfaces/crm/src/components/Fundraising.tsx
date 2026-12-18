@@ -28,8 +28,8 @@ export function FundraisingTab({ ctx, editable, onSaved, onSelect }: { ctx: Ctx;
   const [adding, setAdding] = useState(false);
   const rows = useMemo(() => (ctx.book.raises || []).map((r) => ctx.raiseRow(r.id)), [ctx]);
   const columns = useMemo<SurfaceGridColumn<RaiseRow>[]>(() => [
-    { id: 'raise', header: 'Raise', value: (r) => r.raise.name, minWidth: 220, flex: 2, cell: (r) => <span className="x-name"><button type="button" className="x-linkbtn" onClick={() => onSelect(`raise:${r.raise.id}`)}>{r.raise.name}</button>{r.raise.fundName && <small>{r.raise.fundName}</small>}</span> },
-    { id: 'investors', header: 'Investors', kind: 'number', value: (r) => r.lines.length, minWidth: 100, cell: (r) => <Derived name="Investors" how={totalsHow(ctx, r, 'investors', fmtCount(r.lines.length), 'Investors in the raise at any stage.', (l) => l.amount || l.ask || 1)}>{fmtCount(r.lines.length)}</Derived> },
+    { id: 'raise', header: 'Campaign', value: (r) => r.raise.name, minWidth: 220, flex: 2, cell: (r) => <span className="x-name"><button type="button" className="x-linkbtn" onClick={() => onSelect(`raise:${r.raise.id}`)}>{r.raise.name}</button>{r.raise.fundName && <small>{r.raise.fundName}</small>}</span> },
+    { id: 'investors', header: 'Investors', kind: 'number', value: (r) => r.lines.length, minWidth: 100, cell: (r) => <Derived name="Investors" how={totalsHow(ctx, r, 'investors', fmtCount(r.lines.length), 'Investors in the campaign at any stage.', (l) => l.amount || l.ask || 1)}>{fmtCount(r.lines.length)}</Derived> },
     { id: 'close', header: 'First close', value: (r) => r.firstClose, minWidth: 120, cell: (r) => raiseVal(r, 'RAISE_FIRST_CLOSE', 'First Close', fmtDay(r.firstClose)) },
     { id: 'left', header: 'Days left', kind: 'number', value: (r) => r.totals.daysLeft, minWidth: 100, cell: (r) => <Derived name="Days left" how={() => ({ title: 'Days to first close', value: r.totals.daysLeft == null ? '—' : String(r.totals.daysLeft), formula: 'Days from the As Of date to the first close.', rows: [{ label: 'First Close', value: fmtDay(r.firstClose), bind: bind(r.raise.id, 'FUNDRAISE', 'RAISE_FIRST_CLOSE', 'First Close', r.raise.name) }] })}>{r.totals.daysLeft == null ? '—' : fmtCount(r.totals.daysLeft)}</Derived> },
     { id: 'progress', header: 'Progress', value: (r) => r.totals.pct, kind: 'number', minWidth: 260, flex: 2, cell: (r) => <Derived name="Indicated against target" how={totalsHow(ctx, r, 'indicated', fmtMoneyShort(r.totals.indicated), 'Amounts at soft circle, committed and closed, against the target.', (l) => (ctx.stages.find((s) => s.code === l.stage)?.holdsAmount ? l.amount : 0))}><span className="x-barcell"><Bar share={r.totals.pct} />{`${fmtMoneyShort(r.totals.indicated)} of ${fmtMoneyShort(r.target)} (${fmtPct(r.totals.pct)})`}</span></Derived> },
@@ -37,10 +37,10 @@ export function FundraisingTab({ ctx, editable, onSaved, onSelect }: { ctx: Ctx;
   ], [ctx, onSelect]);
   return (
     <>
-      {editable && <div className="x-toolbar"><button className="btn btn-sm btn-primary" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'New raise'}</button></div>}
+      {editable && <div className="x-toolbar"><button className="btn btn-sm btn-primary" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'New campaign'}</button></div>}
       {adding && <RaiseForm ctx={ctx} onDone={(id) => { setAdding(false); if (id) { onSaved(); onSelect(`raise:${id}`); } }} />}
-      <Section title="Raises">
-        <host.Grid<RaiseRow> rows={rows} columns={columns} rowId={(r) => r.raise.id} height={gridHeight(rows.length + 1, 44, 400)} rowHeight={44} emptyMessage="No raise yet. Choose New raise to start one." />
+      <Section title="Campaigns">
+        <host.Grid<RaiseRow> rows={rows} columns={columns} rowId={(r) => r.raise.id} height={gridHeight(rows.length + 1, 44, 400)} rowHeight={44} emptyMessage="No campaign yet. Choose New campaign to start one." />
       </Section>
     </>
   );
@@ -54,7 +54,7 @@ function RaiseForm({ ctx, onDone }: { ctx: Ctx; onDone: (id: string | null) => v
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((v) => ({ ...v, [k]: e.target.value }));
   const money = (v: string) => (v.trim() ? Number(v) * M : null);
   const save = async () => {
-    if (!f.name.trim()) { setError('Give the raise a name.'); return; }
+    if (!f.name.trim()) { setError('Give the campaign a name.'); return; }
     setBusy(true); setError(null);
     const r = await createRaise(host, { name: f.name.trim(), target: money(f.target), hardCap: money(f.hardCap), firstClose: f.firstClose || null, owner: f.owner || null });
     setBusy(false);
@@ -62,7 +62,7 @@ function RaiseForm({ ctx, onDone }: { ctx: Ctx; onDone: (id: string | null) => v
     onDone(r.data ?? null);
   };
   return (
-    <Section title="New raise">
+    <Section title="New campaign">
       <div className="x-formgrid">
         <label>Name<input value={f.name} onChange={set('name')} placeholder="Fund III" /></label>
         <label>Target ($M)<input inputMode="decimal" value={f.target} onChange={set('target')} /></label>
@@ -77,7 +77,7 @@ function RaiseForm({ ctx, onDone }: { ctx: Ctx; onDone: (id: string | null) => v
       </div>
       {error && <div className="x-error" role="alert">{error}</div>}
       <div className="x-acts">
-        <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void save()}>{busy ? <><Spinner />Saving…</> : 'Start raise'}</button>
+        <button className="btn btn-sm btn-primary" disabled={busy} onClick={() => void save()}>{busy ? <><Spinner />Saving…</> : 'Start campaign'}</button>
         <button className="btn btn-sm" disabled={busy} onClick={() => onDone(null)}>Cancel</button>
       </div>
     </Section>
@@ -94,11 +94,11 @@ export function RaiseTab({ ctx, raiseId }: { ctx: Ctx; raiseId: string }) {
   return (
     <>
       <div className="x-headline">
-        <p className="x-hl"><Derived name="Raise story" how={indicatedHow}>{story}</Derived></p>
+        <p className="x-hl"><Derived name="Campaign story" how={indicatedHow}>{story}</Derived></p>
         <p className="x-hlsub">
           Gap to target <Derived name="Gap to target" how={() => ({ title: 'Gap to target', value: fmtMoneyShort(t.gap), formula: 'Target less indicated.', rows: [{ label: 'Target', value: fmtMoneyShort(r.target), bind: bind(r.raise.id, 'FUNDRAISE', 'RAISE_TARGET', 'Target', r.raise.name) }, { label: 'Indicated', value: fmtMoneyShort(t.indicated) }] })}>{fmtMoneyShort(t.gap)}</Derived>
           {t.paceNeeded != null && <>, pace needed <Derived name="Pace needed" how={() => ({ title: 'Pace needed per week', value: fmtMoneyShort(t.paceNeeded), formula: 'The gap to target over the weeks left to first close.', rows: [{ label: 'Gap', value: fmtMoneyShort(t.gap) }, { label: 'Days left', value: String(t.daysLeft ?? '—') }] })}>{fmtMoneyShort(t.paceNeeded)} a week</Derived></>}
-          ; <Derived name="Investors not in the raise" how={() => ({ title: 'CRM investors not in the raise', value: fmtCount(notIn), formula: 'Companies with the investor role or under the Investors lens, not do not contact or archived, with no place in this raise.', rows: ctx.notInRaise(raiseId).slice(0, 40).map((x) => ({ label: x.company.name, value: x.owner?.name ?? '' })) })}>{fmtCount(notIn)}</Derived> CRM investors are not in it yet.
+          ; <Derived name="Investors not in the campaign" how={() => ({ title: 'CRM investors not in the campaign', value: fmtCount(notIn), formula: 'Companies with the investor role or under the Investors lens, not do not contact or archived, with no place in this campaign.', rows: ctx.notInRaise(raiseId).slice(0, 40).map((x) => ({ label: x.company.name, value: x.owner?.name ?? '' })) })}>{fmtCount(notIn)}</Derived> CRM investors are not in it yet.
         </p>
       </div>
       <ProgressChart ctx={ctx} r={r} />
@@ -175,7 +175,7 @@ export function RaiseInvestorsTab({ ctx, raiseId, editable, onSaved, onSelect }:
   const [error, setError] = useState<string | null>(null);
   const change = async (l: InvestorLine, patch: { stage?: string; ask?: number; amount?: number }) => {
     setBusy(l.inv.id); setError(null);
-    const res = await setRaiseInvestor(host, { id: l.inv.id, ...patch, reason: 'Changed on the raise in the CRM' });
+    const res = await setRaiseInvestor(host, { id: l.inv.id, ...patch, reason: 'Changed on the campaign in the CRM' });
     setBusy(null);
     if (res.error) { setError(`${l.company?.name ?? l.inv.name}: ${res.error}`); return; }
     onSaved();
@@ -193,16 +193,16 @@ export function RaiseInvestorsTab({ ctx, raiseId, editable, onSaved, onSelect }:
     },
     { id: 'ask', header: 'Our ask ($M)', kind: 'number', value: (l) => l.ask, minWidth: 120, cell: (l) => (editable ? <Bound target={{ entityId: l.inv.id, domainCode: 'RAISE_INVESTOR', code: 'RAISE_INV_ASK', name: 'Our Ask' }} value={l.inv.values.RAISE_INV_ASK}><MoneyEdit key={`${l.inv.id}-${l.ask}`} value={l.ask} label="Our ask in $M" disabled={busy === l.inv.id} onSave={(v) => void change(l, { ask: v })} /></Bound> : <Val id={l.inv.id} domain="RAISE_INVESTOR" code="RAISE_INV_ASK" name="Our Ask" value={l.inv.values.RAISE_INV_ASK} shown={fmtMoneyShort(l.ask)} />) },
     { id: 'amount', header: 'Indicated or committed ($M)', kind: 'number', value: (l) => l.amount, minWidth: 190, cell: (l) => (editable ? <Bound target={{ entityId: l.inv.id, domainCode: 'RAISE_INVESTOR', code: 'RAISE_INV_AMOUNT', name: 'Indicated or Committed' }} value={l.inv.values.RAISE_INV_AMOUNT}><MoneyEdit key={`${l.inv.id}-${l.amount}`} value={l.amount} label="Indicated or committed in $M" disabled={busy === l.inv.id} onSave={(v) => void change(l, { amount: v })} /></Bound> : <Val id={l.inv.id} domain="RAISE_INVESTOR" code="RAISE_INV_AMOUNT" name="Indicated or Committed" value={l.inv.values.RAISE_INV_AMOUNT} shown={fmtMoneyShort(l.amount)} />) },
-    { id: 'weight', header: 'Weight', kind: 'number', value: (l) => l.probability, minWidth: 90, cell: (l) => <Derived name="Weight" how={() => ({ title: 'Stage probability', value: fmtPct(l.probability), formula: 'The probability set on the investor\'s stage in the raise stage list.', rows: ctx.stages.map((s) => ({ label: ctx.listLabel('CRM_RAISE_STAGE', s.code), value: fmtPct(s.probability) })) })}>{fmtPct(l.probability)}</Derived> },
+    { id: 'weight', header: 'Weight', kind: 'number', value: (l) => l.probability, minWidth: 90, cell: (l) => <Derived name="Weight" how={() => ({ title: 'Stage probability', value: fmtPct(l.probability), formula: 'The probability set on the investor\'s stage in the campaign stage list.', rows: ctx.stages.map((s) => ({ label: ctx.listLabel('CRM_RAISE_STAGE', s.code), value: fmtPct(s.probability) })) })}>{fmtPct(l.probability)}</Derived> },
     { id: 'last', header: 'Last touch', kind: 'number', value: (l) => (l.company ? ctx.row(l.company.id).cadence.daysSince : null), minWidth: 110, cell: (l) => (l.company ? <Since days={ctx.row(l.company.id).cadence.daysSince} how={() => cadenceHow(ctx, ctx.row(l.company?.id as string))} /> : <Nil />) },
-    { id: 'comms', header: 'Comms', kind: 'number', value: (l) => r.comms.filter((i) => ctx.companiesOf(i).includes(l.company?.id ?? '')).length, minWidth: 90, cell: (l) => { const c = r.comms.filter((i) => ctx.companiesOf(i).includes(l.company?.id ?? '')); return <Derived name="Communications" how={() => listHow(ctx, 'Communications tagged to the raise with them', fmtCount(c.length), 'Interactions tagged to the raise that are with this investor or its people.', c)}>{fmtCount(c.length)}</Derived>; } },
+    { id: 'comms', header: 'Comms', kind: 'number', value: (l) => r.comms.filter((i) => ctx.companiesOf(i).includes(l.company?.id ?? '')).length, minWidth: 90, cell: (l) => { const c = r.comms.filter((i) => ctx.companiesOf(i).includes(l.company?.id ?? '')); return <Derived name="Communications" how={() => listHow(ctx, 'Communications tagged to the campaign with them', fmtCount(c.length), 'Interactions tagged to the campaign that are with this investor or its people.', c)}>{fmtCount(c.length)}</Derived>; } },
     { id: 'owner', header: 'Owner', value: (l) => (l.company ? ctx.row(l.company.id).owner?.name ?? null : null), minWidth: 120, cell: (l) => (l.company && ctx.row(l.company.id).owner ? <Val id={l.company.id} domain="COMPANY" code="COMPANY_COVERAGE_OWNER" name="Coverage Owner" value={l.company.values.COMPANY_COVERAGE_OWNER} shown={ctx.row(l.company.id).owner?.name} entityName={l.company.name} /> : <Nil why="No owner" />) },
   ], [ctx, r, editable, busy, onSelect]);
   return (
     <>
       {error && <div className="x-error" role="alert">{error}</div>}
       <Section title="Investors" aside="Stage, ask and amount save as you change them">
-        <host.Grid<InvestorLine> rows={r.lines} columns={columns} rowId={(l) => l.inv.id} search={{ placeholder: 'Find an investor', noun: ['investor', 'investors'] }} height={gridHeight(r.lines.length + 1, 46)} rowHeight={46} emptyMessage="No investor in this raise yet. Add one below." />
+        <host.Grid<InvestorLine> rows={r.lines} columns={columns} rowId={(l) => l.inv.id} search={{ placeholder: 'Find an investor', noun: ['investor', 'investors'] }} height={gridHeight(r.lines.length + 1, 46)} rowHeight={46} emptyMessage="No investor in this campaign yet. Add one below." />
       </Section>
       <NotInRaise ctx={ctx} raiseId={raiseId} editable={editable} onSaved={onSaved} onSelect={onSelect} />
     </>
@@ -230,9 +230,9 @@ function NotInRaise({ ctx, raiseId, editable, onSaved, onSelect }: { ctx: Ctx; r
     { id: 'add', header: '', value: () => null, minWidth: 150, cell: (c) => (editable ? <button className="btn btn-sm" disabled={busy === c.id} onClick={() => void add(c)}>{busy === c.id ? <Spinner /> : null}Add as prospect</button> : null) },
   ], [ctx, editable, busy, onSelect]);
   return (
-    <Section title="Not in this raise yet" aside={rows.length > shown.length ? `and ${fmtCount(rows.length - shown.length)} others` : undefined}>
+    <Section title="Not in this campaign yet" aside={rows.length > shown.length ? `and ${fmtCount(rows.length - shown.length)} others` : undefined}>
       {error && <div className="x-error" role="alert">{error}</div>}
-      <host.Grid<P> rows={shown.map((c) => ({ ...c, id: c.company.id }))} columns={columns} rowId={(c) => c.id} height={gridHeight(shown.length, 42, 400)} rowHeight={42} emptyMessage="Every investor in the CRM is in this raise, or none may be asked." />
+      <host.Grid<P> rows={shown.map((c) => ({ ...c, id: c.company.id }))} columns={columns} rowId={(c) => c.id} height={gridHeight(shown.length, 42, 400)} rowHeight={42} emptyMessage="Every investor in the CRM is in this campaign, or none may be asked." />
     </Section>
   );
 }

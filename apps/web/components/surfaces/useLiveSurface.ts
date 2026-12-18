@@ -11,12 +11,14 @@ export const FUND_PANEL_KEYS = new Set([
 export const DEAL_PANEL_KEYS = new Set([
   'capital', 'capStructure', 'memo', 'compliance', 'syndicate', 'funding', 'closing', 'servicing', 'financials', 'performance', 'collateral', 'borrowingBase', 'narrative',
   're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
+  'pe_captable', 'pe_balance', 'pe_exit', 'pe_waterfall', 'pe_flows',
 ]);
 
 /** Deal panels shown only where the surface qualifies them, never in the fallback tab list. */
 export const DEAL_CONDITIONAL_PANEL_KEYS = new Set([
   'collateral', 'borrowingBase',
   're_properties', 're_financials', 're_tenants', 're_rentroll', 're_construction', 're_covenants', 're_reserves',
+  'pe_captable', 'pe_balance', 'pe_exit', 'pe_waterfall', 'pe_flows',
 ]);
 
 export function mountedPanel(

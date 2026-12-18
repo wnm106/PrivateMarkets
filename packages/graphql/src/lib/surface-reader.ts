@@ -2,7 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { surfaceResolvers } from '../resolvers/surface';
 import { loadFundSurface } from './fund-surface';
 import { callerContext, queryRunnerFor, type RunQuery } from './run-as-caller';
-import { FUND_TAB_INFO, fundTabs, type SurfaceTab } from './fund-surface-tabs';
+import { FUND_PANE, FUND_TAB_INFO, fundTabs, type SurfaceTab } from './fund-surface-tabs';
+import { paneTabs, type PaneSummary, type PaneTab } from './pane-summary';
 import { FACILITY_TAB_INFO, POSITION_TAB_INFO } from './accounting/position-tabs';
 import { coversBook, coversFacility, coversPosition, readAccountingFacilityTabs, readAccountingPositionTabs, readAccountingSetupTabs, readAccountingTabs } from './accounting/read';
 import { SETUP_TAB_INFO } from './accounting/setup-tabs';
@@ -13,7 +14,7 @@ import { readAccountingJournalTabs } from './accounting/journal-store';
 import { JOURNAL_TAB_INFO } from './accounting/journal-desk';
 import { readNoticeDeskTabs } from './accounting/notice-store';
 import { NOTICE_DESK_TAB_INFO } from './accounting/notice-desk';
-import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
+import { COMPLIANCE_TAB_INFO, coversCompliance, ENTITY_COMPLIANCE_PANE, ENTITY_COMPLIANCE_TAB_INFO, readComplianceTabs, readEntityComplianceTab } from './compliance-tabs';
 import { coversOnboarding, readOnboardingViews } from './onboarding/store';
 import { ONBOARDING_TAB_INFO, onboardingTabs } from './onboarding/tabs';
 import { DOCUMENTS_TAB_INFO, coversDocuments, readDocumentsTabs } from './documents-tabs';
@@ -59,6 +60,12 @@ export interface ReadableSurface {
    * for by `surface`. Keep it cheap: it runs for every read.
    */
   covers?: (supabase: SupabaseClient, entityId: string, run: RunQuery) => Promise<boolean>;
+  /**
+   * What the Outlook pane shows for a record on this surface (pane-summary.ts): the fields of each
+   * tab that matters, with the tabs in the order the pane shows them. A tab left out shows its
+   * first figures after the declared ones. It does not change what the assistant reads.
+   */
+  pane?: PaneSummary;
 }
 
 /**
@@ -72,6 +79,11 @@ const READABLE: Record<string, ReadableSurface> = {
     tabs: FUND_TAB_INFO,
     read: async (supabase, entityId, { open, asOfDate, knowledgeDate }) =>
       fundTabs(await loadFundSurface(supabase, entityId, asOfDate, knowledgeDate), open),
+    // NAV, returns and liquidity, then the Compliance tab added below, then the rest.
+    pane: {
+      nav: FUND_PANE.nav, returns: FUND_PANE.returns, liquidity: FUND_PANE.liquidity, compliance: ENTITY_COMPLIANCE_PANE,
+      pacing: FUND_PANE.pacing, activity: FUND_PANE.activity, review: FUND_PANE.review, investors: FUND_PANE.investors, exposure: FUND_PANE.exposure,
+    },
   },
   // The Accounting page (/accounting): a book's ledger. Standalone: it shows a fund the client accounts for.
   ACCOUNTING: {
@@ -242,6 +254,8 @@ export interface SurfaceRead {
   tabs?: Record<string, SurfaceTab>;
   /** Standalone surfaces that also show this record, readable with `surface`. */
   alsoOn?: Array<{ surface: string; name: string }>;
+  /** Only when asked for with `pane`: the tabs as the Outlook pane shows them (pane-summary.ts). */
+  pane?: PaneTab[];
 }
 
 function wanted(requested: string[] | undefined, tabs: Record<string, SurfaceTab>): { keys: string[]; unknown: string[] } {
@@ -329,7 +343,11 @@ async function surfacesCovering(supabase: SupabaseClient, entityId: string, run:
 
 export async function readEntitySurface(
   supabase: SupabaseClient,
-  input: { entityId: string; tabs?: string[]; surface?: string } & ReadDates,
+  input: {
+    entityId: string; tabs?: string[]; surface?: string;
+    /** Add the pane's summary of the tabs (the Outlook pane asks for it; the assistant does not). */
+    pane?: boolean;
+  } & ReadDates,
 ): Promise<SurfaceRead> {
   const entityId = String(input.entityId || '').trim();
   if (!entityId) return { found: false, note: 'Give the record id (entityId). Find it with search_entities.' };
@@ -347,6 +365,9 @@ export async function readEntitySurface(
   const resolution = picked ? null : await surfaceResolvers.Query.entitySurface(null, { entityId }, await callerContext(supabase));
   if (!picked && !resolution) {
     const alsoOn = await surfacesCovering(supabase, entityId, run, null);
+    // The pane has no assistant to read the surface by name: it reads the first that has a pane summary (an investor's, say).
+    const forPane = input.pane ? alsoOn.find((hit) => readableSurfaces()[hit.surface]?.pane) : undefined;
+    if (forPane) return readEntitySurface(supabase, { ...input, surface: forPane.surface });
     return alsoOn.length
       ? { found: false, alsoOn, note: `No surface opens this record, but ${alsoOn.map((hit) => hit.name).join(' and ')} ${alsoOn.length === 1 ? 'shows' : 'show'} it. Read it with surface.` }
       : { found: false, note: 'No surface is set up for this kind of record. Answer from its attributes and related records instead.' };
@@ -409,5 +430,7 @@ export async function readEntitySurface(
     ...(alsoOn.length ? { alsoOn } : {}),
     available: Object.entries(all).map(([key, tab]) => ({ key, label: tab.label, purpose: tab.purpose })),
     tabs: fitted.tabs,
+    // From the whole tabs, before any list is cut to fit.
+    ...(input.pane ? { pane: paneTabs(chosen, readable.pane) } : {}),
   };
 }

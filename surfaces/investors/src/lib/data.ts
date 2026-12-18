@@ -44,7 +44,7 @@ const INVESTOR = `query InvestorSurface($investorId: ID!, $asOfDate: Date, $know
         id name fundId fundName periodEnd periodLabel opening contributions distributions pnl mgmtFee carry other closing
         commitment contributedItd distributedItd unfunded ownershipPct rolls difference
       }
-      quarters { periodEnd label contributions distributions net cumulativeCalled cumulativeDistributed statementNav statements estimated }
+      quarters { periodEnd label contributions distributions net cumulativeCalled cumulativeDistributed statementNav statements estimated funds { fundId fundName contributions distributions statementNav statements estimated } }
       lookthrough {
         total positions issuers more
         funds { fundId fundName roleLabel commitment fundCommitments sharePct positions fundFairValue amount fundNav coveragePct note }

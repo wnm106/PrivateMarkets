@@ -3,10 +3,23 @@
  * from the same book the tab draws, with the user's dates applied. No React: the assistant's
  * reader (read_surface) builds the same tabs on the server from the same load.
  */
-import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
+import type { SurfaceTabPayload, SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { AssetClass, DebtValuation, FlagArea, FundValuation, SecurityBook, Slice, Valuation } from './data';
+import type { AbsStructure } from './abs';
+import { ABS_PANE, ABS_TAB_INFO, absTabData } from './abs-publish';
+import type { PeInvestment } from './pe';
+import { PE_PANE, PE_TAB_INFO, peTabData, type PeTabKey } from './pe-publish';
 
-export type TabKey = FlagArea | 'valuation';
+/** The ABS tabs drawn from the projection run (absStructure), not the book. */
+export type AbsTabKey = 'collateral' | 'structure' | 'cashflows';
+export type TabKey = FlagArea | 'valuation' | AbsTabKey;
+export const ABS_PROJECTION_TABS: readonly TabKey[] = ['overview', 'collateral', 'structure', 'cashflows'];
+/**
+ * The private equity tabs drawn from the investment run (peInvestment), not the book. A class's own page
+ * keeps the paradigm of every security; the company's cap table, balance sheet, exit, waterfall and equity
+ * cash flows are on its deal page (apps/web/lib/deal-tabs/private-equity.ts), from the same run.
+ */
+export const PE_RUN_TABS: readonly TabKey[] = ['overview', 'valuation'];
 
 /** The tabs each asset class shows, in order. The first opens by default. */
 export const TABS_BY_CLASS: Record<AssetClass, readonly TabKey[]> = {
@@ -14,6 +27,8 @@ export const TABS_BY_CLASS: Record<AssetClass, readonly TabKey[]> = {
   BOND: ['overview', 'terms', 'positions', 'risk', 'valuation', 'performance'],
   EQUITY: ['overview', 'terms', 'positions', 'risk', 'performance'],
   FUND: ['overview', 'statements', 'lookthrough', 'capital', 'valuation', 'positions', 'performance', 'terms'],
+  ABS: ['overview', 'collateral', 'structure', 'cashflows', 'positions', 'performance', 'terms'],
+  PE: ['overview', 'positions', 'valuation', 'performance', 'terms'],
 };
 
 /** Where a flag shows: on its own tab when this asset class has it, else on Overview. */
@@ -22,7 +37,7 @@ export const flagTab = (assetClass: AssetClass, area: FlagArea): TabKey => (TABS
 /** The tabs whose data comes from the valuation run, not the book. */
 export const VALUATION_TAB: TabKey = 'valuation';
 
-const CLASS_WORD: Record<AssetClass, string> = { LOAN: 'loan', BOND: 'bond', EQUITY: 'equity', FUND: 'interest in a fund' };
+const CLASS_WORD: Record<AssetClass, string> = { LOAN: 'loan', BOND: 'bond', EQUITY: 'equity', FUND: 'interest in a fund', ABS: 'class of notes or equity in an asset-backed vehicle', PE: 'class of a private equity portfolio company' };
 
 type Info = { label: string; purpose: string; howToRead: string };
 
@@ -58,6 +73,13 @@ export const VALUATION_INFO = {
   },
 } satisfies Record<string, Info>;
 
+/** The asset-backed tabs, on a surface that does not show them. */
+const notShown = (what: string): Record<AbsTabKey, Info> => ({
+  collateral: { label: 'Collateral', purpose: `Not shown for ${what}.`, howToRead: '' },
+  structure: { label: 'Structure', purpose: `Not shown for ${what}.`, howToRead: '' },
+  cashflows: { label: 'Cashflows', purpose: `Not shown for ${what}.`, howToRead: '' },
+});
+
 export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
   LOAN: {
     overview: {
@@ -77,6 +99,7 @@ export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
     lookthrough: { label: 'Look-through', purpose: 'Not shown for a loan.', howToRead: '' },
     capital: { label: 'Commitment & flows', purpose: 'Not shown for a loan.', howToRead: '' },
     valuation: VALUATION_INFO.DEBT,
+    ...notShown('a loan'),
   },
   BOND: {
     overview: {
@@ -96,6 +119,7 @@ export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
     lookthrough: { label: 'Look-through', purpose: 'Not shown for a bond.', howToRead: '' },
     capital: { label: 'Commitment & flows', purpose: 'Not shown for a bond.', howToRead: '' },
     valuation: VALUATION_INFO.DEBT,
+    ...notShown('a bond'),
   },
   EQUITY: {
     overview: {
@@ -115,6 +139,7 @@ export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
     lookthrough: { label: 'Look-through', purpose: 'Not shown for an equity.', howToRead: '' },
     capital: { label: 'Commitment & flows', purpose: 'Not shown for an equity.', howToRead: '' },
     valuation: { label: 'Valuation', purpose: 'Not shown for an equity.', howToRead: '' },
+    ...notShown('an equity'),
   },
   FUND: {
     overview: {
@@ -142,6 +167,35 @@ export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
     terms: { ...COMMON.terms, label: 'Fund terms', purpose: 'Every attribute on the fund interest\'s record (vintage, strategy, manager, terms), laid out by its template\'s sections.' },
     risk: { label: 'Risk', purpose: 'Not shown for a fund interest; see Look-through.', howToRead: '' },
     valuation: VALUATION_INFO.FUND,
+    ...notShown('a fund interest'),
+  },
+  ABS: {
+    overview: ABS_TAB_INFO.overview,
+    collateral: ABS_TAB_INFO.collateral,
+    structure: ABS_TAB_INFO.structure,
+    cashflows: ABS_TAB_INFO.cashflows,
+    positions: COMMON.positions,
+    performance: COMMON.performance,
+    terms: COMMON.terms,
+    risk: { label: 'Risk', purpose: 'Not shown for an asset-backed class; see Structure and Collateral.', howToRead: '' },
+    statements: { label: 'NAV statements', purpose: 'Not shown for an asset-backed class.', howToRead: '' },
+    lookthrough: { label: 'Look-through', purpose: 'Not shown for an asset-backed class; see Collateral.', howToRead: '' },
+    capital: { label: 'Commitment & flows', purpose: 'Not shown for an asset-backed class.', howToRead: '' },
+    valuation: { label: 'Valuation', purpose: 'Not shown for an asset-backed class; Overview has the yield at the mark.', howToRead: '' },
+  },
+  PE: {
+    overview: PE_TAB_INFO.overview,
+    valuation: PE_TAB_INFO.valuation,
+    positions: COMMON.positions,
+    performance: COMMON.performance,
+    terms: COMMON.terms,
+    risk: { label: 'Risk', purpose: 'Not shown for a private equity class; Valuation has where it sits and what it is worth through the waterfall, and the deal page has the company\'s cap table.', howToRead: '' },
+    statements: { label: 'NAV statements', purpose: 'Not shown for a private equity class.', howToRead: '' },
+    lookthrough: { label: 'Look-through', purpose: 'Not shown for a private equity class.', howToRead: '' },
+    capital: { label: 'Commitment & flows', purpose: 'Not shown for a private equity class; the deal page has Equity cashflows.', howToRead: '' },
+    collateral: { label: 'Collateral', purpose: 'Not shown for a private equity class.', howToRead: '' },
+    structure: { label: 'Structure', purpose: 'Not shown for a private equity class; the deal page has the Cap table.', howToRead: '' },
+    cashflows: { label: 'Cashflows', purpose: 'Not shown for a private equity class; the deal page has Equity cashflows and Waterfall.', howToRead: '' },
   },
 };
 
@@ -150,7 +204,7 @@ const usd = (n: number | null | undefined) => (n == null || !Number.isFinite(n) 
 const slices = (list: Slice[]) => list.map((s) => ({ key: s.key, ourValue: usd(s.ourValue), sharePct: r(s.sharePct, 1), holdings: s.holdings }));
 
 /** Every tab of the surface for this asset class. A tab that cannot be built yet publishes data: null. */
-export function buildTabs(assetClass: AssetClass, book: SecurityBook | null, valuation?: Valuation | null): Record<string, SurfaceTabPayload> {
+export function buildTabs(assetClass: AssetClass, book: SecurityBook | null, valuation?: Valuation | null, abs?: AbsStructure | null, pe?: PeInvestment | null): Record<string, SurfaceTabPayload> {
   const info = TAB_INFO_BY_CLASS[assetClass];
   const tabs = TABS_BY_CLASS[assetClass];
   const ready = Boolean(book?.security);
@@ -158,8 +212,20 @@ export function buildTabs(assetClass: AssetClass, book: SecurityBook | null, val
   const flagsFor = (key: TabKey) => (book?.flags ?? []).filter((f) => flagTab(assetClass, f.area) === key).map((f) => ({ severity: f.severity, text: f.text }));
   const out: Record<string, SurfaceTabPayload> = {};
   for (const key of tabs) {
+    if (assetClass === 'PE' && PE_RUN_TABS.includes(key)) {
+      const run = peTabData(key as PeTabKey, pe ?? null);
+      const base = key === 'overview' && ready ? tabData(assetClass, key, book!) : {};
+      out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && run ? { ...head, ...base, ...run } : null };
+      continue;
+    }
     if (key === VALUATION_TAB) {
       out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && valuation ? { ...head, ...valuationData(valuation) } : null };
+      continue;
+    }
+    if (assetClass === 'ABS' && ABS_PROJECTION_TABS.includes(key)) {
+      const projected = absTabData(key as 'overview' | AbsTabKey, abs ?? null);
+      const base = key === 'overview' && ready ? tabData(assetClass, key, book!) : {};
+      out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && projected ? { ...head, ...base, ...projected } : null };
       continue;
     }
     out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready ? { ...head, flags: flagsFor(key), ...tabData(assetClass, key, book!) } : null };
@@ -299,3 +365,98 @@ export function valuationData(v: Valuation): Record<string, unknown> {
     assumptions: f.assumptions,
   };
 }
+
+const DEBT_PANE: SurfacePaneSummary = {
+  overview: [
+    { label: 'Issuer', path: 'issuer.name' },
+    { label: 'Held par', path: 'heldPar', format: 'amount' },
+    { label: 'Held fair value', path: 'heldFairValue', format: 'amount' },
+    { label: 'Coupon', path: 'couponPct', format: 'percent' },
+    { label: 'Spread', path: 'spreadBps', format: 'bps' },
+    { label: 'Maturity', path: 'maturity', format: 'date' },
+    { label: 'Price', path: 'price', format: 'number' },
+    { label: 'Yield to maturity', path: 'yieldToMaturityPct.value', format: 'percent' },
+  ],
+  positions: [
+    { label: 'Funds holding', path: 'totals.funds', format: 'number' },
+    { label: 'Par', path: 'totals.par', format: 'amount' },
+    { label: 'Fair value', path: 'totals.fairValue', format: 'amount' },
+    { label: 'Cost', path: 'totals.cost', format: 'amount' },
+    { label: 'Unrealized', path: 'totals.unrealized', format: 'amount' },
+    { label: 'Unfunded', path: 'totals.unfunded', format: 'amount' },
+  ],
+  performance: [
+    { label: 'IRR', path: 'total.irr', format: 'fraction' },
+    { label: 'MOIC', path: 'total.moic', format: 'multiple' },
+    { label: 'Paid in', path: 'total.paidIn', format: 'amount' },
+    { label: 'Returned', path: 'total.returned', format: 'amount' },
+    { label: 'Fair value now', path: 'total.fairValueNow', format: 'amount' },
+    { label: 'Gain', path: 'total.gain', format: 'amount' },
+  ],
+  risk: [
+    { label: 'Lien', path: 'lien' },
+    { label: 'Ratings', value: (data) => (Array.isArray(data.ratings) && data.ratings.length ? data.ratings.map((x) => `${(x as { agency: string }).agency} ${(x as { rating: string }).rating}`).join(', ') : null) },
+    { label: 'Modified duration', path: 'modifiedDuration.value', format: 'number' },
+    { label: 'Issuer leverage', path: 'issuerLeverage', format: 'multiple' },
+    { label: 'Non-accrual positions', path: 'nonAccrualPositions', format: 'number' },
+    { label: 'Defaulted', path: 'defaulted', format: 'yesNo' },
+    { label: 'PIK', path: 'pik', format: 'yesNo' },
+  ],
+};
+
+/**
+ * What the Outlook pane shows for a security on each asset class's surface (pane summary,
+ * docs/SURFACE_TABS.md), by tab, from the data buildTabs publishes, tabs in the order shown.
+ * IRRs are fractions here; coupons and yields are in percent.
+ */
+export const PANE_BY_CLASS: Record<AssetClass, SurfacePaneSummary> = {
+  LOAN: DEBT_PANE,
+  BOND: DEBT_PANE,
+  EQUITY: {
+    overview: [
+      { label: 'Issuer', path: 'issuer.name' },
+      { label: 'Shares held', path: 'sharesHeld', format: 'number' },
+      { label: 'Price', path: 'price', format: 'number' },
+      { label: 'Held fair value', path: 'heldFairValue', format: 'amount' },
+      { label: 'Held cost', path: 'heldCost', format: 'amount' },
+      { label: 'Return on cost', path: 'returnOnCostPct', format: 'percent' },
+      { label: 'Ownership', path: 'ownershipPct', format: 'percent' },
+      { label: 'IRR', path: 'returns.irr', format: 'fraction' },
+    ],
+    positions: DEBT_PANE.positions.filter((field) => field.label !== 'Par' && field.label !== 'Unfunded'),
+    performance: DEBT_PANE.performance,
+    risk: [
+      { label: 'Volatility', path: 'volatilityPct.value', format: 'percent' },
+      { label: 'Max drawdown', path: 'maxDrawdownPct.value', format: 'percent' },
+      { label: 'Shares outstanding', path: 'sharesOutstanding', format: 'number' },
+    ],
+  },
+  ABS: { ...ABS_PANE, positions: DEBT_PANE.positions, performance: DEBT_PANE.performance },
+  PE: { overview: PE_PANE.overview, valuation: PE_PANE.valuation, positions: DEBT_PANE.positions.filter((field) => field.label !== 'Unfunded'), performance: DEBT_PANE.performance },
+  FUND: {
+    overview: [
+      { label: 'Manager', path: 'issuer.name' },
+      { label: 'Adjusted NAV', path: 'adjustedNav', format: 'amount' },
+      { label: 'NAV date', path: 'navDate', format: 'date' },
+      { label: 'Commitment', path: 'commitment', format: 'amount' },
+      { label: 'Unfunded', path: 'unfunded', format: 'amount' },
+      { label: 'TVPI', path: 'tvpi', format: 'multiple' },
+      { label: 'DPI', path: 'dpi', format: 'multiple' },
+      { label: 'IRR', path: 'irr', format: 'fraction' },
+    ],
+    capital: [
+      { label: 'Commitment', path: 'commitment', format: 'amount' },
+      { label: 'Called', path: 'called', format: 'amount' },
+      { label: 'Unfunded', path: 'unfunded', format: 'amount' },
+      { label: 'Distributed', path: 'distributed', format: 'amount' },
+      { label: 'Calls since NAV', path: 'callsSinceNav', format: 'amount' },
+      { label: 'Distributions since NAV', path: 'distributionsSinceNav', format: 'amount' },
+    ],
+    performance: DEBT_PANE.performance,
+    statements: [
+      { label: 'Latest NAV date', path: 'navDate', format: 'date' },
+      { label: 'NAV age', value: (data) => (data.navAgeDays == null ? null : `${data.navAgeDays} days`) },
+      { label: 'Statements on file', value: (data) => (Array.isArray(data.statements) ? data.statements.length : null), format: 'number' },
+    ],
+  },
+};

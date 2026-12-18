@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { byReason, finishedDecision, fixesFor, groupDecisions, forRule, indexSuggestions, markLabel, reviewProgress, splitFixes, ruleInUniverse, suggestionTypes, suggestionsInUniverse, suggestionsSummary, universeOf, withChoice, type CoveredDashboard, type Suggestion } from './dq-suggestions';
+import { FIX_NOUN, RULE_NOUN, byReason, finishedDecision, fixesFor, groupDecisions, forRule, indexSuggestions, markLabel, reviewProgress, splitFixes, ruleInUniverse, suggestionTypes, suggestionsInUniverse, suggestionsSummary, universeOf, withChoice, type CoveredDashboard, type Suggestion } from './dq-suggestions';
 
 function suggestion(over: Partial<Suggestion>): Suggestion {
   return {
@@ -38,6 +38,8 @@ describe('reviewer suggestions on the data quality screen', () => {
     assert.equal(markLabel([fixA, fixB]), '2 suggested · 1 needs you');
     assert.equal(markLabel(withChoice([fixA, fixB], fixB, 'APPROVE')), '1 suggested');
     assert.equal(markLabel([{ ...fixA, choice: 'REJECT' }]), '1 decided');
+    assert.equal(markLabel([fixA, fixB], FIX_NOUN), '2 value fixes · 1 needs you');
+    assert.equal(markLabel([fixA], RULE_NOUN), '1 rule change');
   });
 
   it('finishes a review only once every change has a choice', () => {

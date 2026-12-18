@@ -58,9 +58,9 @@ export function ScopeTree({ root, selected, onSelect }: { root: TreeNode; select
   };
 
   return (
-    <nav className="x-tree" aria-label="Relationships by lens, our people, deals and raises">
+    <nav className="x-tree" aria-label="Relationships by lens, our people, deals and campaigns">
       <input className="x-tsearch" type="search" placeholder="Find in the tree" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find in the tree" />
-      <ul role="tree" aria-label="Relationships by lens, our people, deals and raises">{row(shown, 0)}</ul>
+      <ul role="tree" aria-label="Relationships by lens, our people, deals and campaigns">{row(shown, 0)}</ul>
       {q && !shown.children.length && <p className="x-note">Nothing matches “{query}”.</p>}
     </nav>
   );

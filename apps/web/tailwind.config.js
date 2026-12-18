@@ -10,9 +10,9 @@ module.exports = {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['var(--font-inter)', 'Segoe UI', 'system-ui', 'sans-serif'],
-        serif: ['var(--font-inter)', 'Segoe UI', 'system-ui', 'sans-serif'],
-        display: ['var(--font-inter)', 'Segoe UI', 'system-ui', 'sans-serif'],
+        sans: ['var(--font-inter, Inter)', 'Segoe UI', 'system-ui', 'sans-serif'],
+        serif: ['var(--font-inter, Inter)', 'Segoe UI', 'system-ui', 'sans-serif'],
+        display: ['var(--font-inter, Inter)', 'Segoe UI', 'system-ui', 'sans-serif'],
         mono: ['var(--font-ibm-plex-mono)', 'Menlo', 'Monaco', 'monospace'],
       },
       colors: {

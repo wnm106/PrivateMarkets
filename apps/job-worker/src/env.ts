@@ -25,6 +25,13 @@ export const PASSED_SETTINGS = [
   'ASSISTANT_BRIEF_MODEL',
   'ASSISTANT_BRIEF_EFFORT',
   'DOCUMENT_REFINE_MODEL',
+  // Documents: embedding passages for search by meaning, and the outside reader for scans.
+  'VOYAGE_API_KEY',
+  'VOYAGE_API_BASE',
+  'DOCUMENT_EMBEDDING_MODEL',
+  'DOCUMENT_RERANK_MODEL',
+  'DOCUMENT_ANSWER_MODEL',
+  'LLAMA_CLOUD_API_KEY',
 ] as const;
 
 /** The worker will not start without these. */

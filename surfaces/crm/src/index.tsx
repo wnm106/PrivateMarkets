@@ -33,7 +33,7 @@ function useUrlState(name: string): [string | null, (value: string | null) => vo
   return [value, set];
 }
 
-const KIND_CHIP = { firm: 'Relationships', company: 'Company', contact: 'Person', deal: 'Deal', raise: 'Raise' } as const;
+const KIND_CHIP = { firm: 'Relationships', company: 'Company', contact: 'Person', deal: 'Deal', raise: 'Campaign' } as const;
 
 function Crm() {
   const host = useSurfaceHost();
@@ -86,14 +86,18 @@ function Crm() {
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
   /** Choose a tree row: an item opens it; a lens or one of our people filters the firm's tabs and returns to them. */
+  // One tree item is chosen at a time: a lens, an owner, or a record. Choosing one clears the others.
   const select = useCallback((key: string | null) => {
     const m = /^(lens|owner):(.+)$/.exec(key || '');
     if (m) {
-      if (m[1] === 'lens') setLens(lens === m[2] ? null : m[2]); else setOwner(owner === m[2] ? null : m[2]);
+      const again = (m[1] === 'lens' ? lens : owner) === m[2];
+      setLens(m[1] === 'lens' && !again ? m[2] : null);
+      setOwner(m[1] === 'owner' && !again ? m[2] : null);
       if (scope.kind !== 'firm') { setItem(null); setTabParam(null); }
       return;
     }
-    if (!key) { setItem(null); setLens(null); setOwner(null); setTabParam(null); return; }
+    setLens(null); setOwner(null);
+    if (!key) { setItem(null); setTabParam(null); return; }
     const kind = key.split(':')[0];
     if (kind !== scope.kind) setTabParam(null);
     setItem(key);
@@ -112,7 +116,7 @@ function Crm() {
     setTabParam(nextTab);
   }, [setItem, setTabParam]);
 
-  const selectedKeys = [scopeKey(scope), lens ? `lens:${lens}` : null, owner ? `owner:${owner}` : null].filter((k): k is string => Boolean(k));
+  const selectedKeys: string[] = scope.kind !== 'firm' ? [scopeKey(scope) ?? ''] : lens ? [`lens:${lens}`] : owner ? [`owner:${owner}`] : [];
 
   let body;
   if (loading && !book) body = <div className="x-empty" role="status"><Spinner /> Reading every company, person and interaction…</div>;
@@ -130,7 +134,7 @@ function Crm() {
             <header className="x-scopehead">
               <div className="x-scopetitle">
                 <span className="da-chip">{KIND_CHIP[scope.kind]}</span>
-                <h2>{scope.kind === 'firm' ? 'All relationships' : <a href={host.href(recordHref(domain, id))} title="Open the record to change its values">{ctx.scopeLabel(scope)}</a>}</h2>
+                <h2>{scope.kind === 'firm' ? (filterText || 'All relationships') : <a href={host.href(recordHref(domain, id))} title="Open the record to change its values">{ctx.scopeLabel(scope)}</a>}</h2>
                 {scope.kind === 'contact' && <p>{main ? `${main.values.CRM_AFF_TITLE || ctx.listLabel('CRM_CONTACT_ROLE', main.values.CRM_AFF_ROLE)} at ` : ''}{main?.companyId ? <button type="button" className="x-linkbtn" onClick={() => select(`company:${main.companyId}`)}>{ctx.nameOf(main.companyId)}</button> : 'No company'}</p>}
                 {scope.kind === 'deal' && <p>{ctx.dealRow(id).deal.companyIds.map((c) => ctx.nameOf(c)).join(', ') || 'No counterparty yet'}</p>}
                 {scope.kind === 'raise' && <p>{ctx.raise.get(id)?.fundName || 'No fund linked'}</p>}
@@ -138,7 +142,7 @@ function Crm() {
             </header>
             {scope.kind === 'company' && <CompanyHead ctx={ctx} companyId={id} editable={editable} onSaved={reload} onTab={openTab} />}
             {scope.kind === 'firm' && filterText && (
-              <div className="x-showing" role="status">Showing {filterText} <button type="button" className="x-linkbtn" onClick={() => { setLens(null); setOwner(null); }}>Clear filters</button></div>
+              <div className="x-showing" role="status"><button type="button" className="x-linkbtn" onClick={() => { setLens(null); setOwner(null); }}>Show all relationships</button></div>
             )}
             <div className="da-tabs x-tabs" role="tablist">
               {tabs.map((t) => (
@@ -181,7 +185,7 @@ function Crm() {
       <header className="page-header x-head">
         <div className="page-title-block">
           <span className="page-title">CRM</span>{' '}
-          <span className="page-meta">· Relationships, coverage, deals and raises{book ? ` · as of ${fmtDay(book.asOf)}` : ''}</span>
+          <span className="page-meta">· Relationships, coverage, deals and campaigns{book ? ` · as of ${fmtDay(book.asOf)}` : ''}</span>
         </div>
         <div className="x-headacts">
           {loading && book && <span className="x-refreshing" role="status"><Spinner />Reading again…</span>}

@@ -1,32 +1,34 @@
 /** The =TAP formula lives with the web app's copy button, in one place. */
 export * from '@tapestrai/graphql/src/lib/tap-formula';
-import { reenteredTapFormula, withCurrentNamespace } from '@tapestrai/graphql/src/lib/tap-formula';
+import { callsTapFunction, SHORT_NAME, withCurrentNamespace, withoutMissingShortNames, withShortNames } from '@tapestrai/graphql/src/lib/tap-formula';
 
 /**
- * TAP cells Excel could not tie to the add-in: it read them before the add-in
- * loaded (a file written outside Excel, or opened before the add-in started), so
- * they show #NAME? and Recalculate alone does not fix them. Typing them again
- * does, so these are the cells to write again, with the formula to write.
+ * The cells to write again, with the formula to write:
+ * - every call to the add-in's functions in a workbook that has their short names
+ *   (TAP, TAPROW, TAPROWS, TAPCOUNT, as the add-in wrote them), written under them, so
+ *   a report or an older workbook reads =TAP... throughout, working cells included;
+ * - every call in a form Excel read from a file before the add-in loaded (it shows
+ *   #NAME?, or =@TAPESTRAI.X / _xldudf_ in the formula bar), which Recalculate alone does
+ *   not fix but typing again does;
+ * - every call under the old TAPESTRY namespace, which Excel no longer knows.
  *
- * Also every cell that still calls the old TAPESTRY namespace, which Excel no longer
- * knows: it is written again under TAPESTRAI, whatever it shows.
+ * `shortNames` is the set of short names the workbook has; true stands for TAP alone and
+ * false for none (as the add-in answered before the table functions had short names).
  */
 export function tapCellsToReenter(
   formulas: unknown[][],
   values: unknown[][],
-  useShortName: boolean,
+  shortNames: ReadonlySet<string> | boolean,
 ): Array<{ row: number; column: number; formula: string }> {
+  const names = typeof shortNames === 'boolean' ? new Set(shortNames ? [SHORT_NAME] : []) : shortNames;
   const out: Array<{ row: number; column: number; formula: string }> = [];
   formulas.forEach((row, r) => row.forEach((formula, c) => {
-    if (typeof formula !== 'string' || !formula.startsWith('=')) return;
-    const renamed = withCurrentNamespace(formula);
-    const legacy = renamed !== formula;
-    const next = reenteredTapFormula(renamed, useShortName) ?? reenteredTableFormula(renamed) ?? (legacy ? renamed : null);
-    if (!next) return;
+    if (typeof formula !== 'string' || !formula.startsWith('=') || !callsTapFunction(formula)) return;
     const value = values[r]?.[c];
     const unread = typeof value === 'string' && value.startsWith('#NAME');
-    const storedForm = /^=\s*@|_xldudf_|!\s*_?xldudf/i.test(formula);
-    if (unread || storedForm || legacy) out.push({ row: r, column: c, formula: next });
+    const shortened = withShortNames(formula, names);
+    const next = unread ? withoutMissingShortNames(shortened, names) : shortened;
+    if (next !== formula || unread) out.push({ row: r, column: c, formula: next });
   }));
   return out;
 }

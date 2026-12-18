@@ -12,6 +12,14 @@ describe('containerEnv', () => {
     const env = { SUPABASE_URL: 'u', JOB_WORKER: {}, OTHER: 'x' } as unknown as Parameters<typeof containerEnv>[0];
     expect(containerEnv(env)).toEqual({ SUPABASE_URL: 'u' });
   });
+
+  it('passes the document keys, so new documents are embedded and scans are read', () => {
+    expect(containerEnv({ SUPABASE_URL: 'u', VOYAGE_API_KEY: 'v', LLAMA_CLOUD_API_KEY: 'l' })).toEqual({
+      SUPABASE_URL: 'u',
+      VOYAGE_API_KEY: 'v',
+      LLAMA_CLOUD_API_KEY: 'l',
+    });
+  });
 });
 
 describe('missingSettings', () => {

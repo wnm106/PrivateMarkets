@@ -118,7 +118,7 @@ export const SET_UP_DQ_REVIEWER = `mutation SetUpDqReviewer { setUpDqReviewer { 
 export const SET_DQ_AUTO_REVIEW = `mutation SetDqAutoReview($on: Boolean!) { setDqAutoReview(on: $on) { reviewer { ${REVIEWER_FIELDS} } errors { field message code } } }`;
 export const DECIDE_DQ_RULE_SUGGESTION = `mutation DecideDqRuleSuggestion($id: ID!, $outcome: String!, $note: String, $scope: String) { decideDqRuleSuggestion(id: $id, outcome: $outcome, note: $note, scope: $scope) { suggestion { ${SUGGESTION_FIELDS} } errors { field message code } } }`;
 export const START_DQ_FULL_REVIEW = `mutation StartDqFullReview($domainCode: String, $entityId: ID, $focus: String, $fresh: Boolean) { startDqFullReview(domainCode: $domainCode, entityId: $entityId, focus: $focus, fresh: $fresh) { pass { id runs plannedRuns groups records cost } errors { field message code } } }`;
-export const DQ_FULL_REVIEW_PREVIEW_QUERY = `query DqFullReviewPreview($domainCode: String, $entityId: ID, $fresh: Boolean) { dqFullReviewPreview(domainCode: $domainCode, entityId: $entityId, fresh: $fresh) { groups records runs cost inScopeGroups inScopeRecords heldGroups seenGroups seenRecords remembers fresh top { key label domainCode records inGroup } } }`;
+export const DQ_FULL_REVIEW_PREVIEW_QUERY = `query DqFullReviewPreview($domainCode: String, $entityId: ID, $fresh: Boolean) { dqFullReviewPreview(domainCode: $domainCode, entityId: $entityId, fresh: $fresh) { groups records runs cost inScopeGroups inScopeRecords heldGroups seenGroups seenRecords remembers fresh patternGroups top { key label domainCode records inGroup } } }`;
 
 /** What a full pass would send now, and roughly what it costs. */
 export interface PassPreview {
@@ -133,6 +133,8 @@ export interface PassPreview {
   seenRecords: number;
   remembers: boolean;
   fresh: boolean;
+  /** Of the groups sent, how many are data patterns (findings of the data profile, no rule yet). */
+  patternGroups?: number;
   top: Array<{ key: string; label: string; domainCode: string | null; records: number; inGroup: number }>;
 }
 
@@ -348,9 +350,11 @@ export function reviewerTab(reviewer: Reviewer | null, scope: ReviewScope | null
 
 export interface PlanGroup {
   key: string;
-  kind: 'RULE' | 'MISSING';
+  kind: 'RULE' | 'MISSING' | 'PATTERN';
   domainCode: string | null;
   label: string;
+  /** For a PATTERN group: what the data profile found (docs/DATA_PATTERNS.md). */
+  patternSummary?: string | null;
   ruleCode: string | null;
   ruleName: string | null;
   severity: string | null;
@@ -376,7 +380,7 @@ export interface ReviewPlan {
   fullPass: { groups: number; records: number; runs: number; cost: number };
 }
 
-export const DQ_REVIEW_PLAN_QUERY = `query DqReviewPlan($domainCode: String, $entityId: ID) { dqReviewPlan(domainCode: $domainCode, entityId: $entityId) { totalGroups totalRecords defaultGroups maxGroups costPerRun fullPass { groups records runs cost } groups { key kind domainCode label ruleCode ruleName severity attributeCode attributeName records checked values { value count } usedBy readBy impact why } } }`;
+export const DQ_REVIEW_PLAN_QUERY = `query DqReviewPlan($domainCode: String, $entityId: ID) { dqReviewPlan(domainCode: $domainCode, entityId: $entityId) { totalGroups totalRecords defaultGroups maxGroups costPerRun fullPass { groups records runs cost } groups { key kind domainCode label ruleCode ruleName severity attributeCode attributeName records checked values { value count } usedBy readBy impact why patternSummary } } }`;
 
 /** The groups a run takes unless the person changes them: the open rule's, else the ones worth most. */
 export function defaultPick(plan: ReviewPlan | null, openRuleCode?: string | null): string[] {

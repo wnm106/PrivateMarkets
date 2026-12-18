@@ -157,7 +157,9 @@ message ribbon opens a pane for the open email that shows:
    People and Profile tabs): staleness against its cadence, touches in 90 days and the trend,
    people touched, open tasks, key people and the latest activity. Any other record (a deal,
    a fund) offers **Show details from Tapestrai**, which reads it through its registered surface,
-   as `read_surface` does, and shows each tab's headline figures. That read can take seconds
+   as `read_surface` does, and shows the surface's pane summary (`docs/SURFACE_TABS.md`,
+   "Pane summary"): its four most important tabs, each with the figures picked for it (for a
+   deal: Allocation, Capital structure, IC memo and Compliance). That read can take seconds
    for a deal, so it runs only when asked and is kept for the pane session.
 3. **Tag to a deal or other record.** Search any record, filtered to Deals, Funds, Companies
    or People, to tag the email to something it does not mention. Before publishing, the tag

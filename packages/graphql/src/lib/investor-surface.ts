@@ -215,6 +215,18 @@ export interface InvestorStatement {
   difference: number | null;
 }
 
+/** One fund's part of a quarter: what the investor paid into and got back from that fund alone. */
+export interface InvestorQuarterFund {
+  fundId: string;
+  fundName: string;
+  contributions: number;
+  distributions: number;
+  /** Closing capital on this fund's statement dated the quarter end. Null when it has none. */
+  statementNav: number | null;
+  statements: number;
+  estimated: boolean;
+}
+
 export interface InvestorQuarter {
   periodEnd: string;
   label: string;
@@ -226,6 +238,8 @@ export interface InvestorQuarter {
   /** Closing capital on the statements dated this quarter end. Null when none is. */
   statementNav: number | null;
   statements: number;
+  /** The same quarter, one row per fund. They add up to the figures above. */
+  funds: InvestorQuarterFund[];
   /** Part of the quarter's flows is a commitment share of fund activity, not a statement. */
   estimated: boolean;
 }
@@ -528,22 +542,38 @@ export function buildInvestorBook(input: BookInput, investorId: string): Investo
   const quarter = (periodEnd: string) => {
     const held = quarters.get(periodEnd) || {
       periodEnd, label: quarterLabel(periodEnd), contributions: 0, distributions: 0, net: 0,
-      cumulativeCalled: 0, cumulativeDistributed: 0, statementNav: null, statements: 0, estimated: false,
+      cumulativeCalled: 0, cumulativeDistributed: 0, statementNav: null, statements: 0, funds: [], estimated: false,
     };
     quarters.set(periodEnd, held);
     return held;
   };
+  const fundNames = new Map(holdings.map((holding) => [holding.fundId, holding.fundName]));
+  const ofFund = (held: InvestorQuarter, fundId: string) => {
+    let part = held.funds.find((item) => item.fundId === fundId);
+    if (!part) {
+      part = { fundId, fundName: fundNames.get(fundId) || funds.get(fundId)?.name || 'Fund', contributions: 0, distributions: 0, statementNav: null, statements: 0, estimated: false };
+      held.funds.push(part);
+    }
+    return part;
+  };
   for (const flow of flows) {
     const held = quarter(quarterEnd(flow.date));
-    if (flow.amount < 0) held.contributions += -flow.amount;
-    else held.distributions += flow.amount;
-    if (flow.estimated) held.estimated = true;
+    const part = ofFund(held, flow.fundId);
+    if (flow.amount < 0) { held.contributions += -flow.amount; part.contributions += -flow.amount; }
+    else { held.distributions += flow.amount; part.distributions += flow.amount; }
+    if (flow.estimated) { held.estimated = true; part.estimated = true; }
   }
   for (const statement of statements) {
     const held = quarter(statement.periodEnd);
+    const part = ofFund(held, statement.fundId);
     held.statements += 1;
-    if (present(statement.closing)) held.statementNav = (held.statementNav ?? 0) + statement.closing;
+    part.statements += 1;
+    if (present(statement.closing)) {
+      held.statementNav = (held.statementNav ?? 0) + statement.closing;
+      part.statementNav = (part.statementNav ?? 0) + statement.closing;
+    }
   }
+  for (const held of quarters.values()) held.funds.sort((a, b) => (b.contributions + b.distributions) - (a.contributions + a.distributions) || a.fundName.localeCompare(b.fundName));
   let runningCalled = 0;
   let runningDistributed = 0;
   const quarterRows = [...quarters.values()].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd)).map((item) => {

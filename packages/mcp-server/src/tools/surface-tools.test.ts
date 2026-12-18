@@ -124,6 +124,17 @@ describe('performance surface, read off-page', () => {
     expect(income.rows[0].why).toContain('GAAP accreted $300 of discount');
   });
 
+  it('adds the pane only when the pane asks, and leaves the assistant read as it was', async () => {
+    const plain = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'performance' });
+    expect(plain.pane).toBeUndefined();
+    const read = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'performance', pane: true });
+    // Performance declares no summary, so every tab shows its first figures, in the surface's order.
+    expect(read.pane?.length).toBeGreaterThan(0);
+    expect(read.pane!.every((tab) => !tab.summary && tab.facts.length <= 8)).toBe(true);
+    expect(read.pane![0].key).toBe('overview');
+    expect(read.tabs).toEqual(plain.tabs);
+  });
+
   it('names only the tabs asked for, with their rows', async () => {
     const read = await readEntitySurface(supabase, { entityId: 'fund-a', surface: 'Performance', tabs: ['funds', 'Portfolio'] });
     expect(Object.keys(read.tabs!)).toEqual(['funds', 'portfolio']);
