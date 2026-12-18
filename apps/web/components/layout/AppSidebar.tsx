@@ -3,10 +3,11 @@
 import Link from 'next/link';
 import { TaskBadge } from './TaskCenter';
 import { usePathname } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { frameQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
 import { nestDomainLinks } from '@/lib/domain-nav';
+import { filterDomainRows, filterMenuSection, menuLabelMatches } from '@/lib/sidebar-search';
 import { domainHref } from '@/lib/domain-routes';
 import { filterByTools } from '@/lib/client-modules';
 import { adminLinkAllowed, TOOL_FEATURES } from '@/lib/client-features';
@@ -148,6 +149,9 @@ export function AppSidebar({
   const [domainsOpen, setDomainsOpen] = useState(false);
   const [domains, setDomains] = useState<DomainLink[]>([]);
   const [openExceptions, setOpenExceptions] = useState(0);
+  const [search, setSearch] = useState('');
+  const [focusSearch, setFocusSearch] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     try {
@@ -158,6 +162,13 @@ export function AppSidebar({
       /* Storage can be unavailable in private modes. */
     }
   }, []);
+
+  useEffect(() => {
+    if (!collapsed && focusSearch) {
+      searchInputRef.current?.focus();
+      setFocusSearch(false);
+    }
+  }, [collapsed, focusSearch]);
 
   const viewScopeVersion = useTemporalStore((state) => state.viewScopeVersion);
   const load = useCallback(async () => {
@@ -245,6 +256,63 @@ export function AppSidebar({
   }, [load]);
 
   const domainRows = useMemo(() => nestDomainLinks(domains), [domains]);
+
+  const trimmedSearch = search.trim();
+  const searching = !collapsed && trimmedSearch.length > 0;
+
+  const homeMatches = !searching || menuLabelMatches('Home', trimmedSearch);
+  const visibleTopSurfaces = searching
+    ? topSurfaces.filter((surface) => menuLabelMatches(surface.label, trimmedSearch))
+    : topSurfaces;
+  const qualityAllowed = enabledToolHrefs === null || enabledToolHrefs.includes('/quality');
+  const qualityMatches = qualityAllowed && (!searching || menuLabelMatches('Data Quality', trimmedSearch));
+  const supportMatches = !searching || menuLabelMatches('Support', trimmedSearch);
+
+  const financeMatch = searching ? filterMenuSection('Fund accounting', financeLinks, trimmedSearch) : null;
+  const visibleFinanceLinks = searching ? financeMatch?.items ?? [] : financeLinks;
+  const showFinance = financeLinks.length > 0 && (!searching || financeMatch !== null);
+  const financeOpen = showFinance && !collapsed && (searching || openSection === 'finance');
+
+  const adminMatch = searching ? filterMenuSection('Admin', adminLinks, trimmedSearch) : null;
+  const visibleAdminLinks = searching ? adminMatch?.items ?? [] : adminLinks;
+  const showAdmin = !searching || adminMatch !== null;
+  const adminOpen = showAdmin && !collapsed && (searching || openSection === 'admin');
+
+  const toolsLabelMatched = searching && menuLabelMatches('Tools', trimmedSearch);
+  const visibleTools = searching
+    ? (toolsLabelMatched ? tools : tools.filter((tool) => menuLabelMatches(tool.label, trimmedSearch)))
+    : tools;
+  const domainsLabelMatched = searching && menuLabelMatches('Domains', trimmedSearch);
+  const dataFabricMatches = searching && menuLabelMatches('Data Fabric', trimmedSearch);
+  const showAllDomains = !searching || toolsLabelMatched || domainsLabelMatched;
+  const visibleDomainRows = filterDomainRows(domainRows, trimmedSearch, showAllDomains);
+  const showDataFabric = !searching || showAllDomains || dataFabricMatches;
+  const showDomainsSub = searching
+    ? toolsLabelMatched || domainsLabelMatched || dataFabricMatches || visibleDomainRows.length > 0
+    : domainsOpen;
+  const showTools = !searching || toolsLabelMatched || visibleTools.length > 0 || showDomainsSub;
+  const toolsOpen = showTools && !collapsed && (searching || openSection === 'tools');
+
+  const noSearchResults = searching
+    && !homeMatches
+    && visibleTopSurfaces.length === 0
+    && !qualityMatches
+    && !supportMatches
+    && !showFinance
+    && !showTools
+    && !showAdmin;
+
+  const clearSearch = () => setSearch('');
+
+  const openFromSearch = (section: NavSection, domains = false) => {
+    setSearch('');
+    setOpenSection(section);
+    writeOpenSection(section);
+    if (domains) {
+      setDomainsOpen(true);
+      writeDomainsOpen(true);
+    }
+  };
 
   const onDomainPage = navActive(pathname, '/data-fabric') || domains.some((domain) => navActive(pathname, domain.href));
 
@@ -337,37 +405,106 @@ export function AppSidebar({
         )}
       </div>
 
-      <nav className="sidebar-nav">
-        <Link
-          href="/"
-          className={`sidebar-link ${navActive(pathname, '/', true) ? 'active' : ''}`}
-          title="Home"
-          aria-current={navActive(pathname, '/', true) ? 'page' : undefined}
-        >
-          <NavIcon name="home" />
-          {!collapsed && <span className="sidebar-label">Home</span>}
-        </Link>
+      {!collapsed ? (
+        <div className="sidebar-search">
+          <div className="sidebar-search-field">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+            <input
+              ref={searchInputRef}
+              type="search"
+              value={search}
+              placeholder="Search menu"
+              aria-label="Search menu"
+              spellCheck={false}
+              onChange={(event) => setSearch(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setSearch('');
+                  event.currentTarget.blur();
+                }
+              }}
+            />
+            {search && (
+              <button
+                type="button"
+                className="sidebar-search-clear"
+                aria-label="Clear menu search"
+                title="Clear search"
+                onClick={() => {
+                  setSearch('');
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="sidebar-search-collapsed">
+          <button
+            type="button"
+            className="sidebar-search-toggle"
+            aria-label="Search menu"
+            title="Search menu"
+            onClick={() => {
+              setFocusSearch(true);
+              setCollapsed(false);
+              try {
+                localStorage.setItem(COLLAPSED_KEY, '0');
+              } catch {
+                /* ignore */
+              }
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <circle cx="11" cy="11" r="7" />
+              <path d="m20 20-3.5-3.5" />
+            </svg>
+          </button>
+        </div>
+      )}
 
-        {topSurfaces.map((surface) => (
+      <nav className="sidebar-nav">
+        {homeMatches && (
+          <Link
+            href="/"
+            className={`sidebar-link ${navActive(pathname, '/', true) ? 'active' : ''}`}
+            title="Home"
+            aria-current={navActive(pathname, '/', true) ? 'page' : undefined}
+            onClick={searching ? clearSearch : undefined}
+          >
+            <NavIcon name="home" />
+            {!collapsed && <span className="sidebar-label">Home</span>}
+          </Link>
+        )}
+
+        {visibleTopSurfaces.map((surface) => (
           <Link
             key={surface.code}
             href={surface.href}
             className={`sidebar-link ${surfaceLinkActive(pathname, surface) ? 'active' : ''}`}
             title={surface.label}
             aria-current={surfaceLinkActive(pathname, surface) ? 'page' : undefined}
+            onClick={searching ? clearSearch : undefined}
           >
             <NavIcon name={surface.icon} />
             {!collapsed && <span className="sidebar-label">{surface.label}</span>}
           </Link>
         ))}
 
-        {financeLinks.length > 0 && (
+        {showFinance && (
           <>
             <button
               type="button"
-              className={`sidebar-link sidebar-section ${openSection === 'finance' && !collapsed ? 'open' : ''} ${collapsed && financeLinks.some((link) => link.active(pathname)) ? 'active' : ''}`}
-              onClick={() => toggleSection('finance')}
-              aria-expanded={!collapsed && openSection === 'finance'}
+              className={`sidebar-link sidebar-section ${financeOpen ? 'open' : ''} ${collapsed && financeLinks.some((link) => link.active(pathname)) ? 'active' : ''}`}
+              onClick={() => (searching ? openFromSearch('finance') : toggleSection('finance'))}
+              aria-expanded={financeOpen}
               title="Fund accounting"
             >
               <NavIcon name="chart" />
@@ -378,15 +515,16 @@ export function AppSidebar({
                 </svg>
               )}
             </button>
-            {!collapsed && openSection === 'finance' && (
+            {financeOpen && (
               <div className="sidebar-sub">
-                {financeLinks.map((link) => (
+                {visibleFinanceLinks.map((link) => (
                   <Link
                     key={link.key}
                     href={link.href}
                     className={`sidebar-sublink ${link.active(pathname) ? 'active' : ''}`}
                     title={link.label}
                     aria-current={link.active(pathname) ? 'page' : undefined}
+                    onClick={searching ? clearSearch : undefined}
                   >
                     <NavIcon name={link.icon} />
                     <span className="sidebar-label">{link.label}</span>
@@ -397,12 +535,13 @@ export function AppSidebar({
           </>
         )}
 
-        {(enabledToolHrefs === null || enabledToolHrefs.includes('/quality')) && (
+        {qualityMatches && (
         <Link
           href="/quality"
           className={`sidebar-link ${navActive(pathname, '/quality') ? 'active' : ''}`}
           title="Data Quality"
           aria-current={navActive(pathname, '/quality') ? 'page' : undefined}
+          onClick={searching ? clearSearch : undefined}
         >
           <NavIcon name="alert" />
           {!collapsed && <span className="sidebar-label">Data Quality</span>}
@@ -412,72 +551,81 @@ export function AppSidebar({
         </Link>
         )}
 
-        <SupportNavLink pathname={pathname} collapsed={collapsed} icon={<NavIcon name="help" />} />
+        {supportMatches && (
+          <SupportNavLink pathname={pathname} collapsed={collapsed} icon={<NavIcon name="help" />} onNavigate={searching ? clearSearch : undefined} />
+        )}
 
+        {showTools && (
         <div className="sidebar-tools">
           <button
             type="button"
-            className={`sidebar-link sidebar-section ${openSection === 'tools' && !collapsed ? 'open' : ''} ${collapsed && (tools.some((tool) => toolActive(pathname, tool.href)) || onDomainPage) ? 'active' : ''}`}
-            onClick={() => toggleSection('tools')}
-            aria-expanded={!collapsed && openSection === 'tools'}
+            className={`sidebar-link sidebar-section ${toolsOpen ? 'open' : ''} ${collapsed && (tools.some((tool) => toolActive(pathname, tool.href)) || onDomainPage) ? 'active' : ''}`}
+            onClick={() => (searching ? openFromSearch('tools') : toggleSection('tools'))}
+            aria-expanded={toolsOpen}
             title="Tools"
           >
             <NavIcon name="layers" />
             {!collapsed && <span className="sidebar-label">Tools</span>}
             {/* When the tools are folded away, the task count shows on the section, so it is never hidden. */}
-            {(collapsed || openSection !== 'tools') && tools.some((tool) => tool.href === '/workflows') && <TaskBadge collapsed={collapsed} />}
+            {(collapsed || !toolsOpen) && tools.some((tool) => tool.href === '/workflows') && <TaskBadge collapsed={collapsed} />}
             {!collapsed && (
               <svg className="sidebar-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                 <path d="m6 9 6 6 6-6" />
               </svg>
             )}
           </button>
-          {!collapsed && openSection === 'tools' && (
+          {toolsOpen && (
             <div className="sidebar-sub">
-              {tools.map((tool) => (
+              {visibleTools.map((tool) => (
                 <Link
                   key={tool.href}
                   href={tool.href}
                   className={`sidebar-sublink ${toolActive(pathname, tool.href) ? 'active' : ''}`}
                   title={tool.label}
                   aria-current={toolActive(pathname, tool.href) ? 'page' : undefined}
+                  onClick={searching ? clearSearch : undefined}
                 >
                   <NavIcon name={tool.icon} />
                   <span className="sidebar-label">{tool.label}</span>
                   {tool.href === '/workflows' && <TaskBadge collapsed={false} />}
                 </Link>
               ))}
-              <button
-                type="button"
-                className={`sidebar-sublink sidebar-section ${domainsOpen ? 'open' : ''}`}
-                onClick={toggleDomains}
-                aria-expanded={domainsOpen}
-                title="Domains: browse records by type"
-              >
-                <NavIcon name="domains" />
-                <span className="sidebar-label">Domains</span>
-                <svg className="sidebar-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              {domainsOpen && (
+              {(!searching || showDomainsSub) && (
+                <button
+                  type="button"
+                  className={`sidebar-sublink sidebar-section ${showDomainsSub ? 'open' : ''}`}
+                  onClick={() => (searching ? openFromSearch('tools', true) : toggleDomains())}
+                  aria-expanded={showDomainsSub}
+                  title="Domains: browse records by type"
+                >
+                  <NavIcon name="domains" />
+                  <span className="sidebar-label">Domains</span>
+                  <svg className="sidebar-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              )}
+              {showDomainsSub && (
                 <div className="sidebar-sub">
-                  <Link
-                    href="/data-fabric"
-                    className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/data-fabric') ? 'active' : ''}`}
-                    aria-current={navActive(pathname, '/data-fabric') ? 'page' : undefined}
-                    title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
-                  >
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-                      <circle cx="6" cy="7" r="2.4" />
-                      <circle cx="18" cy="6" r="2.4" />
-                      <circle cx="12" cy="18" r="2.4" />
-                      <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
-                    </svg>
-                    <span className="sidebar-label">Data Fabric</span>
-                  </Link>
-                  {domainRows.length === 0 && <div className="sidebar-empty">No domains yet</div>}
-                  {domainRows.map(({ domain, depth, showGroup }) => (
+                  {showDataFabric && (
+                    <Link
+                      href="/data-fabric"
+                      className={`sidebar-sublink sidebar-popout ${navActive(pathname, '/data-fabric') ? 'active' : ''}`}
+                      aria-current={navActive(pathname, '/data-fabric') ? 'page' : undefined}
+                      title="See how entity types, relationships, sources and time fit together, as tables and as a 3D graph"
+                      onClick={searching ? clearSearch : undefined}
+                    >
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                        <circle cx="6" cy="7" r="2.4" />
+                        <circle cx="18" cy="6" r="2.4" />
+                        <circle cx="12" cy="18" r="2.4" />
+                        <path d="M8.2 8l2.4 7.6M15.9 7.7l-2.7 8M8.4 7h7.2" />
+                      </svg>
+                      <span className="sidebar-label">Data Fabric</span>
+                    </Link>
+                  )}
+                  {visibleDomainRows.length === 0 && domains.length === 0 && <div className="sidebar-empty">No domains yet</div>}
+                  {visibleDomainRows.map(({ domain, depth, showGroup }) => (
                     <div key={domain.code}>
                       {showGroup && <div className="sidebar-group">{domain.groupName}</div>}
                       <Link
@@ -488,6 +636,7 @@ export function AppSidebar({
                           ? `${domain.name}: ${domain.count.toLocaleString()} in your scope, ${domain.allCount.toLocaleString()} in all`
                           : domain.name}
                         aria-current={navActive(pathname, domain.href) ? 'page' : undefined}
+                        onClick={searching ? clearSearch : undefined}
                       >
                         <span className="sidebar-mark" style={{ background: domain.color }} />
                         <span className="sidebar-label">{domain.name}</span>
@@ -500,13 +649,15 @@ export function AppSidebar({
             </div>
           )}
         </div>
+        )}
 
+        {showAdmin && (
         <div className="sidebar-tools">
           <button
             type="button"
-            className={`sidebar-link sidebar-section ${openSection === 'admin' && !collapsed ? 'open' : ''} ${collapsed && (adminLinks.some((item) => adminLinkActive(pathname, item.href))) ? 'active' : ''}`}
-            onClick={() => toggleSection('admin')}
-            aria-expanded={!collapsed && openSection === 'admin'}
+            className={`sidebar-link sidebar-section ${adminOpen ? 'open' : ''} ${collapsed && (adminLinks.some((item) => adminLinkActive(pathname, item.href))) ? 'active' : ''}`}
+            onClick={() => (searching ? openFromSearch('admin') : toggleSection('admin'))}
+            aria-expanded={adminOpen}
             title="Admin"
           >
             <NavIcon name="gear" />
@@ -517,15 +668,16 @@ export function AppSidebar({
               </svg>
             )}
           </button>
-          {!collapsed && openSection === 'admin' && (
+          {adminOpen && (
             <div className="sidebar-sub">
-              {adminLinks.map((item) => (
+              {visibleAdminLinks.map((item) => (
                 <Link
                   key={item.href}
                   href={item.href}
                   className={`sidebar-sublink ${adminLinkActive(pathname, item.href) ? 'active' : ''}`}
                   title={item.label}
                   aria-current={adminLinkActive(pathname, item.href) ? 'page' : undefined}
+                  onClick={searching ? clearSearch : undefined}
                 >
                   <NavIcon name={item.icon} />
                   <span className="sidebar-label">{item.label}</span>
@@ -534,6 +686,9 @@ export function AppSidebar({
             </div>
           )}
         </div>
+        )}
+
+        {noSearchResults && <div className="sidebar-empty">No menu items match “{trimmedSearch}”.</div>}
       </nav>
 
       <div className="sidebar-footer">
