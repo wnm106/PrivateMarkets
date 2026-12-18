@@ -144,13 +144,26 @@ BEGIN
     IF v_missing IS NOT NULL THEN RAISE EXCEPTION 'kept.quiet_writers names functions that do not exist: %', v_missing; END IF;
     RAISE NOTICE 'ok: empty and quiet writes (pro forma''s own) change nothing';
 
-    -- 7. The age backstop.
+    -- 7. Time alone does not move a token: clearing old changes keeps the newest per client
+    --    and table, and an answer an hour old with nothing changed is still read.
+    PERFORM pg_temp.sign_in(v_user_b);
+    v_token := kept.source_token();
+    UPDATE kept.source_changes SET at = at - interval '2 hours';
+    PERFORM kept.keep('kept-test:cleanup', 'x', '{}');
+    IF kept.source_token() IS DISTINCT FROM v_token THEN RAISE EXCEPTION 'clearing old changes moved the token'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM kept.source_changes) THEN RAISE EXCEPTION 'clearing old changes removed the newest'; END IF;
     PERFORM pg_temp.mark();
-    UPDATE kept.answers SET computed_at = clock_timestamp() - interval '11 minutes';
-    IF pg_temp.ask(v_user_b, v_domain) ? 'kept_marker' THEN RAISE EXCEPTION 'an answer older than ten minutes was used'; END IF;
-    RAISE NOTICE 'ok: an answer older than ten minutes is worked out again';
+    UPDATE kept.answers SET computed_at = clock_timestamp() - interval '1 hour';
+    IF NOT (pg_temp.ask(v_user_b, v_domain) ? 'kept_marker') THEN RAISE EXCEPTION 'an hour-old answer with nothing changed was worked out again'; END IF;
+    RAISE NOTICE 'ok: with nothing changed, time alone does not rework an answer';
 
-    -- 8. A past Knowledge date, and kept.off, are answered live and kept nowhere.
+    -- 8. The age backstop: never past a day.
+    PERFORM pg_temp.mark();
+    UPDATE kept.answers SET computed_at = clock_timestamp() - interval '25 hours';
+    IF pg_temp.ask(v_user_b, v_domain) ? 'kept_marker' THEN RAISE EXCEPTION 'an answer older than a day was used'; END IF;
+    RAISE NOTICE 'ok: an answer older than a day is worked out again';
+
+    -- 9. A past Knowledge date, and kept.off, are answered live and kept nowhere.
     SELECT count(*) INTO v_rows FROM kept.answers;
     PERFORM pg_temp.sign_in(v_user_a);
     EXECUTE 'SET LOCAL ROLE authenticated';
@@ -162,7 +175,7 @@ BEGIN
     IF (SELECT count(*) FROM kept.answers) <> v_rows THEN RAISE EXCEPTION 'a live-only ask was kept'; END IF;
     RAISE NOTICE 'ok: a past Knowledge date and kept.off are answered live';
 
-    -- 9. Nobody reads the kept tables directly.
+    -- 10. Nobody reads the kept tables directly.
     EXECUTE 'SET LOCAL ROLE authenticated';
     BEGIN
         PERFORM 1 FROM kept.answers;
@@ -173,14 +186,14 @@ BEGIN
     EXECUTE 'RESET ROLE';
     RAISE NOTICE 'ok: the kept tables are not readable directly';
 
-    -- 10. Every watched table has its three triggers.
+    -- 11. Every watched table has its three triggers.
     SELECT string_agg(s.table_name, ', ') INTO v_missing
     FROM kept.source_tables s
     WHERE s.watched AND (SELECT count(*) FROM pg_trigger t WHERE t.tgrelid = s.table_name::regclass AND t.tgname LIKE 'kept_source_%') <> 3;
     IF v_missing IS NOT NULL THEN RAISE EXCEPTION 'watched tables without their triggers: %', v_missing; END IF;
     RAISE NOTICE 'ok: every watched table has its triggers';
 
-    -- 11. The CLO book kept equals the live one (where the seed has a CLO).
+    -- 12. The CLO book kept equals the live one (where the seed has a CLO).
     PERFORM pg_temp.sign_in(NULL);
     SELECT t.parent_entity_id INTO v_clo FROM entity_instances.entity_relationships t
     WHERE t.relationship_code = 'FUND_CLO_TRANSACTION' AND t.system_to >= TIMESTAMP '9999-01-01' ORDER BY 1 LIMIT 1;

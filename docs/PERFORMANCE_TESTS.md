@@ -81,7 +81,9 @@ the app: the Operations book and the Fund rec board (`keptAppAnswer` in
   wait on each other.
 - `kept.source_token()` is the count and latest id of the caller's clients' changes plus
   shared ones. An answer is kept with the token it was worked out under and reused only while
-  the token is the same, and never past `kept.max_age_seconds` (600).
+  the token is the same, and never past `kept.max_age_seconds` (a day; every key carries the
+  date too). A token is the newest change id it covers, so it moves only when something the
+  answer reads is written; clearing old changes keeps the newest per client and table.
 - The key holds the question, today's date and who asks (`kept.caller_key`). A past
   Knowledge date is answered live. `SET kept.off = 'on'` answers everything live.
 - A new table in golden_master, entity_instances, metadata_register, compliance or
@@ -117,10 +119,12 @@ keeps ready the answers people asked for in the last 7 days (`kept.asks`, newest
 most `limit` computations within `budgetMs`). For each ask it becomes the person who asked,
 checks their access still makes the same key (a changed role is skipped until they ask
 again), and works the answer out again when its question's token has moved and the client's
-changes have been still for 30 s, when the day changes, or before the copy passes the
-10-minute ceiling while someone is using it (seen in the last hour). The run's answer says
-how many it warmed, found fresh, left settling, skipped as not kept ready for the asker's
-client (`notForClient`) or failed; `kept.asks.warm_note` holds the last failure.
+changes have been still for 30 s, or when the day changes. With nothing changed it does
+nothing. It is gentle on the database: one run at a time, it stops for the minute while a
+signed-in request has run over 2 s, and works out at most one heavy answer (over 5 s, or
+failed) per run. The run's answer says how many it warmed, found fresh, left settling,
+skipped as not kept ready for the asker's client (`notForClient`) or failed, and why it
+`stopped`; `kept.asks.warm_note` holds the last failure.
 
 Which pages are kept ready is chosen per client, in data: `kept.warm_on(clients, question)`
 is the client's own choice in `kept.client_warm` (Client Management > Kept ready, tenant
@@ -133,8 +137,7 @@ kept when opened but cannot be kept ready yet.
 - The page keeps a copy of a kept answer whose question names a GraphQL `operation`
   (`keptOperations`, read once per page load and remembered in localStorage;
   `apps/web/lib/kept-copies.ts`) in IndexedDB with the token it was read under, and uses it
-  across reloads while `keptTokens` gives the same token and the copy is under ten minutes
-  old. Copies are per person, sign-in and view scope, dropped on sign-out, and a past
+  across reloads while `keptTokens` gives the same token and the copy is from the same day. Copies are per person, sign-in and view scope, dropped on sign-out, and a past
   Knowledge date is always read live.
 - Hovering or focusing a link for 100 ms prefetches its route; for a record page it also
   starts the record's own reads, which the page takes when it opens within 15 s

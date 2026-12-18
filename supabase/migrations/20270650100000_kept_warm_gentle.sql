@@ -18,7 +18,7 @@ SET search_path = ''
 AS $$
 DECLARE
     v_started timestamptz := clock_timestamp();
-    v_max_age integer := COALESCE(NULLIF(current_setting('kept.max_age_seconds', TRUE), '')::integer, 600);
+    v_max_age integer := COALESCE(NULLIF(current_setting('kept.max_age_seconds', TRUE), '')::integer, 86400);
     v_ask record;
     v_token text;
     v_clients uuid[];
