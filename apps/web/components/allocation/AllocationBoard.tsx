@@ -34,10 +34,21 @@ import { certifyBlockedBy, type Figures } from '@/lib/certification';
 import { CertifiedBanner, ReopenButton, SurfaceDatesProvider, useCertification } from '@/components/certification/CertificationScope';
 
 import { ALLOCATION_PROCESS, allocationFigures } from '@tapestrai/graphql/src/lib/allocation-figures';
-import { CertificationControlBar, useCertificationControl } from '@/components/certification/CertificationControl';
+import { useCertificationControl } from '@/components/certification/CertificationControl';
 import { savedVersions } from '@/lib/certification-control';
 
 export { allocationFigures };
+
+/**
+ * How wide a tranche's segment is in the strip: its size, with a floor of a twelfth of the
+ * stack so a tranche of $0 (a variable funding note undrawn at close) still reads, and equal
+ * shares when every tranche is $0. A flex weight of 0 shrinks the segment to its minimum width.
+ */
+function segmentWeight(size: number, all: Array<{ size: number }>): number {
+  const total = all.reduce((sum, item) => sum + Math.max(0, Number(item.size) || 0), 0);
+  if (total <= 0) return 1;
+  return Math.max(Number(size) || 0, total / 12);
+}
 
 const LOCKED = 'This allocation is certified. Reopen it to change it.';
 import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
@@ -233,6 +244,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const { asOfDate, knowledgeDate } = scope.dates;
   // Certified, in either view: the allocation cannot change until it is reopened.
   const locked = Boolean(scope.certification);
+  // The client's rule may ask for a certification in force before Confirm allocation; the server refuses it otherwise.
+  const needsCertification = Boolean(control.rule?.requiredToProceed && !scope.certification);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [holds, setHolds] = useState<Record<string, number>>({});
   const [baselineHolds, setBaselineHolds] = useState<Record<string, number>>({});
@@ -985,7 +998,6 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
-      {tab === 'capital' && scope.ready && <CertificationControlBar control={control} versions={scope.versions} proceedLabel="confirming the allocation" />}
       {tab === 'capital' && preview && (
         <>
           <section className="da-sec">
@@ -1003,11 +1015,11 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                   </>
                 );
                 return tranche.securityId ? (
-                  <Link key={tranche.id} href={`${domainHref('SECURITY')}/${tranche.securityId}`} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: tranche.size, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
+                  <Link key={tranche.id} href={`${domainHref('SECURITY')}/${tranche.securityId}`} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: `${segmentWeight(tranche.size, tranches)} 1 0`, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
                     {segment}
                   </Link>
                 ) : (
-                  <div key={tranche.id} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: tranche.size, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
+                  <div key={tranche.id} className={`da-seg ${tranche.unfunded ? 'unf' : ''}`} style={{ flex: `${segmentWeight(tranche.size, tranches)} 1 0`, background: COLOR[tranche.instrumentType] || '#0B5D73' }}>
                     {segment}
                   </div>
                 );
@@ -1104,9 +1116,10 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
                   <button
                     type="button"
                     className="btn"
-                    disabled={saving || running || !scope.ready || scope.pinned || !hasSavedAllocation || differsFromSaved}
+                    disabled={saving || running || !scope.ready || scope.pinned || !hasSavedAllocation || differsFromSaved || needsCertification}
                     title={scope.pinned ? 'Switch to Current data to change the deal’s stage'
                       : !hasSavedAllocation || differsFromSaved ? 'Commit the allocation before confirming it.'
+                        : needsCertification ? `Your firm asks for a certification before confirming. Certify the allocation first.${control.rule?.secondPerson ? ' A second person certifies it.' : ''}`
                         : 'Move the deal to Closing and book each fund’s saved amount into its position: the position is created when the fund holds none, and the amount added when it does.'}
                     onClick={() => { void confirmDeal(true); }}
                   >Confirm allocation</button>
