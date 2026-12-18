@@ -720,6 +720,18 @@ Notes:
   (`public.entity_master` → `read_projections.entity_master`) are refused for the
   service role before RLS is consulted. Never run the tool registry with the
   service-role key.
+- **Only usable tools are offered.** Before a turn, the route reads
+  `tenancy.my_capabilities` as the caller (the one interpreter is
+  `tenancy.has_permission`) and lists only the tools whose declared client-wide
+  right the caller holds; a tool with `permission: null` is membership-only. The
+  prompt names the rights the caller lacks, so the assistant can say why an
+  action is unavailable without being offered it. A direct or forged call is
+  refused before any review or write, and confirmation checks the right again.
+  These rules live in `packages/mcp-server/src/lib/capabilities.ts` and
+  `tool-capabilities.ts` and are shared by every connection. Record ACLs, domain
+  scope, view scope and a tool's conditional options (for example a SAR decision
+  needing `kyc.sar`) are still decided when the tool runs. The client-wide filter
+  never replaces the database's permission checks.
 
 ### Standalone MCP server (stdio)
 
@@ -734,7 +746,10 @@ TAPESTRAI_MCP_ACCESS_TOKEN=<signed-in user access token>
 ```
 
 Every tool and resource query is issued with that token, so the server is subject
-to the same tenancy/RLS rules as the web app.
+to the same tenancy/RLS rules as the web app. At startup the server also reads
+`tenancy.my_capabilities` with that token, and offers only the tools the user may
+use; the capability refusal is returned as an MCP tool error naming the missing
+right.
 
 > **Do not put the service-role key here.** The data schemas grant `USAGE` to
 > `authenticated` only, so a service-role (or anon) token fails on the
@@ -786,12 +801,21 @@ involved. The metadata document answers for the per-client address too
 (`/.well-known/oauth-protected-resource/api/mcp/<client>`).
 
 **What is offered.** Tools that read, and tools that only stage or draft (`read`
-and `stage` in `ToolEffect`). A tool that changes live records, rules or settings
-is not listed and a call to it is refused: in the app's chat such a call is held
-for the person to confirm, and an outside assistant has no such hold. The list is
-`REMOTE_TOOL_EFFECTS` in `lib/mcp-remote.ts`. This limits the tools, not the
-token: the token carries the person's own access, which is what the approval
-page tells them.
+and `stage` in `ToolEffect`), **and** that the signed-in person has the declared
+client-wide right to use. A tool that changes live records, rules or settings is
+never offered: in the app's chat such a call is held for the person to confirm,
+and an outside assistant has no such hold. The effect list is
+`REMOTE_TOOL_EFFECTS` in `lib/mcp-remote.ts`. The rights come from
+`tenancy.my_capabilities` for the one client the sign-in is fixed to, resolved as
+the caller; the tool declarations and server instructions leave out tools the
+person cannot use and name the rights they lack in plain words. A direct call to
+a tool outside that list is refused with an MCP error naming the missing right.
+This limits the tools, not the token: the token carries the person's own access,
+which is what the approval page tells them, and every call still runs as the
+person. A failed capability read fails closed for tools that need a right.
+Record-level access, domain scope and view scope are still decided by the
+database when the tool runs. See `packages/mcp-server/src/lib/capabilities.ts`
+and `tool-capabilities.ts`.
 
 A **support agent account** is offered the `read` tools only
 (`SUPPORT_AGENT_TOOL_EFFECTS`), and the database makes its every request

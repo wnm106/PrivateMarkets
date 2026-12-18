@@ -14,6 +14,7 @@ interface DashboardRunnerProps {
   /** The entity being viewed (context for start=CONTEXT queries). */
   entityId?: string | null;
   asOfDate?: string;
+  knowledgeDate?: string | null;
   /** Called with query-level problems, useful for the designer. */
   onDiagnostics?: (d: { validationErrors: string[]; queryErrors: Record<string, string>; warnings: string[] }) => void;
 }
@@ -22,7 +23,7 @@ interface DashboardRunnerProps {
  * Executes a dashboard's data queries for the current entity + filter inputs and renders
  * the HTML. Re-queries whenever the entity, as-of date or any filter input changes.
  */
-export function DashboardRunner({ htmlTemplate, dataQueries, parameters, entityId, asOfDate, onDiagnostics }: DashboardRunnerProps) {
+export function DashboardRunner({ htmlTemplate, dataQueries, parameters, entityId, asOfDate, knowledgeDate, onDiagnostics }: DashboardRunnerProps) {
   const [values, setValues] = useState<Record<string, any>>(() => defaultParams(parameters));
   const [payload, setPayload] = useState<DataQueryPayload | null>(null);
   const [loading, setLoading] = useState(false);
@@ -42,6 +43,7 @@ export function DashboardRunner({ htmlTemplate, dataQueries, parameters, entityI
   const queriesKey = useMemo(() => JSON.stringify(inlineQueries), [inlineQueries]);
   const valuesKey = JSON.stringify(values);
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
     let cancelled = false;
     const handle = setTimeout(async () => {
@@ -51,7 +53,7 @@ export function DashboardRunner({ htmlTemplate, dataQueries, parameters, entityI
         const params = { ...values, ...(asOfDate ? { asOfDate } : {}) };
         const { data, error: qErr } = await graphqlQuery<{ runDataQueries: any }, any>(
           RUN_DATA_QUERIES_QUERY,
-          { queries: JSON.parse(queriesKey), entityId: entityId || null, params, asOfDate: asOfDate || null },
+          { queries: JSON.parse(queriesKey), entityId: entityId || null, params, asOfDate: asOfDate || null, knowledgeDate: knowledgeDate || null },
           'network-only'
         );
         if (cancelled) return;
@@ -79,7 +81,7 @@ export function DashboardRunner({ htmlTemplate, dataQueries, parameters, entityI
       clearTimeout(handle);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queriesKey, valuesKey, entityId, asOfDate]);
+  }, [queriesKey, valuesKey, entityId, asOfDate, knowledgeDate]);
 
   const setParam = useCallback((name: string, value: any) => setValues((v) => ({ ...v, [name]: value })), []);
 

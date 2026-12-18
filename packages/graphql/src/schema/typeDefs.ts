@@ -3588,6 +3588,7 @@ type DataFabricDomain {
   code: String!
   name: String!
   groupName: String!
+  parentDomainCode: String
   color: String!
   entities: Int!
   attributes: [DataFabricAttribute!]!
@@ -6013,6 +6014,8 @@ type Query {
   # Reporting (dashboards & narratives)
   dashboards(domainCode: String, isActive: Boolean): [Dashboard!]!
   dashboard(id: ID, dashboardCode: String): Dashboard
+  "The active dashboard that qualifies for one record in a family, chosen by its facts at the As Of and Known dates."
+  dashboardForEntity(domainCode: String!, entityId: ID!, family: String, dashboardCode: String, asOfDate: String, knowledgeDate: String): DashboardResolution!
   narratives(domainCode: String, isActive: Boolean): [Narrative!]!
   narrative(id: ID, narrativeCode: String): Narrative
   narrativeRuns(narrativeId: ID!, entityId: ID, first: Int, statuses: [String!]): [NarrativeRun!]!
@@ -6028,7 +6031,7 @@ type Query {
   reportRunFileUrl(runId: ID!, format: String): String
   gridQuery(input: GridQueryInput!): GridResult!
   # Views: saved data tables for an entity type
-  entityViews(domainCode: String!): [EntityView!]!
+  entityViews(domainCode: String): [EntityView!]!
   entityView(id: ID!): EntityView
   "The client's saved population filters: of one entity type, or of every type when domainCode is left out."
   populationFilters(domainCode: String): [PopulationFilter!]!
@@ -7732,6 +7735,11 @@ type Dashboard {
   dashboardName: String!
   description: String
   domainCode: String!
+  "The dashboard family this variant competes in, such as POSITION_DETAIL. Null for a standalone dashboard."
+  familyCode: String
+  "Conditions over the subject record's facts; an empty list is the family fallback."
+  applicabilityRules: JSON!
+  qualificationPriority: Int!
   htmlTemplate: String!
   dataQueries: JSON!
   parameters: JSON!
@@ -7739,6 +7747,21 @@ type Dashboard {
   metadata: JSON
   createdAt: DateTime!
   updatedAt: DateTime!
+}
+
+type DashboardCandidate {
+  dashboardCode: String!
+  dashboardName: String!
+  familyCode: String
+  status: String!
+  ruleTrace: String!
+  qualificationPriority: Int!
+}
+
+type DashboardResolution {
+  dashboard: Dashboard
+  ruleTrace: String!
+  candidates: [DashboardCandidate!]!
 }
 
 type Narrative {
@@ -7858,14 +7881,24 @@ type EntityView {
   domainCode: String!
   viewName: String!
   description: String
-  # [{ field: "PRICE" | "<alias>.PRICE", source?: "BLOOMBERG", label?, pinned?, group?, aggregate? }]
-  # A column with group or aggregate makes the view a summary.
+  # [{ field: "PRICE" | "<alias>.PRICE", source?: "BLOOMBERG", label?, pinned?, group?, aggregate?, when?, set?, section? }]
+  # A column with group or aggregate makes the view a summary. Columns with the same section show under one heading.
   columns: JSON!
   # [{ alias, direction: UP|DOWN, relationshipCode?, domainCode?, from?, label? }]
   lookups: JSON!
   sort: JSON!
   # The saved population filter the view opens with, if any.
   filterId: ID
+  # Filter tree fields shown beside the grid: [{ field, label? }]
+  facets: JSON!
+  # KPI cards above the grid: [{ label, field?, aggregate, where?, weightField?, format? }]
+  kpis: JSON!
+  # Cell highlight rules: [{ id?, field, when: [{ field, operator, value? }], tone, badge? }]
+  highlights: JSON!
+  # Row detail sections: [{ id?, title, kind: dashboard|fields|compare|related|peers, when?, dashboardFamily?, dashboardCode?, subjectLookup?, fields?, rows?, lookup?, matchField?, fromLabel?, toLabel? }]
+  detail: JSON!
+  # Records view row grouping, in order: column grid fields such as ["fund.entity_name"].
+  rowGroup: JSON!
   displayOrder: Int!
   createdAt: DateTime
   updatedAt: DateTime
@@ -8196,6 +8229,11 @@ input EntityViewInput {
   lookups: JSON
   sort: JSON
   filterId: ID
+  facets: JSON
+  kpis: JSON
+  highlights: JSON
+  detail: JSON
+  rowGroup: JSON
   displayOrder: Int
   clientId: ID
 }
@@ -8273,6 +8311,9 @@ input CreateDashboardInput {
   dashboardName: String!
   description: String
   domainCode: String!
+  familyCode: String
+  applicabilityRules: JSON
+  qualificationPriority: Int
   htmlTemplate: String
   dataQueries: JSON
   parameters: JSON
@@ -8284,6 +8325,9 @@ input UpdateDashboardInput {
   dashboardName: String
   description: String
   domainCode: String
+  familyCode: String
+  applicabilityRules: JSON
+  qualificationPriority: Int
   htmlTemplate: String
   dataQueries: JSON
   parameters: JSON

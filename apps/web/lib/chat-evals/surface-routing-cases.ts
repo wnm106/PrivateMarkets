@@ -31,6 +31,14 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Fund surface',
   },
   {
+    // The fund page's All positions tab: the saved position view over every fund, with the dashboard family resolved per row.
+    name: 'fund all positions',
+    question: 'On Halcyon Multi-Strategy Credit Fund I, open the All positions tab: how many positions do our funds hold by product type, and what is the fair value of the real estate positions?',
+    recordName: 'Halcyon Multi-Strategy Credit Fund I',
+    expectSurface: true,
+    surfaceName: 'Fund surface',
+  },
+  {
     name: 'clo',
     question: 'Anything worrying on Granite Peak CLO 2023-1?',
     recordName: 'Granite Peak CLO 2023-1',

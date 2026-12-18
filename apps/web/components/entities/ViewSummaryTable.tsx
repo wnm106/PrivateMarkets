@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { CellContextMenuEvent, ColDef, RowSelectionOptions } from 'ag-grid-community';
+import type { CellContextMenuEvent, ColDef, ColGroupDef, RowSelectionOptions } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { tableCellAlign } from '@/lib/attribute-display';
-import { RECORD_COUNT, viewColumnKey, type EntityView, type EntityViewColumn } from '@/lib/entity-views';
+import { RECORD_COUNT, viewColumnKey, viewGridField, type EntityView, type EntityViewColumn, type ViewHighlightRule } from '@/lib/entity-views';
 import { numericValue } from '@/lib/grid-aggregation';
 import { columnSearchFilterParams } from '@/lib/grid-filters';
+import { columnSectionGroups, highlightFor } from '@/lib/view-experience';
 import { SUMMARY_ROW_KEY, SUMMARY_ROW_KEYS, summaryColumnInfo, type SummaryRow } from '@/lib/view-summary';
 
 /** The most rows one opening can name: the grid's limit for a key filter. */
@@ -54,6 +55,7 @@ export function ViewSummaryTable({
   allShown,
   targets,
   format,
+  highlights,
   onOpen,
   onExplain,
 }: {
@@ -67,6 +69,7 @@ export function ViewSummaryTable({
   /** Views of this entity type the chosen rows can open, besides the records themselves. */
   targets: Array<Pick<EntityView, 'id' | 'viewName'>>;
   format: (column: EntityViewColumn, value: unknown, dataType?: string) => string;
+  highlights?: ViewHighlightRule[];
   /** Open a view narrowed to the chosen rows. Null rows means every row. */
   onOpen: (targetId: string, rows: SummaryRow[] | null) => void;
   /** Right-click on a figure: how it is worked out. A null row is the total; a null column the record count. */
@@ -87,9 +90,16 @@ export function ViewSummaryTable({
   const every = allShown && rows.length > 0 && chosen.length === rows.length;
   const tooMany = !every && chosen.length > MAX_CHOSEN;
 
-  const columnDefs = useMemo<ColDef<Record<string, unknown>>[]>(() => {
-    const firstKey = columns.length ? viewColumnKey(columns[0].column) : RECORD_COUNT;
-    const defs: ColDef<Record<string, unknown>>[] = columns.map((item) => {
+  const columnDefs = useMemo<Array<ColDef<Record<string, unknown>> | ColGroupDef<Record<string, unknown>>>>(() => {
+    const pinned = columns.map((item, index) => ({ item, index })).filter((entry) => entry.item.column.pinned);
+    const unpinned = columns.map((item, index) => ({ item, index })).filter((entry) => !entry.item.column.pinned);
+    const sections = columnSectionGroups(unpinned.map((entry) => entry.item.column));
+    const displayOrder = [
+      ...pinned.map((entry) => entry.index),
+      ...sections.flatMap((section) => section.indices.map((index) => unpinned[index].index)),
+    ];
+    const firstKey = displayOrder.length ? viewColumnKey(columns[displayOrder[0]].column) : RECORD_COUNT;
+    const leaves: ColDef<Record<string, unknown>>[] = columns.map((item) => {
       const key = viewColumnKey(item.column);
       const info = summaryColumnInfo(item.attr);
       const counted = item.column.aggregate === 'count' || item.column.aggregate === 'count_distinct';
@@ -105,11 +115,27 @@ export function ViewSummaryTable({
         flex: 1,
         pinned: item.column.pinned ? 'left' : null,
         cellStyle: { textAlign: numeric ? 'right' : item.attr?.referenceListCode ? 'left' : tableCellAlign(item.attr?.dataType || 'TEXT') },
-        cellClass: 'attr-inspectable',
+        cellClass: (params: any) => {
+          const classes = ['attr-inspectable'];
+          if (params.data && !params.data[TOTAL_ROW]) {
+            const rule = highlightFor(highlights, params.data, key)
+              || highlightFor(highlights, params.data, viewGridField(item.column));
+            if (rule) classes.push(`ev-tone-${rule.tone}`);
+          }
+          return classes.join(' ');
+        },
         // A group value is read from an attribute; a total is worked out. Both answer right-click.
-        cellRenderer: (params: any) => (params.data?.[TOTAL_ROW] && item.column.group
-          ? <span>{params.valueFormatted}</span>
-          : <span {...(item.column.group ? { 'data-attr': item.column.field } : { 'data-derived': '' })}>{params.valueFormatted}</span>),
+        cellRenderer: (params: any) => {
+          if (params.data?.[TOTAL_ROW] && item.column.group) return <span>{params.valueFormatted}</span>;
+          const rule = params.data && !params.data[TOTAL_ROW]
+            ? (highlightFor(highlights, params.data, key) || highlightFor(highlights, params.data, viewGridField(item.column)))
+            : null;
+          const content = params.valueFormatted || '';
+          const inner = params.data?.[TOTAL_ROW] ? content : rule?.badge
+            ? <span className={`ev-badge ev-badge-${rule.tone}`}>{content}</span>
+            : content;
+          return <span {...(item.column.group ? { 'data-attr': item.column.field } : { 'data-derived': '' })}>{inner}</span>;
+        },
         valueGetter: (params) => {
           const value = params.data?.[key];
           if (params.data?.[TOTAL_ROW] && item.column.group) return key === firstKey ? 'All records' : null;
@@ -119,9 +145,25 @@ export function ViewSummaryTable({
         },
         valueFormatter: (params) => {
           if (params.data?.[TOTAL_ROW] && item.column.group) return key === firstKey ? 'All records' : '';
-          return summaryCellText(item, params.data?.[key], format);
+          return summaryCellText(item, params.data?.[key], format) || (item.column.group ? '' : '—');
         },
       };
+    });
+    const defs: Array<ColDef<Record<string, unknown>> | ColGroupDef<Record<string, unknown>>> = pinned.map((entry) => leaves[entry.index]);
+    sections.forEach((section, sectionIndex) => {
+      const children = section.indices.map((index) => leaves[unpinned[index].index]);
+      if (section.title) {
+        defs.push({
+          groupId: `ev-section-${sectionIndex}`,
+          headerName: section.title,
+          headerTooltip: section.title,
+          headerClass: 'ev-column-section',
+          marryChildren: true,
+          children,
+        } satisfies ColGroupDef<Record<string, unknown>>);
+      } else {
+        defs.push(...children);
+      }
     });
     defs.push({
       colId: RECORD_COUNT,
@@ -137,7 +179,7 @@ export function ViewSummaryTable({
       cellRenderer: (params: any) => <span data-derived="">{params.valueFormatted}</span>,
     });
     return defs;
-  }, [columns, format]);
+  }, [columns, format, highlights]);
 
   // With no group by there is one row, which already is the total.
   const totalRow = useMemo(

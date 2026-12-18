@@ -27,20 +27,31 @@ export function FundraisingTab({ ctx, editable, onSaved, onSelect }: { ctx: Ctx;
   const host = useSurfaceHost();
   const [adding, setAdding] = useState(false);
   const rows = useMemo(() => (ctx.book.raises || []).map((r) => ctx.raiseRow(r.id)), [ctx]);
+  const pipeline = useMemo(() => ctx.raisePipeline(), [ctx]);
   const columns = useMemo<SurfaceGridColumn<RaiseRow>[]>(() => [
     { id: 'raise', header: 'Campaign', value: (r) => r.raise.name, minWidth: 220, flex: 2, cell: (r) => <span className="x-name"><button type="button" className="x-linkbtn" onClick={() => onSelect(`raise:${r.raise.id}`)}>{r.raise.name}</button>{r.raise.fundName && <small>{r.raise.fundName}</small>}</span> },
+    { id: 'status', header: 'Status', value: (r) => ctx.listLabel('CRM_RAISE_STATUS', r.status), minWidth: 120, cell: (r) => raiseVal(r, 'RAISE_STATUS', 'Status', ctx.listLabel('CRM_RAISE_STATUS', r.status)) },
     { id: 'investors', header: 'Investors', kind: 'number', value: (r) => r.lines.length, minWidth: 100, cell: (r) => <Derived name="Investors" how={totalsHow(ctx, r, 'investors', fmtCount(r.lines.length), 'Investors in the campaign at any stage.', (l) => l.amount || l.ask || 1)}>{fmtCount(r.lines.length)}</Derived> },
     { id: 'close', header: 'First close', value: (r) => r.firstClose, minWidth: 120, cell: (r) => raiseVal(r, 'RAISE_FIRST_CLOSE', 'First Close', fmtDay(r.firstClose)) },
     { id: 'left', header: 'Days left', kind: 'number', value: (r) => r.totals.daysLeft, minWidth: 100, cell: (r) => <Derived name="Days left" how={() => ({ title: 'Days to first close', value: r.totals.daysLeft == null ? '—' : String(r.totals.daysLeft), formula: 'Days from the As Of date to the first close.', rows: [{ label: 'First Close', value: fmtDay(r.firstClose), bind: bind(r.raise.id, 'FUNDRAISE', 'RAISE_FIRST_CLOSE', 'First Close', r.raise.name) }] })}>{r.totals.daysLeft == null ? '—' : fmtCount(r.totals.daysLeft)}</Derived> },
     { id: 'progress', header: 'Progress', value: (r) => r.totals.pct, kind: 'number', minWidth: 260, flex: 2, cell: (r) => <Derived name="Indicated against target" how={totalsHow(ctx, r, 'indicated', fmtMoneyShort(r.totals.indicated), 'Amounts at soft circle, committed and closed, against the target.', (l) => (ctx.stages.find((s) => s.code === l.stage)?.holdsAmount ? l.amount : 0))}><span className="x-barcell"><Bar share={r.totals.pct} />{`${fmtMoneyShort(r.totals.indicated)} of ${fmtMoneyShort(r.target)} (${fmtPct(r.totals.pct)})`}</span></Derived> },
     { id: 'weighted', header: 'Weighted', value: (r) => r.totals.wpct, kind: 'number', minWidth: 110, cell: (r) => <Derived name="Weighted" how={totalsHow(ctx, r, 'weighted', fmtMoneyShort(r.totals.weighted), 'Each investor\'s amount (its ask while the amount is zero) times its stage\'s probability, over the target.', (l) => (l.amount || l.ask) * l.probability)}>{fmtPct(r.totals.wpct)}</Derived> },
   ], [ctx, onSelect]);
+  const closeRows = (list: RaiseRow[], value: (r: RaiseRow) => string) => list.map((r) => ({
+    label: r.raise.name, sub: `${ctx.listLabel('CRM_RAISE_STATUS', r.status)}${r.firstClose ? ` · first close ${fmtDay(r.firstClose)}` : ''}`, value: value(r),
+  }));
   return (
     <>
       {editable && <div className="x-toolbar"><button className="btn btn-sm btn-primary" onClick={() => setAdding((v) => !v)}>{adding ? 'Close' : 'New campaign'}</button></div>}
       {adding && <RaiseForm ctx={ctx} onDone={(id) => { setAdding(false); if (id) { onSaved(); onSelect(`raise:${id}`); } }} />}
-      <Section title="Campaigns">
-        <host.Grid<RaiseRow> rows={rows} columns={columns} rowId={(r) => r.raise.id} height={gridHeight(rows.length + 1, 44, 400)} rowHeight={44} emptyMessage="No campaign yet. Choose New campaign to start one." />
+      <Tiles items={[
+        { key: 'open', label: 'Open closes', value: <Derived name="Open closes" how={() => ({ title: 'Open fundraising closes', value: fmtCount(pipeline.open.length), formula: 'Campaigns whose status is not marked done (closed or stopped) in the raise status list.', rows: closeRows(pipeline.open, (r) => r.firstClose ? fmtDay(r.firstClose) : '—') })}>{fmtCount(pipeline.open.length)}</Derived> },
+        { key: 'next', label: 'Next first close', value: pipeline.next && pipeline.next.firstClose ? <Derived name="Next first close" how={() => ({ title: 'Next first close', value: fmtDay(pipeline.next?.firstClose ?? null), formula: 'The open campaign with the earliest First Close on or after the As Of date.', rows: pipeline.open.filter((r) => r.firstClose && r.firstClose >= ctx.asOf).map((r) => ({ label: r.raise.name, value: fmtDay(r.firstClose), bind: bind(r.raise.id, 'FUNDRAISE', 'RAISE_FIRST_CLOSE', 'First Close', r.raise.name) })) })}>{fmtDay(pipeline.next.firstClose)}</Derived> : <Nil why="No open campaign has a first close ahead" />, note: pipeline.next ? `${pipeline.next.raise.name}${pipeline.next.totals.daysLeft != null ? ` · ${fmtCount(pipeline.next.totals.daysLeft)} days` : ''}` : undefined },
+        { key: 'progress', label: 'Indicated against target', value: <Derived name="Open closes: indicated against target" how={() => ({ title: 'Open closes: indicated against target', value: pipeline.target ? `${fmtMoneyShort(pipeline.indicated)} of ${fmtMoneyShort(pipeline.target)} (${fmtPct(pipeline.indicated / pipeline.target)})` : fmtMoneyShort(pipeline.indicated), formula: 'Amounts at soft circle, committed and closed across every open campaign, against their targets.', rows: closeRows(pipeline.open, (r) => `${fmtMoneyShort(r.totals.indicated)} of ${fmtMoneyShort(r.target)}`) })}>{pipeline.target ? `${fmtMoneyShort(pipeline.indicated)} of ${fmtMoneyShort(pipeline.target)} (${fmtPct(pipeline.indicated / pipeline.target)})` : fmtMoneyShort(pipeline.indicated)}</Derived> },
+        { key: 'weighted', label: 'Weighted pipeline', value: <Derived name="Weighted pipeline" how={() => ({ title: 'Weighted pipeline', value: fmtMoneyShort(pipeline.weighted), formula: 'Each investor\'s amount (its ask while the amount is zero) times its stage\'s probability, added across every open campaign.', rows: closeRows(pipeline.open, (r) => fmtMoneyShort(r.totals.weighted)) })}>{fmtMoneyShort(pipeline.weighted)}</Derived> },
+      ]} />
+      <Section title="Campaigns" aside="Pipeline by close">
+        <host.Grid<RaiseRow> rows={rows} columns={columns} rowId={(r) => r.raise.id} height="calc(100vh - 390px)" rowHeight={44} emptyMessage="No campaign yet. Choose New campaign to start one." />
       </Section>
     </>
   );

@@ -39,6 +39,8 @@ export interface KgDomain {
   code: string;
   name: string;
   groupName: string;
+  /** The entity type this one is listed under in the catalog, when any. Not a relationship. */
+  parentDomainCode: string | null;
   color: string;
   /** Records of this type: across the client at the types level, in the graph shown at the records level. */
   entities: number;
@@ -131,6 +133,178 @@ export interface DataFabric {
     /** At the types level, the records read to see which sources supply each type. */
     sampledRecords: number;
   };
+}
+
+/**
+ * One sphere of the graph: an entity type that has children in its category, with the entity
+ * types listed under it that are not themselves parents; or, for a category's remaining types,
+ * the category itself. Colour and shape still follow the category, so a busy category reads as
+ * several smaller parent groups rather than one crowded sphere.
+ */
+export interface GraphCluster {
+  /** Stable key: parent:<code> for a parent entity's group, group:<name> for the rest of a category. */
+  key: string;
+  /** What the sphere is called: the parent entity type's name, or the category name. */
+  label: string;
+  /** The catalog category (domain group) every type in this cluster belongs to. */
+  groupName: string;
+  color: string;
+  /** The parent entity type whose group this is, or null for the rest of a category. */
+  parentDomainCode: string | null;
+  /** The entity types in this group, in the order the graph lists its domains. */
+  domainCodes: string[];
+}
+
+export interface GraphClusters {
+  list: GraphCluster[];
+  byKey: Map<string, GraphCluster>;
+  /** The cluster an entity type belongs to. */
+  of: (domainCode: string) => GraphCluster;
+}
+
+const OTHER_GROUP = 'Other';
+
+/**
+ * The spheres the graph is grouped into. Within each catalog category, every entity type that
+ * has one or more children (by the catalog's display parent, parent_domain_code, and only within
+ * the same category) gets its own cluster with its direct children that are not parents
+ * themselves. A parent that also sits under another parent still starts its own group, so the
+ * hierarchy is split at every parent rather than piling a whole category into one sphere.
+ * Types with no parent or children stay together in their category's group.
+ */
+export function graphClusters(graph: Pick<DataFabric, 'domains'>): GraphClusters {
+  const domains = graph.domains;
+  const byCode = new Map(domains.map((domain) => [domain.code, domain]));
+  const categoryOf = (domain: Pick<KgDomain, 'groupName'>) => domain.groupName || OTHER_GROUP;
+  const children = new Map<string, Set<string>>();
+  for (const domain of domains) {
+    const parentCode = domain.parentDomainCode;
+    if (!parentCode || parentCode === domain.code) continue;
+    const parent = byCode.get(parentCode);
+    if (!parent || categoryOf(parent) !== categoryOf(domain)) continue;
+    const held = children.get(parentCode) ?? new Set<string>();
+    held.add(domain.code);
+    children.set(parentCode, held);
+  }
+
+  const owner = new Map<string, GraphCluster>();
+  const list: GraphCluster[] = [];
+  const byKey = new Map<string, GraphCluster>();
+  for (const domain of domains) {
+    const parentCode = domain.parentDomainCode;
+    const parent = parentCode && parentCode !== domain.code ? byCode.get(parentCode) : undefined;
+    const groupedUnderParent = Boolean(parent && categoryOf(parent) === categoryOf(domain) && children.get(parent.code)?.has(domain.code));
+    // A parent with children starts its own group; a child that is not itself a parent stays in its parent's group.
+    const groupParent = children.has(domain.code) ? domain : groupedUnderParent ? parent : null;
+    const key = groupParent ? `parent:${groupParent.code}` : `group:${categoryOf(domain)}`;
+    let cluster = byKey.get(key);
+    if (!cluster) {
+      cluster = {
+        key,
+        label: groupParent ? groupParent.name : categoryOf(domain),
+        groupName: categoryOf(domain),
+        color: groupParent?.color ?? domain.color,
+        parentDomainCode: groupParent?.code ?? null,
+        domainCodes: [],
+      };
+      byKey.set(key, cluster);
+      list.push(cluster);
+    }
+    cluster.domainCodes.push(domain.code);
+    owner.set(domain.code, cluster);
+  }
+  const fallback: GraphCluster = {
+    key: `group:${OTHER_GROUP}`, label: OTHER_GROUP, groupName: OTHER_GROUP, color: '#64748b', parentDomainCode: null, domainCodes: [],
+  };
+  return {
+    list,
+    byKey,
+    of: (domainCode) => owner.get(domainCode) ?? byKey.get(`group:${byCode.get(domainCode)?.groupName || OTHER_GROUP}`) ?? fallback,
+  };
+}
+
+/** How many entity types the busiest Show scope keeps, on the graph and on the Table schema diagram. */
+export const BUSIEST_ENTITY_TYPES = 16;
+export const ENTITY_SCOPE_BUSIEST = 'busiest';
+export const ENTITY_SCOPE_ALL = 'all';
+export const ENTITY_SCOPE_GROUP_PREFIX = 'group:';
+
+export interface EntityScopeOption {
+  value: string;
+  label: string;
+}
+
+export interface EntityScopeGroup {
+  group: string;
+  count: number;
+}
+
+/** Entity types per catalog category (domain group), largest first, for the Show filter. */
+export function entityScopeGroups(graph: Pick<DataFabric, 'domains'>): EntityScopeGroup[] {
+  const counts = new Map<string, number>();
+  for (const domain of graph.domains) {
+    const group = domain.groupName || OTHER_GROUP;
+    counts.set(group, (counts.get(group) ?? 0) + 1);
+  }
+  return [...counts]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([group, count]) => ({ group, count }));
+}
+
+/** The Show choices shared by the Data Fabric graph and the Table schema diagram. */
+export function entityScopeOptions(graph: Pick<DataFabric, 'domains'>): EntityScopeOption[] {
+  return [
+    { value: ENTITY_SCOPE_BUSIEST, label: `The ${Math.min(BUSIEST_ENTITY_TYPES, graph.domains.length)} busiest entity types` },
+    ...entityScopeGroups(graph).map(({ group, count }) => ({
+      value: `${ENTITY_SCOPE_GROUP_PREFIX}${group}`,
+      label: `${group} and what it links to (${count} types)`,
+    })),
+    { value: ENTITY_SCOPE_ALL, label: `All ${graph.domains.length} entity types` },
+  ];
+}
+
+function relationshipTouches(graph: Pick<DataFabric, 'linkTypes'>): Map<string, number> {
+  const touches = new Map<string, number>();
+  for (const type of graph.linkTypes) {
+    if (type.parentDomain) touches.set(type.parentDomain, (touches.get(type.parentDomain) ?? 0) + 1);
+    if (type.childDomain && type.childDomain !== type.parentDomain) {
+      touches.set(type.childDomain, (touches.get(type.childDomain) ?? 0) + 1);
+    }
+  }
+  return touches;
+}
+
+/**
+ * The entity types a Show scope keeps: the busiest by relationship types touching them then
+ * records held (capped at BUSIEST_ENTITY_TYPES), one category and the types its relationship
+ * types touch, or all of them. A chosen entity type is handled by the screen and overrides this.
+ */
+export function entityScopeCodes(
+  graph: Pick<DataFabric, 'domains' | 'linkTypes'>,
+  scope: string,
+): Set<string> {
+  const domains = graph.domains;
+  const byCode = new Map(domains.map((domain) => [domain.code, domain]));
+  if (scope === ENTITY_SCOPE_ALL) return new Set(byCode.keys());
+  if (scope.startsWith(ENTITY_SCOPE_GROUP_PREFIX)) {
+    const group = scope.slice(ENTITY_SCOPE_GROUP_PREFIX.length);
+    const seed = new Set(domains.filter((domain) => (domain.groupName || OTHER_GROUP) === group).map((domain) => domain.code));
+    const keep = new Set(seed);
+    for (const type of graph.linkTypes) {
+      const parent = type.parentDomain ? byCode.get(type.parentDomain) : undefined;
+      const child = type.childDomain ? byCode.get(type.childDomain) : undefined;
+      if (!parent || !child) continue;
+      if (seed.has(parent.code)) keep.add(child.code);
+      if (seed.has(child.code)) keep.add(parent.code);
+    }
+    return keep;
+  }
+  const touches = relationshipTouches(graph);
+  const ranked = [...domains].sort((a, b) =>
+    (touches.get(b.code) ?? 0) - (touches.get(a.code) ?? 0)
+    || b.entities - a.entities
+    || snake(a.code).localeCompare(snake(b.code)));
+  return new Set(ranked.slice(0, Math.min(BUSIEST_ENTITY_TYPES, ranked.length)).map((domain) => domain.code));
 }
 
 /** One tab as the assistant reads it. The same shape as TabPayload in apps/web/lib/view-context.ts. */
@@ -745,7 +919,7 @@ export const DATA_FABRIC_TAB_INFO: Record<KnowledgeTabKey, Omit<KgTab, 'data'>> 
     label: 'Data Fabric',
     purpose: 'How the client\'s entity types, the relationships between them, the sources behind their values and time fit together, on the date chosen on the time slider.',
     howToRead:
-      'A node is an entity type, not a single record, and a line is a relationship type between two types. Each type sits where the data puts it: on the plane of the source that supplied most of the values sampled for it, and at the height of the date its first link began. entityTypes and relationshipTypes are counted on the slider date (at); a relationship type is live from its first link to its last. linksOnDate counts the individual links of those relationship types live that day. Sources are read from a sample of records per type (sampledRecords), as the winning value of each attribute, so shares are indicative, not exact. timeline gives the counts at each stop of the slider, oldest first. Records are counted across the client, only links recorded by the Known date are read. Line ends follow each relationship type\'s declared cardinality: the many end splits in two where it meets the node, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; in relationshipList twoWay marks it and ends gives what each end holds.',
+      'A node is an entity type, not a single record, and a line is a relationship type between two types. Each type sits where the data puts it: on the plane of the source that supplied most of the values sampled for it, and at the height of the date its first link began. In the Relationships view the types are also grouped into translucent spheres: within each catalog category (group), every parent entity type that has child types listed under it (parentDomainCode) is its own sphere, with the child types that are not parents themselves; the remaining types of a category share its category sphere. Colour and shape follow the category, not the sphere. The screen\'s Show entity types filter and a chosen entity type narrow what is drawn, but entityTypeList, relationshipList and totals here cover the whole model. entityTypes and relationshipTypes are counted on the slider date (at); a relationship type is live from its first link to its last. linksOnDate counts the individual links of those relationship types live that day. Sources are read from a sample of records per type (sampledRecords), as the winning value of each attribute, so shares are indicative, not exact. timeline gives the counts at each stop of the slider, oldest first. Records are counted across the client, only links recorded by the Known date are read. Line ends follow each relationship type\'s declared cardinality: the many end splits in two where it meets the node, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; in relationshipList twoWay marks it and ends gives what each end holds.',
   },
 };
 
@@ -753,7 +927,7 @@ export const RECORD_GRAPH_TAB_INFO: Omit<KgTab, 'data'> = {
   label: 'Data Fabric',
   purpose: 'This record\'s own links to other records, the sources behind their values and the dates the links were true, as one graph centred on it.',
   howToRead:
-    'The graph shown is only this record, the records it links to directly and the links that touch it; nothing unrelated to it is drawn, and links among the other records are left out. Totals across the client are under clientWide. A link is live on a date when its valid dates include it, and only links recorded by the Known date are read. entities and links are counted on the slider date (at). sources lists the sources behind the records shown, with the winning values each supplied (a record takes each attribute\'s value from its best-ranked source); multiSourceRecords are records whose winning values came from more than one source. timeline gives the counts at each stop of the slider, oldest first, and newLinks is links that began since the stop before. Line ends follow the relationship type\'s declared cardinality: the many end splits in two where it meets the record, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; byRelationship gives each one\'s ends and twoWay.',
+    'The graph shown is only this record, the records it links to directly and the links that touch it; nothing unrelated to it is drawn, and links among the other records are left out. Totals across the client are under clientWide. In the Relationships view the records are grouped into translucent spheres by their record type\'s catalog parent (parentDomainCode) within its category: each parent type with child types and its non-parent children share a sphere, and the rest of the category shares its category sphere; colour and shape follow the category. A link is live on a date when its valid dates include it, and only links recorded by the Known date are read. entities and links are counted on the slider date (at). sources lists the sources behind the records shown, with the winning values each supplied (a record takes each attribute\'s value from its best-ranked source); multiSourceRecords are records whose winning values came from more than one source. timeline gives the counts at each stop of the slider, oldest first, and newLinks is links that began since the stop before. Line ends follow the relationship type\'s declared cardinality: the many end splits in two where it meets the record, a one end the line runs into has an arrowhead, and dots move from parent to child. A relationship declared both ways (another relationship type joins the same two types the other way round) has arrows at both ends and dots both ways; byRelationship gives each one\'s ends and twoWay.',
 };
 
 function count<T>(items: readonly T[], key: (item: T) => string): Map<string, number> {
@@ -866,6 +1040,7 @@ export function typeGraphStory(graph: DataFabric, at: string): Record<string, un
   }
   const sourceTotal = [...bySource.values()].reduce((sum, item) => sum + item.values, 0) || 1;
   const shapes = linkShapes(graph.linkTypes);
+  const clusters = graphClusters(graph);
 
   return {
     asOf: graph.asOfDate,
@@ -882,9 +1057,21 @@ export function typeGraphStory(graph: DataFabric, at: string): Record<string, un
       truncated: graph.totals.truncated,
     },
     sampledRecords: graph.totals.sampledRecords,
+    // The translucent spheres the Relationships view draws, biggest first: parent entity groups and category remainders.
+    typeGroups: clusters.list
+      .slice()
+      .sort((a, b) => b.domainCodes.length - a.domainCodes.length || a.groupName.localeCompare(b.groupName) || a.label.localeCompare(b.label))
+      .slice(0, 40)
+      .map((cluster) => ({
+        group: cluster.label,
+        category: cluster.groupName,
+        parentEntityType: cluster.parentDomainCode ? cluster.label : null,
+        entityTypes: cluster.domainCodes.length,
+      })),
     entityTypeList: [...slice.nodes].sort((a, b) => (b.records ?? 0) - (a.records ?? 0)).slice(0, 40).map((node) => ({
       entityType: node.name,
       group: domain.get(node.domainCode)?.groupName ?? '',
+      groupedUnder: clusters.of(node.domainCode).parentDomainCode ? clusters.of(node.domainCode).label : null,
       records: node.records ?? 0,
       relationshipTypes: node.linksNow,
       linksTouching: node.degree,

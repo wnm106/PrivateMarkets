@@ -127,6 +127,7 @@ export interface FundTabSource {
   statements: Array<{ title: string; period: string; comparable: boolean; rows: TabLine[] }>;
   marks: Array<{ name: string; mark: number | null; agent: number | null; difference: number | null; impact: number | null; status: string | null }>;
   positions: TabPosition[];
+  positionViewsSummary?: string | null;
   forecastLabels: string[];
   forecastRows: Array<{ label: string; cells: Array<{ amount: number | null }> }>;
   investors: TabInvestor[];
@@ -179,6 +180,11 @@ export const FUND_TAB_INFO = {
     label: 'Exposure',
     purpose: 'How concentrated the investments are by strategy, sector and issuer, against their limits, and the active positions behind them.',
     howToRead: 'sharePct is the share of investments at fair value. limitPct is the hard limit from the compliance rule for that strategy, sector, or issuer (ruleCode). status is OVER above the hard limit and NEAR above the warning. A fund with sleeves (child funds) counts their positions too, as the compliance engine does.',
+  },
+  positions: {
+    label: 'All positions',
+    purpose: 'Every position across every fund, grouped by fund, with the saved view\'s filters, KPIs, highlights and expandable row detail.',
+    howToRead: 'The tab mounts the saved position view "All positions by fund". Rows are grouped by fund and all groups open. The filter tree lists each field\'s distinct values and row counts, and narrows the visible records; KPI cards summarize the rows the tree and search leave. Expand a position row to resolve its dashboard from the row\'s facts at your As Of and Known dates; only the expanded row\'s dashboard loads.',
   },
   accounts: {
     label: 'Capital accounts',
@@ -390,6 +396,10 @@ export function fundTabs(fund: FundTabSource, open: ReadonlySet<string>): Record
         byStrategy: fund.exposure.strategy.map(exposureStory), bySector: fund.exposure.sector.map(exposureStory), byIssuer: fund.exposure.issuer.map(exposureStory),
         positions: cap(fund.positions.filter((position) => position.active), 80).map((position) => ({ name: position.name, sector: position.sector, issuer: position.issuer, fairValue: position.fairValue, coupon: position.coupon, leverage: position.leverage, floating: position.floating, mark: position.mark })),
       },
+    },
+    positions: {
+      ...FUND_TAB_INFO.positions,
+      data: null,
     },
     ...(open.has('accounts') ? {
       accounts: {

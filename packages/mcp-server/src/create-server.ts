@@ -34,11 +34,14 @@ import { registerCovenantTools } from './tools/covenant-tools';
 import { registerFinancialPackageTools } from './tools/financial-package-tools';
 import { registerNewFieldTools } from './tools/new-field-tools';
 import { registerSurfaceTools } from './tools/surface-tools';
+import { registerViewTools } from './tools/view-tools';
 import { registerGuideTools } from './tools/guide-tools';
 import { registerSupportTools } from './tools/support-tools';
 import { SERVER_INSTRUCTIONS } from './lib/narrative-guide';
 import { ToolRegistry } from './lib/tool-registry';
 import type { ToolEffect } from './lib/types';
+import { capabilityPromptBlock, type CallerCapabilities, ToolNotAllowedError } from './lib/capabilities';
+import { assertToolAllowed, isToolAllowed, permissionRuleOf } from './lib/tool-capabilities';
 import { listResources, readResource } from './resources';
 import { PROMPTS, getPromptMessages } from './prompts';
 
@@ -75,6 +78,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerFinancialPackageTools(registry);
   registerNewFieldTools(registry);
   registerSurfaceTools(registry);
+  registerViewTools(registry);
   registerGuideTools(registry);
   registerSupportTools(registry);
   registerHomeWidgetTools(registry);
@@ -108,6 +112,24 @@ export interface TapestraiServerOptions {
   explainError?: (message: string) => string;
   /** The tools to serve. Left out, every registered tool. */
   registry?: ToolRegistry;
+  /**
+   * What the signed-in caller may do, read from tenancy.my_capabilities as the
+   * caller. Required so every connection (chat, remote MCP, stdio) offers only
+   * tools this person can use and can explain a missing right.
+   */
+  capabilities: CallerCapabilities;
+}
+
+/** Rights the caller lacks among tools this connection would otherwise offer. */
+function blockedPermissions(registry: ToolRegistry, effects: readonly ToolEffect[] | undefined, capabilities: CallerCapabilities): string[] {
+  const blocked = new Set<string>();
+  for (const tool of registry.listTools() as Array<{ name: string }>) {
+    if (effects && !effects.includes(registry.effectOf(tool.name))) continue;
+    if (isToolAllowed(tool.name, capabilities)) continue;
+    const permission = permissionRuleOf(tool.name)?.permission;
+    if (permission) blocked.add(permission);
+  }
+  return [...blocked];
 }
 
 const NO_CLIENT = 'Error: this MCP server has no database identity configured, so tool calls cannot run as a user.';
@@ -124,21 +146,27 @@ function errorResult(text: string) {
 
 export function createTapestraiServer(options: TapestraiServerOptions): Server {
   const registry = options.registry ?? defaultRegistry();
-  const offered = (name: string) => !options.effects || options.effects.includes(registry.effectOf(name));
+  const offered = (name: string) =>
+    !options.effects || options.effects.includes(registry.effectOf(name));
+  const instructions = SERVER_INSTRUCTIONS + capabilityPromptBlock(
+    options.capabilities,
+    blockedPermissions(registry, options.effects, options.capabilities),
+  );
 
   const server = new Server(
     { name: 'tapestrai-mcp', version: '0.1.0' },
     {
       capabilities: { tools: {}, resources: {}, prompts: {} },
-      // Sent to every client on connect: how to answer a large analytical request from these tools.
-      instructions: SERVER_INSTRUCTIONS,
+      // Sent to every client on connect: how to answer a large analytical request
+      // from these tools, and which rights this caller does not hold.
+      instructions,
     }
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => {
     const tools = registry
       .listTools()
-      .filter((tool) => offered(tool.name))
+      .filter((tool) => offered(tool.name) && isToolAllowed(tool.name, options.capabilities))
       // The hint lets a client tell a read from a call that changes something.
       .map((tool) => ({ ...tool, annotations: { readOnlyHint: registry.effectOf(tool.name) === 'read' } }));
     return { tools };
@@ -152,9 +180,11 @@ export function createTapestraiServer(options: TapestraiServerOptions): Server {
     if (!options.client) return errorResult(options.noClientMessage ?? NO_CLIENT);
 
     try {
+      assertToolAllowed(name, options.capabilities);
       const result = await registry.executeTool(name, args || {}, options.client);
       return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }] };
     } catch (error: any) {
+      if (error instanceof ToolNotAllowedError) return errorResult(`Error: ${error.message}`);
       const message = error?.message || String(error);
       return errorResult(`Error: ${options.explainError ? options.explainError(message) : message}`);
     }

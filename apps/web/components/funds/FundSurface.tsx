@@ -8,8 +8,9 @@ import { recordViewHref } from '@/lib/record-surfaces';
 import { useTemporalStore } from '@/lib/store';
 import { FUND_PANEL_KEYS, mountedPanel, shownPages, useLiveSurface } from '@/components/surfaces/useLiveSurface';
 import { useSurfaceNav } from '@/lib/surface-nav';
-import { usePublishTabs } from '@/lib/view-context';
-import { accountTotals, fundTabs, pendingFundTabs } from '@tapestrai/graphql/src/lib/fund-surface-tabs';
+import { useOpenedTabs, usePublishTabs } from '@/lib/view-context';
+import { EntityViews } from '@/components/entities/EntityViews';
+import { FUND_TAB_INFO, accountTotals, fundTabs, pendingFundTabs } from '@tapestrai/graphql/src/lib/fund-surface-tabs';
 import { attrBind, useInspectBind, type AttrBind } from '@/components/detail/InspectValue';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { ChartFrame, labelStride } from '@tapestrai/ui';
@@ -29,6 +30,7 @@ const TABS = [
   ['liquidity', 'Liquidity'],
   ['investors', 'Investors'],
   ['exposure', 'Exposure'],
+  ['positions', 'All positions'],
   ['compliance', 'Compliance'],
   ['narrative', 'Narrative'],
 ] as const;
@@ -344,6 +346,7 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
   const [surface, setSurface] = useState<FundSurfaceData | null>(null);
   const [tab, setTab] = useState<TabKey>('nav');
+  const warmedTabs = useOpenedTabs(tab);
   // An empty surface code reads nothing: the route's resolution is used instead.
   const ownRules = useLiveSurface(routeRules ? '' : 'FUND_SURFACE', fundId);
   const rules = routeRules ?? ownRules;
@@ -1177,6 +1180,21 @@ export function FundSurface({ fundId, rules: routeRules }: { fundId: string; rul
             </div>
           </section>
         </>
+      )}
+      {warmedTabs.has('positions') && (
+        <div hidden={tab !== 'positions'}>
+          <EntityViews
+            domainCode="POSITION"
+            domainKey={domainHref('POSITION').replace(/^\//, '')}
+            asOfDate={asOfDate}
+            knowledgeDate={knowledgeDate}
+            viewName="All positions by fund"
+            publishKey="positions"
+            publishLabel={FUND_TAB_INFO.positions.label}
+            publishPurpose={FUND_TAB_INFO.positions.purpose}
+            publishHowToRead={FUND_TAB_INFO.positions.howToRead}
+          />
+        </div>
       )}
       {tab === 'compliance' && complianceOn && (
         <EntityCompliancePanel

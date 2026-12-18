@@ -1,4 +1,11 @@
-import type { ColDef, IMultiFilterParams, ITextFilterParams } from 'ag-grid-community';
+import type { ColDef, ColGroupDef, IMultiFilterParams, ITextFilterParams } from 'ag-grid-community';
+
+/** A grid column or a heading that groups columns beneath it. */
+export type GridColumnDef<T> = ColDef<T> | ColGroupDef<T>;
+
+export function isColumnGroup<T>(column: GridColumnDef<T>): column is ColGroupDef<T> {
+  return Array.isArray((column as ColGroupDef<T>).children);
+}
 
 /** Substring match. The box under the header uses this. */
 export function textContainsFilterParams(): ITextFilterParams {
@@ -64,9 +71,14 @@ export function likeSearchModel(current: unknown, text: string): GridMultiFilter
   return { filterType: 'multi', filterModels: existing };
 }
 
-/** Sort, group, and the standard search for string columns. */
-export function prepareGridColumns<T>(columns: ColDef<T>[], enableSortFilter: boolean): ColDef<T>[] {
+/** Sort, group, and the standard search for string columns. Column groups recurse into their children. */
+export function prepareGridColumns<T>(columns: ColDef<T>[], enableSortFilter: boolean): ColDef<T>[];
+export function prepareGridColumns<T>(columns: GridColumnDef<T>[], enableSortFilter: boolean): GridColumnDef<T>[];
+export function prepareGridColumns<T>(columns: GridColumnDef<T>[], enableSortFilter: boolean): GridColumnDef<T>[] {
   return columns.map((column) => {
+    if (isColumnGroup(column)) {
+      return { ...column, children: prepareGridColumns(column.children, enableSortFilter) };
+    }
     const next: ColDef<T> = { ...column };
     if (next.enableRowGroup == null && (next.field != null || typeof next.valueGetter === 'function')) {
       next.enableRowGroup = true;
