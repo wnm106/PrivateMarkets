@@ -78,7 +78,6 @@ function Composer({ messages, onSend, onSearch, busy }: {
     }, 180);
     return () => clearTimeout(timer);
   // onSearch is stable for a CLO; the search follows what is typed.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
   const pick = (c: HypoCandidate) => {
     if (!mention) return;
