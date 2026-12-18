@@ -104,14 +104,17 @@ export const dataQualityResolvers = {
       context: Context,
     ) => {
       const olderThanDays = Math.min(Math.max(args.olderThanDays ?? 30, 1), 3650);
-      const { data, error } = await context.supabase.rpc('stale_attributes', {
+      const ask = {
         p_domain_code: args.domainCode || null,
         p_older_than_days: olderThanDays,
         p_as_of_date: args.asOfDate || null,
         p_knowledge_date: args.knowledgeDate || null,
         p_entity_id: args.entityId || null,
         ...mineArg(args.mine),
-      });
+      };
+      // Kept until something it reads changes (20270720100000); the live function until the database has it.
+      let { data, error } = await context.supabase.rpc('stale_attributes_kept', ask);
+      if (error && isMissingFunction(error)) ({ data, error } = await context.supabase.rpc('stale_attributes', ask));
       if (error) throw error;
       const report = (data || {}) as {
         olderThanDays?: number;
@@ -148,6 +151,23 @@ export const dataQualityResolvers = {
       if (error && isMissingFunction(error)) ({ data, error } = await context.supabase.rpc('data_quality_dashboard', ask));
       if (error) throw error;
       return data;
+    },
+
+    // Every override in effect, for the Overrides card's All: the dashboard answer worked out with
+    // only its overrides part, kept apart from the dashboard's own.
+    dqOverrideMatches: async (_: any, args: { domainCode?: string | null; fromDate?: string | null; toDate?: string | null; knowledgeDate?: string | null; entityId?: string | null; mine?: boolean | null }, context: Context) => {
+      const ask = {
+        p_domain_code: args.domainCode || null,
+        p_from_date: args.fromDate || null,
+        p_to_date: args.toDate || null,
+        p_knowledge_date: args.knowledgeDate || null,
+        p_entity_id: args.entityId || null,
+        p_sections: ['allOverrides', 'overridesOnly'],
+        ...mineArg(args.mine),
+      };
+      const { data, error } = await context.supabase.rpc('data_quality_dashboard_kept', ask);
+      if (error) throw error;
+      return ((data || {}) as { overrideMatches?: unknown[] }).overrideMatches || [];
     },
 
     dqAvailabilityDetail: async (

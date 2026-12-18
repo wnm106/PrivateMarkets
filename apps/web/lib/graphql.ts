@@ -2113,6 +2113,26 @@ const DATA_QUALITY_ENTITY_ROWS = `      entities {
 export const DATA_QUALITY_DASHBOARD_QUERY = dataQualityDashboardQuery('');
 export const DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY = dataQualityDashboardQuery(DATA_QUALITY_ENTITY_ROWS);
 
+/** Every manual override in effect: the dashboard itself carries only the ones ready to clear. */
+export const DQ_OVERRIDE_MATCHES_QUERY = `
+  query DQOverrideMatches($domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
+    dqOverrideMatches(domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {
+      id
+      entityCode
+      entityName
+      domainCode
+      attributeCode
+      attributeName
+      overrideValue
+      overrideReason
+      prioritySourceCode
+      prioritySourceName
+      priorityValue
+      ready
+    }
+  }
+`;
+
 export const DQ_AVAILABILITY_DETAIL_QUERY = `
   query DQAvailabilityDetail($attributeCode: String!, $domainCode: String, $fromDate: Date, $toDate: Date, $knowledgeDate: DateTime, $entityId: ID, $mine: Boolean) {
     dqAvailabilityDetail(attributeCode: $attributeCode, domainCode: $domainCode, fromDate: $fromDate, toDate: $toDate, knowledgeDate: $knowledgeDate, entityId: $entityId, mine: $mine) {

@@ -24,7 +24,7 @@ import { FIX_NOUN, RULE_NOUN, fixesFor, forRule, indexSuggestions, ruleInUnivers
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
 import { recallPage, rememberPage } from '@/lib/page-memory';
-import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
+import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, DQ_OVERRIDE_MATCHES_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
 import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/TypeaheadSelect';
 import { STALE_AFTER_DAYS, formatReceipt } from '@/lib/receipt-freshness';
@@ -982,6 +982,34 @@ export function DataQualityDashboard({
     return () => { live = false; };
   }, [active, domainCode, fromDate, toDate, knownAt, entityId, mine, refreshToken]);
   const gateScope = useMemo(() => ({ domainCode, entityId, mine, fromDate, toDate, knownAt }), [domainCode, entityId, mine, fromDate, toDate, knownAt]);
+  // The dashboard carries only the overrides ready to clear. Every override in effect (one per
+  // value from a manual source, tens of thousands) is read on its own when All is picked.
+  const [allOverrides, setAllOverrides] = useState<{ key: string; rows: OverrideMatch[] } | null>(null);
+  const [allOverridesError, setAllOverridesError] = useState<string | null>(null);
+  const allOverridesKey = JSON.stringify({ domainCode, entityId, mine, fromDate, toDate, knownAt, refreshToken });
+  useEffect(() => {
+    if (!active || handoffScope !== 'all' || allOverrides?.key === allOverridesKey) return;
+    const controller = new AbortController();
+    setAllOverridesError(null);
+    graphqlQuery<{ dqOverrideMatches: OverrideMatch[] }>(
+      DQ_OVERRIDE_MATCHES_QUERY,
+      { domainCode: domainCode || null, fromDate, toDate, knowledgeDate: knownAt, entityId: entityId || null, mine },
+      'network-only',
+      controller.signal,
+    ).then((result) => {
+      if (result.aborted || controller.signal.aborted) return;
+      if (result.error || !result.data?.dqOverrideMatches) setAllOverridesError(qualityError(result.error?.message, 'Could not load every override.'));
+      else setAllOverrides({ key: allOverridesKey, rows: result.data.dqOverrideMatches });
+    });
+    return () => controller.abort();
+  }, [active, handoffScope, allOverrides, allOverridesKey, domainCode, entityId, mine, fromDate, toDate, knownAt]);
+  /** The overrides the Overrides card lists under the chosen scope; null while every override is being read. */
+  const overrideRows = useMemo(
+    () => (handoffScope === 'all'
+      ? (allOverrides?.key === allOverridesKey ? allOverrides.rows : null)
+      : (dashboard?.overrideMatches ?? []).filter((match) => match.ready)),
+    [handoffScope, allOverrides, allOverridesKey, dashboard],
+  );
   const gateHow = useMemo(() => (gate ? gateFigures(gate, gateScope) : null), [gate, gateScope]);
   const gatingRuleIds = useMemo(() => new Set((gate?.rules ?? []).map((rule) => rule.ruleId)), [gate]);
   // Gated is a Quality list; another card shows its exceptions.
@@ -1043,12 +1071,11 @@ export function DataQualityDashboard({
     [dashboard, typeName],
   );
   const handoffGroups = useMemo(() => {
-    const matches = (dashboard?.overrideMatches ?? []).filter((match) => handoffScope === 'all' || match.ready);
-    return groupByEntityType(matches, (match) => match.domainCode, typeName).map((group) => ({
+    return groupByEntityType(overrideRows ?? [], (match) => match.domainCode, typeName).map((group) => ({
       ...group,
       attributes: groupMatchesByAttribute(group.items),
     }));
-  }, [dashboard, handoffScope, typeName]);
+  }, [overrideRows, typeName]);
 
   const freshnessEntities = useMemo(() => {
     const query = entityQuery.trim().toLowerCase();
@@ -1753,7 +1780,9 @@ export function DataQualityDashboard({
             <HandoffScopeToggle value={handoffScope} onChange={(next) => { setHandoffScope(next); setEntityPages({}); }} />
           </div>
           {loading && !dashboard && <div className="dq-empty">Comparing overrides…</div>}
-          {dashboard && handoffGroups.length === 0 && (
+          {dashboard && overrideRows === null && !allOverridesError && <div className="dq-empty">Reading every override…</div>}
+          {allOverridesError && handoffScope === 'all' && <div className="dq-empty">{allOverridesError}</div>}
+          {dashboard && overrideRows !== null && handoffGroups.length === 0 && (
             <div className="dq-empty">
               {handoffScope === 'ready'
                 ? 'No manual override currently matches its priority source.'
@@ -2176,9 +2205,9 @@ export function DataQualityDashboard({
                   <Derived name="Score" className="dq-num" how={figures.score(entity, entity.entityName, { entity })}>{formatPercent(scoreFromWeights(entity).score)}</Derived>
                   {section === 'handoff' && (
                     <span className="dq-num">
-                      <Derived name="Overrides" how={figures.overrides(`${entity.entityName}: ${handoffScope === 'all' ? 'overrides' : 'ready'}`, recordMatches(dashboard, entity.id, handoffScope), handoffScope === 'all' ? 'Manual overrides in effect on this record.' : 'Manual overrides on this record that match the priority source.')}>{(handoffScope === 'all' ? entity.overrideCount : entity.overrideMatchCount).toLocaleString()}</Derived>
+                      <Derived name="Overrides" how={figures.overrides(`${entity.entityName}: ${handoffScope === 'all' ? 'overrides' : 'ready'}`, recordMatches(overrideRows, entity.id), handoffScope === 'all' ? 'Manual overrides in effect on this record.' : 'Manual overrides on this record that match the priority source.')}>{(handoffScope === 'all' ? entity.overrideCount : entity.overrideMatchCount).toLocaleString()}</Derived>
                       {handoffScope === 'all' && entity.overrideMatchCount > 0 && (
-                        <Derived name="Ready" className="dq-sub" how={figures.overrides(`${entity.entityName}: ready`, recordMatches(dashboard, entity.id, 'ready'), 'Manual overrides on this record that match the priority source.')}>{entity.overrideMatchCount.toLocaleString()} ready</Derived>
+                        <Derived name="Ready" className="dq-sub" how={figures.overrides(`${entity.entityName}: ready`, recordMatches(dashboard?.overrideMatches ?? null, entity.id, true), 'Manual overrides on this record that match the priority source.')}>{entity.overrideMatchCount.toLocaleString()} ready</Derived>
                       )}
                     </span>
                   )}
@@ -2194,7 +2223,7 @@ export function DataQualityDashboard({
                 </button>
                 {open && section === 'handoff' && (
                   <div className="dq-detail">
-                    {recordMatches(dashboard, entity.id, handoffScope).map((match) => {
+                    {recordMatches(overrideRows, entity.id).map((match) => {
                       const bind = valueBind(match, match.attributeCode, match.attributeName, toDate);
                       return (
                       <div className="dq-case" key={match.attributeCode}>
@@ -2301,8 +2330,8 @@ function allChanges(dashboard: Dashboard | null) {
 }
 
 /** The overrides one record shows under the chosen scope. */
-function recordMatches(dashboard: Dashboard | null, recordId: string, scope: 'ready' | 'all') {
-  return (dashboard?.overrideMatches ?? []).filter((match) => match.id === recordId && (scope === 'all' || match.ready));
+function recordMatches(rows: readonly OverrideMatch[] | null, recordId: string, readyOnly = false) {
+  return (rows ?? []).filter((match) => match.id === recordId && (!readyOnly || match.ready));
 }
 
 /**

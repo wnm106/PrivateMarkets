@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 289 | 145 |
+| Queries | 290 | 146 |
 | Mutations | 369 | 167 |
 | Subscriptions | 3 | 0 |
 
@@ -188,6 +188,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   One gating rule's held values, record by record, open ones first.
 - `dqGateSummary(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DQGateSummary!`  
   What gating data quality rules hold out of the golden record, by rule, at the Knowledge date and over the period.
+- `dqOverrideMatches(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): [OverrideMatch!]!`  
+  Every manual override in effect as of the end date, ready to clear or not. The dashboard's overrideMatches lists only the ready ones.
 - `dqReviewer: DqReviewer!`  
   The data quality reviewer for the open client: whether it is set up, its recent runs, and the rule suggestions it filed.
 - `dqReviewPlan(domainCode: String, entityId: ID, mine: Boolean): DqReviewPlan!`  
