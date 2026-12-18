@@ -18297,3 +18297,11 @@ button.acct-chip { font: inherit; font-size: 12px; cursor: pointer; }
 .pe-deal .pe-holder { padding-left: 20px; }
 .pe-deal .pe-ours { font-weight: 600; color: #0e7490; }
 .pe-deal .pe-classrow { background: #f8fafc; }
+.pe-deal .pe-total { font-weight: 600; }
+.pe-deal .pe-indent { padding-left: 16px; }
+.pe-deal .pe-nil { color: var(--da-muted, #64748b); }
+.pe-deal .pe-sub { display: block; font-size: 12px; color: var(--da-muted, #64748b); line-height: 1.2; }
+.pe-deal .pe-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; margin-top: 8px; }
+.pe-deal .pe-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--da-muted, #64748b); }
+.pe-deal .pe-field input { height: 30px; padding: 0 8px; font-size: 13px; color: #0f172a; border: 1px solid var(--da-line, #e2e8f0); border-radius: 4px; }
+.pe-deal .pe-runbar { display: flex; gap: 8px; }

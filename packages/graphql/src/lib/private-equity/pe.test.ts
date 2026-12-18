@@ -129,3 +129,51 @@ describe('codes', () => {
     expect(planKind('exit')).toBe('FULL_EXIT');
   });
 });
+
+describe('the deal story', () => {
+  const company = { id: 'CO', code: 'CO', name: 'Co', sector: null, country: null, currency: 'USD', entryDate: '2024-01-01', entryEnterpriseValue: 800, ebitdaGrowthPct: null, ltmEbitda: 100, evMultiple: 10, enterpriseValue: null, cash: 0 };
+  const funds = [{ id: 'A', name: 'Fund A', role: 'MAIN_FUND' }, { id: 'B', name: 'Fund B', role: 'CO_INVEST' }, { id: 'C', name: 'Credit Fund', role: null }];
+  // The term loan takes the bridge out, and a credit fund holds part of the term loan.
+  const takeout = plan.map((l) => (l.id === 'L2' ? { ...l, fundedById: 'TLB' } : l));
+  const holders = [...HOLDERS.filter((h) => h.id !== 'lenders'), holder('lenders', 'TLB', 300, null, 'LENDER'), holder('credit-tlb', 'TLB', 100, 'C')];
+
+  it('a takeout borrows the bridge payoff in the term loan, and each line leaves every class balance', () => {
+    const s = initialState('2027-01-01', CLASSES, holders);
+    const events = runPlan(s, takeout, { ltmEbitda: 100, evMultiple: 10, enterpriseValue: null, cash: 0 }, NO_OVERRIDES);
+    const repay = events[1];
+    expect(repay.raised?.classId).toBe('TLB');
+    expect(repay.raised!.amount).toBeCloseTo(repay.amount, 6);
+    expect(repay.after.BRIDGE).toBe(0);
+    expect(repay.after.TLB).toBeCloseTo(400 + repay.amount, 6);
+    expect(events[0].after.PREF).toBeGreaterThan(100); // the follow-on issued preferred units
+    expect(events[3].after.COMMON).toBe(0); // sold at the exit
+  });
+
+  it('equity flows count only the equity and bridge stakes; the exit waterfall says who was paid', () => {
+    const pe = buildPeInvestment({ asOfDate: '2027-01-01', securityId: 'COMMON', company, deal: null, classes: CLASSES, holders, plan: takeout, funds, actual: [], page: NO_OVERRIDES });
+    expect(pe.funds.map((f) => f.fundId)).not.toContain('C'); // a credit fund's term loan is not an equity stake
+    const exit = pe.exit!;
+    expect(exit.waterfall!.byHolder.find((h) => h.fundId === 'A')!.amount).toBeGreaterThan(0);
+    expect(exit.waterfall!.steps.find((x) => x.classId === 'COMMON')!.toUs).toBeGreaterThan(0);
+    expect(exit.sensitivity[0].byClass.find((c) => c.classId === 'COMMON')!.paid).toBeLessThan(exit.sensitivity[4].byClass.find((c) => c.classId === 'COMMON')!.paid);
+    const takeoutRow = pe.events.find((e) => e.lineId === 'L2')!;
+    expect(takeoutRow.raised?.className).toBe('TLB');
+    expect(takeoutRow.after.find((a) => a.classId === 'BRIDGE')!.balance).toBe(0);
+  });
+
+  it('ties the reported balance sheet to the cap table', () => {
+    const statements = {
+      columns: [{ end: '2026-12-31', statementId: 'S1', statementName: 'Q4' }],
+      lines: [
+        { code: 'STATEMENT_CASH', name: 'Cash', section: 'Assets' as const, role: 'line', indent: true, derived: false, values: [0] },
+        { code: 'STATEMENT_DEBT', name: 'Debt', section: 'Liabilities' as const, role: 'line', indent: true, derived: false, values: [450] },
+      ],
+      ltm: { end: '2026-12-31', revenue: 300, ebitda: 100 },
+    };
+    const pe = buildPeInvestment({ asOfDate: '2027-01-01', securityId: 'COMMON', company, deal: null, classes: CLASSES, holders, plan: takeout, funds, actual: [], page: NO_OVERRIDES, statements });
+    const debt = pe.balanceSheet!.ties.find((t) => t.key === 'debt')!;
+    expect(debt.capTable).toBeCloseTo(450, 6); // term loan 400 + bridge 50
+    expect(debt.diff).toBeCloseTo(0, 6);
+    expect(pe.balanceSheet!.beforeClose).toBeNull();
+  });
+});

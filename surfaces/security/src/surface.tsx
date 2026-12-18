@@ -19,7 +19,7 @@ import { CapitalTab, LookThroughTab, StatementsTab } from './components/FundTabs
 import { ValuationTab } from './components/ValuationTab';
 import { AbsOverviewTab, AbsRibbon, CashflowsTab, CollateralTab, StructureTab } from './components/AbsTabs';
 import { loadAbs, type AbsInputs, type AbsStructure } from './lib/abs';
-import { CapTableTab, EquityFlowsTab, ExitTab, PeOverviewTab, PeRibbon } from './components/PeTabs';
+import { PeOverviewTab, PeRibbon, PeValuationTab } from './components/PeTabs';
 import { loadPe, type PeInputs, type PeInvestment } from './lib/pe';
 
 /** URL state: read once from the query string, then kept locally and mirrored to the URL. */
@@ -204,9 +204,7 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
         {book.errors.length > 0 && <p className="x-note" style={{ marginTop: 8 }}>Some figures could not be read: {book.errors.slice(0, 3).join('; ')}</p>}
         {tab === 'overview' && !isAbs && !isPe && <OverviewTab book={book} assetClass={assetClass} flags={flagsOn('overview')} />}
         {tab === 'overview' && isPe && <PeOverviewTab book={book} pe={pe} error={peError} onRun={onRunPe} flags={flagsOn('overview')} />}
-        {isPe && tab === 'captable' && <CapTableTab pe={pe} error={peError} onRun={onRunPe} />}
-        {isPe && tab === 'equityflows' && <EquityFlowsTab pe={pe} error={peError} onRun={onRunPe} />}
-        {isPe && tab === 'exit' && <ExitTab pe={pe} loading={peLoading} error={peError} onRun={onRunPe} />}
+        {isPe && tab === 'valuation' && <PeValuationTab pe={pe} loading={peLoading} error={peError} onRun={onRunPe} />}
         {tab === 'overview' && isAbs && <AbsOverviewTab book={book} abs={abs} loading={absLoading} error={absError} onRun={onRunAbs} flags={flagsOn('overview')} />}
         {isAbs && tab === 'collateral' && <CollateralTab abs={abs} loading={absLoading} error={absError} onRun={onRunAbs} />}
         {isAbs && tab === 'structure' && <StructureTab abs={abs} loading={absLoading} error={absError} onRun={onRunAbs} />}
@@ -218,7 +216,7 @@ export function SecuritySurface({ assetClass }: { assetClass: AssetClass }) {
         {fund && tab === 'statements' && <StatementsTab book={book} f={fund} flags={flagsOn('statements')} />}
         {fund && tab === 'lookthrough' && <LookThroughTab f={fund} flags={flagsOn('lookthrough')} by={by} onBy={setBy} />}
         {fund && tab === 'capital' && <CapitalTab book={book} f={fund} flags={flagsOn('capital')} />}
-        {tab === 'valuation' && <ValuationTab book={book} assetClass={assetClass} valuation={valuation} inputs={valInputs} loading={valLoading} error={valError} onRun={onRunValuation} save={{ saving, result: saved, onSave: () => void onSaveMark() }} />}
+        {tab === 'valuation' && !isPe && <ValuationTab book={book} assetClass={assetClass} valuation={valuation} inputs={valInputs} loading={valLoading} error={valError} onRun={onRunValuation} save={{ saving, result: saved, onSave: () => void onSaveMark() }} />}
       </>
     );
   }
