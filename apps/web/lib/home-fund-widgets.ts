@@ -37,7 +37,7 @@ export const FUND_BOOK_QUERY = `
 `;
 
 /** Rows each size lists under its headline. */
-export const ROWS_BY_SIZE = { S: 1, M: 3, L: 8 } as const;
+export const ROWS_BY_SIZE = { S: 3, M: 6, L: 12 } as const;
 
 export function compactMoney(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
@@ -75,6 +75,8 @@ export interface ComplianceStory {
   breaches: number;
   warnings: number;
   testsScored: number;
+  /** Funds with a breach or a warning, all of them, of which `funds` lists the first few. */
+  flagged: number;
   scope: { name: string; outside: number } | null;
   /** Funds with a breach first, then those near a limit, each with its tests. */
   funds: Array<{ fundId: string; fundName: string; breaches: number; warnings: number; tests: Array<{ ruleName: string; status: string }> }>;
@@ -88,6 +90,7 @@ export function complianceStory(book: FundBook, rows: number): ComplianceStory {
     breaches: book.totals.breaches,
     warnings: book.totals.warnings,
     testsScored: book.totals.testsScored,
+    flagged: flagged.length,
     scope: book.scope,
     funds: flagged.slice(0, rows).map((fund) => ({
       fundId: fund.fundId,

@@ -119,7 +119,7 @@ export function FundsWidget({ size, book, problem }: { size: WidgetSize; book: F
           </Derived>
         </div>
       </div>
-      {size !== 'S' && (
+      {story.largest.length > 0 && (
         <ul className="hw-rows">
           {story.largest.map((fund) => (
             <li key={fund.fundId}>
@@ -135,6 +135,7 @@ export function FundsWidget({ size, book, problem }: { size: WidgetSize; book: F
           ))}
         </ul>
       )}
+      {story.funds > story.largest.length && <p className="hw-note">The largest {story.largest.length} of {story.funds} funds.</p>}
       <ScopeLine scope={story.scope} />
       <Link href="/fund-surface" className="hw-more">Open the Fund surface</Link>
     </div>
@@ -179,12 +180,25 @@ export function ComplianceWidget({ size, book, problem }: { size: WidgetSize; bo
               <span className="hw-row-line">
                 <span className={`hw-tag ${fund.breaches > 0 ? 'is-bad' : 'is-warn'}`}>{fund.breaches > 0 ? 'Breach' : 'Near limit'}</span>
                 <Link href={`/funds/${fund.fundId}`} className="hw-row-name">{fund.fundName}</Link>
+                <Derived
+                  name={`${fund.fundName} ${fund.breaches > 0 ? 'breaches' : 'near a limit'}`}
+                  className="hw-row-value"
+                  how={how(
+                    `${fund.fundName} ${fund.breaches > 0 ? 'breaches' : 'near a limit'}`,
+                    String(fund.breaches > 0 ? fund.breaches : fund.warnings),
+                    fund.breaches > 0 ? `${resultsLine} Tests past their limit on this fund.` : `${resultsLine} Tests past their warning level on this fund.`,
+                    fund.tests.map((test) => ({ fundName: test.ruleName, text: test.status })),
+                  )}
+                >
+                  {fund.breaches > 0 ? fund.breaches : fund.warnings}
+                </Derived>
               </span>
-              {size === 'L' && fund.tests.length > 0 && <span className="hw-row-sub">{fund.tests.map((test) => test.ruleName).join(', ')}</span>}
+              {fund.tests.length > 0 && <span className="hw-row-sub">{fund.tests.map((test) => test.ruleName).join(', ')}</span>}
             </li>
           ))}
         </ul>
       )}
+      {story.flagged > story.funds.length && <p className="hw-note">{story.funds.length} of {story.flagged} funds with a test past a limit or warning level.</p>}
       <ScopeLine scope={story.scope} />
       <Link href="/compliance" className="hw-more">Compliance results</Link>
     </div>

@@ -11,7 +11,7 @@ The home page is a grid of widgets a person arranges, like a phone's home screen
 | `scope` | For a kind that lists records (`funds`, `compliance`): a view scope of its own (a scope id, `ALL`, `MY_FOLLOWS`). Empty follows the scope in the top bar. |
 | `id` | Unique in the list, so a kind that lists records can be added twice with different scopes. |
 
-Columns come from the width (`repeat(auto-fill, minmax(250px, 1fr))`): four at 1440 and six at 1920 with the sidebar open. Rows grow to fit what a widget holds, so nothing is cut off; each size lists only as many rows as suit it (`ROWS_BY_SIZE`).
+Columns come from the width (`repeat(auto-fill, minmax(250px, 1fr))`): four at 1440 and six at 1920 with the sidebar open. The grid is packed like a masonry wall (`usePackedGrid` in `apps/web/components/home/`): each widget is as tall as what it holds, measured, and the next widget in its columns starts just under it, so a long brief never stretches the row a short widget shares with it. Nothing is cut off. Once packed, Jump back in takes two columns so it fills a gap beside a long brief (the whole width on a narrow screen). Funds and Compliance list 3, 6 or 12 funds at S, M and L (`ROWS_BY_SIZE`), and say how many more there are.
 
 ## Where a person's widgets come from
 

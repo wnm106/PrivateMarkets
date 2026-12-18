@@ -56,6 +56,7 @@ import {
   type HomeFollow,
 } from './HomeModules';
 import { TextSkeleton } from './HomeSkeletons';
+import { usePackedGrid } from '@/components/home/usePackedGrid';
 import { useHomeShape } from './useHomeShape';
 
 interface Layout {
@@ -342,6 +343,8 @@ export function HomeView({
   const unpinned = places.filter((place) => !pinned.some((pin) => pin.key === place.key));
   const canSave = layout?.canSave === true;
   const scopes = scopeOptions || [];
+  // Each widget as tall as what it holds, packed under the one above it.
+  const packedGrid = usePackedGrid(layout ? `${problem ? 'x' : ''}${widgets.map((item) => `${item.id}:${item.size}`).join(',')}` : '');
   // What each widget that reads its own data shows, for the assistant. Null until it has loaded.
   const [stories, setStories] = useState<Record<string, unknown>>({});
   const tellStory = useCallback((id: string, story: unknown) => setStories((current) => (current[id] === story ? current : { ...current, [id]: story })), []);
@@ -587,7 +590,7 @@ export function HomeView({
           <button type="button" className="home-link-button" onClick={() => setCustomizing(true)}>Edit home</button> to add some back.
         </div>
       ) : (
-        <div className={`hw-grid${customizing ? ' is-editing' : ''}`}>
+        <div ref={packedGrid.ref} className={`hw-grid${customizing ? ' is-editing' : ''}${packedGrid.packed ? ' is-packed' : ''}`}>
           {widgets.map((item) => {
             const shapeKey = shapeOf[item.widget];
             return (
