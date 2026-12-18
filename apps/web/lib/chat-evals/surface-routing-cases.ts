@@ -994,6 +994,30 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Asset-backed',
   },
   {
+    // The private equity surface (sample records, supabase/seed/pe_investment_sample.sql): the company's cap table and waterfall.
+    name: 'security pe cap table',
+    question: 'Who owns Corvane Industrial Software on a fully diluted basis, what is the Series A Preferred worth at the mark, and how much debt sits ahead of it?',
+    recordName: 'Corvane Industrial Software Series A Preferred',
+    expectSurface: true,
+    surfaceName: 'Private equity',
+  },
+  {
+    // The private equity surface's Equity cashflows and Exit tabs: the plan's calls and realizations by fund, and the exit.
+    name: 'security pe equity flows',
+    question: 'What equity calls and realizations do our funds expect from Corvane Industrial Software Common Units, split by fund and vehicle, and what MOIC does the exit give?',
+    recordName: 'Corvane Industrial Software Common Units',
+    expectSurface: true,
+    surfaceName: 'Private equity',
+  },
+  {
+    // The deal page's Cap table and Equity cashflows tabs (PRIVATE_EQUITY experience), pro forma before closing.
+    name: 'deal pe cap table',
+    question: 'On the Pellridge Veterinary Partners buyout, how is the cap table split between our funds, the founder and management, and how much does each of our vehicles fund at closing?',
+    recordName: 'Pellridge Veterinary Partners buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
     name: 'many records',
     question: 'How many active funds do we have, by strategy?',
     expectSurface: false,

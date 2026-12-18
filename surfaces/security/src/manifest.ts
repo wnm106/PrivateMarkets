@@ -2,7 +2,7 @@ import { SURFACE_SDK_VERSION, type SurfaceManifest, type SurfaceGuide } from '@t
 
 /**
  * Server-safe: no React, so the host can read these without loading the surface. One package
- * mounts five surfaces, one per asset class. Which one a security opens on is decided by the
+ * mounts six surfaces, one per asset class. Which one a security opens on is decided by the
  * SECURITY_SURFACE handoffs in the database (supabase/seed/security_handoff.sql), not here.
  */
 
@@ -152,4 +152,34 @@ export const absManifest: SurfaceManifest = {
   },
 };
 
-export const SECURITY_MANIFESTS = [loanManifest, bondManifest, equityManifest, fundManifest, absManifest] as const;
+export const peManifest: SurfaceManifest = {
+  code: 'security-pe',
+  title: 'Private equity',
+  description: 'One class of a private equity portfolio company (preferred, common or incentive units): the company\'s full cap table from the senior debt down with every holder, each class valued through the waterfall, our funds\' and vehicles\' equity cash flows made and planned (infusions, bridge draws and takeouts, recaps, partial and full realizations), the exit and its sensitivity, returns and terms.',
+  sdkVersion: SURFACE_SDK_VERSION,
+  version: '1.0.0',
+  listed: false,
+  domains: [...DOMAINS, 'CAP_TABLE_HOLDING', 'PE_PLAN_LINE', 'DEAL'],
+  guide: {
+    summary: 'The page a class of a private equity portfolio company opens on. It answers who owns the company and on what terms, what each class and each of our funds\' holdings is worth through the waterfall, what our funds have put in and taken out, what the plan expects them to put in and get back, and what the exit pays at other multiples.',
+    tasks: [
+      ...SHARED_TASKS,
+      { title: 'See the whole cap table', steps: ['Open Cap table.', 'Capitalization shows where each class attaches in the enterprise value, then each class from the term loan down to the incentive units with its terms, units or balance, fully diluted share, claim and value now; open a class for every holder, ours and everyone else\'s.', 'Ownership by holder adds up our funds, the co-invest and employee vehicles, the co-sponsor, management and the lenders.', 'Waterfall at the mark shows what each class is paid at the enterprise value on file.'] },
+      { title: 'See the equity cash flows by fund', steps: ['Open Equity cashflows.', 'Our equity flows shows what every fund and vehicle together has put in and taken out, what the plan calls and pays back, and the next flow; the chart shows each year.', 'By fund and vehicle lists each fund; open one for each of its flows, made and planned.', 'The plan lists each planned line (follow-on, bridge takeout, recap, partial sale, exit) with what it moves and what it pays or calls from our funds.'] },
+      { title: 'Change the exit', steps: ['Open Exit.', 'Type Exit multiple (x), Exit EBITDA, Exit date or Partial sale (%) and press Run the plan (or Enter). Every tab reruns at those inputs; Reset inputs goes back to the plan on file.', 'At the exit shows what our funds and everyone else get; Waterfall at the exit shows it class by class; Exit multiple sensitivity shows the plan run again at multiples around it.', 'The inputs stay in the page address, so a link opens the same run. Nothing is saved.'] },
+      { title: 'Plan an infusion, a bridge or a realization', steps: ['Add a PE plan line record (its kind, date, amount, and for a realization its EBITDA and multiple) linked to the company, and to the class it funds or repays.', 'Reload the page: the plan is stepped in date order from the As Of date.'] },
+      { title: 'See a deal before it closes', steps: ['Open the deal from the pipeline: its Cap table and Equity cashflows tabs show the same story.', 'Until the deal closes our proposed positions are shown pro forma, as if they closed on the target close date.'] },
+    ],
+    terms: [
+      { term: 'Fully diluted', meaning: 'Common and incentive units as they are, preferred as converted (units x conversion ratio). Debt counts none.' },
+      { term: 'Preference', meaning: 'What a preferred class takes before common: paid in x the liquidation multiple, plus dividends accrued at its rate. A non-participating class takes the preference or converts, whichever pays more.' },
+      { term: 'Waterfall', meaning: 'Enterprise value plus cash paid down the cap table: debt by rank, then each preferred its preference, then common, converted preferred and vested incentive units over their strike at one value per common unit.' },
+      { term: 'Value through the waterfall', meaning: 'What a holding is paid in the waterfall at the enterprise value on file. Fair value on file is the mark kept on each position and may differ.' },
+      { term: 'Attachment', meaning: 'Where a class starts and stops taking value, as a share of the enterprise value: the claims of the classes above it, to that plus its own.' },
+      { term: 'Pro forma', meaning: 'A deal not yet closed: our proposed positions are shown as if they closed on the target close date, each paid in then.' },
+      { term: 'Residual', meaning: 'What is left after the last plan line when the plan has no exit, valued at the mark: a value, not cash.' },
+    ],
+  },
+};
+
+export const SECURITY_MANIFESTS = [loanManifest, bondManifest, equityManifest, fundManifest, absManifest, peManifest] as const;

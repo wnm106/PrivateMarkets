@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 283 | 139 |
+| Queries | 284 | 140 |
 | Mutations | 368 | 166 |
 | Subscriptions | 3 | 0 |
 
@@ -320,6 +320,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   The open onboarding runs that made a record, for Finish onboarding on its page.
 - `operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary.
+- `peInvestment(securityId: ID, dealId: ID, asOfDate: Date, knowledgeDate: DateTime, scenario: JSON): JSON!`  
+  One private equity investment as the private equity surface and the deal page's PE tabs show it: the portfolio company's whole capitalization (term loans, bonds, bridge financing, preferred, common and incentive units) with every holder (our funds and vehicles through positions, everyone else through cap table holdings) and their fully diluted share; what each class and holder is worth at the enterprise value on file through the waterfall (debt by rank, preferred preference or conversion, common and incentive units over their strike); the company's plan (infusions, follow-ons, bridge draws and takeouts, dividend recaps, partial realizations, the exit) stepped into each holder's cash flows; each of our funds' actual and projected flows, IRR and multiple; and the exit with a multiple sensitivity. Give securityId (a class of the company) or dealId. scenario overrides exitMultiple, exitEbitda, exitDate and partialSoldPct. Nothing is saved.
 - `performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!`
 - `performanceIncome(fundIds: [ID!]!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!`
 - `periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!`
@@ -377,7 +379,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Match a record by its name, another stored name, a related name, or a parent name. ALIAS means the other name matched. Parent domains rank before child domains.
 - `securities(filter: EntityFilter, pagination: PaginationInput, asOfDate: Date): EntityConnection!`
 - `securityBook(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
-  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund) or ABS (a class of an asset-backed vehicle), the surface it opens on.
+  One security as its surface shows it: terms, positions, history, cash flows, returns and risk. assetClass is LOAN, BOND, EQUITY, FUND (an interest in another fund), ABS (a class of an asset-backed vehicle) or PE (a class of a private equity portfolio company), the surface it opens on.
 - `securityCapacity(security: String!, asOfDate: Date!, knowledgeDate: DateTime, limitKind: String): SecurityCapacityReport!`
 - `securityValuation(securityId: ID!, assetClass: String, asOfDate: Date, knowledgeDate: DateTime, assumptions: JSON): JSON!`  
   A valuation of one security, run on its surface's Valuation tab and never saved: a DCF of a loan's or bond's projected cash flows (assetClass LOAN or BOND), or a Takahashi-Alexander projection of an interest in another fund (FUND). assumptions overrides the model's inputs (spreadFrom, spreadBps, moveBps, baseRatePct, defaultRatePct, recoveryPct, exitDate for debt; lifeYears, bow, growthPct, yieldPct, contributionPcts, discountPct, vintageYear for a fund).

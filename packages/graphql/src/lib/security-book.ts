@@ -11,8 +11,8 @@
  */
 import { pool, type Leg, type Metrics } from './performance';
 
-export type AssetClass = 'LOAN' | 'BOND' | 'EQUITY' | 'FUND' | 'ABS';
-export const ASSET_CLASSES: readonly AssetClass[] = ['LOAN', 'BOND', 'EQUITY', 'FUND', 'ABS'];
+export type AssetClass = 'LOAN' | 'BOND' | 'EQUITY' | 'FUND' | 'ABS' | 'PE';
+export const ASSET_CLASSES: readonly AssetClass[] = ['LOAN', 'BOND', 'EQUITY', 'FUND', 'ABS', 'PE'];
 
 export type Severity = 'HIGH' | 'WARN' | 'INFO';
 /** Which part of the page a flag belongs to. Each surface shows it on the tab that holds that part. */

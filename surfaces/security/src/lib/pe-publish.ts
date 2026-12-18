@@ -1,0 +1,139 @@
+/**
+ * What the private equity surface's tabs tell the assistant (docs/SURFACE_TABS.md), built from the
+ * same peInvestment run the tabs draw. No React: read_surface builds the same tabs on the server,
+ * and the deal page's Cap table and Equity cashflows tabs tell the same story from it.
+ */
+import type { SurfacePaneSummary } from '@tapestrai/surface-sdk';
+import type { PeFlowRow, PeInvestment, PeWaterfall } from './pe';
+
+type Info = { label: string; purpose: string; howToRead: string };
+
+export type PeTabKey = 'overview' | 'captable' | 'equityflows' | 'exit';
+
+export const PE_TAB_INFO = {
+  overview: {
+    label: 'Overview',
+    purpose: 'The investment at a glance: the company\'s enterprise value, leverage and cash, what our funds put in and what their holdings are worth through the waterfall now, our ownership, the returns to date and projected, and the next planned flow.',
+    howToRead: 'Amounts in the company\'s currency at the As Of date, as known at the Knowledge date. enterpriseValue is kept on the company or LTM EBITDA times the multiple (evFrom). valueNow is what our holdings are paid through the waterfall at that value plus cash, not the fair value on file (fairValue). ourFdPct is our funds\' share of the fully diluted equity (preferred as converted). irr is a decimal (0.18 = 18%); toDate counts flows made and the value now, projected counts every flow made and planned. proForma, when set, means the deal has not closed and our proposals are shown as if they closed on that date.',
+  },
+  captable: {
+    label: 'Cap table',
+    purpose: 'The company\'s whole capitalization from the senior debt down: each class (term loan, bonds, bridge, preferred, common, incentive units) with its terms, units or balance, fully diluted share, claim, where it attaches in the enterprise value and what it is worth through the waterfall; every holder in each class, ours and everyone else\'s (co-invest and employee vehicles, co-sponsor, management, lenders); and ownership by kind of holder.',
+    howToRead: 'classes come most senior first. fdPct counts common and incentive units as they are and preferred as converted; debt has none. claim is a debt class\'s balance or a preferred class\'s preference (paid in x multiple plus accrued dividends); common has none. attachPct and detachPct are the claims above and through the class over the enterprise value. valueNow is what the class is paid in the waterfall at the enterprise value plus cash; valuePerUnit per unit (debt per 100). ourPct is our funds\' share of the class. A holder\'s value is its share of the class times the class value. ties false means the holders on file do not add up to the class outstanding. Proposals (scenario positions) are listed but left out of the class until the deal closes, unless proForma is set.',
+  },
+  equityflows: {
+    label: 'Equity cashflows',
+    purpose: 'Our equity cash flows: what each fund and vehicle has put in and taken out, and what the plan expects (equity infusions and follow-ons, bridge draws and takeouts, dividend recaps, partial and full realizations), year by year and fund by fund, with IRR and multiple to date and projected.',
+    howToRead: 'Money put in is negative, money back positive. actual is settled to the As Of date; projected is the plan stepped after it, each line paid down the waterfall (a realization) or funded pro rata by the class\'s holders (an infusion). residual is what is left after the last line valued at the mark, not cash. byYear is every fund together. events list each plan line with what it moved for the company (amount), what it paid or called from our funds (toUs) and everyone else (toOthers).',
+  },
+  exit: {
+    label: 'Exit',
+    purpose: 'How the exit pays out: the exit enterprise value and where it comes from, the waterfall at the exit class by class and holder by holder, what each of our funds receives, and the multiple on what we put in at exit multiples around the plan\'s.',
+    howToRead: 'The exit is the plan\'s full exit line (or the page\'s changes: exitMultiple, exitEbitda, exitDate). Incentive units vest fully at the exit. sensitivity runs the whole plan again with the exit at each multiple; moic counts every flow made and planned. When there is no exit line, what is left is valued at the mark at the last plan date and nothing is shown here.',
+  },
+} satisfies Record<PeTabKey, Info>;
+
+const usd = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.round(n));
+const r = (n: number | null | undefined, d = 2) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10 ** d) / 10 ** d);
+const flow = (f: PeFlowRow | null) => (f ? { date: f.date, kind: f.kind, label: f.label, class: f.className, amount: usd(f.amount), projected: f.projected } : null);
+const waterfall = (w: PeWaterfall | null) => (w ? {
+  date: w.date, enterpriseValue: usd(w.enterpriseValue), cash: usd(w.cash), equityValue: usd(w.equityValue), commonPerUnit: r(w.commonPerUnit, 4), toUs: usd(w.toUs),
+  steps: w.steps.map((s) => ({ class: s.name, kind: s.kindLabel, claim: usd(s.claim), paid: usd(s.paid), shortfall: usd(s.shortfall), perUnit: r(s.perUnit, 4), converted: s.converted, toUs: usd(s.toUs) })),
+  byHolder: w.byHolder.map((h) => ({ holder: h.name, kind: h.kindLabel, ours: h.ours, amount: usd(h.amount) })),
+} : null);
+
+/** Data for one private equity tab, from the run the tab draws. Null when the run has not come back. */
+export function peTabData(key: PeTabKey, pe: PeInvestment | null): Record<string, unknown> | null {
+  if (!pe) return null;
+  if (!pe.ok) return { ran: false, reason: pe.reason };
+  const flags = pe.flags.filter((f) => f.area === key || (key === 'overview' && f.severity === 'HIGH')).map((f) => ({ severity: f.severity, text: f.text }));
+  const c = pe.company!;
+  const head = { company: c.name, deal: pe.deal ? { name: pe.deal.name, stage: pe.deal.stage, targetClose: pe.deal.targetClose } : null, proForma: pe.proForma, asOf: pe.asOfDate };
+  switch (key) {
+    case 'overview': {
+      const o = pe.ours;
+      const thisClass = pe.classes.find((x) => x.isThis);
+      return {
+        ...head, flags,
+        company: {
+          name: c.name, sector: c.sector, ltmEbitda: usd(c.ltmEbitda), evMultiple: r(c.evMultiple), enterpriseValue: usd(c.enterpriseValueNow), evFrom: c.evFrom, cash: usd(c.cash),
+          debt: usd(c.debt), netDebt: usd(c.netDebt), netLeverage: r(c.netLeverage), entryDate: c.entryDate, entryEnterpriseValue: usd(c.entryEnterpriseValue),
+        },
+        thisClass: thisClass ? { name: thisClass.name, kind: thisClass.kindLabel, valuePerUnit: r(thisClass.valuePerUnit, 4), ourPct: r(thisClass.ourPct) } : null,
+        ours: {
+          cost: usd(o.cost), fairValueOnFile: usd(o.fairValue), valueNow: usd(o.valueNow), ourFdPct: r(pe.ownership.ourFdPct), paidIn: usd(o.paidIn), distributed: usd(o.distributed),
+          projectedCalls: usd(o.projectedCalls), projectedDistributions: usd(o.projectedDistributions), residual: usd(o.residual),
+          irrToDate: r(o.irrToDate, 4), moicToDate: r(o.moicToDate), irrProjected: r(o.irrProjected, 4), moicProjected: r(o.moicProjected), nextFlow: flow(o.nextFlow),
+        },
+        funds: pe.funds.map((f) => ({ fund: f.fundName, kind: f.kindLabel, cost: usd(f.cost), valueNow: usd(f.valueNow), fdPct: r(f.fdPct), irrProjected: r(f.irrProjected, 4), moicProjected: r(f.moicProjected) })),
+        assumptions: pe.assumptions,
+      };
+    }
+    case 'captable':
+      return {
+        ...head, flags,
+        enterpriseValue: usd(c.enterpriseValueNow), cash: usd(c.cash), fdUnits: usd(pe.ownership.fdUnits), ourFdPct: r(pe.ownership.ourFdPct),
+        classes: pe.classes.map((x) => ({
+          name: x.name, kind: x.kindLabel, thisSecurity: x.isThis, rank: x.rank, balance: usd(x.principal), units: usd(x.units), fdPct: r(x.fdPct),
+          terms: x.debt ? { couponPct: x.couponPct, pik: x.pik, maturity: x.maturity } : x.kind === 'PREFERRED' ? { issuePrice: x.issuePrice, prefRatePct: x.prefRatePct, liqPrefMultiple: x.liqPrefMultiple, participating: x.participating, conversionRatio: x.conversionRatio } : x.kind === 'INCENTIVE' ? { strikePrice: x.strikePrice, vestedPct: x.vestedPct } : { issuePrice: x.issuePrice },
+          claim: usd(x.claim), attachPct: r(x.attachPct, 1), detachPct: r(x.detachPct, 1), valueNow: usd(x.valueNow), valuePerUnit: r(x.valuePerUnit, 4), ourPct: r(x.ourPct), holders: x.holders, ties: x.ties,
+        })),
+        holders: pe.holders.map((h) => ({ holder: h.ours ? h.fundName ?? h.name : h.name, kind: h.kindLabel, ours: h.ours, class: h.className, units: usd(h.units), pctOfClass: r(h.pctOfClass, 3), fdPct: r(h.fdPct, 3), cost: usd(h.cost), valueNow: usd(h.valueNow), proposal: h.hypothetical })),
+        ownershipByKind: pe.ownership.byKind.map((k) => ({ kind: k.label, fdPct: r(k.fdPct), valueNow: usd(k.valueNow), holders: k.holders })),
+        waterfallNow: waterfall(pe.valueNow),
+      };
+    case 'equityflows':
+      return {
+        ...head, flags,
+        totals: { paidIn: usd(pe.ours.paidIn), distributed: usd(pe.ours.distributed), projectedCalls: usd(pe.ours.projectedCalls), projectedDistributions: usd(pe.ours.projectedDistributions), residual: usd(pe.ours.residual), irrToDate: r(pe.ours.irrToDate, 4), irrProjected: r(pe.ours.irrProjected, 4), moicProjected: r(pe.ours.moicProjected) },
+        nextFlow: flow(pe.ours.nextFlow),
+        byYear: pe.byYear.map((y) => ({ year: y.year, paidIn: usd(y.paidIn), distributed: usd(y.distributed), net: usd(y.net), cumulative: usd(y.cumulative), projected: y.projected })),
+        byFund: pe.funds.map((f) => ({
+          fund: f.fundName, kind: f.kindLabel, actual: { paidIn: usd(f.actual.paidIn), distributed: usd(f.actual.distributed) }, projected: { calls: usd(f.projected.calls), distributions: usd(f.projected.distributions), residual: usd(f.projected.residual) },
+          irrToDate: r(f.irrToDate, 4), irrProjected: r(f.irrProjected, 4), moicProjected: r(f.moicProjected), dpiProjected: r(f.dpiProjected),
+        })),
+        events: pe.events.map((e) => ({ date: e.date, kind: e.kindLabel, name: e.name, class: e.className, amount: usd(e.amount), enterpriseValue: usd(e.enterpriseValue), toUs: usd(e.toUs), toOthers: usd(e.toOthers), byFund: e.byFund.map((f) => ({ fund: f.fundName, amount: usd(f.amount) })), skipped: e.skipped })),
+      };
+    case 'exit': {
+      const e = pe.exit;
+      return {
+        ...head, flags, inputs: pe.inputs,
+        exit: e ? { date: e.date, enterpriseValue: usd(e.enterpriseValue), evFrom: e.evFrom, ebitda: usd(e.ebitda), multiple: r(e.multiple), toUs: usd(e.toUs), toOthers: usd(e.toOthers), byFund: e.byFund.map((f) => ({ fund: f.fundName, amount: usd(f.amount) })) } : null,
+        waterfall: waterfall(e?.waterfall ?? null),
+        sensitivity: (e?.sensitivity ?? []).map((s) => ({ multiple: s.multiple, enterpriseValue: usd(s.enterpriseValue), toUs: usd(s.toUs), moic: r(s.moic) })),
+      };
+    }
+  }
+}
+
+/** What the Outlook pane shows for a class of a private equity company, by tab. */
+export const PE_PANE: SurfacePaneSummary = {
+  overview: [
+    { label: 'Company', path: 'company.name' },
+    { label: 'Enterprise value', path: 'company.enterpriseValue', format: 'amount' },
+    { label: 'Net leverage', path: 'company.netLeverage', format: 'number' },
+    { label: 'Our cost', path: 'ours.cost', format: 'amount' },
+    { label: 'Value through the waterfall', path: 'ours.valueNow', format: 'amount' },
+    { label: 'Our ownership', path: 'ours.ourFdPct', format: 'percent' },
+    { label: 'Projected IRR', path: 'ours.irrProjected', format: 'fraction' },
+    { label: 'Projected MOIC', path: 'ours.moicProjected', format: 'number' },
+  ],
+  captable: [
+    { label: 'Enterprise value', path: 'enterpriseValue', format: 'amount' },
+    { label: 'Classes', value: (data) => (Array.isArray(data.classes) ? data.classes.length : null), format: 'number' },
+    { label: 'Our ownership', path: 'ourFdPct', format: 'percent' },
+  ],
+  equityflows: [
+    { label: 'Put in', path: 'totals.paidIn', format: 'amount' },
+    { label: 'Taken out', path: 'totals.distributed', format: 'amount' },
+    { label: 'Planned calls', path: 'totals.projectedCalls', format: 'amount' },
+    { label: 'Planned distributions', path: 'totals.projectedDistributions', format: 'amount' },
+    { label: 'Next flow', path: 'nextFlow.amount', format: 'amount' },
+    { label: 'Next flow date', path: 'nextFlow.date', format: 'date' },
+  ],
+  exit: [
+    { label: 'Exit date', path: 'exit.date', format: 'date' },
+    { label: 'Exit value', path: 'exit.enterpriseValue', format: 'amount' },
+    { label: 'To our funds', path: 'exit.toUs', format: 'amount' },
+  ],
+};

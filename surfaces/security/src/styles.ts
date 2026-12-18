@@ -110,6 +110,9 @@ export const SECURITY_CSS = `
 .security .x-stack-name { overflow-wrap: anywhere; }
 .security .x-order { margin: 0; padding-left: 20px; font-size: 13px; line-height: 1.6; }
 .security .x-from { font-size: 12px; color: var(--ink-2); }
+.security .x-span { position: relative; display: block; height: 10px; border-radius: 3px; background: var(--bg-alt); }
+.security .x-span > span { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.security .x-ours { color: var(--accent); font-weight: 600; }
 
 /* ---- charts ---- */
 .security .x-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 6px; font-size: 12px; color: var(--ink-2); }
