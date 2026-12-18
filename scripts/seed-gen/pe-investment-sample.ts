@@ -40,6 +40,29 @@ function dated(code: string, attr: string, points: Array<[string, string | numbe
   points.forEach(([from, v], i) => vals.push([code, attr, String(v), from, i + 1 < points.length ? dayBefore(points[i + 1][0]) : OPEN]));
 }
 const at = <T>(points: Array<[string, T]>, d: string): T => { let v = points[0][1]; for (const [x, y] of points) if (x <= d) v = y; return v; };
+const ms = (d: string) => Date.parse(`${d}T00:00:00Z`);
+/** A dated figure read between its points, straight-line. */
+const along = (points: Array<[string, number]>, d: string): number => {
+  if (d <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i += 1) {
+    const [a, x] = points[i - 1];
+    const [b, y] = points[i];
+    if (d <= b) return x + (y - x) * (ms(d) - ms(a)) / (ms(b) - ms(a));
+  }
+  return points[points.length - 1][1];
+};
+const quarterEnds = (first: string, last: string): string[] => {
+  const out: string[] = [];
+  let [y, m] = first.split('-').map(Number);
+  for (;;) {
+    const d = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+    if (d > last) return out;
+    out.push(d);
+    m += 3;
+    if (m > 12) { m -= 12; y += 1; }
+  }
+};
+const daysAfter = (d: string, n: number) => new Date(ms(d) + n * 86400000).toISOString().slice(0, 10);
 
 // ---------------------------------------------------------------------------------------------
 // The program: four vehicles the buyouts are allocated across.
@@ -78,7 +101,14 @@ interface Cls {
 }
 interface Holding { key: string; cls: string; name: string; kind: string; units: Array<[string, number]>; cost?: number; note?: string }
 interface Pos { fund: string; cls: string; units: number; cost: number; trade: string }
-interface Plan { key: string; name: string; date: string; kind: string; cls?: string; amount?: number; ebitda?: number; multiple?: number; sold?: number; note: string }
+/** Funds outside the sample that take the originated debt: the client's credit funds. Their proposals are hypothetical, so their books do not change. */
+const CREDIT_FUNDS: Record<string, { code: string; name: string }> = {
+  'MDL-ON': { code: 'HALY-FUND-MDL-ON', name: 'Meridian DL IV: Onshore LP' },
+  'MDL-OFF': { code: 'HALY-FUND-MDL-OFF', name: 'Meridian DL IV: Offshore Feeder' },
+  'MDL-SMA': { code: 'HALY-FUND-MDL-SMA', name: 'Meridian DL IV: Pension SMA' },
+  'POC-MAIN': { code: 'HALY-FUND-POC-MAIN', name: 'Pioneer OC: Main Fund' },
+};
+interface Plan { key: string; name: string; date: string; kind: string; cls?: string; fundedBy?: string; amount?: number; ebitda?: number; multiple?: number; sold?: number; note: string }
 interface Company {
   key: string; name: string; descr: string; sector: string; dealSector: string; country: string; from: string;
   entry?: { date: string; ev: number }; ebitda: Array<[string, number]>; multiple: Array<[string, number]>; cash: Array<[string, number]>;
@@ -86,6 +116,16 @@ interface Company {
   deal: { stage: string; opened: string; close: string; type: string; team: string; descr: string; proposed: boolean };
   /** Quarter ends to mark our positions at (closed deals only). */
   marks: string[];
+  /** The company's quarterly reporting: shares of revenue, and what the balance sheet is built from. */
+  books: Books;
+}
+interface Books {
+  quarters: string[]; margin: number; cogs: number; sm: number; rd: number; da: number; amortization: number; base: number;
+  dso: number; prepaid: number; ppe: number; ap: number; accrued: number; deferred: number; contributed: number; taxPct: number;
+  /** Debt before the buyout, for a company reporting while still owned by its founder. */
+  priorDebt?: { amount: number; ratePct: number };
+  /** Cash on the statements before the buyout, when it differs from the cash the company closes with. */
+  priorCash?: Array<[string, number]>;
 }
 
 const COMPANIES: Company[] = [
@@ -95,12 +135,12 @@ const COMPANIES: Company[] = [
     entry: { date: '2024-03-28', ev: 1_150_000_000 },
     ebitda: [['2024-03-28', 92_000_000], ['2024-12-31', 101_000_000], ['2025-12-31', 109_000_000], ['2026-06-30', 114_000_000], ['2026-09-30', 118_000_000]],
     multiple: [['2024-03-28', 12.5], ['2025-12-31', 12.0]],
-    cash: [['2024-03-28', 20_000_000], ['2025-12-31', 35_000_000], ['2026-09-30', 45_000_000]],
+    cash: [['2024-03-28', 20_000_000], ['2025-12-31', 35_000_000], ['2026-09-30', 103_000_000]],
     classes: [
       { key: 'TLB', label: 'Term Loan B', kind: 'SENIOR_DEBT', rank: 1, from: '2024-03-28', assetClass: 'Senior_Loan', instrument: 'LOAN', maturity: '2031-03-28', spread: 475,
-        principal: [['2024-03-28', 460_000_000], ['2025-03-28', 455_400_000], ['2026-03-28', 450_800_000]] },
+        principal: [['2024-03-28', 460_000_000], ['2025-03-28', 455_400_000], ['2026-03-28', 450_800_000]], tranche: { hold: 0, seniority: 'Senior secured' } },
       { key: 'SNR', label: '7.875% Senior Notes due 2032', kind: 'BOND', rank: 2, from: '2024-03-28', assetClass: 'High_Yield', instrument: 'BOND', maturity: '2032-04-01', coupon: 7.875,
-        principal: [['2024-03-28', 200_000_000]] },
+        principal: [['2024-03-28', 200_000_000]], tranche: { hold: 0, seniority: 'Senior unsecured' } },
       { key: 'BRG', label: '12% PIK Sponsor Bridge Note', kind: 'BRIDGE', rank: 3, from: '2026-09-30', assetClass: 'Mezzanine', instrument: 'LOAN', maturity: '2027-09-30', coupon: 12, pik: true,
         principal: [['2026-09-30', 60_000_000]], tranche: { hold: 100, seniority: 'Subordinated' } },
       { key: 'PREF', label: 'Series A Preferred', kind: 'PREFERRED', rank: 4, from: '2024-03-28', assetClass: 'PRIVATE_EQUITY', instrument: 'PREFERRED_EQUITY',
@@ -137,7 +177,9 @@ const COMPANIES: Company[] = [
       { key: 'EX', name: 'Exit', date: '2031-06-30', kind: 'FULL_EXIT', ebitda: 178_000_000, multiple: 13.5, note: 'Sale of the company at 13.5x.' },
     ],
     deal: { stage: 'CLOSED', opened: '2023-11-06', close: '2024-03-28', type: 'Acquisition', team: 'E. Harrington, D. Mbeki, L. Sato', proposed: false,
-      descr: 'Buyout of Corvane Industrial Software from its founders at 12.5x LTM EBITDA, funded with term loan B, senior notes, Series A preferred and common; a 12% PIK sponsor bridge added in September 2026 ahead of the Halden Controls add-on.' },
+      descr: 'Buyout of Corvane Industrial Software from its founders at 12.5x LTM EBITDA, funded with term loan B, senior notes, Series A preferred and common; a 12% PIK sponsor bridge added in September 2026 and held as cash ahead of the Halden Controls add-on.' },
+    books: { quarters: quarterEnds('2024-06-30', '2026-09-30'), margin: 0.35, cogs: 0.24, sm: 0.18, rd: 0.15, da: 0.02, amortization: 7_500_000, base: 0.043,
+      dso: 55, prepaid: 0.015, ppe: 0.04, ap: 0.05, accrued: 0.06, deferred: 0.16, contributed: 490_000_000, taxPct: 25 },
     marks: ['2024-03-31', '2024-06-30', '2024-09-30', '2024-12-31', '2025-03-31', '2025-06-30', '2025-09-30', '2025-12-31', '2026-03-31', '2026-06-30', '2026-09-30'],
   },
   {
@@ -146,14 +188,16 @@ const COMPANIES: Company[] = [
     ebitda: [['2026-11-15', 40_000_000]], multiple: [['2026-11-15', 13.0]], cash: [['2026-11-15', 10_000_000]],
     classes: [
       { key: 'TLB', label: 'Term Loan B', kind: 'SENIOR_DEBT', rank: 1, from: '2026-11-15', assetClass: 'Senior_Loan', instrument: 'LOAN', maturity: '2033-02-15', spread: 500,
-        principal: [['2026-11-15', 230_000_000]] },
+        principal: [['2026-11-15', 230_000_000]], tranche: { hold: 40, seniority: 'Senior secured' } },
+      { key: 'BRG', label: '10% PIK Sponsor Bridge Facility', kind: 'BRIDGE', rank: 3, from: '2026-11-15', assetClass: 'Mezzanine', instrument: 'LOAN', maturity: '2028-02-15', coupon: 10, pik: true,
+        principal: [['2026-11-15', 35_000_000]], tranche: { hold: 100, seniority: 'Subordinated' } },
       { key: 'COM', label: 'Common Units', kind: 'COMMON', rank: 5, from: '2026-11-15', assetClass: 'PRIVATE_EQUITY', instrument: 'EQUITY', units: 29_000_000, issuePrice: 10,
         tranche: { hold: r4(24.5 / 29 * 100), seniority: 'Equity-linked' } },
       { key: 'MIP', label: 'Management Incentive Units', kind: 'INCENTIVE', rank: 5, from: '2026-11-15', assetClass: 'PRIVATE_EQUITY', instrument: 'EQUITY', units: 3_000_000, strike: 10,
         vested: [['2026-11-15', 0]] },
     ],
     holdings: [
-      { key: 'LND', cls: 'TLB', name: 'Term loan B lenders (committed)', kind: 'LENDER', units: [['2026-11-15', 230_000_000]], note: 'Committed financing; funds at closing.' },
+      { key: 'LND', cls: 'TLB', name: 'Term loan B lenders (committed)', kind: 'LENDER', units: [['2026-11-15', 138_000_000]], note: 'Committed financing from outside lenders; funds at closing. Our credit funds take the other 92m.' },
       { key: 'FDR', cls: 'COM', name: 'Founder rollover', kind: 'MANAGEMENT', units: [['2026-11-15', 4_500_000]], cost: 45_000_000, note: 'Dr. Ellen Pell rolls 45m of proceeds.' },
       { key: 'MIP', cls: 'MIP', name: 'Management incentive pool', kind: 'MANAGEMENT', units: [['2026-11-15', 3_000_000]], cost: 0, note: 'Vests 20% a year from closing.' },
     ],
@@ -162,14 +206,26 @@ const COMPANIES: Company[] = [
       { fund: 'VA', cls: 'COM', units: 4_500_000, cost: 45_000_000, trade: '2026-11-15' },
       { fund: 'CI', cls: 'COM', units: 3_500_000, cost: 35_000_000, trade: '2026-11-15' },
       { fund: 'EMP', cls: 'COM', units: 500_000, cost: 5_000_000, trade: '2026-11-15' },
+      { fund: 'V', cls: 'BRG', units: 25_000_000, cost: 25_000_000, trade: '2026-11-15' },
+      { fund: 'VA', cls: 'BRG', units: 7_000_000, cost: 7_000_000, trade: '2026-11-15' },
+      { fund: 'CI', cls: 'BRG', units: 3_000_000, cost: 3_000_000, trade: '2026-11-15' },
+      // The term loan is originated, not kept by the sponsor: our credit funds take 92m of it, outside lenders the rest.
+      { fund: 'MDL-ON', cls: 'TLB', units: 45_000_000, cost: 45_000_000, trade: '2026-11-15' },
+      { fund: 'MDL-OFF', cls: 'TLB', units: 20_000_000, cost: 20_000_000, trade: '2026-11-15' },
+      { fund: 'MDL-SMA', cls: 'TLB', units: 12_000_000, cost: 12_000_000, trade: '2026-11-15' },
+      { fund: 'POC-MAIN', cls: 'TLB', units: 15_000_000, cost: 15_000_000, trade: '2026-11-15' },
     ],
     plan: [
+      { key: 'BR', name: 'Bridge taken out by an incremental term loan', date: '2027-08-31', kind: 'BRIDGE_REPAY', cls: 'BRG', fundedBy: 'TLB', note: 'The lenders add the bridge and its PIK to the term loan; the sponsor funds are repaid.' },
       { key: 'FO', name: 'Follow-on for clinic add-ons', date: '2028-06-30', kind: 'FOLLOW_ON', cls: 'COM', amount: 40_000_000, note: 'Buys about ten clinics at 8x.' },
       { key: 'EX', name: 'Exit', date: '2031-12-31', kind: 'FULL_EXIT', ebitda: 72_000_000, multiple: 13.5, note: 'Sale of the company at 13.5x.' },
     ],
     deal: { stage: 'ALLOCATION', opened: '2026-09-08', close: '2027-02-15', type: 'Acquisition', team: 'D. Mbeki, P. Varga', proposed: true,
-      descr: 'Buyout of Pellridge Veterinary Partners from its founder at 13.0x LTM EBITDA: 230m term loan B and 290m of common, of which the founder rolls 45m.' },
+      descr: 'Buyout of Pellridge Veterinary Partners from its founder at 13.0x LTM EBITDA: 230m term loan B (92m to our credit funds), a 35m 10% PIK sponsor bridge that an incremental term loan takes out in August 2027, and 290m of common, of which the founder rolls 45m.' },
     marks: [],
+    books: { quarters: quarterEnds('2025-12-31', '2026-09-30'), margin: 0.22, cogs: 0.52, sm: 0.04, rd: 0, da: 0.035, amortization: 0, base: 0,
+      dso: 12, prepaid: 0.01, ppe: 0.3, ap: 0.05, accrued: 0.06, deferred: 0.01, contributed: 25_000_000, taxPct: 25, priorDebt: { amount: 38_000_000, ratePct: 7.25 },
+      priorCash: [['2025-12-31', 9_000_000], ['2026-03-31', 14_500_000], ['2026-06-30', 20_000_000], ['2026-09-30', 25_500_000]] },
   },
 ];
 
@@ -231,6 +287,7 @@ for (const co of COMPANIES) {
     recs.push([code, 'PE_PLAN_LINE', 'PE_PLAN_LINE_STANDARD', `${co.name}: ${p.name}`, `Planned ${p.kind.toLowerCase().replace(/_/g, ' ')} for ${co.name} (sample).`]);
     rels.push([code, coCode, 'PEP_ISSUER', co.from]);
     if (p.cls) rels.push([code, secCode(p.cls), 'PEP_SECURITY', co.from]);
+    if (p.fundedBy) rels.push([code, secCode(p.fundedBy), 'PEP_FUNDED_BY', co.from]);
     const v: Array<[string, string | number]> = [['PEP_DATE', p.date], ['PEP_KIND', p.kind], ['PEP_NOTE', p.note]];
     if (p.amount != null) v.push(['PEP_AMOUNT', p.amount]);
     if (p.ebitda != null) v.push(['PEP_EBITDA', p.ebitda]);
@@ -242,7 +299,8 @@ for (const co of COMPANIES) {
   // ---------- the deal, its tranches ----------
   recs.push([dealCode, 'DEAL', 'DEAL_STANDARD', `${co.name} buyout`, co.deal.descr]);
   rels.push([dealCode, coCode, 'DEAL_ISSUER', co.deal.opened]);
-  const equityIn = co.positions.filter((p) => co.classes.find((c) => c.key === p.cls)!.kind !== 'BRIDGE').reduce((s, p) => s + p.cost, 0);
+  const isDebt = (k: Kind) => k === 'SENIOR_DEBT' || k === 'BOND' || k === 'BRIDGE';
+  const equityIn = co.positions.filter((p) => !isDebt(co.classes.find((c) => c.key === p.cls)!.kind)).reduce((s, p) => s + p.cost, 0);
   const totalIn = co.positions.reduce((s, p) => s + p.cost, 0);
   const sized = co.classes.filter((c) => c.tranche);
   const size = (c: Cls) => (c.principal ? c.principal[0][1] : (c.units ?? 0) * (c.issuePrice ?? 0));
@@ -254,14 +312,59 @@ for (const co of COMPANIES) {
   ] as Array<[string, string | number]>) fixedAt(dealCode, a, x, co.deal.opened);
   sized.forEach((c, i) => {
     const code = trCode(c.key);
-    recs.push([code, 'DEAL_TRANCHE', 'DEAL_TRANCHE_STANDARD', `${co.name}: ${c.label}`, `Our ${c.label.toLowerCase()} in the ${co.name} buyout (sample).`]);
+    recs.push([code, 'DEAL_TRANCHE', 'DEAL_TRANCHE_STANDARD', `${co.name}: ${c.label}`, `The ${c.label} tranche of the ${co.name} buyout (sample).`]);
     rels.push([code, dealCode, 'TRANCHE_DEAL', co.deal.opened], [code, secCode(c.key), 'TRANCHE_SECURITY', co.deal.opened]);
     for (const [a, x] of [
       ['TRANCHE_SIZE', size(c)], ['TRANCHE_RANK', i + 1], ['TRANCHE_HOLD_PCT', c.tranche!.hold], ['TRANCHE_HOLD_AMOUNT', r2(size(c) * c.tranche!.hold / 100)],
-      ['TRANCHE_IS_UNFUNDED', false], ['TRANCHE_IS_EQUITY_LINKED', c.kind !== 'BRIDGE'], ['TRANCHE_SENIORITY', c.tranche!.seniority],
-      ['TRANCHE_PRICING', c.kind === 'BRIDGE' ? `${c.coupon}% PIK` : c.kind === 'PREFERRED' ? `${c.prefRate}% PIK preferred at ${c.issuePrice}` : `${c.issuePrice} a unit`],
+      ['TRANCHE_IS_UNFUNDED', false], ['TRANCHE_IS_EQUITY_LINKED', !isDebt(c.kind)], ['TRANCHE_SENIORITY', c.tranche!.seniority],
+      ['TRANCHE_PRICING', c.kind === 'BRIDGE' ? `${c.coupon}% PIK` : c.spread != null ? `S+${c.spread}` : c.coupon != null ? `${c.coupon}% fixed` : c.kind === 'PREFERRED' ? `${c.prefRate}% PIK preferred at ${c.issuePrice}` : `${c.issuePrice} a unit`],
     ] as Array<[string, string | number | boolean]>) fixedAt(code, a, x, co.deal.opened);
   });
+
+  // ---------- the company's quarterly statements: what the deal's Financials and Balance sheet tabs read ----------
+  // Revenue is the run-rate EBITDA over the margin; the balance sheet ties its debt to the cap table and its cash to
+  // PE_CASH_BALANCE, and goodwill and intangibles take what is left so it balances (retained earnings are the
+  // statements' own running net income, as the statement book works them out).
+  {
+    const b = co.books;
+    let retained = 0;
+    for (const end of b.quarters) {
+      const code = `${PREFIX}-STMT-${co.key}-${end.slice(0, 4)}${end.slice(5, 7)}`;
+      const known = daysAfter(end, 45);
+      const ebitda = along(co.ebitda, end) / 4;
+      const revenue = ebitda / b.margin;
+      const ga = revenue * (1 - b.margin - b.cogs - b.sm - b.rd);
+      const debtClasses = co.classes.filter((c) => c.principal && c.from <= end);
+      const debt = b.priorDebt && end < co.from ? b.priorDebt.amount : debtClasses.reduce((s, c) => s + at(c.principal!, end), 0);
+      const interest = b.priorDebt && end < co.from ? b.priorDebt.amount * b.priorDebt.ratePct / 400
+        : debtClasses.reduce((s, c) => s + at(c.principal!, end) * ((c.spread != null ? b.base + c.spread / 10000 : (c.coupon ?? 0) / 100)) / 4, 0);
+      const da = revenue * b.da + b.amortization;
+      const pretax = ebitda - da - interest;
+      const tax = Math.max(0, pretax) * b.taxPct / 100;
+      retained += pretax - tax;
+      const annual = revenue * 4;
+      const cash = b.priorCash && end < co.from ? at(b.priorCash, end) : at(co.cash, end);
+      const ar = annual * b.dso / 365;
+      const prepaid = annual * b.prepaid;
+      const ppe = annual * b.ppe;
+      const ap = annual * b.ap;
+      const accrued = annual * b.accrued;
+      const deferred = annual * b.deferred;
+      const goodwill = ap + accrued + deferred + debt + b.contributed + retained - (cash + ar + prepaid + ppe);
+      const q = Math.floor((Number(end.slice(5, 7)) + 2) / 3);
+      recs.push([code, 'STATEMENT_PERIOD', 'STATEMENT_PERIOD_STANDARD', `${co.name} Q${q} ${end.slice(0, 4)}`, `${co.name}'s reported quarter to ${end} (sample).`]);
+      rels.push([code, coCode, 'STATEMENT_ISSUER', known]);
+      const lines: Array<[string, string | number]> = [
+        ['STATEMENT_END', end], ['STATEMENT_PERIOD_TYPE', 'QUARTER'], ['STATEMENT_BASIS', 'ACTUAL'], ['STATEMENT_RECEIVED_DATE', known],
+        ['STATEMENT_REVENUE', r2(revenue)], ['STATEMENT_COGS', r2(revenue * b.cogs)], ['STATEMENT_SM', r2(revenue * b.sm)], ['STATEMENT_RD', r2(revenue * b.rd)], ['STATEMENT_GA', r2(ga)],
+        ['STATEMENT_DA', r2(da)], ['STATEMENT_INTEREST', r2(interest)], ['STATEMENT_TAX', r2(tax)],
+        ['STATEMENT_CASH', r2(cash)], ['STATEMENT_AR', r2(ar)], ['STATEMENT_PREPAID', r2(prepaid)], ['STATEMENT_PPE', r2(ppe)], ['STATEMENT_GOODWILL', r2(goodwill)],
+        ['STATEMENT_AP', r2(ap)], ['STATEMENT_ACCRUED', r2(accrued)], ['STATEMENT_DEFERRED', r2(deferred)], ['STATEMENT_DEBT', r2(debt)], ['STATEMENT_CONTRIBUTED', b.contributed],
+      ];
+      for (const [a, x] of lines) fixedAt(code, a, x, known);
+    }
+    notes.push(`${co.name}: ${b.quarters.length} reported quarters ${b.quarters[0]} to ${b.quarters[b.quarters.length - 1]}.`);
+  }
 
   // ---------- marks through the waterfall, quarter by quarter ----------
   const classesAt = (d: string): ClassInput[] => co.classes.filter((c) => c.from <= d).map((c) => ({
@@ -293,11 +396,12 @@ for (const co of COMPANIES) {
   // ---------- our positions ----------
   for (const p of co.positions) {
     const c = co.classes.find((x) => x.key === p.cls)!;
-    const f = FUNDS.find((x) => x.key === p.fund)!;
+    const f = FUNDS.find((x) => x.key === p.fund) ?? { key: p.fund, ...CREDIT_FUNDS[p.fund] };
+    const fCode = CREDIT_FUNDS[p.fund]?.code ?? fundCode(p.fund);
     const code = `${PREFIX}-POS-${co.key}-${p.cls}-${p.fund}`;
-    const debt = c.kind === 'BRIDGE';
+    const debt = isDebt(c.kind);
     recs.push([code, 'POSITION', 'POSITION_STANDARD', `${f.name}: ${co.name} ${c.label}`, `${f.name}'s ${co.deal.proposed ? 'proposed ' : ''}holding of ${co.name} ${c.label} (sample).`]);
-    rels.push([code, fundCode(p.fund), 'POSITION_FUND', p.trade], [code, secCode(p.cls), 'POSITION_SECURITY', p.trade]);
+    rels.push([code, fCode, 'POSITION_FUND', p.trade], [code, secCode(p.cls), 'POSITION_SECURITY', p.trade]);
     if (c.tranche) rels.push([code, trCode(p.cls), 'POSITION_TRANCHE', p.trade]);
     const v: Array<[string, string | number | boolean]> = [
       ['POSITION_CURRENCY', 'USD'], ['POSITION_TYPE', debt ? 'DEBT' : 'EQUITY'], ['TRADE_DATE', p.trade], ['POSITION_COST', p.cost], ['COST_BASIS', p.cost],
@@ -322,7 +426,7 @@ for (const co of COMPANIES) {
     const last = points[points.length - 1];
     notes.push(`  ${f.name} ${c.label}: cost ${Math.round(p.cost / 1e6)}m, ${debt ? 'price' : 'per unit'} ${last[1].toFixed(2)} at ${last[0]}.`);
   }
-  if (co.deal.proposed) notes.push(`${co.name}: ${co.deal.stage.toLowerCase()}, ${Math.round(equityIn / 1e6)}m proposed across ${co.positions.length} vehicles, target close ${co.deal.close}.`);
+  if (co.deal.proposed) notes.push(`${co.name}: ${co.deal.stage.toLowerCase()}, ${Math.round(equityIn / 1e6)}m of equity proposed across ${new Set(co.positions.filter((p) => !isDebt(co.classes.find((c) => c.key === p.cls)!.kind)).map((p) => p.fund)).size} vehicles, target close ${co.deal.close}.`);
 }
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -332,14 +436,19 @@ const relRows = rels.map(([p, c, rel, from]) => `        (${q(p)}, ${q(c)}, ${q(
 
 const sql = `-- ============================================================================
 -- Private equity sample: the Ashcombe Capital Partners V program and two portfolio companies, for the
--- private equity security surface (security-pe) and the deal page's Cap table and Equity cashflows tabs.
+-- private equity security surface (security-pe) and the deal page's Cap table, Balance sheet, Exit,
+-- Waterfall and Equity cashflows tabs.
 --
 --   Ashcombe Capital Partners V, V-A (parallel), V Co-Invest LP and Employee Co-Invest 2024 LP:
 --   four allocation-eligible funds the buyouts are allocated across.
 --   Corvane Industrial Software    closed March 2024: term loan B, senior notes, a 12% PIK sponsor bridge,
 --                                  Series A preferred, common, incentive units; held in all four vehicles.
---   Pellridge Veterinary Partners  in allocation, target close 15 February 2027: term loan B and common,
---                                  proposed across the four vehicles (shown pro forma until it closes).
+--   Pellridge Veterinary Partners  in allocation, target close 15 February 2027: term loan B (92m proposed to
+--                                  four of the client's credit sleeves), a 10% PIK sponsor bridge that an
+--                                  incremental term loan takes out (PEP_FUNDED_BY), and common proposed
+--                                  across the four vehicles (shown pro forma until it closes).
+--   Every financing is a deal tranche, so the allocation grid allocates each one. Each company has quarterly
+--   statements (STATEMENT_PERIOD, STATEMENT_ISSUER) whose debt and cash tie to the cap table.
 --
 -- Each company is an ISSUER (PE_LTM_EBITDA, PE_EV_MULTIPLE, PE_CASH_BALANCE dated), each class a SECURITY
 -- linked by SECURITY_ISSUER with its PE_CLASS_KIND, our funds' positions linked by POSITION_SECURITY,
@@ -350,7 +459,7 @@ ${notes.map((n) => `--   ${n}`).join('\n')}
 --
 -- Generated by scripts/seed-gen/pe-investment-sample.ts (the engine in packages/graphql/src/lib/private-equity);
 -- change the figures there and run it again: npx tsx scripts/seed-gen/pe-investment-sample.ts
--- Needs migration 20270590100000_private_equity_investments and seed security_handoff.sql.
+-- Needs migrations 20270590100000_private_equity_investments and 20270600100000_pe_deal_tabs, and seed security_handoff.sql.
 -- Run: psql "$DATABASE_URL" -f supabase/seed/pe_investment_sample.sql
 -- Safe to run again: records are added once by code and this sample's values replaced.
 -- ============================================================================

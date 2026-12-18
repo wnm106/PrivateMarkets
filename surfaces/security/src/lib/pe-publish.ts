@@ -1,14 +1,17 @@
 /**
  * What the private equity surface's tabs tell the assistant (docs/SURFACE_TABS.md), built from the
- * same peInvestment run the tabs draw. No React: read_surface builds the same tabs on the server,
- * and the deal page's Cap table and Equity cashflows tabs tell the same story from it.
+ * same peInvestment run the tabs draw. No React: read_surface builds the same tabs on the server.
+ * The class's own page (security-pe) tells Overview and Valuation; the deal page tells the company's
+ * story (Cap table, Balance sheet, Exit, Waterfall, Equity cashflows) from the same run for the deal.
  */
 import type { SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { PeFlowRow, PeInvestment, PeWaterfall } from './pe';
+import { classExit } from './pe-class';
 
 type Info = { label: string; purpose: string; howToRead: string };
 
-export type PeTabKey = 'overview' | 'captable' | 'equityflows' | 'exit';
+/** overview and valuation are the class's own page; the rest are the deal page's tabs for the company. */
+export type PeTabKey = 'overview' | 'valuation' | 'captable' | 'balance' | 'exit' | 'waterfall' | 'equityflows';
 
 export const PE_TAB_INFO = {
   overview: {
@@ -28,8 +31,23 @@ export const PE_TAB_INFO = {
   },
   exit: {
     label: 'Exit',
-    purpose: 'How the exit pays out: the exit enterprise value and where it comes from, the waterfall at the exit class by class and holder by holder, what each of our funds receives, and the multiple on what we put in at exit multiples around the plan\'s.',
-    howToRead: 'The exit is the plan\'s full exit line (or the page\'s changes: exitMultiple, exitEbitda, exitDate). Incentive units vest fully at the exit. sensitivity runs the whole plan again with the exit at each multiple; moic counts every flow made and planned. When there is no exit line, what is left is valued at the mark at the last plan date and nothing is shown here.',
+    purpose: 'Exit expectations for the company: when and at what EBITDA and multiple the plan exits (changeable on the tab), what the exit enterprise value pays each class and each holder, what each of our funds receives, and what the exit pays our funds and the multiple on what we put in at exit multiples around the plan\'s.',
+    howToRead: 'The exit is the plan\'s full exit line (or the page\'s changes: exitMultiple, exitEbitda, exitDate, partialSoldPct; nothing is saved). Incentive units vest fully at the exit. sensitivity runs the whole plan again with the exit at each multiple; moic counts every flow made and planned, byClass is what each class is paid at that exit. When there is no exit line, what is left is valued at the mark at the last plan date and nothing is shown here.',
+  },
+  balance: {
+    label: 'Balance sheet',
+    purpose: 'The company\'s balance sheet as reported, quarter by quarter (assets, liabilities and equity with the totals worked out), its trailing revenue and EBITDA, the reported debt and cash tied to the cap table, and each class at book against what it is worth through the waterfall.',
+    howToRead: 'columns are the last reported quarter ends at the As Of date, newest first; each line\'s values line up with them. Amounts are as reported in the company\'s statements (STATEMENT_PERIOD records linked to the company), as known at the Knowledge date; totals and retained earnings (running net income) are worked out as the deal\'s Financials tab works them. ties compare the newest quarter\'s debt and cash with the cap table\'s; diff = statement - cap table. beforeClose, when set, means the newest statement predates the deal\'s close, so the statements are the company before the buyout and the cap table pro forma. byClass: book is a debt class\'s balance or what an equity class was issued at (units x issue price); valueNow is what the waterfall pays it now.',
+  },
+  waterfall: {
+    label: 'Waterfall',
+    purpose: 'Cash at each planned event down the whole capital stack, from senior debt to common: what each event moved for the company, what it paid or called from each class, the debt it raised (the permanent financing that takes out a sponsor bridge, a recap\'s new term loan), each class\'s balance after it, and what reached our funds and everyone else.',
+    howToRead: 'events are the plan lines after the As Of date in date order, stepped through the waterfall. byClass amounts are positive when paid to the class and negative when the class funds the line. raised is new borrowing in the class named (it is not a flow to our funds unless they hold that class). after is each class once the line has run: balance for debt, units for equity, 0 once repaid or sold. toUs is our funds\' share across every class they hold (credit funds that hold the debt count too); skipped says why a line did nothing.',
+  },
+  valuation: {
+    label: 'Valuation',
+    purpose: 'This class valued through the company\'s waterfall: what it is paid now at the enterprise value plus cash against its mark and fair value on file, its claim and where it attaches, what the plan\'s exit pays it (exit inputs can be changed on the tab), and what it is paid at exit multiples around the plan\'s. The company\'s cap table, balance sheet, exit and waterfall are on the deal page.',
+    howToRead: 'valueNow is what the class is paid in the waterfall at the enterprise value now plus cash; perUnit is per unit (debt per 100 of balance); markPrice is the price on file. atExit is the plan\'s exit (or the page\'s inputs); sensitivity runs the whole plan again at each multiple and gives what this class is paid (paid) and that over its value now (multipleOfNow). Nothing is saved.',
   },
 } satisfies Record<PeTabKey, Info>;
 
@@ -94,13 +112,50 @@ export function peTabData(key: PeTabKey, pe: PeInvestment | null): Record<string
         })),
         events: pe.events.map((e) => ({ date: e.date, kind: e.kindLabel, name: e.name, class: e.className, amount: usd(e.amount), enterpriseValue: usd(e.enterpriseValue), toUs: usd(e.toUs), toOthers: usd(e.toOthers), byFund: e.byFund.map((f) => ({ fund: f.fundName, amount: usd(f.amount) })), skipped: e.skipped })),
       };
+    case 'valuation': {
+      const me = pe.classes.find((x) => x.isThis);
+      if (!me) return { ...head, flags, thisClass: null };
+      const step = pe.valueNow?.steps.find((x) => x.classId === me.id) ?? null;
+      const ex = classExit(pe, me.id);
+      return {
+        ...head, flags, inputs: pe.inputs,
+        thisClass: { name: me.name, kind: me.kindLabel, rank: me.rank, balance: usd(me.principal), units: usd(me.units), claim: usd(me.claim), attachPct: r(me.attachPct, 1), detachPct: r(me.detachPct, 1), ourPct: r(me.ourPct) },
+        now: { enterpriseValue: usd(pe.valueNow?.enterpriseValue), cash: usd(pe.valueNow?.cash), valueNow: usd(me.valueNow), perUnit: r(me.valuePerUnit, 4), markPrice: me.price, paid: usd(step?.paid), shortfall: usd(step?.shortfall), toUs: usd(step?.toUs) },
+        atExit: ex ? { date: ex.date, enterpriseValue: usd(ex.enterpriseValue), paid: usd(ex.paid), perUnit: r(ex.perUnit, 4), toUs: usd(ex.toUs), multipleOfNow: r(ex.multipleOfNow) } : null,
+        sensitivity: ex?.sensitivity.map((x) => ({ multiple: x.multiple, enterpriseValue: usd(x.enterpriseValue), paid: usd(x.paid), multipleOfNow: r(x.multipleOfNow) })) ?? [],
+      };
+    }
+    case 'balance': {
+      const b = pe.balanceSheet;
+      if (!b) return { ...head, flags, reported: false, note: 'No reported quarters for the company at the As Of date.' };
+      return {
+        ...head, flags, reported: true, quarters: b.columns.map((x) => x.end), beforeClose: b.beforeClose,
+        lines: b.lines.map((l) => ({ line: l.name, section: l.section, values: l.values.map(usd) })),
+        ltm: { end: b.ltm.end, revenue: usd(b.ltm.revenue), ebitda: usd(b.ltm.ebitda) },
+        ties: b.ties.map((t) => ({ what: t.label, statement: usd(t.statement), capTable: usd(t.capTable), diff: usd(t.diff) })),
+        byClass: b.byClass.map((x) => ({ class: x.name, kind: x.kindLabel, book: usd(x.book), valueNow: usd(x.valueNow) })),
+      };
+    }
+    case 'waterfall':
+      return {
+        ...head, flags,
+        classes: pe.classes.map((x) => ({ name: x.name, kind: x.kindLabel, rank: x.rank, nowBalance: usd(x.debt ? x.principal : x.units) })),
+        events: pe.events.map((e) => ({
+          date: e.date, name: e.name, kind: e.kindLabel, amount: usd(e.amount), enterpriseValue: usd(e.enterpriseValue), skipped: e.skipped,
+          raised: e.raised ? { class: e.raised.className, amount: usd(e.raised.amount) } : null,
+          byClass: e.byClass.map((c) => ({ class: c.className, amount: usd(c.amount) })),
+          after: e.after.map((a) => ({ class: a.className, balance: usd(a.balance), debt: a.debt })),
+          toUs: usd(e.toUs), toOthers: usd(e.toOthers),
+        })),
+      };
     case 'exit': {
       const e = pe.exit;
       return {
         ...head, flags, inputs: pe.inputs,
         exit: e ? { date: e.date, enterpriseValue: usd(e.enterpriseValue), evFrom: e.evFrom, ebitda: usd(e.ebitda), multiple: r(e.multiple), toUs: usd(e.toUs), toOthers: usd(e.toOthers), byFund: e.byFund.map((f) => ({ fund: f.fundName, amount: usd(f.amount) })) } : null,
         waterfall: waterfall(e?.waterfall ?? null),
-        sensitivity: (e?.sensitivity ?? []).map((s) => ({ multiple: s.multiple, enterpriseValue: usd(s.enterpriseValue), toUs: usd(s.toUs), moic: r(s.moic) })),
+        sensitivity: (e?.sensitivity ?? []).map((s) => ({ multiple: s.multiple, enterpriseValue: usd(s.enterpriseValue), toUs: usd(s.toUs), moic: r(s.moic), byClass: s.byClass.map((c) => ({ class: pe.classes.find((x) => x.id === c.classId)?.name ?? c.classId, paid: usd(c.paid) })) })),
+        planInputs: { exitDate: e?.date ?? null, exitEbitda: usd(e?.ebitda), exitMultiple: r(e?.multiple) },
       };
     }
   }
@@ -117,6 +172,12 @@ export const PE_PANE: SurfacePaneSummary = {
     { label: 'Our ownership', path: 'ours.ourFdPct', format: 'percent' },
     { label: 'Projected IRR', path: 'ours.irrProjected', format: 'fraction' },
     { label: 'Projected MOIC', path: 'ours.moicProjected', format: 'number' },
+  ],
+  valuation: [
+    { label: 'Value through the waterfall', path: 'now.valueNow', format: 'amount' },
+    { label: 'Per unit', path: 'now.perUnit', format: 'number' },
+    { label: 'Paid at exit', path: 'atExit.paid', format: 'amount' },
+    { label: 'Exit date', path: 'atExit.date', format: 'date' },
   ],
   captable: [
     { label: 'Enterprise value', path: 'enterpriseValue', format: 'amount' },

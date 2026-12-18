@@ -12,11 +12,14 @@ import { PE_PANE, PE_TAB_INFO, peTabData, type PeTabKey } from './pe-publish';
 
 /** The ABS tabs drawn from the projection run (absStructure), not the book. */
 export type AbsTabKey = 'collateral' | 'structure' | 'cashflows';
-/** The private equity tabs drawn from the investment run (peInvestment), not the book. */
-export type PeOnlyTabKey = Exclude<PeTabKey, 'overview'>;
-export type TabKey = FlagArea | 'valuation' | AbsTabKey | PeOnlyTabKey;
+export type TabKey = FlagArea | 'valuation' | AbsTabKey;
 export const ABS_PROJECTION_TABS: readonly TabKey[] = ['overview', 'collateral', 'structure', 'cashflows'];
-export const PE_RUN_TABS: readonly TabKey[] = ['overview', 'captable', 'equityflows', 'exit'];
+/**
+ * The private equity tabs drawn from the investment run (peInvestment), not the book. A class's own page
+ * keeps the paradigm of every security; the company's cap table, balance sheet, exit, waterfall and equity
+ * cash flows are on its deal page (apps/web/lib/deal-tabs/private-equity.ts), from the same run.
+ */
+export const PE_RUN_TABS: readonly TabKey[] = ['overview', 'valuation'];
 
 /** The tabs each asset class shows, in order. The first opens by default. */
 export const TABS_BY_CLASS: Record<AssetClass, readonly TabKey[]> = {
@@ -25,7 +28,7 @@ export const TABS_BY_CLASS: Record<AssetClass, readonly TabKey[]> = {
   EQUITY: ['overview', 'terms', 'positions', 'risk', 'performance'],
   FUND: ['overview', 'statements', 'lookthrough', 'capital', 'valuation', 'positions', 'performance', 'terms'],
   ABS: ['overview', 'collateral', 'structure', 'cashflows', 'positions', 'performance', 'terms'],
-  PE: ['overview', 'captable', 'equityflows', 'exit', 'positions', 'performance', 'terms'],
+  PE: ['overview', 'positions', 'valuation', 'performance', 'terms'],
 };
 
 /** Where a flag shows: on its own tab when this asset class has it, else on Overview. */
@@ -70,17 +73,11 @@ export const VALUATION_INFO = {
   },
 } satisfies Record<string, Info>;
 
-/** The asset-backed and private equity tabs, on a surface that does not show them. */
-const notShown = (what: string): Record<AbsTabKey | PeOnlyTabKey, Info> => ({
+/** The asset-backed tabs, on a surface that does not show them. */
+const notShown = (what: string): Record<AbsTabKey, Info> => ({
   collateral: { label: 'Collateral', purpose: `Not shown for ${what}.`, howToRead: '' },
   structure: { label: 'Structure', purpose: `Not shown for ${what}.`, howToRead: '' },
   cashflows: { label: 'Cashflows', purpose: `Not shown for ${what}.`, howToRead: '' },
-  ...notShownPe(what),
-});
-const notShownPe = (what: string): Record<PeOnlyTabKey, Info> => ({
-  captable: { label: 'Cap table', purpose: `Not shown for ${what}.`, howToRead: '' },
-  equityflows: { label: 'Equity cashflows', purpose: `Not shown for ${what}.`, howToRead: '' },
-  exit: { label: 'Exit', purpose: `Not shown for ${what}.`, howToRead: '' },
 });
 
 export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
@@ -185,24 +182,20 @@ export const TAB_INFO_BY_CLASS: Record<AssetClass, Record<TabKey, Info>> = {
     lookthrough: { label: 'Look-through', purpose: 'Not shown for an asset-backed class; see Collateral.', howToRead: '' },
     capital: { label: 'Commitment & flows', purpose: 'Not shown for an asset-backed class.', howToRead: '' },
     valuation: { label: 'Valuation', purpose: 'Not shown for an asset-backed class; Overview has the yield at the mark.', howToRead: '' },
-    ...notShownPe('an asset-backed class'),
   },
   PE: {
     overview: PE_TAB_INFO.overview,
-    captable: PE_TAB_INFO.captable,
-    equityflows: PE_TAB_INFO.equityflows,
-    exit: PE_TAB_INFO.exit,
+    valuation: PE_TAB_INFO.valuation,
     positions: COMMON.positions,
     performance: COMMON.performance,
     terms: COMMON.terms,
-    risk: { label: 'Risk', purpose: 'Not shown for a private equity class; Cap table has where it sits and what it is worth through the waterfall.', howToRead: '' },
+    risk: { label: 'Risk', purpose: 'Not shown for a private equity class; Valuation has where it sits and what it is worth through the waterfall, and the deal page has the company\'s cap table.', howToRead: '' },
     statements: { label: 'NAV statements', purpose: 'Not shown for a private equity class.', howToRead: '' },
     lookthrough: { label: 'Look-through', purpose: 'Not shown for a private equity class.', howToRead: '' },
-    capital: { label: 'Commitment & flows', purpose: 'Not shown for a private equity class; see Equity cashflows.', howToRead: '' },
-    valuation: { label: 'Valuation', purpose: 'Not shown for a private equity class; Overview and Cap table value it through the waterfall.', howToRead: '' },
+    capital: { label: 'Commitment & flows', purpose: 'Not shown for a private equity class; the deal page has Equity cashflows.', howToRead: '' },
     collateral: { label: 'Collateral', purpose: 'Not shown for a private equity class.', howToRead: '' },
-    structure: { label: 'Structure', purpose: 'Not shown for a private equity class; see Cap table.', howToRead: '' },
-    cashflows: { label: 'Cashflows', purpose: 'Not shown for a private equity class; see Equity cashflows.', howToRead: '' },
+    structure: { label: 'Structure', purpose: 'Not shown for a private equity class; the deal page has the Cap table.', howToRead: '' },
+    cashflows: { label: 'Cashflows', purpose: 'Not shown for a private equity class; the deal page has Equity cashflows and Waterfall.', howToRead: '' },
   },
 };
 
@@ -219,6 +212,12 @@ export function buildTabs(assetClass: AssetClass, book: SecurityBook | null, val
   const flagsFor = (key: TabKey) => (book?.flags ?? []).filter((f) => flagTab(assetClass, f.area) === key).map((f) => ({ severity: f.severity, text: f.text }));
   const out: Record<string, SurfaceTabPayload> = {};
   for (const key of tabs) {
+    if (assetClass === 'PE' && PE_RUN_TABS.includes(key)) {
+      const run = peTabData(key as PeTabKey, pe ?? null);
+      const base = key === 'overview' && ready ? tabData(assetClass, key, book!) : {};
+      out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && run ? { ...head, ...base, ...run } : null };
+      continue;
+    }
     if (key === VALUATION_TAB) {
       out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && valuation ? { ...head, ...valuationData(valuation) } : null };
       continue;
@@ -227,12 +226,6 @@ export function buildTabs(assetClass: AssetClass, book: SecurityBook | null, val
       const projected = absTabData(key as 'overview' | AbsTabKey, abs ?? null);
       const base = key === 'overview' && ready ? tabData(assetClass, key, book!) : {};
       out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && projected ? { ...head, ...base, ...projected } : null };
-      continue;
-    }
-    if (assetClass === 'PE' && PE_RUN_TABS.includes(key)) {
-      const run = peTabData(key as PeTabKey, pe ?? null);
-      const base = key === 'overview' && ready ? tabData(assetClass, key, book!) : {};
-      out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready && run ? { ...head, ...base, ...run } : null };
       continue;
     }
     out[key] = { label: info[key].label, purpose: info[key].purpose, howToRead: info[key].howToRead, data: ready ? { ...head, flags: flagsFor(key), ...tabData(assetClass, key, book!) } : null };
@@ -439,7 +432,7 @@ export const PANE_BY_CLASS: Record<AssetClass, SurfacePaneSummary> = {
     ],
   },
   ABS: { ...ABS_PANE, positions: DEBT_PANE.positions, performance: DEBT_PANE.performance },
-  PE: { ...PE_PANE, positions: DEBT_PANE.positions.filter((field) => field.label !== 'Unfunded'), performance: DEBT_PANE.performance },
+  PE: { overview: PE_PANE.overview, valuation: PE_PANE.valuation, positions: DEBT_PANE.positions.filter((field) => field.label !== 'Unfunded'), performance: DEBT_PANE.performance },
   FUND: {
     overview: [
       { label: 'Manager', path: 'issuer.name' },

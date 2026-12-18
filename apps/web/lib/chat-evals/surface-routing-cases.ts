@@ -994,20 +994,36 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Asset-backed',
   },
   {
-    // The private equity surface (sample records, supabase/seed/pe_investment_sample.sql): the company's cap table and waterfall.
+    // The private equity surface (sample records, supabase/seed/pe_investment_sample.sql): the class's place in the stack.
     name: 'security pe cap table',
-    question: 'Who owns Corvane Industrial Software on a fully diluted basis, what is the Series A Preferred worth at the mark, and how much debt sits ahead of it?',
+    question: 'What is the Corvane Industrial Software Series A Preferred worth at the mark, what is our fully diluted ownership, and how much debt sits ahead of it?',
     recordName: 'Corvane Industrial Software Series A Preferred',
     expectSurface: true,
     surfaceName: 'Private equity',
   },
   {
-    // The private equity surface's Equity cashflows and Exit tabs: the plan's calls and realizations by fund, and the exit.
-    name: 'security pe equity flows',
-    question: 'What equity calls and realizations do our funds expect from Corvane Industrial Software Common Units, split by fund and vehicle, and what MOIC does the exit give?',
+    // The private equity surface's Valuation tab: the class through the waterfall now and at the exit.
+    name: 'security pe valuation',
+    question: 'What are Corvane Industrial Software Common Units worth through the waterfall per unit against the mark, and what does the exit pay them at a multiple one turn lower?',
     recordName: 'Corvane Industrial Software Common Units',
     expectSurface: true,
     surfaceName: 'Private equity',
+  },
+  {
+    // The deal page's Waterfall and Equity cashflows tabs: cash down the stack at each event, the bridge taken out by the term loan.
+    name: 'deal pe waterfall',
+    question: 'On the Pellridge Veterinary Partners buyout, what happens to the sponsor bridge when the term loan takes it out, what does each class get at the exit, and what does each of our vehicles put in and get back?',
+    recordName: 'Pellridge Veterinary Partners buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The deal page's Balance sheet tab: the company's reported quarters tied to the cap table.
+    name: 'deal pe balance sheet',
+    question: 'What does the Corvane Industrial Software balance sheet show for debt and cash last quarter, and does it tie to the cap table?',
+    recordName: 'Corvane Industrial Software buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
   },
   {
     // The deal page's Cap table and Equity cashflows tabs (PRIVATE_EQUITY experience), pro forma before closing.

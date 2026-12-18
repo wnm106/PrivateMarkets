@@ -5,7 +5,8 @@
  *   a class (SECURITY) or a deal -> the portfolio company (SECURITY_ISSUER, or DEAL_ISSUER)
  *   the company -> its classes (SECURITY_ISSUER) -> our positions (POSITION_SECURITY -> POSITION_FUND)
  *                                                   and everyone else's holdings (CTH_SECURITY)
- *               -> its plan lines (PEP_ISSUER, each optionally PEP_SECURITY)
+ *               -> its plan lines (PEP_ISSUER, each optionally PEP_SECURITY, a takeout PEP_FUNDED_BY)
+ *               -> its reported quarterly statements (STATEMENT_ISSUER), for the balance sheet
  *   our positions -> their cash flows (POSITION_CASHFLOW), settled to the As Of date
  *   the company -> its deal (DEAL_ISSUER), preferring a private equity one
  */
@@ -14,11 +15,13 @@ import { asOfDate, knowledgeInstant, links, loadEntities, numeric, read, text, t
 import { defsFor, inChunks, values } from './performance-store';
 import { classifyFlow } from './security-book';
 import { KIND_RANK, NO_OVERRIDES, type ClassInput, type HolderInput, type PlanLine, type PlanOverrides } from './private-equity/engine';
-import { buildPeInvestment, classKind, holderKind, kindForRole, planKind, type ActualFlowInput, type CompanyMeta, type DealMeta, type FundMeta, type PeInvestment } from './private-equity/investment';
+import { buildPeInvestment, classKind, holderKind, kindForRole, planKind, type ActualFlowInput, type CompanyMeta, type DealMeta, type FundMeta, type PeInvestment, type PeStatementLine, type PeStatementsInput } from './private-equity/investment';
+import { readStatementSeries } from './borrower-financials-store';
+import { projectStatementBook, statementAttributesFromRegister } from './statement-book';
 
 const REL = {
   issuer: 'SECURITY_ISSUER', dealIssuer: 'DEAL_ISSUER', position: 'POSITION_SECURITY', positionFund: 'POSITION_FUND', cashFlow: 'POSITION_CASHFLOW',
-  holding: 'CTH_SECURITY', planIssuer: 'PEP_ISSUER', planSecurity: 'PEP_SECURITY',
+  holding: 'CTH_SECURITY', planIssuer: 'PEP_ISSUER', planSecurity: 'PEP_SECURITY', planFundedBy: 'PEP_FUNDED_BY',
 } as const;
 
 /** The attribute each field is read from. The surface binds each value it shows to the same code. */
@@ -88,15 +91,17 @@ export async function loadPeInvestment(
   const lineIds = [...new Set(planRels.map((r) => r.parent_entity_id))];
   const dealIds = [...new Set([...(args.dealId ? [args.dealId] : []), ...dealRels.map((r) => r.parent_entity_id)])];
 
-  const [named, companyValues, classValues, lineValues, lineClassRels, dealValues, positionRels, holdingRels] = await Promise.all([
+  const [named, companyValues, classValues, lineValues, lineClassRels, lineFundedRels, dealValues, positionRels, holdingRels, statements] = await Promise.all([
     loadEntities(supabase, [companyId, ...classIdsAll, ...lineIds, ...dealIds]),
     values(supabase, [companyId], pick(Object.values(C)), ...tie),
     values(supabase, classIdsAll, pick(Object.values(K)), ...tie),
     values(supabase, lineIds, pick(Object.values(L)), ...tie),
     lineIds.length ? links(supabase, REL.planSecurity, 'parent_entity_id', lineIds, ...tie) : Promise.resolve([]),
+    lineIds.length ? links(supabase, REL.planFundedBy, 'parent_entity_id', lineIds, ...tie) : Promise.resolve([]),
     values(supabase, dealIds, pick(Object.values(PE_ATTR.deal)), ...tie),
     inChunks(classIdsAll, 200, (chunk) => links(supabase, REL.position, 'child_entity_id', chunk, ...tie)),
     inChunks(classIdsAll, 200, (chunk) => links(supabase, REL.holding, 'child_entity_id', chunk, ...tie)),
+    readBalanceSheets(supabase, companyId, asOf, knowledge),
   ]);
   const nameOf = new Map(named.map((e) => [e.id, e]));
   const cv = (code: string) => read(companyValues, companyId!, defs.get(code));
@@ -173,6 +178,7 @@ export async function loadPeInvestment(
 
   // ---------- the plan ----------
   const lineClass = new Map(lineClassRels.map((r) => [r.parent_entity_id, r.child_entity_id]));
+  const lineFundedBy = new Map(lineFundedRels.map((r) => [r.parent_entity_id, r.child_entity_id]));
   const plan: PlanLine[] = [];
   for (const id of lineIds) {
     const lv = (code: string) => read(lineValues, id, defs.get(code));
@@ -180,7 +186,7 @@ export async function loadPeInvestment(
     const date = day(lv(L.date));
     if (!kind || !date) continue;
     plan.push({
-      id, name: short(nameOf.get(id)?.entity_name ?? id), date, kind, amount: numeric(lv(L.amount)), classId: lineClass.get(id) ?? null,
+      id, name: short(nameOf.get(id)?.entity_name ?? id), date, kind, amount: numeric(lv(L.amount)), classId: lineClass.get(id) ?? null, fundedById: lineFundedBy.get(id) ?? null,
       enterpriseValue: numeric(lv(L.ev)), ebitda: numeric(lv(L.ebitda)), multiple: numeric(lv(L.multiple)), soldPct: numeric(lv(L.sold)), note: str(lv(L.note)),
     });
   }
@@ -203,5 +209,38 @@ export async function loadPeInvestment(
   const dealOf = (id: string): DealMeta => ({ id, name: nameOf.get(id)?.entity_name ?? id, stage: str(read(dealValues, id, defs.get(PE_ATTR.deal.stage))), strategy: str(read(dealValues, id, defs.get(PE_ATTR.deal.strategy))), targetClose: day(read(dealValues, id, defs.get(PE_ATTR.deal.targetClose))) });
   const dealId = args.dealId ?? dealIds.find((id) => (str(read(dealValues, id, defs.get(PE_ATTR.deal.strategy))) ?? '').toUpperCase() === 'PRIVATE_EQUITY') ?? dealIds[0] ?? null;
 
-  return buildPeInvestment({ asOfDate: asOf, securityId, company, deal: dealId ? dealOf(dealId) : null, classes, holders, plan, actual, funds, page });
+  return buildPeInvestment({ asOfDate: asOf, securityId, company, deal: dealId ? dealOf(dealId) : null, classes, holders, plan, actual, funds, page, statements });
+}
+
+/** Quarter ends shown on the balance sheet, newest first. */
+const BALANCE_QUARTERS = 5;
+const SECTION_OF: Record<string, PeStatementLine['section']> = {
+  STATEMENT_CASH: 'Assets', STATEMENT_AR: 'Assets', STATEMENT_PREPAID: 'Assets', STATEMENT_CURRENT_ASSETS: 'Assets', STATEMENT_PPE: 'Assets', STATEMENT_GOODWILL: 'Assets', STATEMENT_TOTAL_ASSETS: 'Assets',
+  STATEMENT_AP: 'Liabilities', STATEMENT_ACCRUED: 'Liabilities', STATEMENT_DEFERRED: 'Liabilities', STATEMENT_CURRENT_LIABILITIES: 'Liabilities', STATEMENT_DEBT: 'Liabilities', STATEMENT_TOTAL_LIABILITIES: 'Liabilities',
+  STATEMENT_CONTRIBUTED: 'Equity', STATEMENT_RETAINED: 'Equity', STATEMENT_TOTAL_EQUITY: 'Equity', STATEMENT_TOTAL_LIABILITIES_EQUITY: 'Equity', STATEMENT_BALANCE_CHECK: 'Check',
+};
+const LINE_ORDER = Object.keys(SECTION_OF);
+
+/**
+ * The company's balance sheet at its last few reported quarter ends, as the deal's Financials tab reads
+ * the same statements (readStatementSeries + the statement book, which works out the totals). Null when
+ * the company has no reported quarters by the As Of date.
+ */
+async function readBalanceSheets(supabase: SupabaseClient, companyId: string, asOf: string, knowledge: string): Promise<PeStatementsInput | null> {
+  const series = await readStatementSeries(supabase, companyId, asOf, knowledge);
+  if (!series.periods.length) return null;
+  const attributes = statementAttributesFromRegister(series.register);
+  const book = projectStatementBook(series.periods, attributes, asOf, 'quarter');
+  const actual = book.columns.filter((c) => c.actual && c.end <= asOf).slice(-BALANCE_QUARTERS).reverse();
+  if (!actual.length) return null;
+  const nameOf = new Map(attributes.map((a) => [a.code, a]));
+  const lines: PeStatementLine[] = LINE_ORDER.filter((code) => nameOf.has(code)).map((code) => {
+    const a = nameOf.get(code)!;
+    return { code, name: a.name, section: SECTION_OF[code], role: a.role, indent: a.indent, derived: Boolean(a.formula), values: actual.map((c) => c.values[code] ?? null) };
+  });
+  return {
+    columns: actual.map((c) => ({ end: c.end, statementId: c.entityId ?? null, statementName: c.entityName ?? null })),
+    lines,
+    ltm: { end: book.pinned?.end ?? null, revenue: book.pinned?.values.STATEMENT_REVENUE ?? null, ebitda: book.pinned?.values.STATEMENT_EBITDA ?? null },
+  };
 }

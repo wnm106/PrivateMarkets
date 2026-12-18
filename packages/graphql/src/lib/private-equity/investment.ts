@@ -54,6 +54,8 @@ export interface PeInput {
   actual: ActualFlowInput[];
   funds: FundMeta[];
   page: PlanOverrides;
+  /** The company's reported balance sheets; null when none are on file. */
+  statements?: PeStatementsInput | null;
 }
 
 export interface PeFlag { severity: 'HIGH' | 'WARN' | 'INFO'; area: 'overview' | 'captable' | 'equityflows' | 'exit'; text: string }
@@ -151,6 +153,33 @@ export interface PeEvent {
   amount: number; enterpriseValue: number | null; evFrom: PlanEvent['evFrom']; ebitda: number | null; multiple: number | null; soldPct: number | null; note: string | null;
   toUs: number; toOthers: number; byFund: Array<{ fundId: string; fundName: string; amount: number }>; byClass: Array<{ classId: string; className: string; amount: number }>;
   skipped: string | null; waterfall: PeWaterfall | null;
+  /** Debt the line raised (a recap's borrowing, the permanent financing that takes out a bridge). */
+  raised: { classId: string; className: string; amount: number } | null;
+  /** Each class's balance after the line: principal for debt, units for equity. */
+  after: Array<{ classId: string; className: string; kind: ClassKind; debt: boolean; balance: number }>;
+}
+
+/** One line of the company's balance sheet, at each quarter end shown (newest first). */
+export interface PeStatementLine { code: string; name: string; section: 'Assets' | 'Liabilities' | 'Equity' | 'Check'; role: string; indent: boolean; /** Worked out from other lines (a total, retained earnings), not stored on the statement. */ derived: boolean; values: Array<number | null> }
+
+/** The company's balance sheet as reported, read from its quarterly statements (STATEMENT_PERIOD). */
+export interface PeStatementsInput {
+  columns: Array<{ end: string; statementId: string | null; statementName: string | null }>;
+  lines: PeStatementLine[];
+  /** Trailing twelve months at the newest quarter. */
+  ltm: { end: string | null; revenue: number | null; ebitda: number | null };
+}
+
+/** The whole plan run again with the exit at another multiple. byClass is what each class is paid at that exit. */
+export interface PeSensitivity { multiple: number; enterpriseValue: number; toUs: number; moic: number | null; byClass: Array<{ classId: string; paid: number }> }
+
+export interface PeBalanceSheet extends PeStatementsInput {
+  /** The balance sheet's debt and cash at the newest quarter against the cap table's. */
+  ties: Array<{ key: 'debt' | 'cash'; label: string; statement: number | null; capTable: number | null; diff: number | null }>;
+  /** Each class at book (debt balance, equity paid in at issue) against what it is worth through the waterfall. */
+  byClass: Array<{ classId: string; name: string; kind: ClassKind; kindLabel: string; debt: boolean; book: number | null; valueNow: number | null }>;
+  /** The deal's close date when the newest statement comes before it: the statements are the company before the buyout, the cap table pro forma. */
+  beforeClose: string | null;
 }
 
 export interface PeWaterfall {
@@ -177,7 +206,8 @@ export interface PeInvestment {
   funds: PeFund[];
   ours: { cost: number; fairValue: number; valueNow: number; paidIn: number; distributed: number; projectedCalls: number; projectedDistributions: number; residual: number; irrToDate: number | null; moicToDate: number | null; irrProjected: number | null; moicProjected: number | null; nextFlow: PeFlowRow | null };
   events: PeEvent[];
-  exit: (PeEvent & { sensitivity: Array<{ multiple: number; enterpriseValue: number; toUs: number; moic: number | null }> }) | null;
+  balanceSheet: PeBalanceSheet | null;
+  exit: (PeEvent & { sensitivity: PeSensitivity[] }) | null;
   byYear: Array<{ year: string; paidIn: number; distributed: number; net: number; cumulative: number; projected: boolean }>;
   flags: PeFlag[];
   assumptions: string[];
@@ -188,7 +218,28 @@ function empty(asOf: string, securityId: string | null, reason: string, page: Pl
     ok: false, reason, asOfDate: asOf, securityId, company: null, deal: null, proForma: null, inputs: page, classes: [], holders: [],
     ownership: { fdUnits: 0, ourFdPct: null, byKind: [] }, valueNow: null, funds: [],
     ours: { cost: 0, fairValue: 0, valueNow: 0, paidIn: 0, distributed: 0, projectedCalls: 0, projectedDistributions: 0, residual: 0, irrToDate: null, moicToDate: null, irrProjected: null, moicProjected: null, nextFlow: null },
-    events: [], exit: null, byYear: [], flags: [], assumptions: [],
+    events: [], balanceSheet: null, exit: null, byYear: [], flags: [], assumptions: [],
+  };
+}
+
+/** A plan line's waterfall, with what it paid each holder taken from the line's own flows. */
+function describedByFlows(w: Waterfall, flows: PlanEvent['flows'], holderById: Map<string, HolderInput>, ours: (holderId: string) => boolean): PeWaterfall {
+  const byHolder = new Map<string, { name: string; kind: HolderKind; ours: boolean; fundId: string | null; amount: number }>();
+  const toUsByClass = new Map<string, number>();
+  for (const f of flows) {
+    const h = holderById.get(f.holderId);
+    if (!h || f.amount <= 0) continue;
+    const key = h.fundId ?? `${h.kind}:${h.name}`;
+    const row = byHolder.get(key) ?? { name: h.fundName ?? h.name, kind: h.kind, ours: ours(h.id), fundId: h.fundId, amount: 0 };
+    row.amount += f.amount;
+    byHolder.set(key, row);
+    if (ours(h.id)) toUsByClass.set(f.classId, (toUsByClass.get(f.classId) ?? 0) + f.amount);
+  }
+  return {
+    date: w.date, enterpriseValue: w.enterpriseValue, cash: w.cash, equityValue: w.equityValue, commonPerUnit: w.commonPerUnit,
+    steps: w.steps.map((s) => ({ ...s, kindLabel: KIND_LABEL[s.kind], toUs: toUsByClass.get(s.classId) ?? 0 })),
+    byHolder: [...byHolder.values()].map((h) => ({ ...h, kindLabel: HOLDER_LABEL[h.kind] })).sort((a, b) => Number(b.ours) - Number(a.ours) || b.amount - a.amount),
+    toUs: sum([...toUsByClass.values()]),
   };
 }
 
@@ -247,6 +298,11 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
   const isOurs = (h: HolderInput) => h.source === 'POSITION' && Boolean(h.fundId);
   const oursIds = new Set(holders.filter(isOurs).map((h) => h.id));
   const ours = (id: string) => oursIds.has(id);
+  // Equity cash flows are a sponsor's: our funds' stakes below the senior debt (the bridge, preferred,
+  // common). A credit fund's share of the term loan or notes is on the cap table, not in these flows.
+  const kindOfClass = new Map(classes.map((c) => [c.id, c.kind]));
+  const isStake = (h: HolderInput) => isOurs(h) && !['SENIOR_DEBT', 'BOND'].includes(kindOfClass.get(h.classId) ?? '');
+  const stakeIds = new Set(holders.filter(isStake).map((h) => h.id));
   const fundMeta = new Map(input.funds.map((f) => [f.id, f]));
   const flags: PeFlag[] = [];
   const assumptions: string[] = [];
@@ -354,11 +410,14 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
       amount: e.amount, enterpriseValue: e.enterpriseValue, evFrom: e.evFrom, ebitda: e.line.ebitda, multiple: e.enterpriseValue != null && (e.line.ebitda ?? company.ltmEbitda) ? e.enterpriseValue / (e.line.ebitda ?? company.ltmEbitda)! : e.line.multiple,
       soldPct: e.line.kind === 'FULL_EXIT' ? 100 : e.line.kind === 'PARTIAL_REALIZATION' ? (page.partialSoldPct ?? e.line.soldPct) : null, note: e.line.note,
       toUs, toOthers, byFund: [...byFund.values()], byClass: [...byClass.values()], skipped: e.skipped,
-      waterfall: e.waterfall ? described(state, e.waterfall, ours) : null,
+      // The plan has run past this line by now, so who was paid is read off the line's own flows, not the holdings left.
+      waterfall: e.waterfall ? describedByFlows(e.waterfall, e.flows, holderById, ours) : null,
+      raised: e.raised ? { ...e.raised, className: classOf.get(e.raised.classId)?.name ?? e.raised.classId } : null,
+      after: classes.map((c) => ({ classId: c.id, className: c.name, kind: c.kind, debt: isDebt(c.kind), balance: e.after[c.id] ?? 0 })),
     };
   });
   // The flows a plan event pays our holders, by position.
-  const planFlows: PeFlowRow[] = events.flatMap((e) => e.flows.filter((f) => ours(f.holderId)).map((f) => ({
+  const planFlows: PeFlowRow[] = events.flatMap((e) => e.flows.filter((f) => stakeIds.has(f.holderId)).map((f) => ({
     date: f.date, kind: f.kind, label: PLAN_LABEL[f.kind], classId: f.classId, className: classOf.get(f.classId)?.name ?? null, amount: f.amount, projected: true, lineId: f.lineId, positionId: f.holderId, holderId: f.holderId,
   })));
   // What is left at the end of a plan with no exit, valued at the mark: a value, not cash.
@@ -373,7 +432,7 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
       }
     }
   }
-  const positionOf = new Map(holders.filter(isOurs).map((h) => [h.id, h]));
+  const positionOf = new Map(holders.filter(isStake).map((h) => [h.id, h]));
   const actualFlows: PeFlowRow[] = input.actual.filter((f) => positionOf.has(f.positionId) && (f.date <= asOf || f.projected) && f.signed !== 0).map((f) => {
     const h = positionOf.get(f.positionId)!;
     return { date: f.date, kind: f.type, label: f.name, classId: h.classId, className: classOf.get(h.classId)?.name ?? null, amount: f.signed, projected: Boolean(f.projected), lineId: null, positionId: f.positionId, holderId: f.positionId };
@@ -382,7 +441,7 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
   const madeFlows = actualFlows.filter((f) => !f.projected);
 
   // ---------- each of our funds and vehicles ----------
-  const fundIds = [...new Set(holders.filter(isOurs).map((h) => h.fundId!))];
+  const fundIds = [...new Set(holders.filter(isStake).map((h) => h.fundId!))];
   const metrics = (flows: PeFlowRow[]) => {
     const dated = flows.filter((f) => f.amount);
     const irr = dated.length ? xirr(dated.map((f) => f.date), dated.map((f) => f.amount)) : null;
@@ -391,7 +450,7 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
     return { irr, moic: paidIn ? back / paidIn : null };
   };
   const fundRows: PeFund[] = fundIds.map((fundId) => {
-    const mine = holders.filter((h) => isOurs(h) && h.fundId === fundId);
+    const mine = holders.filter((h) => isStake(h) && h.fundId === fundId);
     const live = mine.filter((h) => !h.hypothetical);
     const ids = new Set(live.map((h) => h.id));
     const actual = madeFlows.filter((f) => ids.has(f.positionId!));
@@ -456,13 +515,13 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
   if (exitEvent && exitEvent.enterpriseValue != null) {
     const ebitda = (input.page.exitEbitda ?? input.plan.find((l) => l.id === exitEvent.lineId)?.ebitda ?? company.ltmEbitda) ?? null;
     const base = exitEvent.multiple ?? (ebitda ? exitEvent.enterpriseValue / ebitda : null);
-    const sensitivity: Array<{ multiple: number; enterpriseValue: number; toUs: number; moic: number | null }> = [];
+    const sensitivity: PeSensitivity[] = [];
     if (ebitda && base) {
       for (const step of [-2, -1, 0, 1, 2]) {
         const m = r2(base + step);
         if (m <= 0) continue;
         const again = rerunExit(input, classes, holders, m, ebitda);
-        sensitivity.push({ multiple: m, enterpriseValue: m * ebitda, toUs: again.toUs, moic: again.moic });
+        sensitivity.push({ multiple: m, enterpriseValue: m * ebitda, toUs: again.toUs, moic: again.moic, byClass: again.byClass });
       }
     }
     exit = { ...exitEvent, sensitivity };
@@ -515,12 +574,28 @@ export function buildPeInvestment(raw: PeInput): PeInvestment {
       projectedCalls: totalCalls, projectedDistributions: totalDists, residual: totalResidual, irrToDate: toDate.irr, moicToDate: toDate.moic,
       irrProjected: projectedAll.irr, moicProjected: (totalPaidIn + totalCalls) ? (totalDist + totalDists + totalResidual) / (totalPaidIn + totalCalls) : null, nextFlow: next,
     },
-    events: eventRows, exit, byYear, flags, assumptions,
+    events: eventRows, balanceSheet: balanceSheetOf(input.statements ?? null, classRows, debt, cash, pro?.closeDate ?? null), exit, byYear, flags, assumptions,
+  };
+}
+
+/** The reported balance sheet, tied to the cap table: its debt and cash against the classes', each class at book and at value. */
+function balanceSheetOf(st: PeStatementsInput | null, classes: PeClass[], debt: number, cash: number, closeDate: string | null): PeBalanceSheet | null {
+  if (!st || !st.columns.length) return null;
+  const at = (code: string) => st.lines.find((l) => l.code === code)?.values[0] ?? null;
+  const tie = (key: 'debt' | 'cash', label: string, statement: number | null, capTable: number | null) => ({ key, label, statement, capTable, diff: statement != null && capTable != null ? statement - capTable : null });
+  return {
+    ...st,
+    ties: [tie('debt', 'Debt', at('STATEMENT_DEBT'), debt), tie('cash', 'Cash', at('STATEMENT_CASH'), cash)],
+    byClass: classes.map((c) => ({
+      classId: c.id, name: c.name, kind: c.kind, kindLabel: c.kindLabel, debt: c.debt,
+      book: c.debt ? c.principal : c.units != null && c.issuePrice != null ? c.units * c.issuePrice : null, valueNow: c.valueNow,
+    })),
+    beforeClose: closeDate && st.columns[0].end < closeDate ? closeDate : null,
   };
 }
 
 /** The plan run again with the exit at another multiple: what it pays our funds in all, and the multiple on what we put in. */
-function rerunExit(input: PeInput, classes: ClassInput[], holders: HolderInput[], multiple: number, ebitda: number): { toUs: number; moic: number | null } {
+function rerunExit(input: PeInput, classes: ClassInput[], holders: HolderInput[], multiple: number, ebitda: number): { toUs: number; moic: number | null; byClass: PeSensitivity['byClass'] } {
   const page = { ...(input.page ?? NO_OVERRIDES), exitMultiple: multiple, exitEbitda: ebitda };
   const state = initialState(input.asOfDate, classes, holders);
   const events = runPlan(state, input.plan, input.company!, page);
@@ -531,5 +606,6 @@ function rerunExit(input: PeInput, classes: ClassInput[], holders: HolderInput[]
   const back = sum([...actual.map((f) => f.signed), ...flows.map((f) => f.amount)].filter((x) => x > 0));
   const exitLine = events.find((e) => e.line.kind === 'FULL_EXIT' && !e.skipped);
   const toUs = exitLine ? sum(exitLine.flows.filter((f) => ourIds.has(f.holderId)).map((f) => f.amount)) : 0;
-  return { toUs, moic: paidIn ? back / paidIn : null };
+  const byClass = exitLine?.waterfall ? [...exitLine.waterfall.paidTo].map(([classId, paid]) => ({ classId, paid })) : [];
+  return { toUs, moic: paidIn ? back / paidIn : null, byClass };
 }

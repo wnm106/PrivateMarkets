@@ -90,6 +90,11 @@ export interface PlanLine {
   amount: number | null;
   /** The class the money goes into or comes out of. */
   classId: string | null;
+  /**
+   * A takeout: the debt class that funds it (the permanent financing that replaces a bridge). Its balance
+   * grows by what the takeout repays. Blank: the takeout is paid from cash or new equity outside the stack.
+   */
+  fundedById?: string | null;
   /** A realization's price: the enterprise value, or EBITDA times a multiple. */
   enterpriseValue: number | null;
   ebitda: number | null;
@@ -344,6 +349,10 @@ export interface PlanEvent {
   flows: PlanFlow[];
   /** Why a line did nothing, when it did nothing. */
   skipped: string | null;
+  /** Debt raised by the line (a recap's new borrowing, a takeout's permanent financing), into which class. */
+  raised: { classId: string; amount: number } | null;
+  /** Each class's balance once the line has run: principal for debt, units for equity. */
+  after: Record<string, number>;
 }
 
 /** The page's changes to the plan: the exit's multiple, EBITDA or date, and the share a partial sale sells. */
@@ -421,7 +430,7 @@ export function runPlan(state: State, lines: PlanLine[], company: CompanyInput, 
   const ahead = dated.filter((l) => l.date > asOf).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : PLAN_KINDS.indexOf(a.kind) - PLAN_KINDS.indexOf(b.kind)));
   let exited = false;
   for (const line of ahead) {
-    const ev: PlanEvent = { line, enterpriseValue: null, evFrom: null, amount: 0, waterfall: null, flows: [], skipped: null };
+    const ev: PlanEvent = { line, enterpriseValue: null, evFrom: null, amount: 0, waterfall: null, flows: [], skipped: null, raised: null, after: {} };
     events.push(ev);
     if (exited) { ev.skipped = 'After the exit: nothing is left to move.'; continue; }
     accrue(state, line.date);
@@ -444,12 +453,20 @@ export function runPlan(state: State, lines: PlanLine[], company: CompanyInput, 
         const pay = line.amount != null ? Math.min(line.amount, owed) : owed;
         ev.amount = pay;
         ev.flows = payOut(state, line, c.input.id, pay, owed ? pay / owed : 1);
+        // The permanent financing that replaces the bridge carries what was repaid.
+        const by = line.fundedById ? state.classes.get(line.fundedById) ?? null : null;
+        if (by && isDebt(by.input.kind) && by.input.id !== c.input.id && pay > 0) {
+          accrue(state, line.date);
+          by.principal += pay;
+          by.repaid = false;
+          ev.raised = { classId: by.input.id, amount: pay };
+        }
         break;
       }
       case 'DIVIDEND_RECAP': {
         if (!line.amount) { ev.skipped = 'No amount on the line.'; break; }
         // New debt into the class named (if any); the dividend goes to common units pro rata.
-        if (target && isDebt(target.input.kind)) { target.principal += line.amount; target.repaid = false; }
+        if (target && isDebt(target.input.kind)) { target.principal += line.amount; target.repaid = false; ev.raised = { classId: target.input.id, amount: line.amount }; }
         const commons = [...state.classes.values()].filter((c) => c.input.kind === 'COMMON' && !c.repaid);
         const units = sum(commons.map((c) => c.units));
         ev.amount = line.amount;
@@ -480,6 +497,7 @@ export function runPlan(state: State, lines: PlanLine[], company: CompanyInput, 
         break;
       }
     }
+    ev.after = Object.fromEntries([...state.classes.values()].map((c) => [c.input.id, c.repaid ? 0 : isDebt(c.input.kind) ? c.principal : c.units]));
   }
   return events;
 }

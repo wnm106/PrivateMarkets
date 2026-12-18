@@ -57,6 +57,26 @@ export interface PeEvent {
   amount: number; enterpriseValue: number | null; evFrom: 'PAGE' | 'LINE' | 'EBITDA_X_MULTIPLE' | 'MARK' | null; ebitda: number | null; multiple: number | null; soldPct: number | null; note: string | null;
   toUs: number; toOthers: number; byFund: Array<{ fundId: string; fundName: string; amount: number }>; byClass: Array<{ classId: string; className: string; amount: number }>;
   skipped: string | null; waterfall: PeWaterfall | null;
+  /** Debt the line raised (a recap's new borrowing, a takeout's permanent financing) and into which class. */
+  raised: { classId: string; className: string; amount: number } | null;
+  /** Each class once the line has run: balance for debt, units for equity (0 once repaid or sold). */
+  after: Array<{ classId: string; className: string; kind: ClassKind; debt: boolean; balance: number }>;
+}
+
+/** The whole plan run again with the exit at another multiple; byClass is what each class is paid at that exit. */
+export interface PeSensitivity { multiple: number; enterpriseValue: number; toUs: number; moic: number | null; byClass: Array<{ classId: string; paid: number }> }
+
+/** One line of the company's balance sheet, newest quarter first (values line up with columns). */
+export interface PeStatementLine { code: string; name: string; section: 'Assets' | 'Liabilities' | 'Equity' | 'Check'; role: string; indent: boolean; /** Worked out from other lines (a total, retained earnings), not stored on the statement. */ derived: boolean; values: Array<number | null> }
+
+/** The company's reported balance sheets, tied to the cap table. */
+export interface PeBalanceSheet {
+  columns: Array<{ end: string; statementId: string | null; statementName: string | null }>;
+  lines: PeStatementLine[];
+  ltm: { end: string | null; revenue: number | null; ebitda: number | null };
+  ties: Array<{ key: 'debt' | 'cash'; label: string; statement: number | null; capTable: number | null; diff: number | null }>;
+  byClass: Array<{ classId: string; name: string; kind: ClassKind; kindLabel: string; debt: boolean; book: number | null; valueNow: number | null }>;
+  beforeClose: string | null;
 }
 
 export interface PeFlag { severity: 'HIGH' | 'WARN' | 'INFO'; area: 'overview' | 'captable' | 'equityflows' | 'exit'; text: string }
@@ -86,7 +106,8 @@ export interface PeInvestment {
     irrToDate: number | null; moicToDate: number | null; irrProjected: number | null; moicProjected: number | null; nextFlow: PeFlowRow | null;
   };
   events: PeEvent[];
-  exit: (PeEvent & { sensitivity: Array<{ multiple: number; enterpriseValue: number; toUs: number; moic: number | null }> }) | null;
+  exit: (PeEvent & { sensitivity: PeSensitivity[] }) | null;
+  balanceSheet: PeBalanceSheet | null;
   byYear: Array<{ year: string; paidIn: number; distributed: number; net: number; cumulative: number; projected: boolean }>;
   flags: PeFlag[];
   assumptions: string[];
