@@ -21,7 +21,8 @@ import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
 import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './RealEstateCredit';
-import { PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
+import { PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
+import { isPeDeal, RETIRED_CAP_TABLE_KEY } from '@/lib/deal-tabs/private-equity';
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
 import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
@@ -269,7 +270,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   // The open tab is in the URL (?tab=compliance), so a reload or a shared link opens it.
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const askedTab = searchParams.get('tab');
+  // The retired Cap table tab of a private equity deal is its Capital structure now, so an old link opens that.
+  const askedTab = searchParams.get('tab') === RETIRED_CAP_TABLE_KEY ? 'capStructure' : searchParams.get('tab');
   const [tab, setOpenTab] = useState<DealTabKey>(askedTab && (DEAL_TAB_KEYS as readonly string[]).includes(askedTab) ? (askedTab as DealTabKey) : 'capital');
   const setTab = useCallback((next: DealTabKey) => {
     setOpenTab(next);
@@ -298,11 +300,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   const live = useLiveSurface('DEAL_PIPELINE', dealId);
   // The surface has answered, or failed and the fallback tabs stand in.
   const surfaceSettled = live.pages.length > 0 || Boolean(live.error);
+  // A private equity deal (the surface qualified the PRIVATE_EQUITY experience): its Capital structure tab is the
+  // company's cap table, drawn from the same run as the other private equity tabs, not the credit stack.
+  const peDeal = useMemo(() => isPeDeal(live.pages.filter((page) => page.status === 'RENDERED').map((page) => page.panelKey)), [live.pages]);
   const warmKeys = useMemo(() => {
     if (!releaseTabs || !surfaceSettled) return [];
     const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital' && !RE_KEYS.has(key) && !PE_KEYS.has(key));
-  }, [live.pages, releaseTabs, surfaceSettled]);
+    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital' && !RE_KEYS.has(key) && !PE_KEYS.has(key) && !(peDeal && key === 'capStructure'));
+  }, [live.pages, peDeal, releaseTabs, surfaceSettled]);
   // Real estate tabs show only when the surface qualified them for this deal (the RE_CREDIT experience).
   // They load together and publish themselves, so they are not warmed one by one.
   const reShown = useMemo(
@@ -322,8 +327,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     return (open.length ? open : FALLBACK_KEYS).filter((key) => key in DEAL_TAB_INFO);
   }, [live.pages]);
   usePublishTabs(useMemo(
-    () => Object.fromEntries(shownKeys.map((key) => [key, { ...DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
-    [shownKeys],
+    () => Object.fromEntries(shownKeys.map((key) => [key, { ...(peDeal && key === 'capStructure' ? PE_CAP_STRUCTURE_TAB : DEAL_TAB_INFO[key]), data: null } satisfies TabPayload])),
+    [peDeal, shownKeys],
   ));
   // A full before-and-after test of every rule is a Hypo run the user starts. It never saves the allocation.
   const hypo = useDealHypo({ dealId, asOfDate, holds, adjustments });
@@ -891,7 +896,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </div>
       )}
 
-      {warmed.has('capStructure') && preview && (
+      {warmed.has('capStructure') && preview && surfaceSettled && !peDeal && (
         <div hidden={tab !== 'capStructure'}>
           <DealCapitalStructure
             dealId={dealId}
@@ -1006,7 +1011,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
-      {peShown.length > 0 && (
+      {peDeal && (
         <PrivateEquityDeal dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={peShown} />
       )}
 

@@ -1,5 +1,5 @@
 /**
- * The private equity tabs on the deal page (Cap table, Balance sheet, Exit, Waterfall, Equity cashflows):
+ * The private equity tabs on the deal page (Capital structure, Balance sheet, Exit, Waterfall, Equity cashflows):
  * the company's whole story, with their query, load and story shared by the tabs
  * (components/allocation/PrivateEquityDeal.tsx) and the assistant's surface reader
  * (lib/deal-surface-reader.ts). Server-safe: no React and no '@/' imports. The figures are worked out
@@ -17,7 +17,6 @@ export type { PeInputs, PeInvestment };
  * DEAL_STRATEGY = PRIVATE_EQUITY), not here: the page passes the keys that qualified.
  */
 export const PE_DEAL_TAB_INFO = {
-  pe_captable: { label: 'Cap table', purpose: SURFACE_TAB_INFO.captable.purpose, howToRead: SURFACE_TAB_INFO.captable.howToRead },
   pe_balance: { label: 'Balance sheet', purpose: SURFACE_TAB_INFO.balance.purpose, howToRead: SURFACE_TAB_INFO.balance.howToRead },
   pe_exit: { label: 'Exit', purpose: SURFACE_TAB_INFO.exit.purpose, howToRead: SURFACE_TAB_INFO.exit.howToRead },
   pe_waterfall: { label: 'Waterfall', purpose: SURFACE_TAB_INFO.waterfall.purpose, howToRead: SURFACE_TAB_INFO.waterfall.howToRead },
@@ -25,10 +24,36 @@ export const PE_DEAL_TAB_INFO = {
 } as const;
 
 /** Which story each deal tab tells. */
-const STORY: Record<keyof typeof PE_DEAL_TAB_INFO, PeTabKey> = { pe_captable: 'captable', pe_balance: 'balance', pe_exit: 'exit', pe_waterfall: 'waterfall', pe_flows: 'equityflows' };
+const STORY: Record<keyof typeof PE_DEAL_TAB_INFO, PeTabKey> = { pe_balance: 'balance', pe_exit: 'exit', pe_waterfall: 'waterfall', pe_flows: 'equityflows' };
 
 export type PeDealTabKey = keyof typeof PE_DEAL_TAB_INFO;
 export const PE_PANEL_KEYS = Object.keys(PE_DEAL_TAB_INFO) as PeDealTabKey[];
+
+/**
+ * On a private equity deal the Capital structure tab (capStructure) is the company's cap table: one view of
+ * the whole capitalization, debt down to the incentive pool, with our funds marked and fully diluted
+ * ownership. There is no separate Cap table tab. The surface still names the old tab's panel (pe_captable)
+ * where its row is kept; the page reads it only as a sign that the deal is private equity and never shows it.
+ */
+export const PE_CAP_STRUCTURE_TAB = {
+  label: 'Capital structure',
+  purpose: SURFACE_TAB_INFO.captable.purpose,
+  howToRead: SURFACE_TAB_INFO.captable.howToRead,
+} as const;
+
+/** The retired Cap table tab's panel key: an old link to it opens Capital structure. */
+export const RETIRED_CAP_TABLE_KEY = 'pe_captable';
+
+/** Whether the surface qualified the deal for the private equity tabs, from the panel keys it renders. */
+export function isPeDeal(panelKeys: Iterable<string | null | undefined>): boolean {
+  for (const key of panelKeys) if (key && (key === RETIRED_CAP_TABLE_KEY || (PE_PANEL_KEYS as readonly string[]).includes(key))) return true;
+  return false;
+}
+
+/** The Capital structure tab of a private equity deal: the company's cap table story; data: null until the run is in. */
+export function peCapStructureTab(pe: PeInvestment | null): SurfaceTab {
+  return { ...PE_CAP_STRUCTURE_TAB, data: peTabData('captable', pe) };
+}
 
 export const PE_DEAL_QUERY = `
   query PeDeal($dealId: ID, $asOfDate: Date, $knowledgeDate: DateTime, $scenario: JSON) {

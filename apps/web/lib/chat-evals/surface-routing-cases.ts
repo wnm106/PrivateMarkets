@@ -1026,10 +1026,19 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
-    // The deal page's Cap table and Equity cashflows tabs (PRIVATE_EQUITY experience), pro forma before closing.
+    // A private equity deal's Capital structure tab is the company's cap table (there is no separate Cap table tab),
+    // read with Equity cashflows (PRIVATE_EQUITY experience), pro forma before closing.
     name: 'deal pe cap table',
     question: 'On the Pellridge Veterinary Partners buyout, how is the cap table split between our funds, the founder and management, and how much does each of our vehicles fund at closing?',
     recordName: 'Pellridge Veterinary Partners buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // On a private equity deal the Capital structure tab is the cap table: debt to incentive pool, fully diluted.
+    name: 'deal pe capital structure',
+    question: 'Walk me through the Corvane Industrial Software capital structure: each class from the term loan down to the incentive units, leverage through the debt, and our funds\' fully diluted share.',
+    recordName: 'Corvane Industrial Software buyout',
     expectSurface: true,
     surfaceName: 'Deal record',
   },

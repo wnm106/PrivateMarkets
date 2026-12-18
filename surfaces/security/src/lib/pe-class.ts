@@ -26,3 +26,15 @@ export function classExit(pe: PeInvestment, classId: string): ClassExit | null {
     }),
   };
 }
+
+/**
+ * Leverage through a debt class, as the capital structure reads it: every debt class ranked at or above
+ * it (pari passu classes together) over LTM EBITDA. Equity is never in leverage; null for equity.
+ */
+export function leverageThrough(pe: PeInvestment, classId: string): { debt: number; turns: number | null } | null {
+  const c = pe.classes.find((x) => x.id === classId);
+  if (!c || !c.debt) return null;
+  const debt = pe.classes.filter((x) => x.debt && x.rank <= c.rank).reduce((total, x) => total + (x.principal ?? 0), 0);
+  const ebitda = pe.company?.ltmEbitda ?? null;
+  return { debt, turns: ebitda && ebitda > 0 ? debt / ebitda : null };
+}

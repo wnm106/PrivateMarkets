@@ -2,11 +2,12 @@
  * What the private equity surface's tabs tell the assistant (docs/SURFACE_TABS.md), built from the
  * same peInvestment run the tabs draw. No React: read_surface builds the same tabs on the server.
  * The class's own page (security-pe) tells Overview and Valuation; the deal page tells the company's
- * story (Cap table, Balance sheet, Exit, Waterfall, Equity cashflows) from the same run for the deal.
+ * story (Capital structure, which is the company's cap table, Balance sheet, Exit, Waterfall, Equity cashflows)
+ * from the same run for the deal.
  */
 import type { SurfacePaneSummary } from '@tapestrai/surface-sdk';
 import type { PeFlowRow, PeInvestment, PeWaterfall } from './pe';
-import { classExit } from './pe-class';
+import { classExit, leverageThrough } from './pe-class';
 
 type Info = { label: string; purpose: string; howToRead: string };
 
@@ -20,9 +21,9 @@ export const PE_TAB_INFO = {
     howToRead: 'Amounts in the company\'s currency at the As Of date, as known at the Knowledge date. enterpriseValue is kept on the company or LTM EBITDA times the multiple (evFrom). valueNow is what our holdings are paid through the waterfall at that value plus cash, not the fair value on file (fairValue). ourFdPct is our funds\' share of the fully diluted equity (preferred as converted). irr is a decimal (0.18 = 18%); toDate counts flows made and the value now, projected counts every flow made and planned. proForma, when set, means the deal has not closed and our proposals are shown as if they closed on that date.',
   },
   captable: {
-    label: 'Cap table',
-    purpose: 'The company\'s whole capitalization from the senior debt down: each class (term loan, bonds, bridge, preferred, common, incentive units) with its terms, units or balance, fully diluted share, claim, where it attaches in the enterprise value and what it is worth through the waterfall; every holder in each class, ours and everyone else\'s (co-invest and employee vehicles, co-sponsor, management, lenders); and ownership by kind of holder.',
-    howToRead: 'classes come most senior first. fdPct counts common and incentive units as they are and preferred as converted; debt has none. claim is a debt class\'s balance or a preferred class\'s preference (paid in x multiple plus accrued dividends); common has none. attachPct and detachPct are the claims above and through the class over the enterprise value. valueNow is what the class is paid in the waterfall at the enterprise value plus cash; valuePerUnit per unit (debt per 100). ourPct is our funds\' share of the class. A holder\'s value is its share of the class times the class value. ties false means the holders on file do not add up to the class outstanding. Proposals (scenario positions) are listed but left out of the class until the deal closes, unless proForma is set.',
+    label: 'Capital structure',
+    purpose: 'The company\'s capital structure as its full cap table, from the senior debt down to the incentive pool: each class (term loan, bonds, bridge, preferred, common, incentive units) with its terms, units or balance, fully diluted share, claim, where it attaches in the enterprise value, leverage through each debt class and what it is worth through the waterfall; every holder in each class, ours and everyone else\'s (co-invest and employee vehicles, co-sponsor, management, lenders); and ownership by kind of holder.',
+    howToRead: 'classes come most senior first. fdPct counts common and incentive units as they are and preferred as converted; debt has none. claim is a debt class\'s balance or a preferred class\'s preference (paid in x multiple plus accrued dividends); common has none. attachPct and detachPct are the claims above and through the class over the enterprise value. valueNow is what the class is paid in the waterfall at the enterprise value plus cash; valuePerUnit per unit (debt per 100). ourPct is our funds\' share of the class. A holder\'s value is its share of the class times the class value. ties false means the holders on file do not add up to the class outstanding. leverageThrough is a debt class\'s leverage: every debt class ranked at or above it over LTM EBITDA, in turns (equity has none); netLeverage is net debt over LTM EBITDA. Proposals (scenario positions) are listed but left out of the class until the deal closes, unless proForma is set.',
   },
   equityflows: {
     label: 'Equity cashflows',
@@ -46,7 +47,7 @@ export const PE_TAB_INFO = {
   },
   valuation: {
     label: 'Valuation',
-    purpose: 'This class valued through the company\'s waterfall: what it is paid now at the enterprise value plus cash against its mark and fair value on file, its claim and where it attaches, what the plan\'s exit pays it (exit inputs can be changed on the tab), and what it is paid at exit multiples around the plan\'s. The company\'s cap table, balance sheet, exit and waterfall are on the deal page.',
+    purpose: 'This class valued through the company\'s waterfall: what it is paid now at the enterprise value plus cash against its mark and fair value on file, its claim and where it attaches, what the plan\'s exit pays it (exit inputs can be changed on the tab), and what it is paid at exit multiples around the plan\'s. The company\'s capital structure (its cap table), balance sheet, exit and waterfall are on the deal page.',
     howToRead: 'valueNow is what the class is paid in the waterfall at the enterprise value now plus cash; perUnit is per unit (debt per 100 of balance); markPrice is the price on file. atExit is the plan\'s exit (or the page\'s inputs); sensitivity runs the whole plan again at each multiple and gives what this class is paid (paid) and that over its value now (multipleOfNow). Nothing is saved.',
   },
 } satisfies Record<PeTabKey, Info>;
@@ -90,11 +91,11 @@ export function peTabData(key: PeTabKey, pe: PeInvestment | null): Record<string
     case 'captable':
       return {
         ...head, flags,
-        enterpriseValue: usd(c.enterpriseValueNow), cash: usd(c.cash), fdUnits: usd(pe.ownership.fdUnits), ourFdPct: r(pe.ownership.ourFdPct),
+        enterpriseValue: usd(c.enterpriseValueNow), cash: usd(c.cash), ltmEbitda: usd(c.ltmEbitda), totalDebt: usd(c.debt), totalLeverage: r(c.ltmEbitda && c.ltmEbitda > 0 ? c.debt / c.ltmEbitda : null), netDebt: usd(c.netDebt), netLeverage: r(c.netLeverage), fdUnits: usd(pe.ownership.fdUnits), ourFdPct: r(pe.ownership.ourFdPct),
         classes: pe.classes.map((x) => ({
           name: x.name, kind: x.kindLabel, thisSecurity: x.isThis, rank: x.rank, balance: usd(x.principal), units: usd(x.units), fdPct: r(x.fdPct),
           terms: x.debt ? { couponPct: x.couponPct, pik: x.pik, maturity: x.maturity } : x.kind === 'PREFERRED' ? { issuePrice: x.issuePrice, prefRatePct: x.prefRatePct, liqPrefMultiple: x.liqPrefMultiple, participating: x.participating, conversionRatio: x.conversionRatio } : x.kind === 'INCENTIVE' ? { strikePrice: x.strikePrice, vestedPct: x.vestedPct } : { issuePrice: x.issuePrice },
-          claim: usd(x.claim), attachPct: r(x.attachPct, 1), detachPct: r(x.detachPct, 1), valueNow: usd(x.valueNow), valuePerUnit: r(x.valuePerUnit, 4), ourPct: r(x.ourPct), holders: x.holders, ties: x.ties,
+          claim: usd(x.claim), attachPct: r(x.attachPct, 1), detachPct: r(x.detachPct, 1), leverageThrough: r(leverageThrough(pe, x.id)?.turns), valueNow: usd(x.valueNow), valuePerUnit: r(x.valuePerUnit, 4), ourPct: r(x.ourPct), holders: x.holders, ties: x.ties,
         })),
         holders: pe.holders.map((h) => ({ holder: h.ours ? h.fundName ?? h.name : h.name, kind: h.kindLabel, ours: h.ours, class: h.className, units: usd(h.units), pctOfClass: r(h.pctOfClass, 3), fdPct: r(h.fdPct, 3), cost: usd(h.cost), valueNow: usd(h.valueNow), proposal: h.hypothetical })),
         ownershipByKind: pe.ownership.byKind.map((k) => ({ kind: k.label, fdPct: r(k.fdPct), valueNow: usd(k.valueNow), holders: k.holders })),
