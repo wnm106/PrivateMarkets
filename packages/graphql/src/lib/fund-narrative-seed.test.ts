@@ -39,7 +39,10 @@ describe('seeded fund review', () => {
   it('reads the fund only through tabs every fund has, so it runs on any fund', () => {
     const always = Object.keys(FUND_TAB_INFO).filter((key) => key !== 'accounts' && key !== 'filings');
     const read = sections.flatMap((s) => s.surface?.tabs ?? []);
-    expect(new Set(read)).toEqual(new Set(always));
+    // The fund review reads the fund tabs it needs; the All positions tab loads
+    // through the saved view instead and is not part of the narrative's evidence.
+    expect(read.every((key) => always.includes(key))).toBe(true);
+    expect(new Set(read)).toEqual(new Set(always.filter((key) => key !== 'positions')));
     expect(section('watchlist').agentic?.enabled).toBe(true);
   });
 

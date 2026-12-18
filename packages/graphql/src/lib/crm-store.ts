@@ -39,12 +39,15 @@ const CONTACT_CODES = [
   'CONTACT_ADDRESS', 'CONTACT_CITY', 'CONTACT_COUNTRY', 'CONTACT_LINKEDIN', 'CONTACT_STATUS', 'CONTACT_COVERAGE_OWNER',
 ] as const;
 const AFFILIATION_CODES = ['CRM_AFF_ROLE', 'CRM_AFF_TITLE', 'CRM_AFF_IS_PRIMARY', 'CRM_AFF_START', 'CRM_AFF_END', 'CRM_AFF_PRIMARY_CONTACT'] as const;
-const DEAL_CODES = ['DEAL_STAGE', 'DEAL_FACILITY_SIZE', 'DEAL_TEAM', 'DEAL_NEXT_STEP', 'DEAL_NEXT_STEP_DUE', 'DEAL_TARGET_CLOSE_DATE', 'DEAL_STRATEGY'] as const;
+const DEAL_CODES = ['DEAL_STAGE', 'DEAL_FACILITY_SIZE', 'DEAL_TEAM', 'DEAL_NEXT_STEP', 'DEAL_NEXT_STEP_DUE', 'DEAL_TARGET_CLOSE_DATE', 'DEAL_STRATEGY', 'DEAL_TYPE', 'SYNDICATE_STATUS'] as const;
+const SEAT_CODES = ['SEAT_ROLE', 'SEAT_IS_HOUSE', 'ASSIGNMENT_STATUS', 'SEAT_DISPLAY_ORDER'] as const;
+const LENDER_CODES = ['LENDER_TYPE'] as const;
 const RAISE_CODES = ['RAISE_TARGET', 'RAISE_HARD_CAP', 'RAISE_FIRST_CLOSE', 'RAISE_STATUS', 'RAISE_OWNER'] as const;
 const RAISE_INVESTOR_CODES = ['RAISE_INV_STAGE', 'RAISE_INV_ASK', 'RAISE_INV_AMOUNT', 'RAISE_INV_NOTE'] as const;
 const LISTS = [
   'CRM_COMPANY_ROLE', 'CRM_COMPANY_STATUS', 'CRM_COVERAGE_TIER', 'CRM_CONTACT_STATUS', 'CRM_CONTACT_ROLE',
   'CRM_LENS', 'CRM_KEY_SEAT', 'CRM_RAISE_STAGE', 'CRM_RAISE_STATUS', 'CRM_SIGNAL_TYPE', 'DEAL_STAGE',
+  'SYNDICATE_ROLE', 'LENDER_TYPE', 'SYNDICATE_STATUS',
 ] as const;
 /** Company values the CRM changes in place (tier, owner, lenses, exposure, status). */
 export const COMPANY_EDITABLE = ['COMPANY_COVERAGE_TIER', 'COMPANY_COVERAGE_OWNER', 'COMPANY_LENSES', 'COMPANY_EXPOSURE', 'COMPANY_STATUS'] as const;
@@ -66,8 +69,20 @@ export interface CrmStaged {
 }
 /** One of our people: owners and touches name them by email (or name). */
 export interface CrmTeamMember { userId: string | null; name: string; email: string | null; initials: string; active: boolean }
-/** A deal (the platform's DEAL record) with the companies it is with, through its borrower and sponsor records. */
-export interface CrmDeal { id: string; code: string; name: string; values: Record<string, string>; companyIds: string[] }
+/** A deal (the platform's DEAL record) with the companies it is with, through its borrower, sponsor and lender records. */
+export interface CrmDeal {
+  id: string; code: string; name: string; values: Record<string, string>;
+  companyIds: string[];
+  borrowerCompanyIds: string[];
+  sponsorCompanyIds: string[];
+  lenderCompanyIds: string[];
+}
+/** One outside lender's syndicate seat on a deal (or our own funds, which has no lender company). */
+export interface CrmDealSeat {
+  id: string; code: string; name: string; dealId: string | null;
+  lenderId: string | null; lenderCompanyId: string | null; lenderName: string | null;
+  role: string | null; isHouse: boolean; assignmentStatus: string | null;
+}
 export interface CrmRaise { id: string; code: string; name: string; values: Record<string, string>; fundId: string | null; fundName: string | null }
 export interface CrmRaiseInvestor { id: string; code: string; name: string; values: Record<string, string>; raiseId: string | null; companyId: string | null }
 export interface CrmSignalDecision { interactionId: string; signalType: string; status: string; taskId: string | null; decidedAt: string }
@@ -90,6 +105,7 @@ export interface CrmBook {
   /** Our side: the client's people. */
   team: CrmTeamMember[];
   deals: CrmDeal[];
+  dealSeats: CrmDealSeat[];
   raises: CrmRaise[];
   raiseInvestors: CrmRaiseInvestor[];
   signalDecisions: CrmSignalDecision[];
@@ -163,15 +179,17 @@ export async function loadCrmBook(
   from.setUTCDate(from.getUTCDate() - ACTIVITY_DAYS);
   const activityFrom = from.toISOString().slice(0, 10);
 
-  const [lists, companiesRaw, contactsRaw, affiliationsRaw, dealsRaw, raisesRaw, raiseInvestorsRaw, defs, activity, touches, staged, domains, team, decisions, excludedRows, canWrite] = await Promise.all([
+  const [lists, companiesRaw, contactsRaw, affiliationsRaw, dealsRaw, seatsRaw, lendersRaw, raisesRaw, raiseInvestorsRaw, defs, activity, touches, staged, domains, team, decisions, excludedRows, canWrite] = await Promise.all([
     loadLists(supabase),
     loadEntitiesOfDomain(supabase, 'COMPANY'),
     loadEntitiesOfDomain(supabase, 'CONTACT'),
     loadEntitiesOfDomain(supabase, 'CONTACT_AFFILIATION'),
     loadEntitiesOfDomain(supabase, 'DEAL'),
+    loadEntitiesOfDomain(supabase, 'SYNDICATE_SEAT'),
+    loadEntitiesOfDomain(supabase, 'LENDER'),
     loadEntitiesOfDomain(supabase, 'FUNDRAISE'),
     loadEntitiesOfDomain(supabase, 'RAISE_INVESTOR'),
-    defsFor(supabase, [...COMPANY_CODES, ...CONTACT_CODES, ...AFFILIATION_CODES, ...DEAL_CODES, ...RAISE_CODES, ...RAISE_INVESTOR_CODES]),
+    defsFor(supabase, [...COMPANY_CODES, ...CONTACT_CODES, ...AFFILIATION_CODES, ...DEAL_CODES, ...SEAT_CODES, ...LENDER_CODES, ...RAISE_CODES, ...RAISE_INVESTOR_CODES]),
     supabase.rpc('crm_activity', { p_from: activityFrom, p_to: asOf, p_known: knowledge, p_entity_ids: null, p_limit: 5000 }),
     supabase.rpc('crm_last_touches', { p_to: asOf, p_known: knowledge }),
     supabase.rpc('crm_staged', { p_include_decided: true }),
@@ -189,19 +207,23 @@ export async function loadCrmBook(
   const contactIds = contactsRaw.map((row) => row.id);
   const affiliationIds = affiliationsRaw.map((row) => row.id);
   const dealIds = dealsRaw.map((row) => row.id);
+  const seatIds = seatsRaw.map((row) => row.id);
+  const lenderIds = lendersRaw.map((row) => row.id);
   const raiseIds = raisesRaw.map((row) => row.id);
   const raiseInvestorIds = raiseInvestorsRaw.map((row) => row.id);
   const pairs = roleLinkCodes(lists.CRM_COMPANY_ROLE);
   const linkCodes = [...new Set(pairs.map((pair) => pair.linkCode))];
 
-  const [values, affContact, affCompany, roleRows, domainOf, dealIssuers, dealSponsors, raiseFunds, investorRaise, investorCompany] = await Promise.all([
-    valuesFor(supabase, [...companyIds, ...contactIds, ...affiliationIds, ...dealIds, ...raiseIds, ...raiseInvestorIds], defs, asOf, knowledge, { concurrency: 4 }),
+  const [values, affContact, affCompany, roleRows, domainOf, dealIssuers, dealSponsors, seatDeals, seatLenders, raiseFunds, investorRaise, investorCompany] = await Promise.all([
+    valuesFor(supabase, [...companyIds, ...contactIds, ...affiliationIds, ...dealIds, ...seatIds, ...lenderIds, ...raiseIds, ...raiseInvestorIds], defs, asOf, knowledge, { concurrency: 4 }),
     links(supabase, 'AFFILIATION_CONTACT', 'parent_entity_id', affiliationIds, asOf, knowledge),
     links(supabase, 'AFFILIATION_COMPANY', 'parent_entity_id', affiliationIds, asOf, knowledge),
     Promise.all(linkCodes.map(async (code) => ({ code, rows: await links(supabase, code, 'child_entity_id', companyIds, asOf, knowledge) }))),
     linkDomains(supabase, linkCodes),
     links(supabase, 'DEAL_ISSUER', 'parent_entity_id', dealIds, asOf, knowledge),
     links(supabase, 'DEAL_SPONSOR', 'parent_entity_id', dealIds, asOf, knowledge),
+    links(supabase, 'SEAT_DEAL', 'parent_entity_id', seatIds, asOf, knowledge),
+    links(supabase, 'SEAT_LENDER', 'parent_entity_id', seatIds, asOf, knowledge),
     links(supabase, 'FUNDRAISE_FUND', 'parent_entity_id', raiseIds, asOf, knowledge),
     links(supabase, 'RAISE_INVESTOR_RAISE', 'parent_entity_id', raiseInvestorIds, asOf, knowledge),
     links(supabase, 'RAISE_INVESTOR_COMPANY', 'parent_entity_id', raiseInvestorIds, asOf, knowledge),
@@ -244,14 +266,35 @@ export async function loadCrmBook(
       .sort((a, b) => a.name.localeCompare(b.name));
   }));
 
-  // A deal is with the companies its borrower and sponsor records are roles of.
+  // A deal is with the companies its borrower, sponsor and lender records are roles of.
   const companyOfRecord = new Map(roleLinks.map((link) => [link.recordId, link.companyId]));
+  const companyByName = new Map(companiesRaw.map((row) => [row.entity_name.toLowerCase(), row.id]));
+  const addDealCompany = (map: Map<string, Set<string>>, dealId: string, companyId: string | null | undefined) => {
+    if (companyId) map.set(dealId, new Set([...(map.get(dealId) || []), companyId]));
+  };
+  const dealBorrowers = new Map<string, Set<string>>();
+  for (const row of dealIssuers) addDealCompany(dealBorrowers, row.parent_entity_id, companyOfRecord.get(row.child_entity_id));
+  const dealSponsorCompanies = new Map<string, Set<string>>();
+  for (const row of dealSponsors) addDealCompany(dealSponsorCompanies, row.parent_entity_id, companyOfRecord.get(row.child_entity_id));
+  const seatDealOf = new Map(seatDeals.map((row) => [row.parent_entity_id, row.child_entity_id]));
+  const seatLenderOf = new Map(seatLenders.map((row) => [row.parent_entity_id, row.child_entity_id]));
+  const lenderById = new Map(lendersRaw.map((row) => [row.id, row]));
+  const dealSeats: CrmDealSeat[] = seatsRaw.map((seat) => {
+    const v = valuesOf(values, seat.id, defs, SEAT_CODES);
+    const dealId = seatDealOf.get(seat.id) || null;
+    const lenderId = seatLenderOf.get(seat.id) || null;
+    const lender = lenderId ? lenderById.get(lenderId) : undefined;
+    const lenderName = lender?.entity_name ?? null;
+    const lenderCompanyId = lenderId ? (companyOfRecord.get(lenderId) ?? (lenderName ? companyByName.get(lenderName.toLowerCase()) ?? null : null)) : null;
+    return {
+      id: seat.id, code: seat.entity_code, name: seat.entity_name, dealId, lenderId, lenderCompanyId, lenderName,
+      role: v.SEAT_ROLE || null, isHouse: v.SEAT_IS_HOUSE === 'true', assignmentStatus: v.ASSIGNMENT_STATUS || null,
+    };
+  });
+  const dealLenders = new Map<string, Set<string>>();
+  for (const seat of dealSeats) if (seat.dealId) addDealCompany(dealLenders, seat.dealId, seat.lenderCompanyId);
   const dealCompanies = new Map<string, Set<string>>();
-  for (const row of [...dealIssuers, ...dealSponsors]) {
-    const companyId = companyOfRecord.get(row.child_entity_id);
-    if (!companyId) continue;
-    dealCompanies.set(row.parent_entity_id, new Set([...(dealCompanies.get(row.parent_entity_id) || []), companyId]));
-  }
+  for (const map of [dealBorrowers, dealSponsorCompanies, dealLenders]) for (const [dealId, companies] of map) for (const companyId of companies) addDealCompany(dealCompanies, dealId, companyId);
   const fundOfRaise = new Map(raiseFunds.map((row) => [row.parent_entity_id, row.child_entity_id]));
   const fundNames = new Map((await loadEntities(supabase, [...new Set(fundOfRaise.values())])).map((row) => [row.id, row.entity_name]));
   const raiseOf = new Map(investorRaise.map((row) => [row.parent_entity_id, row.child_entity_id]));
@@ -284,8 +327,13 @@ export async function loadCrmBook(
     internalDomains: (domains.data || []) as string[],
     team: (team.data || []) as CrmTeamMember[],
     deals: dealsRaw.map((row) => ({
-      id: row.id, code: row.entity_code, name: row.entity_name, values: valuesOf(values, row.id, defs, DEAL_CODES), companyIds: [...(dealCompanies.get(row.id) || [])],
+      id: row.id, code: row.entity_code, name: row.entity_name, values: valuesOf(values, row.id, defs, DEAL_CODES),
+      companyIds: [...(dealCompanies.get(row.id) || [])],
+      borrowerCompanyIds: [...(dealBorrowers.get(row.id) || [])],
+      sponsorCompanyIds: [...(dealSponsorCompanies.get(row.id) || [])],
+      lenderCompanyIds: [...(dealLenders.get(row.id) || [])],
     })).sort((a, b) => a.name.localeCompare(b.name)),
+    dealSeats: dealSeats.sort((a, b) => a.name.localeCompare(b.name)),
     raises: raisesRaw.map((row) => ({
       id: row.id, code: row.entity_code, name: row.entity_name, values: valuesOf(values, row.id, defs, RAISE_CODES),
       fundId: fundOfRaise.get(row.id) || null, fundName: fundNames.get(fundOfRaise.get(row.id) || '') || null,

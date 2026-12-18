@@ -10,7 +10,7 @@
  * Its last touch is the latest email, meeting, call or note, on or before the As Of date and
  * known at the Knowledge date, with the company or anyone who is or was at it.
  */
-import type { CrmAffiliation, CrmBook, CrmDeal, CrmInteraction, CrmListValue, CrmRaise, CrmRaiseInvestor, CrmRecord, CrmRoleLink, CrmStaged } from './data';
+import type { CrmAffiliation, CrmBook, CrmDeal, CrmDealSeat, CrmInteraction, CrmListValue, CrmRaise, CrmRaiseInvestor, CrmRecord, CrmRoleLink, CrmStaged } from './data';
 import { addDays, dayOf } from './format';
 import { domainsOfCompany } from './company-match';
 import {
@@ -24,8 +24,15 @@ export { TOUCH_KINDS } from './metrics';
 export const DEFAULT_CADENCE = UNTIERED_DISPLAY_DAYS;
 /** The lens filter that stands for reference data. */
 export const REFERENCE = 'REFERENCE';
+/** The tree group for issuer/borrower companies (the Borrower role), listed and not scored unless given a lens. */
+export const BORROWERS = 'BORROWERS';
+export const SPONSORS = 'SPONSORS';
+export const INVESTORS = 'INVESTORS';
+export const LENDERS = 'LENDERS';
 /** The owner filter that stands for no owner. */
 export const NO_OWNER = '-';
+/** Lenses that name a source tag for activity, not a group of companies we track for coverage. */
+const NON_TREE_LENSES = new Set(['DEAL_SOURCES']);
 
 /** Staleness as the Outlook pane and older readers name it. UNSCORED: untiered or reference data, touched. */
 export type Staleness = 'CURRENT' | 'DUE' | 'STALE' | 'NEVER' | 'UNSCORED';
@@ -103,12 +110,30 @@ export interface CompanyRow {
 export interface DealRow {
   deal: CrmDeal; stage: string | null; stageLabel: string; open: boolean; size: number | null; owner: string | null;
   comms: CrmInteraction[]; lastComm: string | null; nextStep: string | null; nextStepDue: string | null;
+  type: string | null; syndicateStatus: string | null;
+}
+export type RelationshipKind = 'borrower' | 'sponsor' | 'lender' | 'investor';
+export interface DealSeatRow { seat: CrmDealSeat; row: DealRow; roleLabel: string; assignmentLabel: string }
+export interface DealDashboard {
+  role: 'borrower' | 'sponsor' | 'lender' | 'general';
+  deals: DealRow[];
+  seats: DealSeatRow[];
+  dealCount: number;
+  openCount: number;
+  totalSize: number;
+  commsCount: number;
+  agentRoles: number;
+  lastComm: string | null;
 }
 
 export interface InvestorLine { inv: CrmRaiseInvestor; company: CrmRecord | null; stage: string | null; ask: number; amount: number; probability: number }
 export interface RaiseRow {
   raise: CrmRaise; target: number | null; hardCap: number | null; firstClose: string | null; owner: string | null; status: string | null;
   lines: InvestorLine[]; totals: RaiseTotals; comms: CrmInteraction[];
+}
+export interface RaisePipeline {
+  open: RaiseRow[]; done: RaiseRow[]; next: RaiseRow | null;
+  target: number; indicated: number; weighted: number;
 }
 
 const num = (v: string | undefined): number | null => {
@@ -162,7 +187,10 @@ export class Ctx {
       }
     }
     for (const [code, values] of Object.entries(book.lists)) this.lists[code] = new Map(values.map((v) => [v.code, v]));
-    for (const role of book.lists.CRM_COMPANY_ROLE || []) if (role.metadata.lens) this.lensOfRole.set(role.code, String(role.metadata.lens));
+    for (const role of book.lists.CRM_COMPANY_ROLE || []) {
+      const lens = role.metadata.lens ? String(role.metadata.lens) : null;
+      if (lens && !NON_TREE_LENSES.has(lens)) this.lensOfRole.set(role.code, lens);
+    }
     const roleList = this.lists.CRM_CONTACT_ROLE;
     this.seats = (book.lists.CRM_KEY_SEAT || []).map((s) => {
       const roles = Array.isArray(s.metadata.roles) ? (s.metadata.roles as unknown[]).map(String) : [];
@@ -236,8 +264,9 @@ export class Ctx {
   }
 
   lenses(companyId: string): string[] {
-    const order = (this.book.lists.CRM_LENS || []).map((l) => l.code);
+    const order = (this.book.lists.CRM_LENS || []).filter((l) => !NON_TREE_LENSES.has(l.code)).map((l) => l.code);
     return lensesOf(this.roles(companyId), this.lensOfRole, splitCodes(this.company.get(companyId)?.values.COMPANY_LENSES))
+      .filter((code) => !NON_TREE_LENSES.has(code))
       .sort((a, b) => order.indexOf(a) - order.indexOf(b));
   }
 
@@ -245,6 +274,11 @@ export class Ctx {
   leadRole(companyId: string): string | null {
     const roles = this.roles(companyId);
     return roles.find((r) => this.lensOfRole.has(r)) ?? roles[0] ?? null;
+  }
+
+  /** Issuers and borrowers are companies with the Borrower role (linked from Issuer records or set on the company). */
+  isBorrower(companyId: string): boolean {
+    return this.roles(companyId).includes('BORROWER');
   }
 
   // ---------- people ----------
@@ -362,8 +396,10 @@ export class Ctx {
   }
 
   passes(r: CompanyRow, filters: Filters): boolean {
-    if (filters.lens === REFERENCE && !r.reference) return false;
-    if (filters.lens && filters.lens !== REFERENCE && !r.lenses.includes(filters.lens)) return false;
+    const borrower = this.isBorrower(r.company.id);
+    if (filters.lens === REFERENCE && (!r.reference || borrower)) return false;
+    if (filters.lens === BORROWERS && !borrower) return false;
+    if (filters.lens && filters.lens !== REFERENCE && filters.lens !== BORROWERS && !r.lenses.includes(filters.lens)) return false;
     if (filters.owner === NO_OWNER && (r.owner || r.reference)) return false;
     if (filters.owner && filters.owner !== NO_OWNER && r.owner?.key !== filters.owner) return false;
     return true;
@@ -371,7 +407,7 @@ export class Ctx {
 
   filterLabel(filters: Filters): string {
     const parts: string[] = [];
-    if (filters.lens) parts.push(filters.lens === REFERENCE ? 'Reference data' : this.listLabel('CRM_LENS', filters.lens));
+    if (filters.lens) parts.push(filters.lens === REFERENCE ? 'Reference data' : filters.lens === BORROWERS ? 'Issuers / borrowers' : this.listLabel('CRM_LENS', filters.lens));
     if (filters.owner) parts.push(filters.owner === NO_OWNER ? 'No owner' : `Owned by ${this.team.find((t) => t.key === filters.owner)?.name ?? filters.owner}`);
     return parts.join(' · ');
   }
@@ -554,9 +590,61 @@ export class Ctx {
       deal, stage: deal.values.DEAL_STAGE || null, stageLabel: this.listLabel('DEAL_STAGE', deal.values.DEAL_STAGE), open: this.dealOpen(deal),
       size: num(deal.values.DEAL_FACILITY_SIZE), owner: deal.values.DEAL_TEAM || null, comms, lastComm: comms[0]?.occurredAt ?? null,
       nextStep: deal.values.DEAL_NEXT_STEP || null, nextStepDue: deal.values.DEAL_NEXT_STEP_DUE || null,
+      type: deal.values.DEAL_TYPE || null, syndicateStatus: deal.values.SYNDICATE_STATUS || null,
     };
     this.dealRowCache.set(id, row);
     return row;
+  }
+
+  /** The relationship types a company has, in the order the CRM tailors its dashboards. */
+  relationshipTypes(companyId: string): RelationshipKind[] {
+    const roles = this.roles(companyId);
+    const lenses = this.lenses(companyId);
+    const out: RelationshipKind[] = [];
+    if (roles.includes('BORROWER')) out.push('borrower');
+    if (roles.includes('SPONSOR')) out.push('sponsor');
+    if (roles.includes('LENDER') || roles.includes('CAPITAL_MARKETS') || lenses.includes(LENDERS)) out.push('lender');
+    if (roles.includes('INVESTOR') || lenses.includes(INVESTORS)) out.push('investor');
+    return out;
+  }
+
+  /** Deals where one of these companies is the issuer/borrower. */
+  dealsAsBorrower(companyIds: readonly string[]): DealRow[] {
+    const ids = new Set(companyIds);
+    return (this.book.deals || [])
+      .filter((d) => (d.borrowerCompanyIds ?? d.companyIds).some((id) => ids.has(id)))
+      .map((d) => this.dealRow(d.id))
+      .sort((a, b) => Number(b.open) - Number(a.open) || a.deal.name.localeCompare(b.deal.name));
+  }
+
+  /** Deals where one of these companies is the sponsor showing the deal. */
+  dealsAsSponsor(companyIds: readonly string[]): DealRow[] {
+    const ids = new Set(companyIds);
+    return (this.book.deals || [])
+      .filter((d) => (d.sponsorCompanyIds ?? d.companyIds).some((id) => ids.has(id)))
+      .map((d) => this.dealRow(d.id))
+      .sort((a, b) => Number(b.open) - Number(a.open) || a.deal.name.localeCompare(b.deal.name));
+  }
+
+  /** Syndicate seats where one of these companies is named as lender or agent bank. */
+  lenderSeats(companyIds: readonly string[]): DealSeatRow[] {
+    const ids = new Set(companyIds);
+    const out: DealSeatRow[] = [];
+    for (const seat of this.book.dealSeats || []) {
+      if (!seat.dealId || !seat.lenderCompanyId || !ids.has(seat.lenderCompanyId) || !this.deal.has(seat.dealId)) continue;
+      out.push({
+        seat, row: this.dealRow(seat.dealId),
+        roleLabel: seat.role ? this.listLabel('SYNDICATE_ROLE', seat.role) : 'Lender',
+        assignmentLabel: seat.assignmentStatus ? this.listLabel('ASSIGNMENT_STATUS', seat.assignmentStatus) : '—',
+      });
+    }
+    return out.sort((a, b) => Number(b.row.open) - Number(a.row.open) || a.row.deal.name.localeCompare(b.row.deal.name) || a.roleLabel.localeCompare(b.roleLabel));
+  }
+
+  /** All deals the company is the borrower, sponsor or named lender on. */
+  dealsForCompany(companyId: string): DealRow[] {
+    return (this.book.deals || []).filter((d) => d.companyIds.includes(companyId)).map((d) => this.dealRow(d.id))
+      .sort((a, b) => Number(b.open) - Number(a.open) || a.deal.name.localeCompare(b.deal.name));
   }
 
   // ---------- fundraising ----------
@@ -584,6 +672,20 @@ export class Ctx {
     };
     this.raiseRowCache.set(id, row);
     return row;
+  }
+
+  /** Open and done raises, with the next first close still ahead and the open pipeline added up. */
+  raisePipeline(): RaisePipeline {
+    const rows = (this.book.raises || []).map((r) => this.raiseRow(r.id));
+    const open = rows.filter((r) => !this.raiseDone(r.raise)).sort((a, b) => String(a.firstClose || '9999').localeCompare(String(b.firstClose || '9999')));
+    const done = rows.filter((r) => this.raiseDone(r.raise));
+    const next = open.filter((r) => r.firstClose && r.firstClose >= this.asOf).sort((a, b) => String(a.firstClose).localeCompare(String(b.firstClose)))[0] ?? null;
+    return {
+      open, done, next,
+      target: open.reduce((sum, r) => sum + (r.target ?? 0), 0),
+      indicated: open.reduce((sum, r) => sum + r.totals.indicated, 0),
+      weighted: open.reduce((sum, r) => sum + r.totals.weighted, 0),
+    };
   }
 
   /** Investor companies the CRM has that are not in a raise, and may be asked (not do not contact or archived). */
@@ -654,14 +756,23 @@ export function attentionRows(ctx: Ctx, rows: CompanyRow[]): AttentionRow[] {
 
 export interface LensRow { code: string; label: string; rows: CompanyRow[]; totals: CoverageTotals; lastTouch: string | null; story: string }
 
-/** Coverage by lens. Each lens leads with its own number (spec 7.8), from what the CRM holds. */
+/** Coverage by lens. Each lens leads with its own number (spec 7.8), from what the CRM holds. Lenses with no companies in view are left out. */
 export function lensRows(ctx: Ctx, owner: string | null = null): LensRow[] {
-  return (ctx.book.lists.CRM_LENS || []).map((lens) => {
+  const borrowers = ctx.filtered({ lens: BORROWERS, owner });
+  const borrowerRow: LensRow[] = borrowers.length ? [{
+    code: BORROWERS, label: 'Issuers / borrowers', rows: borrowers,
+    totals: coverageTotals(ctx, borrowers, { lens: BORROWERS, owner }),
+    lastTouch: borrowers.map((r) => r.last?.at ?? '').sort().pop() || null,
+    story: lensStory(ctx, 'deals', borrowers),
+  }] : [];
+  return [...borrowerRow, ...(ctx.book.lists.CRM_LENS || []).flatMap((lens) => {
+    if (lens.metadata.tree === false || NON_TREE_LENSES.has(lens.code)) return [];
     const filters = { lens: lens.code, owner };
     const rows = ctx.filtered(filters);
+    if (!rows.length) return [];
     const last = rows.map((r) => r.last?.at ?? '').sort().pop() || null;
-    return { code: lens.code, label: lens.label, rows, totals: coverageTotals(ctx, rows, filters), lastTouch: last, story: lensStory(ctx, String(lens.metadata.story || ''), rows) };
-  });
+    return [{ code: lens.code, label: lens.label, rows, totals: coverageTotals(ctx, rows, filters), lastTouch: last, story: lensStory(ctx, String(lens.metadata.story || ''), rows) }];
+  })];
 }
 
 function lensStory(ctx: Ctx, kind: string, rows: CompanyRow[]): string {
@@ -701,46 +812,83 @@ export function fmtMoneyShort(v: number | null | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// The tree: lenses and their companies, our people, deals and raises
+// Relationship-type dashboards
+// ---------------------------------------------------------------------------
+
+function dashboard(role: DealDashboard['role'], deals: DealRow[], seats: DealSeatRow[]): DealDashboard {
+  const byDeal = new Map<string, DealRow>();
+  for (const row of deals) byDeal.set(row.deal.id, row);
+  for (const s of seats) byDeal.set(s.row.deal.id, s.row);
+  const rows = [...byDeal.values()];
+  const comms = new Map<string, CrmInteraction>();
+  for (const row of rows) for (const i of row.comms) comms.set(i.id, i);
+  const lastComm = rows.map((r) => r.lastComm ?? '').filter(Boolean).sort().pop() || null;
+  return {
+    role, deals, seats,
+    dealCount: rows.length,
+    openCount: rows.filter((r) => r.open).length,
+    totalSize: rows.reduce((sum, r) => sum + (r.size ?? 0), 0),
+    commsCount: comms.size,
+    agentRoles: seats.filter((s) => s.seat.role === 'ADMINISTRATIVE_AGENT').length,
+    lastComm,
+  };
+}
+
+/** The dashboards a company sees on Deals, tailored to its relationship types. */
+export function companyDealDashboards(ctx: Ctx, companyId: string): DealDashboard[] {
+  const types = ctx.relationshipTypes(companyId);
+  const out: DealDashboard[] = [];
+  if (types.includes('borrower')) out.push(dashboard('borrower', ctx.dealsAsBorrower([companyId]), []));
+  if (types.includes('sponsor')) out.push(dashboard('sponsor', ctx.dealsAsSponsor([companyId]), []));
+  if (types.includes('lender')) out.push(dashboard('lender', [], ctx.lenderSeats([companyId])));
+  if (!out.length && !types.includes('investor')) out.push(dashboard('general', ctx.dealsForCompany(companyId), []));
+  return out;
+}
+
+/** The dashboard for a tree group (borrowers, sponsors, lenders), or null for a general Deals view. */
+export function groupDealDashboard(ctx: Ctx, filters: Filters): DealDashboard | null {
+  const role = filters.lens === BORROWERS ? 'borrower' : filters.lens === SPONSORS ? 'sponsor' : filters.lens === LENDERS ? 'lender' : null;
+  if (!role) return null;
+  const ids = ctx.filtered(filters).map((r) => r.company.id);
+  if (role === 'borrower') return dashboard('borrower', ctx.dealsAsBorrower(ids), []);
+  if (role === 'sponsor') return dashboard('sponsor', ctx.dealsAsSponsor(ids), []);
+  return dashboard('lender', [], ctx.lenderSeats(ids));
+}
+
+// ---------------------------------------------------------------------------
+// The tree: companies under the lenses that track them, and reference data
 // ---------------------------------------------------------------------------
 
 export interface TreeNode {
-  /** What choosing it does: an item (company:…, deal:…), a filter (lens:…, owner:…), or null for All relationships. A heading has no key. */
+  /** What choosing it does: a company (company:…) or a lens filter (lens:…); null for All relationships. A heading has no key. */
   key: string | null;
   id: string;
-  kind: 'firm' | 'group' | 'filter' | 'company' | 'deal' | 'raise';
+  kind: 'firm' | 'group' | 'filter' | 'company';
   label: string;
   children: TreeNode[];
 }
 
+/**
+ * The tree lists the companies we track in the CRM: each lens with the companies under it,
+ * then reference data. A lens with no companies in it is left out (an unused Deal sources
+ * lens is not a tracked relationship). Our people are a filter, not tree rows; deals and
+ * campaigns are opened from their tabs or tags and are never tree rows.
+ */
 export function buildTree(ctx: Ctx): TreeNode {
   const companyNode = (r: CompanyRow, under: string): TreeNode => ({ key: `company:${r.company.id}`, id: `${under}/${r.company.id}`, kind: 'company', label: r.company.name, children: [] });
-  const lenses: TreeNode[] = (ctx.book.lists.CRM_LENS || []).map((lens) => ({
-    key: `lens:${lens.code}`, id: `lens:${lens.code}`, kind: 'filter', label: lens.label,
-    children: ctx.filtered({ lens: lens.code, owner: null }).map((r) => companyNode(r, lens.code)),
-  }));
-  const reference: TreeNode = {
-    key: `lens:${REFERENCE}`, id: `lens:${REFERENCE}`, kind: 'filter', label: 'Reference data',
-    children: ctx.filtered({ lens: REFERENCE, owner: null }).map((r) => companyNode(r, REFERENCE)),
-  };
-  const team: TreeNode = {
-    key: null, id: 'team', kind: 'group', label: 'Internal coverage',
-    children: [
-      ...ctx.team.map((t) => ({ key: `owner:${t.key}`, id: `owner:${t.key}`, kind: 'filter' as const, label: t.name, children: [] })),
-      { key: `owner:${NO_OWNER}`, id: `owner:${NO_OWNER}`, kind: 'filter', label: 'No owner', children: [] },
-    ],
-  };
-  const deals: TreeNode = {
-    key: null, id: 'deals', kind: 'group', label: 'Deals',
-    children: ctx.crmDeals().filter((d) => ctx.dealOpen(d)).map((d) => ({ key: `deal:${d.id}`, id: `deal/${d.id}`, kind: 'deal' as const, label: d.name, children: [] })),
-  };
-  const raises: TreeNode = {
-    key: null, id: 'raises', kind: 'group', label: 'Fundraising',
-    children: (ctx.book.raises || []).map((r) => ({ key: `raise:${r.id}`, id: `raise/${r.id}`, kind: 'raise' as const, label: r.name, children: [] })),
-  };
+  const lender = (code: string, label: string, rows: CompanyRow[]): TreeNode[] => rows.length ? [{
+    key: `lens:${code}`, id: `lens:${code}`, kind: 'filter' as const, label,
+    children: rows.map((r) => companyNode(r, code)),
+  }] : [];
+  const borrowers = lender(BORROWERS, 'Issuers / borrowers', ctx.filtered({ lens: BORROWERS, owner: null }));
+  const lenses: TreeNode[] = (ctx.book.lists.CRM_LENS || []).flatMap((lens) => {
+    if (lens.metadata.tree === false || NON_TREE_LENSES.has(lens.code)) return [];
+    return lender(lens.code, lens.label, ctx.filtered({ lens: lens.code, owner: null }));
+  });
+  const reference = lender(REFERENCE, 'Reference data', ctx.filtered({ lens: REFERENCE, owner: null }));
   return {
     key: null, id: 'firm', kind: 'firm', label: 'All relationships',
-    children: [...lenses, reference, team, ...(deals.children.length ? [deals] : []), ...(raises.children.length ? [raises] : [])],
+    children: [...borrowers, ...lenses, ...reference],
   };
 }
 

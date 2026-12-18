@@ -6,8 +6,10 @@ import {
 import { validateNarrative } from '../lib/narrative-engine';
 import { assertSchedulable, nextCronRun } from '../lib/cron';
 import { callerClientId } from './jobs';
-import { knowledgeInstant } from '../lib/temporal-attributes';
+import { knowledgeInstant, overlayTemporalAttributes } from '../lib/temporal-attributes';
 import { gridScopeNarrowing, viewScopeFilter } from '../lib/view-scope';
+import { normalizeFacts } from '../lib/surface-composition/resolve';
+import { applyRowParameters, factsFromAttributes, selectDashboardRule, type DashboardRuleRow } from '../lib/dashboard-resolve';
 
 const err = (field: string, message: string, code = 'DATABASE_ERROR') => ({ field, message, code });
 
@@ -18,6 +20,9 @@ function mapDashboard(r: any) {
     dashboardName: r.dashboard_name,
     description: r.description,
     domainCode: r.domain_code,
+    familyCode: r.family_code ?? null,
+    applicabilityRules: r.applicability_rules ?? { logic: 'AND', conditions: [] },
+    qualificationPriority: r.qualification_priority ?? 100,
     htmlTemplate: r.html_template ?? '',
     dataQueries: r.data_queries ?? [],
     parameters: r.parameters ?? [],
@@ -132,6 +137,9 @@ const DASHBOARD_COLUMNS = {
   dashboardName: 'dashboard_name',
   description: 'description',
   domainCode: 'domain_code',
+  familyCode: 'family_code',
+  applicabilityRules: 'applicability_rules',
+  qualificationPriority: 'qualification_priority',
   htmlTemplate: 'html_template',
   dataQueries: 'data_queries',
   parameters: 'parameters',
@@ -201,6 +209,58 @@ export const reportingResolvers = {
       const { data, error } = await q.maybeSingle();
       if (error) throw new Error(`Failed to fetch dashboard: ${error.message}`);
       return data ? mapDashboard(data) : null;
+    },
+
+    dashboardForEntity: async (
+      _: any,
+      args: { domainCode: string; entityId: string; family?: string | null; dashboardCode?: string | null; asOfDate?: string | null; knowledgeDate?: string | null },
+      context: Context,
+    ) => {
+      const { supabase } = context;
+      const [entityRead, dashboardsRead] = await Promise.all([
+        supabase
+          .from('entity_master')
+          .select('entity_id, entity_code, entity_name, domain_code, template_id, attributes, parent_relationships, child_relationships')
+          .eq('entity_id', args.entityId)
+          .maybeSingle(),
+        supabase.from('dashboard_templates').select('*').eq('domain_code', args.domainCode).eq('is_active', true),
+      ]);
+      if (entityRead.error) throw new Error(`Failed to load the record: ${entityRead.error.message}`);
+      if (dashboardsRead.error) throw new Error(`Failed to fetch dashboards: ${dashboardsRead.error.message}`);
+      const entity = entityRead.data as any;
+      if (!entity) throw new Error('The record could not be found or is not accessible.');
+      if (entity.domain_code !== args.domainCode) throw new Error(`The record is a ${entity.domain_code}, not a ${args.domainCode}.`);
+
+      const timed = { id: String(entity.entity_id), attributes: (entity.attributes || {}) as Record<string, unknown> };
+      let attributes: Record<string, string | number | boolean | null> = factsFromAttributes(entity.attributes);
+      try {
+        await overlayTemporalAttributes(supabase, [timed], args.asOfDate || null, args.knowledgeDate || null, entity.domain_code);
+        attributes = factsFromAttributes(timed.attributes);
+      } catch {
+        // Fall back to the read projection's values when the temporal overlay is unavailable.
+      }
+      const relationships: string[] = [];
+      for (const rel of [...(Array.isArray(entity.parent_relationships) ? entity.parent_relationships : []), ...(Array.isArray(entity.child_relationships) ? entity.child_relationships : [])]) {
+        if (!rel || typeof rel !== 'object') continue;
+        if (rel.relationship_code) relationships.push(String(rel.relationship_code));
+        if (rel.relationship_type) relationships.push(String(rel.relationship_type));
+      }
+      const facts = { ...normalizeFacts({ attributes, relationships }).map };
+      if (entity.entity_name) facts.ENTITY_NAME = String(entity.entity_name);
+
+      let rows = (dashboardsRead.data || []) as any[];
+      if (args.dashboardCode) rows = rows.filter((row) => row.dashboard_code === args.dashboardCode);
+      else if (args.family) rows = rows.filter((row) => row.family_code === args.family);
+      const chosen = selectDashboardRule(rows as DashboardRuleRow[], facts);
+      if (!chosen.selected) {
+        return { dashboard: null, ruleTrace: chosen.ruleTrace, candidates: chosen.candidates };
+      }
+      const parameters = applyRowParameters(chosen.selected.parameters ?? [], facts).parameters;
+      return {
+        dashboard: mapDashboard({ ...chosen.selected, parameters }),
+        ruleTrace: chosen.ruleTrace,
+        candidates: chosen.candidates,
+      };
     },
 
     narratives: async (_: any, args: { domainCode?: string; isActive?: boolean }, { supabase }: Context) => {

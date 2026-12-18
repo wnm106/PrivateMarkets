@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
 import { handleMcpHttpRequest } from '@tapestrai/mcp-server/src/http';
+import { resolveCallerCapabilities } from '@tapestrai/mcp-server/src/lib/capabilities';
 import { authenticate, bearerToken } from '@/lib/chat-server';
 import {
   CLIENT_NEEDED,
@@ -84,5 +85,10 @@ export async function handleMcpEndpoint(request: NextRequest, clientRef?: string
 
   // A support agent account reads only. Not knowing counts as one.
   const supportAgent = agent.error || typeof agent.data !== 'boolean' ? null : agent.data;
-  return deps.serve(request, { client: auth.supabase, effects: toolEffectsFor(supportAgent) });
+
+  // Offer only the tools this person may use in the client the sign-in is
+  // fixed to. The database resolves the rights through has_permission; every
+  // call still runs as the caller, and record-level access is decided there.
+  const capabilities = await resolveCallerCapabilities(auth.supabase, choice.client_id);
+  return deps.serve(request, { client: auth.supabase, effects: toolEffectsFor(supportAgent), capabilities });
 }

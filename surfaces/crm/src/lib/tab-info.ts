@@ -27,10 +27,10 @@ export const ALL_TABS: TabKey[] = [...FIRM_TABS, ...COMPANY_TABS.filter((t) => t
 export const tabsFor = (kind: ScopeKind): TabKey[] =>
   (kind === 'company' ? COMPANY_TABS : kind === 'contact' ? CONTACT_TABS : kind === 'deal' ? DEAL_TABS : kind === 'raise' ? RAISE_TABS : FIRM_TABS);
 
-const LENS = 'A company is under the lens of each of its roles (Sponsors, Deal sources, Investors, Lenders and capital markets; the lens of a role is set on the role in the role list) and of any Lenses set on it. A company with no lens is reference data: listed, never scored.';
+const LENS = 'A company is under the lens of each of its roles (Sponsors, Investors, Lenders and capital markets; the lens of a role is set on the role in the role list) and of any Lenses set on it. Issuers and borrowers (the Borrower role) are grouped under Issuers / borrowers in the tree. Deal sources are a source tag, not a coverage lens. A company with no lens is reference data: listed, never scored.';
 const CADENCE = `A tiered company under a lens is scored: its cadence is its Contact Every (days), else its tier's cadence. Past cadence is more days since the last touch than the cadence; due soon is within ${DUE_SOON_DAYS} days of it. An untiered company is awaiting a tier and is never past cadence (${UNTIERED_DISPLAY_DAYS} days is shown only as a guide). Do not contact and archived companies are never scored.`;
 const TOUCH = `A touch is an email, meeting, call or note (a task is not), on or before the As Of date and known at the Knowledge date, with the company or anyone who is or was at it. Touched in 90 days means at least one touch in the ${TOUCH_WINDOW_DAYS} days to the As Of date.`;
-const FILTERS = 'The lens and owner chosen in the tree filter Coverage, Team, Contacts and Activity; inView says which.';
+const FILTERS = 'The lens chosen in the tree and the Internal coverage filter above the tabs filter Coverage, Team, Contacts and Activity; inView says which.';
 
 export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRead: string }> = {
   coverage: {
@@ -55,13 +55,13 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   deals: {
     label: 'Deals',
-    purpose: 'The platform\'s deals with a company in the CRM: counterparty, stage, size, owner, communications tagged, last communication and next step, and how many touches in 30 days are untagged.',
-    howToRead: 'A deal is open until it reaches the last stage of the deal stage list. Its counterparties are its issuer\'s and sponsor\'s companies. Size is its facility size; owner its deal team. The stage is changed on the deal\'s own page, where a stage change also books allocations.',
+    purpose: 'The deal dashboard, tailored to the relationship type chosen in the tree: for borrowers, every deal where a borrower in the group is the issuer; for sponsors, every deal where a sponsor showed the deal; for lenders, every facility where a lender in the group is named as lender or agent bank. Otherwise, all deals with a company in the CRM.',
+    howToRead: 'A deal is open until it reaches the last stage of the deal stage list. Borrower and Sponsor come from the deal\'s issuer and sponsor links to companies. Lender seats come from the syndicate book: role is the seat role (Administrative agent, Lead arranger, Joint lead, Participant), assignment documents is its assignment status, and a broadly syndicated loan where the company is Administrative agent counts as an agent bank role. Size is the deal facility size; owner its deal team. The stage is changed on the deal\'s own page, where a stage change also books allocations.',
   },
   fundraising: {
-    label: 'Fundraising',
-    purpose: 'Every raise: investors in it, first close and days left, committed, soft circled and weighted pipeline against target.',
-    howToRead: 'Committed is amounts at committed or closed stages; soft circled amounts at soft circle; indicated is both. Pipeline is asks before soft circle. Weighted is each investor\'s amount (its ask while the amount is zero) times its stage\'s probability. Stage probabilities are on the campaign stage list.',
+    label: 'Fundraising closes',
+    purpose: 'The fundraising closes pipeline: every campaign with its status, investors, first close and days left, indicated against target, and weighted pipeline; open closes first.',
+    howToRead: 'Open closes are campaigns whose status is not closed or stopped. Next first close is the earliest First Close among open campaigns on or after the As Of date. Across open campaigns, indicated sums amounts at soft circle, committed and closed against their targets; weighted is each investor\'s amount (its ask while the amount is zero) times its stage\'s probability. Stage probabilities are on the campaign stage list.',
   },
   inbox: {
     label: 'Inbox',
@@ -90,8 +90,8 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   companyDeals: {
     label: 'Deals',
-    purpose: 'The deals with the company and its place in each raise: stage, ask, indicated and communications tagged.',
-    howToRead: 'Deals where the company is the issuer\'s or sponsor\'s company. Campaigns where the company is an investor.',
+    purpose: 'The company\'s relationship dashboard: as issuer/borrower every deal it was shown as borrower; as sponsor every deal it showed; as bank or lender every facility where it is named lender or agent bank; as investor its places in each campaign.',
+    howToRead: 'A company may hold more than one relationship type, so it shows one section for each. Borrower deals come from the deal\'s issuer link; sponsor deals from its sponsor link; lender facilities and agent bank roles from syndicate seats linked to the lender company. Campaigns are its places in raises with stage, our ask and indicated or committed. Deal stage, size, comms and last communication read the same as on the Deals tab.',
   },
   companyInbox: {
     label: 'Inbox',
@@ -115,7 +115,7 @@ export const TAB_INFO: Record<TabKey, { label: string; purpose: string; howToRea
   },
   raise: {
     label: 'Campaign',
-    purpose: 'One raise: its story, progress against target and hard cap, terms, days to first close, pace needed and the stage funnel.',
+    purpose: 'One campaign: its story, progress against target and hard cap, terms, days to first close, pace needed and the stage funnel.',
     howToRead: 'Committed is amounts at committed or closed stages, soft circled at soft circle, pipeline is asks before soft circle; weighted applies each stage\'s probability. Gap is target less indicated; pace needed is the gap over the weeks to first close.',
   },
   raiseInvestors: {

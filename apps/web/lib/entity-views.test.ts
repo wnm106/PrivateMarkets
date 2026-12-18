@@ -122,6 +122,57 @@ describe('related entities a view can reach', () => {
   });
 });
 
+describe('viewGridRequest presentation fields', () => {
+  it('asks for fields conditions, highlights, KPIs and detail read', () => {
+    const request = viewGridRequest({
+      domainCode: 'POSITION',
+      lookups: [{ alias: 'r1', direction: 'UP', domainCode: 'SECURITY', label: 'Security' }],
+      columns: [{ field: 'entity_name' }, { field: 'FAIR_VALUE', when: [{ field: 'ASSET_CLASS', operator: 'equals', value: 'Credit' }] }],
+      sort: [],
+      facets: [{ field: 'STATUS' }],
+      kpis: [{ label: 'Risk', field: 'FAIR_VALUE', aggregate: 'sum', where: [{ field: 'STATUS', operator: 'not_equals', value: 'Performing' }] }],
+      highlights: [{ field: 'IRR', tone: 'negative', when: [{ field: 'IRR', operator: 'lt', value: 0 }] }],
+      detail: [
+        { title: 'Terms', kind: 'fields', fields: [{ field: 'r1.RATING' }], when: [{ field: 'ASSET_CLASS', operator: 'is_not_null' }] },
+        { title: 'Dashboard', kind: 'dashboard', dashboardFamily: 'POSITION_DETAIL', subjectLookup: 'r1' },
+      ],
+      rowGroup: ['FAIR_VALUE'],
+    }, {});
+    for (const field of ['FAIR_VALUE', 'ASSET_CLASS', 'STATUS', 'IRR', 'r1.RATING', 'r1.entity_id']) {
+      assert.equal(request.columns.includes(field), true, `${field} should be requested`);
+    }
+  });
+
+  it('asks for the subject record of a dashboard detail section even when no column uses the lookup', () => {
+    const request = viewGridRequest({
+      domainCode: 'POSITION',
+      lookups: [{ alias: 'fund', direction: 'DOWN', domainCode: 'FUND', label: 'Fund' }],
+      columns: [{ field: 'entity_name' }],
+      sort: [],
+      detail: [{ title: 'Fund detail', kind: 'dashboard', dashboardFamily: 'FUND_DETAIL', subjectLookup: 'fund' }],
+    }, {});
+    assert.equal(request.columns.includes('fund.entity_id'), true);
+  });
+
+  it('adds KPI metrics to a summary request', () => {
+    const request = viewGridRequest({
+      domainCode: 'POSITION',
+      lookups: [],
+      columns: [{ field: 'ASSET_CLASS', group: true }, { field: 'FAIR_VALUE', aggregate: 'sum' }],
+      sort: [],
+      kpis: [
+        { label: 'Positions', aggregate: 'count' },
+        { label: 'Watchlist value', field: 'FAIR_VALUE', aggregate: 'sum' },
+      ],
+    }, {});
+    assert.deepEqual(request.metrics, [
+      { alias: 'FAIR_VALUE|sum', field: 'FAIR_VALUE', agg: 'sum' },
+      { alias: '__kpi:0', field: 'entity_id', agg: 'count_distinct' },
+      { alias: '__kpi:1', field: 'FAIR_VALUE', agg: 'sum' },
+    ]);
+  });
+});
+
 describe('viewGridRequest population filter', () => {
   const view = { domainCode: 'FUND', columns: [{ field: 'entity_name' }], lookups: [], sort: [] };
   it('leaves populationConditions out when there is no filter', () => {

@@ -7,10 +7,11 @@ import type { TreeNode } from '../lib/view';
 const startsOpen = (node: TreeNode) => node.kind === 'firm' || node.kind === 'group';
 
 /**
- * The CRM tree: All relationships, each lens with its companies under it, reference data, our
- * people (Internal coverage) and No owner, open deals and raises. Choosing a lens or one of our
- * people filters the firm's tabs; choosing a company, deal or raise opens it. Rows show names
- * only. A search box filters to matches and opens their parents. The choice is in the URL.
+ * The CRM tree: All relationships, each lens with its companies under it, and reference data.
+ * Choosing a lens filters the firm's tabs; choosing a company opens it. Our people are an
+ * Internal coverage filter above the tabs, not tree rows; deals and campaigns are not tree rows
+ * and open from their tabs or tags. Rows show names only. A search box filters to matches and
+ * opens their parents. The choice is in the URL.
  */
 export function ScopeTree({ root, selected, onSelect }: { root: TreeNode; selected: string[]; onSelect: (key: string | null) => void }) {
   const [query, setQuery] = useState('');
@@ -58,9 +59,9 @@ export function ScopeTree({ root, selected, onSelect }: { root: TreeNode; select
   };
 
   return (
-    <nav className="x-tree" aria-label="Relationships by lens, our people, deals and campaigns">
+    <nav className="x-tree" aria-label="Relationships by lens">
       <input className="x-tsearch" type="search" placeholder="Find in the tree" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Find in the tree" />
-      <ul role="tree" aria-label="Relationships by lens, our people, deals and campaigns">{row(shown, 0)}</ul>
+      <ul role="tree" aria-label="Relationships by lens">{row(shown, 0)}</ul>
       {q && !shown.children.length && <p className="x-note">Nothing matches “{query}”.</p>}
     </nav>
   );

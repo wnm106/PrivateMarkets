@@ -16,6 +16,11 @@ function mapView(r: any) {
     lookups: r.lookups ?? [],
     sort: r.sort ?? [],
     filterId: r.filter_id ?? null,
+    facets: r.facets ?? [],
+    kpis: r.kpis ?? [],
+    highlights: r.highlights ?? [],
+    detail: r.detail ?? [],
+    rowGroup: r.row_group ?? [],
     displayOrder: r.display_order ?? 0,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -31,6 +36,11 @@ function toRow(value: ReturnType<typeof normalizeEntityView>['value']) {
     lookups: value.lookups,
     sort: value.sort,
     filter_id: value.filterId ?? null,
+    facets: value.facets,
+    kpis: value.kpis,
+    highlights: value.highlights,
+    detail: value.detail,
+    row_group: value.rowGroup,
     ...(value.displayOrder != null ? { display_order: value.displayOrder } : {}),
   };
 }
@@ -66,11 +76,12 @@ function friendly(message: string): string {
 /** Views are read and written as the caller, so row security keeps each client to its own. */
 export const viewResolvers = {
   Query: {
-    entityViews: async (_: any, args: { domainCode: string }, { supabase }: Context) => {
-      const { data, error } = await supabase
+    entityViews: async (_: any, args: { domainCode?: string | null }, { supabase }: Context) => {
+      let query = supabase
         .from('entity_views')
-        .select('*')
-        .eq('domain_code', args.domainCode)
+        .select('*');
+      if (args.domainCode) query = query.eq('domain_code', args.domainCode);
+      const { data, error } = await query
         .order('display_order', { ascending: true })
         .order('view_name', { ascending: true });
       if (error) throw new Error(`Failed to fetch views: ${error.message}`);

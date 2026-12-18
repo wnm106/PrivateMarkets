@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 290 | 146 |
+| Queries | 291 | 147 |
 | Mutations | 369 | 167 |
 | Subscriptions | 3 | 0 |
 
@@ -150,6 +150,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `crmSearch(query: String!, limit: Int): JSON!`  
   CRM interactions whose subject or body has the words, newest first, with a highlighted extract.
 - `dashboard(id: ID, dashboardCode: String): Dashboard`
+- `dashboardForEntity(domainCode: String!, entityId: ID!, family: String, dashboardCode: String, asOfDate: String, knowledgeDate: String): DashboardResolution!`  
+  The active dashboard that qualifies for one record in a family, chosen by its facts at the As Of and Known dates.
 - `dashboards(domainCode: String, isActive: Boolean): [Dashboard!]!`
 - `dataConnection(id: ID, code: String): DataConnection`
 - `dataConnections(type: String, isActive: Boolean): [DataConnection!]!`
@@ -218,7 +220,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `entityTimeline(entityId: ID!, knowledgeDate: DateTime, limit: Int): EntityTimeline!`
 - `entityTypeGraph(asOfDate: Date, knowledgeDate: DateTime): DataFabric!`
 - `entityView(id: ID!): EntityView`
-- `entityViews(domainCode: String!): [EntityView!]!`
+- `entityViews(domainCode: String): [EntityView!]!`
 - `evaluateComplianceProforma(anchorEntityId: ID!, legs: [ComplianceProformaLegInput!]!, asOfDate: Date!, knowledgeDate: DateTime, sourceScope: String, ruleCodes: [String!]): ComplianceProformaScore!`
 - `evaluateGoldenSource(entityId: ID!, attributeCode: String!, domainCode: String!, templateId: ID): EvaluateGoldenSourceResult!`
 - `experienceSectionKinds: [ExperienceSectionKind!]!`

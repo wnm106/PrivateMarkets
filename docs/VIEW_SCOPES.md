@@ -35,7 +35,7 @@ Pointing at Scope says how many records of each type it keeps.
 
 So the scope in force is: this visit's pick, else the favorite, else the roles' defaults, else every record. Scope in the top bar turns blue, with a filter mark, whenever a scope other than Every record is in force (amber is kept for an As Of or Known date in the past).
 
-Defined on Tools, Views, Scope filters by whoever holds `role.manage` in the client (and platform staff).
+Defined on Tools, Views, Scope filters by whoever holds `view_scope.manage` in the client (or `role.manage` as before, and platform staff).
 
 ## A lens, not a barrier
 
@@ -76,6 +76,18 @@ The Accounting page builds its own lists, so it narrows them itself with `idsInV
 The Fund surface (fund index) builds its list in `fundSummaries`, so it narrows it the same way: the resolver passes `idsInViewScope` for FUND at the page's As Of and Known, and `loadFundSummaries` lists only the funds kept. Its group and firm totals and headline figures add the funds listed, so they agree with the list; each fund's own figures (NAV, positions, tests) are not narrowed. A child whose parent is outside the scope is listed at the top of its own family. The book says which scope narrowed it and how many funds it left out (`scope { name outside }`), and the page and its published tab say so.
 
 Surfaces need nothing of their own: a surface that loads its list through `entities`, `funds` or `deals` (the deal pipeline, performance, CLO) is narrowed by the API, and its published tabs are built from the same narrowed load. `SurfaceMount` mounts a surface again when the scope changes (`key={viewScopeVersion}`), so a surface that reads again only when its dates change still reads with the new scope.
+
+## Designing views, filters and scopes with the assistant
+
+The assistant can read, validate, preview and save the same objects the Views page edits:
+`list_entity_views`, `get_entity_view`, `validate_entity_view`, `preview_entity_view`, `save_entity_view` and `delete_entity_view`;
+`list_population_filters`, `get_population_filter`, `save_population_filter`, `delete_population_filter`, `certify_population_filter` and
+`withdraw_population_certification`; and `list_view_scopes`, `get_view_scope`, `save_view_scope`, `delete_view_scope`,
+`list_view_scope_role_defaults`, `set_view_scope_role_default` and `get_my_view_scope`. Validation and preview use the same
+normalizers and grid as the page. Saves and deletes are held for the person to confirm; view and filter writes need
+`view.manage`, scope writes need `view_scope.manage` (or `role.manage`) or platform staff, and certification needs a
+platform tenant admin. Client Administrator, Configuration Admin and the shared View Designer role hold the design rights.
+The certified-population read tools (`list_populations`, `get_population`) are also available in the in-app chat.
 
 ## Not narrowed yet
 
