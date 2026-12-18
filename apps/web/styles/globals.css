@@ -15700,8 +15700,8 @@ details.rb-step[open] { overflow: visible; }
 
 /* --- Widgets (docs/HOME_WIDGETS.md) ----------------------------------------
    Columns come from the width: about four at 1440 and six at 1920. S takes one column, M two,
-   L two columns and two rows; the dock (Jump back in) runs across. Rows grow to what a widget
-   holds, so nothing is cut off; each size lists only as many rows as suit it. */
+   L two columns; the dock (Jump back in) runs across until packed. Once measured the grid is
+   packed (is-packed below), so each widget is as tall as what it holds. */
 
 .hx.hw { max-width: 1720px; }
 .hw-hero { grid-template-columns: minmax(0, 1fr); padding: 20px 24px; }
@@ -15721,6 +15721,18 @@ details.rb-step[open] { overflow: visible; }
 .hw-cell.hw-M { grid-column: span 2; }
 .hw-cell.hw-L { grid-column: span 2; grid-row: span 2; min-height: 436px; }
 .hw-cell.hw-wide { grid-column: 1 / -1; min-height: 0; }
+/* Packed (usePackedGrid): rows are 4px units and each widget spans as many as it is tall plus a
+   16px gap, so a short widget sits under the one above it instead of stretching to a tall
+   neighbour's row. The plain grid above is what shows until the first measure. */
+.hw-grid.is-packed { grid-auto-rows: 4px; row-gap: 0; }
+.hw-grid.is-packed > .hw-cell { grid-row-start: auto; align-self: start; min-height: 0; }
+.hw-grid.is-packed > .hw-cell.hw-L { min-height: 320px; }
+/* The dock takes two columns once packed, so it fills a gap beside a long brief rather than
+   waiting under it across the page. */
+.hw-grid.is-packed > .hw-cell.hw-wide { grid-column: span 2; }
+@container (max-width: 520px) { .hw-grid.is-packed > .hw-cell.hw-wide { grid-column: 1 / -1; } }
+/* Tags, chips and run states in a widget keep to the 12px floor. */
+.hw .hx-tag, .hw .hx-work-state, .hw .home-follow-type { font-size: 12px; }
 /* A side list's lines wrap in a narrow widget rather than being cut off. */
 .hw .home-follow-last { white-space: normal; overflow: visible; text-overflow: clip; }
 @container (max-width: 520px) {
