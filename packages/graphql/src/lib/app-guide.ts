@@ -375,18 +375,11 @@ export const PAGE_GUIDES: PageGuide[] = [
         steps: ['When the allocation is final, choose Certify allocation and add a note.', 'The page then keeps showing what you certified. Reopen it, with a reason, to change it.'],
       },
       {
-        title: 'Require a second person, or a certification before confirming',
-        steps: [
-          'On the Allocation tab, the line under the banner says what your firm asks for and who saved the allocation last.',
-          'Open Certification rules. Tick A second person must certify so that the person who saved the last change cannot certify it, and Certify before confirming the allocation so that Confirm allocation, and a move to Closing or Funded, is refused until a certification is in force. Choose Save rules.',
-          'The rules apply to every deal of your firm and need the right to manage compliance. Every setting is kept with who set it and when.',
-        ],
-      },
-      {
         title: 'See each saved version of an allocation',
         steps: [
-          'On the Allocation tab, open Saved versions under the banner.',
+          'Ask the assistant for the saved versions of this allocation.',
           'Each Commit allocation is one saved version, newest first, with who saved it, when, and the tranche and portfolio amounts it changed from the version before. A version that was certified says which certification was made on it.',
+          'If your firm asks for a certification before confirming, Confirm allocation stays off until the allocation is certified; hover it to see why.',
         ],
       },
       {

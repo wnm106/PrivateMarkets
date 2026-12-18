@@ -13925,8 +13925,8 @@ button.da-track:hover i:not(.on) { background: var(--line-strong); }
 .da-sechead h2 { margin: 0; font-size: 17px; }
 .da-sechead p { margin: 0; color: var(--da-muted); font-size: 13px; }
 .da-axis { display: flex; justify-content: space-between; color: var(--da-muted); font-size: 12px; margin: 8px 0 4px; }
-.da-stack { display: flex; gap: 3px; }
-.da-seg { color: #fff; border-radius: 6px; padding: 10px 12px; min-width: 90px; min-height: 64px; display: flex; flex-direction: column; justify-content: space-between; }
+.da-stack { display: flex; flex-wrap: wrap; gap: 3px; }
+.da-seg { color: #fff; border-radius: 6px; padding: 10px 12px; min-width: 140px; min-height: 64px; display: flex; flex-direction: column; justify-content: space-between; }
 .da-seg.unf { background-image: repeating-linear-gradient(135deg, rgba(255,255,255,.22) 0 6px, transparent 6px 12px); }
 .da-seg b { font-size: 13.5px; }
 .da-seg span { font-size: 12px; }
