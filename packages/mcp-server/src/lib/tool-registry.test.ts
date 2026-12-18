@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ToolRegistry } from './tool-registry';
+import { CallerCapabilities } from './capabilities';
 import type { ToolDefinition } from './types';
 
 const whoRan: ToolDefinition = {
@@ -37,5 +38,25 @@ describe('ToolRegistry', () => {
 
   it('refuses to read a template without a client', async () => {
     await expect(new ToolRegistry().compileSchemaFromTemplate('FUND_STANDARD', undefined as never)).rejects.toThrow(/without a database client/);
+  });
+
+  it('offers only tools the caller has the right for, and refuses a direct call to the rest', async () => {
+    const registry = new ToolRegistry();
+    const read: ToolDefinition = { ...whoRan, name: 'list_entities', category: 'domain-read' };
+    const write: ToolDefinition = {
+      ...whoRan,
+      name: 'create_entity',
+      category: 'domain-write',
+      effect: 'write',
+      execute: async () => ({ wrote: true }),
+    };
+    registry.registerTool(read);
+    registry.registerTool(write);
+    const caller = { name: 'caller' } as unknown as SupabaseClient;
+    const viewer = CallerCapabilities.forTest(['entity.read'], ['c1']);
+    expect(registry.listToolsForClaude(undefined, viewer).map((tool) => tool.name)).toEqual(['list_entities']);
+    expect(registry.listToolsForGemini(undefined, viewer).map((tool) => tool.name)).toEqual(['list_entities']);
+    await expect(registry.executeTool('create_entity', {}, caller, viewer)).rejects.toThrow(/entity\.write/);
+    await expect(registry.reviewChange('create_entity', {}, caller, viewer)).rejects.toThrow(/entity\.write/);
   });
 });

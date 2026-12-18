@@ -3,6 +3,10 @@
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
+  ENTITY_SCOPE_ALL,
+  ENTITY_SCOPE_BUSIEST,
+  entityScopeCodes,
+  entityScopeOptions,
   linkLiveAt,
   linkShape,
   linkShapes,
@@ -28,12 +32,15 @@ export interface GraphView {
   sizeBy: SizeBy;
   hiddenLinkTypes: ReadonlySet<string>;
   showLabels: boolean;
+  showGroupLabels: boolean;
   showPulses: boolean;
   showGrid: boolean;
   autoRotate: boolean;
   physics: boolean;
   layerGap: number;
   diff: boolean;
+  /** Which entity types the graph shows on the types level: busiest, one category, or all. */
+  scope: string;
   query: string;
   isolate: { id: string; hops: 1 | 2; incident?: boolean } | null;
   selected: GraphPick | null;
@@ -45,20 +52,22 @@ export const INITIAL_VIEW: GraphView = {
   sizeBy: 'links',
   hiddenLinkTypes: new Set(),
   showLabels: true,
+  showGroupLabels: true,
   showPulses: true,
   showGrid: true,
   autoRotate: true,
   physics: true,
   layerGap: 140,
   diff: false,
+  scope: ENTITY_SCOPE_ALL,
   query: '',
   isolate: null,
   selected: null,
 };
 
-/** The view a graph opens in: entity types are sized by how many records they hold. */
+/** The view a graph opens in: entity types are sized by how many records they hold and start on the busiest, as Table schema does. */
 export function initialView(level: DataFabric['level']): GraphView {
-  return level === 'types' ? { ...INITIAL_VIEW, sizeBy: 'records' } : INITIAL_VIEW;
+  return level === 'types' ? { ...INITIAL_VIEW, sizeBy: 'records', scope: ENTITY_SCOPE_BUSIEST } : INITIAL_VIEW;
 }
 
 function modesFor(types: boolean): Array<{ key: ViewMode; label: string; hint: string }> {
@@ -126,6 +135,21 @@ export function GraphTab({
   const previous = previousPoint(points, Math.min(pointIndex, last));
   const slice = useMemo(() => sliceGraph(graph, at, previous, view.diff), [graph, at, previous, view.diff]);
   const nodeById = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
+  const domainOfNode = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.domainCode])), [graph]);
+  const scopeOptions = useMemo(() => (types ? entityScopeOptions(graph) : []), [graph, types]);
+  const activeScope = types && scopeOptions.some((option) => option.value === view.scope) ? view.scope : types ? ENTITY_SCOPE_BUSIEST : ENTITY_SCOPE_ALL;
+  // A chosen entity type overrides the Show scope, as it does on Table schema, so its whole neighbourhood is visible.
+  const scopedDomains = useMemo(
+    () => (types && !view.isolate ? entityScopeCodes(graph, activeScope) : null),
+    [graph, types, activeScope, view.isolate],
+  );
+  const shownSlice = useMemo(() => {
+    if (!scopedDomains) return slice;
+    const edges = slice.edges.filter((edge) =>
+      scopedDomains.has(domainOfNode.get(edge.parentId) ?? '') && scopedDomains.has(domainOfNode.get(edge.childId) ?? ''));
+    const ids = new Set(edges.flatMap((edge) => [edge.parentId, edge.childId]));
+    return { ...slice, nodes: slice.nodes.filter((node) => ids.has(node.id)), edges };
+  }, [slice, scopedDomains, domainOfNode]);
   const domainName = (code: string) => graph.domains.find((domain) => domain.code === code)?.name ?? code;
   const sourceName = (code: string) => graph.sources.find((source) => source.code === code)?.name ?? code;
   const linkName = (code: string) => graph.linkTypes.find((type) => type.code === code)?.name ?? code;
@@ -140,8 +164,9 @@ export function GraphTab({
 
   const options: EngineOptions = {
     mode: view.mode, at, previous, points, diff: view.diff, colorBy: view.colorBy, sizeBy: view.sizeBy,
-    hiddenLinkTypes: view.hiddenLinkTypes, showLabels: view.showLabels, showPulses: view.showPulses, showGrid: view.showGrid,
+    hiddenLinkTypes: view.hiddenLinkTypes, showLabels: view.showLabels, showGroupLabels: view.showGroupLabels, showPulses: view.showPulses, showGrid: view.showGrid,
     autoRotate: view.autoRotate, physics: view.physics, query: view.query, isolate: view.isolate, selected: view.selected, layerGap: view.layerGap,
+    visibleDomains: scopedDomains,
   };
   const optionsRef = useRef(options);
   optionsRef.current = options;
@@ -199,8 +224,8 @@ export function GraphTab({
   useEffect(() => {
     if (ready) engineRef.current?.setOptions(optionsRef.current);
   }, [
-    ready, view.mode, at, previous, view.diff, view.colorBy, view.sizeBy, view.hiddenLinkTypes, view.showLabels, view.showPulses,
-    view.showGrid, view.autoRotate, view.physics, view.query, view.isolate, view.selected, view.layerGap,
+    ready, view.mode, at, previous, view.diff, view.colorBy, view.sizeBy, view.hiddenLinkTypes, view.showLabels, view.showGroupLabels, view.showPulses,
+    view.showGrid, view.autoRotate, view.physics, view.query, view.isolate, view.selected, view.layerGap, scopedDomains,
   ]);
 
   useEffect(() => {
@@ -230,7 +255,7 @@ export function GraphTab({
   const relName = types ? 'relationship type' : 'link';
   const selectedNode = view.selected?.kind === 'node' ? nodeById.get(view.selected.id) ?? null : null;
   const selectedEdge = view.selected?.kind === 'edge' ? graph.edges.find((edge) => edge.id === view.selected?.id) ?? null : null;
-  const hubs = useMemo(() => [...slice.nodes].sort((a, b) => b.linksNow - a.linksNow).slice(0, 6), [slice]);
+  const hubs = useMemo(() => [...shownSlice.nodes].sort((a, b) => b.linksNow - a.linksNow).slice(0, 6), [shownSlice]);
   const legend = useMemo(() => legendFor(graph, view.colorBy), [graph, view.colorBy]);
   const searchHits = useMemo(() => {
     const q = view.query.trim().toLowerCase();
@@ -364,8 +389,21 @@ export function GraphTab({
 
           <section>
             <h4>Show</h4>
+            {types && (
+              <label className="kg-field">Show entity types
+                <select
+                  value={activeScope}
+                  onChange={(event) => setView({ scope: event.target.value, isolate: null, selected: null })}
+                >
+                  {scopeOptions.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             {([
               ['showLabels', types ? 'Names on entity types' : 'Names on records'],
+              ['showGroupLabels', 'Group labels'],
               ['showPulses', types ? 'Moving dots on relationships' : 'Moving dots on links'],
               ['showGrid', 'Floor grid'],
               ['autoRotate', 'Turn slowly'],
@@ -390,6 +428,7 @@ export function GraphTab({
               <li><LineEnd kind="both" />Arrows at both ends, dots both ways: declared both ways</li>
             </ul>
             <p className="kg-hint">Shape follows the {types ? 'entity type group' : 'record group'}: {SHAPE_NAMES.slice(0, Math.min(SHAPE_NAMES.length, new Set(graph.domains.map((domain) => domain.groupName)).size)).join(', ').toLowerCase()}.</p>
+            <p className="kg-hint">Each sphere is a parent {types ? 'entity type' : 'record type'} with the types listed under it in the same category, or the rest of that category, so a busy category splits into smaller groups.</p>
           </section>
         </aside>
       )}
@@ -434,7 +473,7 @@ export function GraphTab({
             )}
           </div>
           <span className="kg-stats">
-            <Count name={`${types ? 'Entity types' : 'Records'} on this date`} value={stats.entities} how={() => countRecords(slice.nodes.length, view, at, types)} /> {types ? 'entity types' : 'records'} ·{' '}
+            <Count name={`${types ? 'Entity types' : 'Records'} on this date`} value={stats.entities} how={() => countRecords(stats.entities, view, at, types)} /> {types ? 'entity types' : 'records'} ·{' '}
             <Count
               name={`${types ? 'Relationship types' : 'Links'} on this date`}
               value={stats.links}
@@ -476,8 +515,12 @@ export function GraphTab({
             </div>
           )}
           {!failed && !ready && <div className="kg-fail">Starting the 3D view…</div>}
-          {ready && slice.nodes.length === 0 && (
-            <div className="kg-fail">No {relName === 'link' ? 'links are' : 'relationship types are'} live on {longDate(at)}. Move the slider to a later date.</div>
+          {ready && shownSlice.nodes.length === 0 && (
+            <div className="kg-fail">
+              {slice.nodes.length === 0
+                ? `No ${relName === 'link' ? 'links are' : 'relationship types are'} live on ${longDate(at)}. Move the slider to a later date.`
+                : `No ${types ? 'entity types' : 'records'} in this Show scope are live on ${longDate(at)}. Choose another Show entity types option or move the slider.`}
+            </div>
           )}
           <div className="kg-hud" aria-hidden>
             Azimuth {camera.azimuth}° · Elevation {camera.elevation}° · Distance {camera.distance}
@@ -538,15 +581,15 @@ export function GraphTab({
           <div className="kg-when">
             <b>{longDate(at)}</b>
             <span>
-              <Count name={`New ${types ? 'relationship types' : 'links'}`} value={slice.edges.filter((edge) => edge.status === 'new').length} how={() => ({
+              <Count name={`New ${types ? 'relationship types' : 'links'}`} value={shownSlice.edges.filter((edge) => edge.status === 'new').length} how={() => ({
                 title: `${types ? 'Relationship types' : 'Links'} new since ${longDate(previous)}`,
-                formula: `${types ? 'Relationship types whose first link' : 'Links that'} began after ${longDate(previous)}, the stop before, and are live on ${longDate(at)}.`,
-                rows: slice.edges.filter((edge) => edge.status === 'new').slice(0, 8).map((edge) => ({ label: linkName(edge.code), sub: `${nodeById.get(edge.parentId)?.name} to ${nodeById.get(edge.childId)?.name}`, value: longDate(edge.validFrom) })),
+                formula: `${types ? 'Relationship types whose first link' : 'Links that'} began after ${longDate(previous)}, the stop before, and are live on ${longDate(at)}${types && !view.isolate && activeScope !== ENTITY_SCOPE_ALL ? ', within the Show scope' : ''}.`,
+                rows: shownSlice.edges.filter((edge) => edge.status === 'new').slice(0, 8).map((edge) => ({ label: linkName(edge.code), sub: `${nodeById.get(edge.parentId)?.name} to ${nodeById.get(edge.childId)?.name}`, value: longDate(edge.validFrom) })),
               })} /> new
-              {view.diff && <> · <Count name={`Ended ${types ? 'relationship types' : 'links'}`} value={slice.edges.filter((edge) => edge.status === 'ended').length} how={() => ({
+              {view.diff && <> · <Count name={`Ended ${types ? 'relationship types' : 'links'}`} value={shownSlice.edges.filter((edge) => edge.status === 'ended').length} how={() => ({
                 title: `${types ? 'Relationship types' : 'Links'} ended since ${longDate(previous)}`,
-                formula: `${types ? 'Relationship types' : 'Links'} live on ${longDate(previous)} whose valid dates ended before ${longDate(at)}.`,
-                rows: slice.edges.filter((edge) => edge.status === 'ended').slice(0, 8).map((edge) => ({ label: linkName(edge.code), sub: `${nodeById.get(edge.parentId)?.name} to ${nodeById.get(edge.childId)?.name}`, value: `to ${longDate(edge.validTo)}` })),
+                formula: `${types ? 'Relationship types' : 'Links'} live on ${longDate(previous)} whose valid dates ended before ${longDate(at)}${types && !view.isolate && activeScope !== ENTITY_SCOPE_ALL ? ', within the Show scope' : ''}.`,
+                rows: shownSlice.edges.filter((edge) => edge.status === 'ended').slice(0, 8).map((edge) => ({ label: linkName(edge.code), sub: `${nodeById.get(edge.parentId)?.name} to ${nodeById.get(edge.childId)?.name}`, value: `to ${longDate(edge.validTo)}` })),
               })} /> ended</>}
             </span>
           </div>
@@ -561,7 +604,7 @@ export function GraphTab({
               node={selectedNode}
               index={stop}
               previous={previous}
-              edges={slice.edges.filter((edge) => edge.status !== 'ended')}
+              edges={shownSlice.edges.filter((edge) => edge.status !== 'ended')}
               onClose={clearChoice}
               onJump={(id) => select(id)}
               onPickEdge={(id) => setView({ selected: { kind: 'edge', id } })}
@@ -608,13 +651,13 @@ export function GraphTab({
                 <h4>How to read the graph</h4>
                 {types ? (
                   <ul className="kg-reading">
-                    <li><b>Relationships.</b> Each shape is an entity type, not a single record, and each line a relationship type between two of them. Shape follows the group, size the records held. A line splits in two at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
+                    <li><b>Relationships.</b> Each shape is an entity type, not a single record, and each line a relationship type between two of them. Each sphere is a parent entity type with the types listed under it in the same category; the rest of a category stays together. Shape follows the category, size the records held. A line splits in two at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
                     <li><b>Sources.</b> The Sources view stands each entity type on the plane of the source that supplied most of the values sampled for it, with a pillar to the other sources behind it.</li>
                     <li><b>Time.</b> The Time view puts each type at the height of the date its first link began. The slider shows the model on any stop; What changed marks relationship types that began or ended since the stop before.</li>
                   </ul>
                 ) : (
                   <ul className="kg-reading">
-                    <li><b>Relationships.</b> Each shape is a record and each line a link to another record, coloured by what the link means. A line splits in two at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
+                    <li><b>Relationships.</b> Each shape is a record and each line a link to another record, coloured by what the link means. Each sphere groups records whose entity types share a parent type in the same category; the rest of a category stays together. A line splits in two at its many end and has an arrow at the one end it runs into; a relationship declared both ways has arrows at both ends and dots going both ways.</li>
                     <li><b>Sources.</b> Each record&rsquo;s values come from one or more sources; the Sources view stands each record on the plane of its main source, with a pillar to the others.</li>
                     <li><b>Time.</b> Every link has valid dates. The slider shows the graph on any stop; What changed marks links that began or ended since the stop before.</li>
                   </ul>
@@ -646,7 +689,7 @@ function countRecords(count: number, view: GraphView, at: string, types: boolean
   return {
     title: `${types ? 'Entity types' : 'Records'} on this date`,
     value: String(count),
-    formula: `${types ? 'Entity types' : 'Records'} with at least one ${types ? 'relationship type' : 'link'} live on ${longDate(at)}, within the graph shown${view.isolate ? ', narrowed to the isolated neighbourhood' : ''}.`,
+    formula: `${types ? 'Entity types' : 'Records'} with at least one ${types ? 'relationship type' : 'link'} live on ${longDate(at)}, within the graph shown${view.isolate ? ', narrowed to the isolated neighbourhood' : types && view.scope !== ENTITY_SCOPE_ALL ? ', within the Show scope' : ''}.`,
   };
 }
 

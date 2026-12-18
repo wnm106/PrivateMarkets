@@ -6,6 +6,7 @@ import { AllEnterpriseModule, LicenseManager } from 'ag-grid-enterprise';
 import {
   ModuleRegistry,
   themeQuartz,
+  type AutoSizeStrategy,
   type CellContextMenuEvent,
   type CellValueChangedEvent,
   type ColDef,
@@ -30,7 +31,17 @@ import { GridDateInput } from '@/components/grid/GridDateInput';
 
 /** Replaces the grid's own date box (agDateInput) in every date filter. */
 const gridComponents = { agDateInput: GridDateInput };
-import { columnSearchFilterParams, prepareGridColumns } from '@/lib/grid-filters';
+
+/** Columns fit their header and cell contents, then scale up to fill spare width; user resizes stay put. */
+const AUTO_FIT_COLUMNS: AutoSizeStrategy = {
+  type: 'fitCellContents',
+  continuous: true,
+  skipHeader: false,
+  scaleUpToFitGridWidth: true,
+  defaultMinWidth: 100,
+  defaultMaxWidth: 420,
+};
+import { columnSearchFilterParams, isColumnGroup, prepareGridColumns, type GridColumnDef } from '@/lib/grid-filters';
 
 const enterpriseLicense = process.env.NEXT_PUBLIC_AG_GRID_LICENSE_KEY;
 if (enterpriseLicense) LicenseManager.setLicenseKey(enterpriseLicense);
@@ -110,17 +121,19 @@ function interactiveTarget(target: EventTarget | null | undefined) {
 }
 
 /** The contains box stays on the column. The filter menu still lists the values. */
-function withColumnSearch<T>(columns: ColDef<T>[]): ColDef<T>[] {
+function withColumnSearch<T>(columns: GridColumnDef<T>[]): GridColumnDef<T>[] {
   return columns.map((column) => (
-    column.filter === 'agMultiColumnFilter' && column.floatingFilterComponent == null
-      ? { ...column, floatingFilterComponent: ColumnLikeFilter }
-      : column
+    isColumnGroup(column)
+      ? { ...column, children: withColumnSearch(column.children) }
+      : column.filter === 'agMultiColumnFilter' && column.floatingFilterComponent == null
+        ? { ...column, floatingFilterComponent: ColumnLikeFilter }
+        : column
   ));
 }
 
 export interface AppGridProps<T> {
   rows: T[];
-  columns: ColDef<T>[];
+  columns: GridColumnDef<T>[];
   getRowId?: (row: T) => string;
   /** Grow with the rows. Turn off for large lists so the grid can virtualize. */
   autoHeight?: boolean;
@@ -141,6 +154,10 @@ export interface AppGridProps<T> {
   headerHeight?: number;
   /** Client-side column sort and filter. Off for server-paged and inline-edit grids. */
   enableSortFilter?: boolean;
+  /** Show the per-column filter row under the headers. Defaults to enableSortFilter. */
+  floatingFilters?: boolean;
+  /** Fit columns to their header and cell contents, scaling to fill spare width. */
+  autoFitColumns?: boolean;
   autoRowHeight?: boolean;
   onGridReady?: (api: GridApi<T>) => void;
   onFilterChanged?: (event: FilterChangedEvent<T>) => void;
@@ -179,6 +196,15 @@ export interface AppGridProps<T> {
   groupDisplayType?: 'singleColumn' | 'multipleColumns' | 'groupRows';
   /** For groupRows: what a group row shows, such as its own count. */
   groupRowRendererParams?: Record<string, unknown>;
+  /** Enterprise master detail: an expandable record shows a detail row beneath it. */
+  masterDetail?: boolean;
+  detailCellRenderer?: any;
+  /** Rows that have a detail row: return false for rows with no detail. */
+  isRowMaster?: (row: T) => boolean;
+  /** Grow each detail row to the height of its content. */
+  detailRowAutoHeight?: boolean;
+  /** Master rows open by default; 0 keeps every record row closed. */
+  masterDefaultExpanded?: number;
   /** Reorders the rows of each level after the sort. Reorder `nodes` in place; never add or remove. */
   postSortRows?: (params: PostSortRowsParams<T>) => void;
   /** After sort, filter or new rows. */
@@ -207,6 +233,8 @@ export function AppGrid<T>({
   className,
   headerHeight,
   enableSortFilter = true,
+  floatingFilters,
+  autoFitColumns = false,
   autoRowHeight = false,
   onGridReady,
   onFilterChanged,
@@ -234,6 +262,11 @@ export function AppGrid<T>({
   groupDefaultExpanded,
   groupDisplayType,
   groupRowRendererParams,
+  masterDetail,
+  detailCellRenderer,
+  isRowMaster,
+  detailRowAutoHeight,
+  masterDefaultExpanded,
   onModelUpdated,
   isExternalFilterPresent,
   doesExternalFilterPass,
@@ -252,9 +285,10 @@ export function AppGrid<T>({
     api?.redrawRows();
   }, [api, layoutKey]);
 
+  const showFloatingFilters = floatingFilters ?? enableSortFilter;
   const defaultColDef = useMemo<ColDef<T>>(() => ({
     sortable: enableSortFilter,
-    floatingFilter: enableSortFilter,
+    floatingFilter: showFloatingFilters,
     resizable: true,
     minWidth: 110,
     autoHeight: autoRowHeight,
@@ -262,7 +296,7 @@ export function AppGrid<T>({
     // Keys typed in a control drawn in a cell stay with it; the grid's own cell editor is an
     // input too, and needs Enter, Tab and Escape to save or cancel the edit.
     suppressKeyboardEvent: (params) => !params.editing && interactiveTarget(params.event.target),
-  }), [autoRowHeight, enableSortFilter]);
+  }), [autoRowHeight, enableSortFilter, showFloatingFilters]);
 
   const columnDefs = useMemo(
     () => withColumnSearch(prepareGridColumns(columns, enableSortFilter)),
@@ -306,6 +340,7 @@ export function AppGrid<T>({
     <div
       className={`app-grid${onRowClicked ? ' is-clickable' : ''}${className ? ` ${className}` : ''}`}
       style={autoHeight ? undefined : { height, width: '100%' }}
+      onContextMenu={suppressContextMenu ? (event) => event.preventDefault() : undefined}
     >
       <AgGridReact<T>
         modules={[AllEnterpriseModule]}
@@ -317,7 +352,7 @@ export function AppGrid<T>({
         getRowId={getRowId ? (params: GetRowIdParams<T>) => getRowId(params.data) : undefined}
         domLayout={autoHeight ? 'autoHeight' : 'normal'}
         headerHeight={headerHeight}
-        floatingFiltersHeight={enableSortFilter ? 36 : undefined}
+        floatingFiltersHeight={showFloatingFilters ? 36 : undefined}
         loading={loading}
         overlayNoRowsTemplate={`<span class="app-grid-empty">${escapeHtml(emptyMessage)}</span>`}
         context={context}
@@ -343,6 +378,7 @@ export function AppGrid<T>({
         pinnedBottomRowData={pinnedBottomRowData}
         {...(rowSelection ? { rowSelection } : {})}
         onSelectionChanged={onSelectionChanged ? (event) => onSelectionChanged(event.api.getSelectedRows()) : undefined}
+        autoSizeStrategy={autoFitColumns ? AUTO_FIT_COLUMNS : undefined}
         isFullWidthRow={isFullWidthRow}
         fullWidthCellRenderer={fullWidthCellRenderer}
         embedFullWidthRows={embedFullWidthRows}
@@ -355,6 +391,11 @@ export function AppGrid<T>({
         groupDefaultExpanded={groupDefaultExpanded}
         {...(groupDisplayType ? { groupDisplayType } : {})}
         {...(groupRowRendererParams ? { groupRowRendererParams } : {})}
+        {...(masterDetail ? { masterDetail: true } : {})}
+        {...(detailCellRenderer ? { detailCellRenderer } : {})}
+        {...(isRowMaster ? { isRowMaster: (dataItem: T) => isRowMaster(dataItem) } : {})}
+        {...(detailRowAutoHeight ? { detailRowAutoHeight: true } : {})}
+        {...(masterDefaultExpanded != null ? { masterDefaultExpanded } : {})}
         onModelUpdated={onModelUpdated ? (event) => onModelUpdated(event.api) : undefined}
         isExternalFilterPresent={isExternalFilterPresent}
         doesExternalFilterPass={doesExternalFilterPass}

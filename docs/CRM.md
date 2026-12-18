@@ -76,11 +76,13 @@ does what about it. The pure rules are in `surfaces/crm/src/lib/metrics.ts`, und
 unit tests in `apps/web/lib/crm-metrics.test.ts`.
 
 - **Lenses.** Each value of `CRM_COMPANY_ROLE` carries a `lens` key in its metadata
-  (`CRM_LENS`: Sponsors, Deal sources, Investors, Lenders and capital markets). A
+  (`CRM_LENS`: Sponsors, Investors, Lenders and capital markets). A
   company's lenses are its roles' lenses plus any set by hand on `COMPANY_LENSES`. A
-  company with no lens is reference data (borrowers, advisers, law firms) and is not
-  scored. `DEAL_SOURCE` (bank or adviser who brings deals) and `CAPITAL_MARKETS` are
-  roles for this.
+  company with no lens is reference data (advisers, law firms, or issuers and
+  borrowers with no coverage lens) and is not scored; issuers and borrowers are still
+  listed under their own Issuers / borrowers tree group from the Borrower role. Deal
+  sources (`DEAL_SOURCE`) are a source tag for activity, not a coverage lens; their
+  companies are reference data.
 - **Cadence.** As above: Contact Every, else the tier's `cadence_days`, else 180 days.
   Do-not-contact and archived companies (`CRM_COMPANY_STATUS` values with `unscored: true`) are
   never scored, suggested or listed as prospects.
@@ -101,7 +103,12 @@ unit tests in `apps/web/lib/crm-metrics.test.ts`.
 Deals are the platform's `DEAL` records. The CRM shows them by stage with their
 owner (`DEAL_TEAM`), size, next step (`DEAL_NEXT_STEP`, `DEAL_NEXT_STEP_DUE`) and the
 activity tagged to them. Stage is changed on the deal page, because a stage change
-writes book allocations; the CRM only reads it.
+writes book allocations; the CRM only reads it. Each deal carries the companies
+linked by its issuer (borrower) and sponsor records and its lender companies from
+the syndicate book (`SYNDICATE_SEAT` linked by `SEAT_DEAL` and `SEAT_LENDER`, with
+`SEAT_ROLE` and `ASSIGNMENT_STATUS`), so the CRM can tailor its deal dashboard to
+the relationship type: borrower deals, sponsor deals, and facilities where a bank
+or lender is named as lender or agent bank.
 
 A fundraise is a `FUNDRAISE` record (target, hard cap, first and final close, an
 optional `FUNDRAISE_FUND` link). Each investor in it is a `RAISE_INVESTOR` record
@@ -125,15 +132,25 @@ Exclude all keeps them out of the list (`crm.excluded_records`).
 
 ## The surface
 
-A tree on the left: All relationships, then each lens with its companies, Reference
-data, Internal coverage (our people, and No owner), Deals and Fundraising. Choosing a lens or an owner filters the firm's tabs; the
-Showing bar says what is applied. `/` opens search across companies, people, deals,
-raises and activity. Tab labels are names only. Tabs by what is chosen:
+A tree on the left shows only the companies the CRM tracks: All relationships, then
+Issuers / borrowers (companies with the Borrower role, linked from Issuer records),
+each lens with companies in it (Sponsors, Investors, Lenders and capital markets),
+then Reference data. An empty or non-tracked lens (Deal sources) is not shown.
+Internal coverage is a filter above the tabs (All people, No owner, or one of our
+people), not a tree item. Deals and fundraising campaigns are taggable entities, not
+tree items: open a deal from the Deals tab and a campaign from the Fundraising closes
+pipeline tab (or from an activity tag). Choosing a group or lens, or changing the
+Internal coverage filter, filters the firm's tabs; the Showing bar says what is
+applied. Issuers and borrowers without a lens stay reference data and are not scored.
+`/` opens search across companies, people, deals, raises and activity. Tab labels are
+names only. Tabs by what is chosen:
 
-- All relationships: Coverage, Team, Contacts, Activity, Deals, Fundraising, Inbox, Setup.
+- All relationships: Coverage, Team, Contacts, Activity, Deals, Fundraising closes, Inbox, Setup.
 - A company: Overview, Coverage, Contacts, Deals, Inbox, Activity.
 - A person: Profile, Activity.
-- A deal: Deal, Communications. A raise: Raise, Investors, Communications.
+- A deal: Deal, Communications. A campaign: Campaign, Investors, Communications.
+
+Coverage opens by default. The CRM tailors its Deals tab to the relationship type. With Issuers / borrowers, Sponsors or Lenders chosen in the tree, Deals is a deal dashboard for that type: every deal where a borrower in the group is the issuer, every deal where a sponsor showed the deal, or every facility where a lender company is named as a lender or agent bank on the syndicate book. With Investors, Fundraising closes is the campaign pipeline. A company of one of those types shows its own tailored sections in its Deals tab, with separate sections for each relationship type it holds (borrower deals, sponsor deals, lender facilities and agent bank roles, campaigns as investor). The Deals dashboard reads the deal's borrower (issuer) and sponsor company links and syndicate seats (`SYNDICATE_SEAT`, with `SEAT_ROLE`, `SEAT_LENDER` and `SEAT_DEAL`) from `crm-store.ts`; a company is a borrower from its Borrower role or a sponsor from its Sponsor role.
 
 Every tab is published to the assistant by `surfaces/crm/src/lib/publish.ts`, which
 the assistant's `read_surface` also uses when the page is not open (registered in

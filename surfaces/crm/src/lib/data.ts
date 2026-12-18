@@ -22,7 +22,18 @@ export interface CrmStaged {
   firstSeenAt: string; lastSeenAt: string; lastInteractionId: string | null; lastSubject: string | null; decidedAt: string | null; note: string | null;
 }
 export interface CrmTeamMember { userId: string | null; name: string; email: string | null; initials: string; active: boolean }
-export interface CrmDeal { id: string; code: string; name: string; values: Record<string, string>; companyIds: string[] }
+export interface CrmDeal {
+  id: string; code: string; name: string; values: Record<string, string>;
+  companyIds: string[];
+  borrowerCompanyIds?: string[];
+  sponsorCompanyIds?: string[];
+  lenderCompanyIds?: string[];
+}
+export interface CrmDealSeat {
+  id: string; code: string; name: string; dealId: string | null;
+  lenderId: string | null; lenderCompanyId: string | null; lenderName: string | null;
+  role: string | null; isHouse: boolean; assignmentStatus: string | null;
+}
 export interface CrmRaise { id: string; code: string; name: string; values: Record<string, string>; fundId: string | null; fundName: string | null }
 export interface CrmRaiseInvestor { id: string; code: string; name: string; values: Record<string, string>; raiseId: string | null; companyId: string | null }
 export interface CrmSignalDecision { interactionId: string; signalType: string; status: string; taskId: string | null; decidedAt: string }
@@ -44,6 +55,7 @@ export interface CrmBook {
   internalDomains: string[];
   team?: CrmTeamMember[];
   deals?: CrmDeal[];
+  dealSeats?: CrmDealSeat[];
   raises?: CrmRaise[];
   raiseInvestors?: CrmRaiseInvestor[];
   signalDecisions?: CrmSignalDecision[];

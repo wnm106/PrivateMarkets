@@ -13,7 +13,7 @@ const FIELDS = `
     nodes { id code name domainCode since degree valueCount records sources { sourceCode values } }
     edges { id parentId childId code validFrom validTo knownFrom knownTo links counts }
     sources { code name type rank values entities }
-    domains { code name groupName color entities attributeCount timeVaryingCount referenceCount attributes { code name dataType timeVarying refDomain values } }
+    domains { code name groupName parentDomainCode color entities attributeCount timeVaryingCount referenceCount attributes { code name dataType timeVarying refDomain values } }
     linkTypes { code name parentDomain childDomain cardinality declared links }
     totals { linksRead entitiesLinked truncated valuesRead sampledRecords }`;
 

@@ -5,6 +5,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { createClient } from '@supabase/supabase-js';
 import { createTapestraiServer } from './create-server';
 import { ASSISTANT_READER_HEADERS } from './lib/assistant-reader';
+import { CallerCapabilities, resolveCallerCapabilities } from './lib/capabilities';
 
 const supabaseUrl = process.env.SUPABASE_URL || '';
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || '';
@@ -66,23 +67,29 @@ if (!supabaseAnonKey) {
 /** Turns opaque Postgres privilege errors into an actionable message. */
 function explainToolError(message: string): string {
   if (/permission denied/i.test(message)) {
-    return `${message}\n\nThis server must run as an authenticated user. Set `
-      + 'TAPESTRAI_MCP_ACCESS_TOKEN to a Supabase user access token: the data schemas grant USAGE '
-      + 'to `authenticated` only, so the anon and service-role keys cannot read them.';
+    return `${message}\n\nThe MCP server acts as the signed-in user. This usually means the person `
+      + 'does not have the right for that action or record. If the token is not a Supabase user access '
+      + 'token (for example a service-role key), set TAPESTRAI_MCP_ACCESS_TOKEN to one: the data '
+      + 'schemas grant USAGE to `authenticated` only.';
   }
   return message;
 }
 
-// The tools, resources and prompts are built in create-server.ts, shared with the HTTP endpoint.
-const server = createTapestraiServer({
-  client: supabase,
-  noClientMessage: 'Error: this MCP server has no database identity configured. Set SUPABASE_ANON_KEY and '
-    + 'TAPESTRAI_MCP_ACCESS_TOKEN (a Supabase user access token) so tool calls can run as a user.',
-  explainError: explainToolError,
-});
-
 // Start the server
 async function main() {
+  // The tools, resources and prompts are built in create-server.ts, shared with
+  // the HTTP endpoint. They are filtered to this token's rights, resolved as
+  // the token's user just as the remote endpoint does.
+  const capabilities = supabase
+    ? await resolveCallerCapabilities(supabase, null)
+    : CallerCapabilities.unresolved(null, 'No database identity configured.');
+  const server = createTapestraiServer({
+    client: supabase,
+    noClientMessage: 'Error: this MCP server has no database identity configured. Set SUPABASE_ANON_KEY and '
+      + 'TAPESTRAI_MCP_ACCESS_TOKEN (a Supabase user access token) so tool calls can run as a user.',
+    explainError: explainToolError,
+    capabilities,
+  });
   const transport = new StdioServerTransport();
   await server.connect(transport);
   console.error('tapestr.ai MDM MCP Server running on stdio');

@@ -8,7 +8,7 @@ import { CRM_CSS } from './styles';
 import { loadBook, type CrmBook } from './lib/data';
 import { buildTabs } from './lib/publish';
 import { TAB_INFO, tabsFor, type TabKey } from './lib/tab-info';
-import { buildTree, Ctx, parseScope, scopeKey, type Filters } from './lib/view';
+import { buildTree, Ctx, NO_OWNER, parseScope, scopeKey, type Filters } from './lib/view';
 import { fmtDay } from './lib/format';
 import { recordHref } from './lib/routes';
 import { ScopeTree } from './components/Tree';
@@ -85,8 +85,8 @@ function Crm() {
   host.usePublishTabs(published);
 
   const tree = useMemo(() => (ctx ? buildTree(ctx) : null), [ctx]);
-  /** Choose a tree row: an item opens it; a lens or one of our people filters the firm's tabs and returns to them. */
-  // One tree item is chosen at a time: a lens, an owner, or a record. Choosing one clears the others.
+  /** Choose a tree row: a company opens it; a lens filters the firm's tabs and returns to them. */
+  // One tree item is chosen at a time: a lens or a record. Choosing one clears the other; the Internal coverage filter is set above the tabs.
   const select = useCallback((key: string | null) => {
     const m = /^(lens|owner):(.+)$/.exec(key || '');
     if (m) {
@@ -141,8 +141,22 @@ function Crm() {
               </div>
             </header>
             {scope.kind === 'company' && <CompanyHead ctx={ctx} companyId={id} editable={editable} onSaved={reload} onTab={openTab} />}
+            {scope.kind === 'firm' && (
+              <div className="x-toolbar" role="group" aria-label="Filters">
+                <label>Internal coverage
+                  <select aria-label="Internal coverage" value={owner || ''} onChange={(e) => setOwner(e.target.value || null)}>
+                    <option value="">All people</option>
+                    <option value={NO_OWNER}>No owner</option>
+                    {ctx.team.map((t) => <option key={t.key} value={t.key}>{t.name}</option>)}
+                  </select>
+                </label>
+              </div>
+            )}
             {scope.kind === 'firm' && filterText && (
-              <div className="x-showing" role="status"><button type="button" className="x-linkbtn" onClick={() => { setLens(null); setOwner(null); }}>Show all relationships</button></div>
+              <div className="x-showing" role="status">
+                Showing <b>{filterText}</b>
+                <button type="button" className="x-linkbtn" onClick={() => { setLens(null); setOwner(null); }}>Clear filters</button>
+              </div>
             )}
             <div className="da-tabs x-tabs" role="tablist">
               {tabs.map((t) => (
@@ -158,7 +172,7 @@ function Crm() {
             {tab === 'team' && <TeamTab ctx={ctx} filters={filters} onSelect={select} onFilter={onFilter} />}
             {tab === 'contacts' && <ContactsTab ctx={ctx} filters={filters} editable={editable} onSaved={reload} onSelect={select} />}
             {tab === 'activity' && <ActivityTab key={scopeKey(scope) ?? 'firm'} ctx={ctx} scope={scope} filters={filters} editable={editable} onSaved={reload} onSelect={select} plain={scope.kind === 'contact'} />}
-            {tab === 'deals' && <DealsTab ctx={ctx} onSelect={select} onActivity={(t) => { setTag(t); setTabParam('activity'); }} />}
+            {tab === 'deals' && <DealsTab ctx={ctx} filters={filters} onSelect={select} onActivity={(t) => { setTag(t); setTabParam('activity'); }} />}
             {tab === 'fundraising' && <FundraisingTab ctx={ctx} editable={editable} onSaved={reload} onSelect={select} />}
             {tab === 'inbox' && <InboxTab ctx={ctx} editable={editable} onSaved={reload} onSelect={select} />}
             {tab === 'setup' && <SetupTab ctx={ctx} editable={editable} onSaved={reload} />}

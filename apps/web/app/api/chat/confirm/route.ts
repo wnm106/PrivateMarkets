@@ -6,6 +6,8 @@ import { assistantHeaders } from '@tapestrai/mcp-server/src/lib/assistant-reader
 import { serviceClient } from '@/lib/assistant-connections-server';
 import { callerClientId } from '@/lib/agent-audit';
 import { plainLabel } from '@/lib/change-summary';
+import { resolveCallerCapabilities } from '@tapestrai/mcp-server/src/lib/capabilities';
+import { assertToolAllowed } from '@tapestrai/mcp-server/src/lib/tool-capabilities';
 import { authenticate, supabaseAnonKey, supabaseUrl } from '@/lib/chat-server';
 import { toolRegistry } from '@/lib/chat-tools';
 import { releaseAction } from '@/lib/held-actions';
@@ -32,6 +34,9 @@ export async function POST(request: NextRequest) {
     const { token, conversationId } = await request.json().catch(() => ({}));
     const clientId = await callerClientId(auth.supabase);
     if (!clientId) return NextResponse.json({ error: 'You are not signed in to a client.' }, { status: 403 });
+    // Checked again at confirmation time: rights may have changed since the
+    // change was held, and the same check runs when a tool is executed.
+    const capabilities = await resolveCallerCapabilities(auth.supabase, clientId);
 
     let call;
     try {
@@ -67,7 +72,8 @@ export async function POST(request: NextRequest) {
         auth: { autoRefreshToken: false, persistSession: false },
       });
       try {
-        const value = await toolRegistry.executeTool(call.name, call.args, asCaller);
+        assertToolAllowed(call.name, capabilities);
+        const value = await toolRegistry.executeTool(call.name, call.args, asCaller, capabilities);
         const refused = value && typeof value === 'object' && ('error' in value) && value.error;
         ok = !refused;
         headline = value && typeof value === 'object' && typeof value.headline === 'string' ? value.headline : '';

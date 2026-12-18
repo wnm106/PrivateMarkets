@@ -23,7 +23,7 @@ Each right carries `area`, `label` and `sort_order` in `tenancy.permissions`.
 | Accounting | `accounting.manage` (book, run, lock days, submit a month), `accounting.approve` (approve another person's booking or journal; return, close or reopen a month; approve, reject or turn on a cash match rule someone else proposed, docs/CASH_RULES.md) |
 | Workflows and agents | `workflow.run`, `workflow.review`, `workflow.manage`, `agent.manage` |
 | Reporting and documents | `document.manage`, `report.design` |
-| Workspace setup | `surface.manage`, `assistant.connections.manage` |
+| Workspace setup | `surface.manage`, `view.manage`, `view_scope.manage`, `assistant.connections.manage` |
 | Administration | `user.manage`, `role.manage`, `support.manage`, `client.manage` (staff) |
 
 Rights do not depend on dates: who may read a record may read it as of any As Of and Known date.
@@ -36,7 +36,8 @@ account, never offered for a person).
 | Role | Kind | Rights |
 |---|---|---|
 | Client Administrator | Profile | Everything except `kyc.approve`, `kyc.pii.read`, `kyc.sar`, `client.manage` |
-| Configuration Admin | Profile | `entity.read`, `surface.manage`, `report.design`, `document.manage`, `workflow.manage`, `agent.manage`, `assistant.connections.manage` |
+| Configuration Admin | Profile | `entity.read`, `surface.manage`, `report.design`, `document.manage`, `workflow.manage`, `agent.manage`, `view.manage`, `view_scope.manage`, `assistant.connections.manage` |
+| View Designer | Profile | `entity.read`, `view.manage`, `view_scope.manage` |
 | Deal Team | Profile | `entity.read`, `entity.write`, `responsibility.manage`, `document.manage`, `workflow.run`, `kyc.read` |
 | Credit Analyst | Profile | `entity.read`, `entity.write`, `document.manage`, `workflow.run` |
 | Fund Accountant | Profile | `entity.read`, `entity.write`, `accounting.manage`, `load.promote`, `document.manage`, `workflow.run` |
@@ -59,3 +60,13 @@ see SAR details.
 From docs/SECURITY_REVAMP.md: domain-scoped grants (so Deal Team edits only deals and Credit Analyst only
 issuers and financials), `compliance.manage` wired to client rule editing, private and shared views,
 hiding edit controls per right, and limiting `role.manage` to rights the grantor holds.
+
+View design rights: `view.manage` lets a person create, change and delete saved views and population
+filters; `view_scope.manage` lets them define the client's view scopes and role defaults (as does
+`role.manage`, as before). Client Administrator, Configuration Admin and the shared View Designer role
+hold them; anyone who held Client Administrator or Configuration Admin gains them when the migration
+is applied. Reads stay open to every client member. Certifying a population is still for a platform
+tenant admin. The connection surfaces (the in-app assistant and both MCP servers) already read the
+caller's rights through `tenancy.my_capabilities` (`supabase/migrations/20270708100000_my_capabilities.sql`)
+and offer only tools the person may use, naming a missing right in the refusal; page edit controls
+still do not mirror that read.

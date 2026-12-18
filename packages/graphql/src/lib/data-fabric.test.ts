@@ -62,9 +62,9 @@ function world() {
       // 'hidden' has no row the caller can read.
     ],
     domain_types: [
-      { domain_code: 'FUND', domain_name: 'Fund', group_id: 'g1' },
-      { domain_code: 'POSITION', domain_name: 'Position', group_id: 'g1' },
-      { domain_code: 'SECURITY', domain_name: 'Security', group_id: null },
+      { domain_code: 'FUND', domain_name: 'Fund', group_id: 'g1', parent_domain_code: null },
+      { domain_code: 'POSITION', domain_name: 'Position', group_id: 'g1', parent_domain_code: 'FUND' },
+      { domain_code: 'SECURITY', domain_name: 'Security', group_id: null, parent_domain_code: null },
     ],
     domain_groups: [{ id: 'g1', group_name: 'Funds', color: '#7c3aed' }],
     attribute_register: [
@@ -113,9 +113,9 @@ describe('loadDataFabric', () => {
     const { client } = fakeDb(world(), winners);
     const graph = await loadDataFabric(client, { asOfDate: '2026-12-05' });
     const fund = graph.domains.find((domain) => domain.code === 'FUND')!;
-    expect(fund).toMatchObject({ name: 'Fund', groupName: 'Funds', color: '#7c3aed', entities: 1 });
+    expect(fund).toMatchObject({ name: 'Fund', groupName: 'Funds', parentDomainCode: null, color: '#7c3aed', entities: 1 });
     expect(fund.attributes.map((attribute) => [attribute.code, attribute.timeVarying, attribute.values])).toEqual([['FUND_NAME', false, 1], ['NAV', true, 1]]);
-    expect(graph.domains.find((domain) => domain.code === 'SECURITY')).toMatchObject({ groupName: 'Other', attributes: [] });
+    expect(graph.domains.find((domain) => domain.code === 'SECURITY')).toMatchObject({ groupName: 'Other', parentDomainCode: null, attributes: [] });
   });
 
   it('takes a relationship type as declared, else from the types its links join', async () => {
@@ -211,5 +211,6 @@ describe('loadEntityTypeGraph', () => {
     expect(graph.totals.sampledRecords).toBeGreaterThan(0);
     expect(rpcs.filter((call) => call.fn === 'winning_attribute_values').every((call) => call.args.p_entity_ids.length <= 10)).toBe(true);
     expect(graph.domains.find((domain) => domain.code === 'FUND')).toMatchObject({ entities: 5, attributeCount: 2, timeVaryingCount: 1 });
+    expect(graph.domains.find((domain) => domain.code === 'POSITION')).toMatchObject({ parentDomainCode: 'FUND' });
   });
 });

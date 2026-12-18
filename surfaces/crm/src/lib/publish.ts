@@ -7,8 +7,8 @@ import type { SurfaceTabPayload } from '@tapestrai/surface-sdk';
 import type { CrmBook, CrmInteraction } from './data';
 import { ALL_TABS, TAB_INFO, type TabKey } from './tab-info';
 import {
-  attentionRows, cadenceText, contactRows, coverageTotals, coverMatrix, Ctx, fmtMoneyShort, lensRows, searchAll, setupView, stagedViews, statusOf,
-  teamLoad, untagged, type CompanyRow, type Filters, type Kpis, type Scope, type StaleView,
+  attentionRows, cadenceText, companyDealDashboards, contactRows, coverageTotals, coverMatrix, Ctx, fmtMoneyShort, groupDealDashboard, lensRows, searchAll, setupView, stagedViews, statusOf,
+  teamLoad, untagged, type CompanyRow, type DealDashboard, type Filters, type Kpis, type Scope, type StaleView,
 } from './view';
 import { coverageHeadline, companyStory, nextActions, seatHolders, touchesByMonth } from './metrics';
 import { dayOf, KIND_LABEL } from './format';
@@ -133,14 +133,41 @@ export function contactsData(ctx: Ctx, filters: Filters) {
   };
 }
 
-export function dealsData(ctx: Ctx) {
+function dashboardData(ctx: Ctx, d: DealDashboard) {
+  return {
+    relationshipType: d.role,
+    deals: d.dealCount, openDeals: d.openCount, facilitySize: d.totalSize, communicationsTagged: d.commsCount,
+    ...(d.role === 'lender' ? { agentBankRoles: d.agentRoles } : {}),
+    lastCommunication: d.lastComm ? dayOf(d.lastComm) : null,
+    dealList: d.deals.map((r) => ({
+      deal: r.deal.name, borrower: (r.deal.borrowerCompanyIds ?? r.deal.companyIds).map((id) => ctx.nameOf(id)),
+      sponsor: (r.deal.sponsorCompanyIds ?? r.deal.companyIds).map((id) => ctx.nameOf(id)),
+      stage: r.stageLabel, open: r.open, size: r.size, type: r.type, owner: r.owner,
+      comms: r.comms.length, lastComm: r.lastComm ? dayOf(r.lastComm) : null, nextStep: r.nextStep, nextStepDue: r.nextStepDue,
+    })),
+    seats: d.seats.map((s) => ({
+      deal: s.row.deal.name, lender: s.seat.lenderName ?? (s.seat.lenderCompanyId ? ctx.nameOf(s.seat.lenderCompanyId) : null),
+      role: s.roleLabel, assignmentDocuments: s.assignmentLabel,
+      borrower: (s.row.deal.borrowerCompanyIds ?? s.row.deal.companyIds).map((id) => ctx.nameOf(id)),
+      stage: s.row.stageLabel, open: s.row.open, size: s.row.size,
+      syndicateStatus: s.row.syndicateStatus ? ctx.listLabel('SYNDICATE_STATUS', s.row.syndicateStatus) : null,
+      comms: s.row.comms.length, lastComm: s.row.lastComm ? dayOf(s.row.lastComm) : null,
+    })),
+  };
+}
+
+export function dealsData(ctx: Ctx, filters: Filters = NO_FILTERS) {
+  const dash = groupDealDashboard(ctx, filters);
+  if (dash) return { ...dashboardData(ctx, dash), untaggedLast30: untagged(ctx, 30).length };
   const rows = ctx.crmDeals().map((d) => ctx.dealRow(d.id));
   const open = rows.filter((r) => r.open);
   return {
     openDeals: open.length, openSize: open.reduce((s, r) => s + (r.size ?? 0), 0),
     commsTagged: rows.reduce((s, r) => s + r.comms.length, 0), untaggedLast30: untagged(ctx, 30).length,
     deals: rows.map((r) => ({
-      deal: r.deal.name, counterparties: r.deal.companyIds.map((id) => ctx.nameOf(id)), stage: r.stageLabel, open: r.open, size: r.size,
+      deal: r.deal.name, counterparties: r.deal.companyIds.map((id) => ctx.nameOf(id)), borrower: (r.deal.borrowerCompanyIds ?? r.deal.companyIds).map((id) => ctx.nameOf(id)),
+      sponsor: (r.deal.sponsorCompanyIds ?? r.deal.companyIds).map((id) => ctx.nameOf(id)),
+      stage: r.stageLabel, open: r.open, size: r.size, type: r.type,
       owner: r.owner, comms: r.comms.length, lastComm: r.lastComm ? dayOf(r.lastComm) : null, nextStep: r.nextStep, nextStepDue: r.nextStepDue,
     })),
   };
@@ -176,11 +203,15 @@ export function raiseInvestorsData(ctx: Ctx, id: string) {
 }
 
 export function fundraisingData(ctx: Ctx) {
+  const p = ctx.raisePipeline();
   return {
+    openCloses: p.open.length, doneCloses: p.done.length,
+    nextFirstClose: p.next ? { raise: p.next.raise.name, firstClose: p.next.firstClose, daysLeft: p.next.totals.daysLeft } : null,
+    openPipeline: { target: p.target, indicated: p.indicated, weighted: p.weighted },
     raises: (ctx.book.raises || []).map((x) => {
       const r = ctx.raiseRow(x.id);
       return {
-        raise: x.name, status: ctx.listLabel('CRM_RAISE_STATUS', r.status), investors: r.lines.length, firstClose: r.firstClose, daysLeft: r.totals.daysLeft,
+        raise: x.name, status: ctx.listLabel('CRM_RAISE_STATUS', r.status), done: ctx.raiseDone(x), investors: r.lines.length, firstClose: r.firstClose, daysLeft: r.totals.daysLeft,
         committed: r.totals.committed, softCircled: r.totals.soft, indicated: r.totals.indicated, target: r.target,
         indicatedShareOfTarget: r.totals.pct, weightedShareOfTarget: r.totals.wpct,
       };
@@ -273,7 +304,9 @@ export function peopleData(ctx: Ctx, id: string) {
 
 export function companyDealsData(ctx: Ctx, id: string) {
   return {
-    deals: (ctx.book.deals || []).filter((d) => d.companyIds.includes(id)).map((d) => { const r = ctx.dealRow(d.id); return { deal: d.name, stage: r.stageLabel, open: r.open, size: r.size, comms: r.comms.length, nextStep: r.nextStep }; }),
+    relationshipTypes: ctx.relationshipTypes(id),
+    dashboards: companyDealDashboards(ctx, id).map((d) => dashboardData(ctx, d)),
+    deals: ctx.dealsForCompany(id).map((r) => ({ deal: r.deal.name, stage: r.stageLabel, open: r.open, size: r.size, comms: r.comms.length, nextStep: r.nextStep })),
     raises: (ctx.book.raiseInvestors || []).filter((i) => i.companyId === id && i.raiseId).map((i) => {
       const line = ctx.raiseRow(i.raiseId as string).lines.find((l) => l.inv.id === i.id);
       return { raise: ctx.nameOf(i.raiseId), stage: ctx.listLabel('CRM_RAISE_STAGE', line?.stage), ask: line?.ask ?? 0, indicated: line?.amount ?? 0 };
@@ -319,7 +352,7 @@ export function dealCommsData(ctx: Ctx, id: string) {
   return { ...activityData(ctx, r.comms, 30), untaggedWithCounterparties: [...new Map(loose.map((i) => [i.id, i])).values()].filter((i) => ctx.companiesOf(i).some((c) => ids.has(c))).slice(0, 20).map((i) => ({ when: dayOf(i.occurredAt), kind: KIND_LABEL[i.kind] ?? i.kind, subject: i.subject })) };
 }
 
-const CHOOSE = (what: string) => ({ note: `This tab is for one ${what}. Choose a ${what} in the tree.` });
+const CHOOSE = (what: string, where: string) => ({ note: `This tab is for one ${what}. ${where}` });
 
 export function buildTabs(input: { book: CrmBook | null; scope: Scope; filters?: Filters }): Record<string, SurfaceTabPayload> {
   const out: Record<string, SurfaceTabPayload> = {};
@@ -338,22 +371,22 @@ export function buildTabs(input: { book: CrmBook | null; scope: Scope; filters?:
   out.team = tab('team', { ...firm, ...teamData(ctx, filters) });
   out.contacts = tab('contacts', { ...firm, ...contactsData(ctx, filters) });
   out.activity = tab('activity', { ...base, ...activityData(ctx, ctx.activityFor(scope, filters)) });
-  out.deals = tab('deals', { ...firm, ...dealsData(ctx) });
+  out.deals = tab('deals', { ...firm, ...dealsData(ctx, filters) });
   out.fundraising = tab('fundraising', { ...firm, ...fundraisingData(ctx) });
   out.inbox = tab('inbox', { ...firm, ...inboxData(ctx) });
   out.setup = tab('setup', { ...firm, ...setupData(ctx) });
   const company = scope.kind === 'company' ? scope.id : null;
-  out.overview = tab('overview', company ? { ...base, ...companyData(ctx, company) } : { ...base, ...CHOOSE('company') });
-  out.companyCoverage = tab('companyCoverage', company ? { ...base, ...companyCoverageData(ctx, company) } : { ...base, ...CHOOSE('company') });
-  out.companyContacts = tab('companyContacts', company ? { ...base, ...peopleData(ctx, company) } : { ...base, ...CHOOSE('company') });
-  out.companyDeals = tab('companyDeals', company ? { ...base, ...companyDealsData(ctx, company) } : { ...base, ...CHOOSE('company') });
-  out.companyInbox = tab('companyInbox', company ? { ...base, ...inboxData(ctx, company) } : { ...base, ...CHOOSE('company') });
-  out.profile = tab('profile', scope.kind === 'contact' ? { ...base, ...profileData(ctx, scope.id) } : { ...base, ...CHOOSE('person') });
-  out.deal = tab('deal', scope.kind === 'deal' ? { ...base, ...dealData(ctx, scope.id) } : { ...base, ...CHOOSE('deal') });
-  out.dealComms = tab('dealComms', scope.kind === 'deal' ? { ...base, ...dealCommsData(ctx, scope.id) } : { ...base, ...CHOOSE('deal') });
-  out.raise = tab('raise', scope.kind === 'raise' ? { ...base, ...raiseData(ctx, scope.id) } : { ...base, ...CHOOSE('raise') });
-  out.raiseInvestors = tab('raiseInvestors', scope.kind === 'raise' ? { ...base, ...raiseInvestorsData(ctx, scope.id) } : { ...base, ...CHOOSE('raise') });
-  out.raiseComms = tab('raiseComms', scope.kind === 'raise' ? { ...base, ...activityData(ctx, ctx.raiseRow(scope.id).comms, 30) } : { ...base, ...CHOOSE('raise') });
+  out.overview = tab('overview', company ? { ...base, ...companyData(ctx, company) } : { ...base, ...CHOOSE('company', 'Choose a company in the tree.') });
+  out.companyCoverage = tab('companyCoverage', company ? { ...base, ...companyCoverageData(ctx, company) } : { ...base, ...CHOOSE('company', 'Choose a company in the tree.') });
+  out.companyContacts = tab('companyContacts', company ? { ...base, ...peopleData(ctx, company) } : { ...base, ...CHOOSE('company', 'Choose a company in the tree.') });
+  out.companyDeals = tab('companyDeals', company ? { ...base, ...companyDealsData(ctx, company) } : { ...base, ...CHOOSE('company', 'Choose a company in the tree.') });
+  out.companyInbox = tab('companyInbox', company ? { ...base, ...inboxData(ctx, company) } : { ...base, ...CHOOSE('company', 'Choose a company in the tree.') });
+  out.profile = tab('profile', scope.kind === 'contact' ? { ...base, ...profileData(ctx, scope.id) } : { ...base, ...CHOOSE('person', "Choose a person in the tree or from a company's Contacts tab.") });
+  out.deal = tab('deal', scope.kind === 'deal' ? { ...base, ...dealData(ctx, scope.id) } : { ...base, ...CHOOSE('deal', 'Open a deal from the Deals tab.') });
+  out.dealComms = tab('dealComms', scope.kind === 'deal' ? { ...base, ...dealCommsData(ctx, scope.id) } : { ...base, ...CHOOSE('deal', 'Open a deal from the Deals tab.') });
+  out.raise = tab('raise', scope.kind === 'raise' ? { ...base, ...raiseData(ctx, scope.id) } : { ...base, ...CHOOSE('campaign', 'Open a campaign from the Fundraising closes tab.') });
+  out.raiseInvestors = tab('raiseInvestors', scope.kind === 'raise' ? { ...base, ...raiseInvestorsData(ctx, scope.id) } : { ...base, ...CHOOSE('campaign', 'Open a campaign from the Fundraising closes tab.') });
+  out.raiseComms = tab('raiseComms', scope.kind === 'raise' ? { ...base, ...activityData(ctx, ctx.raiseRow(scope.id).comms, 30) } : { ...base, ...CHOOSE('campaign', 'Open a campaign from the Fundraising closes tab.') });
   return out;
 }
 

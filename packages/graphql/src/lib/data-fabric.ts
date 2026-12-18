@@ -126,7 +126,7 @@ export async function loadDataFabric(supabase: SupabaseClient, args: DataFabricA
   const codes = [...new Set([...masters.values()].map((master) => master.domain).filter(Boolean))];
   const [types, attributes] = codes.length
     ? await Promise.all([
-      supabase.from('domain_types').select('domain_code, domain_name, group_id').in('domain_code', codes),
+      supabase.from('domain_types').select('domain_code, domain_name, group_id, parent_domain_code').in('domain_code', codes),
       supabase.from('attribute_register').select('id, attribute_code, attribute_name, data_type, is_time_varying, reference_domain_code, domain_code').in('domain_code', codes),
     ])
     : [{ data: [], error: null }, { data: [], error: null }];
@@ -235,6 +235,7 @@ export async function loadDataFabric(supabase: SupabaseClient, args: DataFabricA
         code: row.domain_code,
         name: row.domain_name,
         groupName: group?.group_name ?? 'Other',
+        parentDomainCode: row.parent_domain_code ?? null,
         color: group?.color ?? '#6b7280',
         entities: shownPerDomain.get(row.domain_code) ?? 0,
         ...attributeSummary(attributesByDomain.get(row.domain_code) ?? []),
@@ -382,7 +383,7 @@ export async function loadEntityTypeGraph(
   // The entity types: names, groups, record counts and attributes.
   const [types, attributes, counted] = domainCodes.length
     ? await Promise.all([
-      supabase.from('domain_types').select('domain_code, domain_name, group_id').in('domain_code', domainCodes),
+      supabase.from('domain_types').select('domain_code, domain_name, group_id, parent_domain_code').in('domain_code', domainCodes),
       supabase.from('attribute_register').select('id, attribute_code, attribute_name, data_type, is_time_varying, reference_domain_code, domain_code').in('domain_code', domainCodes),
       supabase.rpc('domain_record_counts'),
     ])
@@ -485,6 +486,7 @@ export async function loadEntityTypeGraph(
       code,
       name: row?.domain_name ?? code,
       groupName: group?.group_name ?? 'Other',
+      parentDomainCode: row?.parent_domain_code ?? null,
       color: group?.color ?? '#6b7280',
       entities: recordCount.get(code) ?? 0,
       ...attributeSummary(attributesByDomain.get(code) ?? []),
