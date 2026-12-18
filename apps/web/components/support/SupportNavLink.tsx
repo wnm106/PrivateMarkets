@@ -6,7 +6,17 @@ import { frameQuery } from '@/lib/graphql';
 import { SUPPORT_CHANGED_EVENT, SUPPORT_UNREAD_QUERY } from '@/lib/support';
 
 /** The Support item in the sidebar, with the number of requests that have an unread reply. */
-export function SupportNavLink({ pathname, collapsed, icon }: { pathname: string; collapsed: boolean; icon: React.ReactNode }) {
+export function SupportNavLink({
+  pathname,
+  collapsed,
+  icon,
+  onNavigate,
+}: {
+  pathname: string;
+  collapsed: boolean;
+  icon: React.ReactNode;
+  onNavigate?: () => void;
+}) {
   const [unread, setUnread] = useState(0);
   const active = pathname === '/support' || pathname.startsWith('/support/');
 
@@ -32,7 +42,7 @@ export function SupportNavLink({ pathname, collapsed, icon }: { pathname: string
 
   const label = unread === 1 ? '1 request with an unread reply' : `${unread} requests with unread replies`;
   return (
-    <Link href="/support" className={`sidebar-link ${active ? 'active' : ''}`} title="Support" aria-current={active ? 'page' : undefined}>
+    <Link href="/support" className={`sidebar-link ${active ? 'active' : ''}`} title="Support" aria-current={active ? 'page' : undefined} onClick={onNavigate}>
       {icon}
       {!collapsed && <span className="sidebar-label">Support</span>}
       {unread > 0 && (collapsed ? <span className="sidebar-dot" aria-label={label} /> : <span className="sidebar-badge" aria-label={label}>{unread}</span>)}

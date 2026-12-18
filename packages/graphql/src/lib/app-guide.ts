@@ -87,6 +87,14 @@ export const BASICS_GUIDE: PageGuide = {
       ],
     },
     {
+      title: 'Find a screen in the menu',
+      steps: [
+        'Type part of its name in Search menu at the top of the sidebar.',
+        'A matching child item shows under its parent section, and Domains shows only the matching entity types.',
+        'Choose the item to open it, or choose × in Search menu or press Escape to show the full menu again.',
+      ],
+    },
+    {
       title: 'See how entity types, links, sources and time fit together',
       steps: [
         'Open Tools in the sidebar, then Domains, and choose Data Fabric. Its Table schema tab draws the model as tables; its Data Fabric tab draws it as a 3D graph.',
