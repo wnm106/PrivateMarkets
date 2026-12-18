@@ -4,11 +4,12 @@
  *   @BrightwaterTLB $5M, @Cedar healthTLA -3M       a buy of 5 million and a sale of 3 million
  *   @BrightwaterTLB max                             the most the tests allow
  *   @BrightwaterTLB 5M at 99.5                      at a price (else held, offer, then 100)
+ *   @BrightwaterTLB 5M @ 99.5, 5M 99.5, 99.5 5M     the same: the price may follow or lead the size
  *   @BrightwaterTLB sell 3M                         the word sets the side
  *   clear | undo | remove @BrightwaterTLB           edit the list
  *
  * Positive par buys and negative par sells. An amount under 1,000 needs a unit (K, M or B): "@X 5"
- * is refused rather than guessed.
+ * is refused rather than guessed. A bare number of up to MAX_PRICE beside a size is its price.
  */
 
 export interface ParsedTrade { query: string; par: number | null; max: boolean; price: number | null }
@@ -32,29 +33,75 @@ export function parseAmount(raw: string): number | null {
 }
 
 const AMOUNT = String.raw`[+-]?\s*\$?\s*[+-]?\s*(?:\d[\d,]*(?:\.\d+)?|\.\d+)\s*(?:k|mm|mn|m|bn|b)?`;
-const TAIL = new RegExp(String.raw`^(.*?)[\s:=]+(?:(buy|sell)\s+)?(max|${AMOUNT})\s*(?:(?:at|px|@)\s*(\d+(?:\.\d+)?))?\s*[,;]*\s*$`, 'i');
+const PRICE = String.raw`\d+(?:\.\d+)?`;
+const AT = String.raw`(?:at|px|price|@)`;
+const SIDE = String.raw`(?:(buy|sell)\s+)?`;
+/** Size first, price after it: "@X 5M", "@X -2M at 99", "@X -2M @ 99", "@X -2M 99", "@X sell 2M at 99". */
+const SIZE_FIRST = new RegExp(String.raw`^(.*?)[\s:=]+${SIDE}(max|${AMOUNT})(?:\s*${AT}\s*(${PRICE})|\s+(${PRICE}))?$`, 'i');
+/** Price first, size after it: "@X 99 -2M", "@X at 99 5M", "@X at 99 sell 2M". */
+const PRICE_FIRST = new RegExp(String.raw`^(.*?)[\s:=]+(?:${AT}\s*)?(${PRICE})\s+${SIDE}(max|${AMOUNT})$`, 'i');
 
-/** One "@name amount" segment. */
-function parseSegment(segment: string): { trade: ParsedTrade | null; problem: string | null } {
+/** The highest price a trade line accepts, so a stray number is not read as a price of 5,000. */
+export const MAX_PRICE = 200;
+
+const FORMS = 'Write it as @Name 5M, @Name -3M at 99 or @Name max.';
+
+interface Tail { query: string; side: string; size: string; priceText: string | null }
+
+const sizeReads = (size: string) => size.toLowerCase() === 'max' || parseAmount(size) != null;
+const priceReads = (p: string | null) => p == null || (Number(p) > 0 && Number(p) <= MAX_PRICE);
+
+/**
+ * Splits "name size price" in whichever order it was typed. Price first is taken only when both its price and
+ * its size read ("@Loan B 99 -2M"); otherwise size first ("@Loan B -2M 99", "@Loan B 5M").
+ */
+function splitTail(text: string): Tail | null {
+  const b = text.match(PRICE_FIRST);
+  if (b && sizeReads(b[4]) && priceReads(b[2])) return { query: b[1], priceText: b[2], side: b[3] || '', size: b[4] };
+  const a = text.match(SIZE_FIRST);
+  if (a) return { query: a[1], side: a[2] || '', size: a[3], priceText: a[4] ?? a[5] ?? null };
+  if (b) return { query: b[1], priceText: b[2], side: b[3] || '', size: b[4] };
+  return null;
+}
+
+/**
+ * One "@name size [at price]" segment. The price may come before or after the size. A name picked from the
+ * list is taken whole, so a name that ends in a number ("Northgate TLB 2") is not misread as a price.
+ */
+function parseSegment(segment: string, names: readonly string[]): { trade: ParsedTrade | null; problem: string | null } {
   const text = segment.trim().replace(/^[,;\s]+/, '').replace(/[,;\s]+$/, '');
-  const m = text.match(TAIL);
-  if (!m) return { trade: null, problem: `Could not read “@${text}”. Write it as @Name $5M, @Name -3M or @Name max.` };
-  const query = m[1].trim();
+  const known = names
+    .filter((n) => n && text.length > n.length && text.slice(0, n.length).toLowerCase() === n.toLowerCase() && /[\s:=]/.test(text[n.length]))
+    .sort((x, y) => y.length - x.length)[0];
+  const tail = known ? splitTail(`_${text.slice(known.length)}`) : splitTail(text);
+  if (!tail) return { trade: null, problem: `Could not read “@${text}”. ${FORMS}` };
+  const query = known ? text.slice(0, known.length) : tail.query.trim();
   if (!query) return { trade: null, problem: 'Name a security after the @.' };
-  const side = (m[2] || '').toLowerCase();
-  const price = m[4] ? Number(m[4]) : null;
-  if (m[3].toLowerCase() === 'max') {
+  const side = tail.side.toLowerCase();
+  const { size, priceText } = tail;
+  let price: number | null = null;
+  if (priceText != null) {
+    if (!priceReads(priceText)) return { trade: null, problem: `“${priceText}” for @${query} is not a price. A price is per 100 of par, such as 99 or 101.25.` };
+    price = Number(priceText);
+  }
+  if (size.toLowerCase() === 'max') {
     if (side === 'sell') return { trade: null, problem: `“@${query} sell max” is not supported: give the par to sell.` };
     return { trade: { query, par: null, max: true, price }, problem: null };
   }
-  const amount = parseAmount(m[3]);
-  if (amount == null) return { trade: null, problem: `“${m[3].trim()}” for @${query} is not an amount. Use 5M, 750K or 1,250,000; under 1,000 needs a unit.` };
+  const amount = parseAmount(size);
+  if (amount == null) {
+    const bare = size.trim();
+    const problem = /^\d+(?:\.\d+)?$/.test(bare) && Number(bare) <= MAX_PRICE
+      ? `“${bare}” for @${query} reads as a price, but there is no size. Give the size with a unit, for example @${query} 2M at ${bare} or @${query} -2M at ${bare}.`
+      : `“${bare}” for @${query} is not a size. Use 5M, 750K or 1,250,000 (under 1,000 needs a unit), then “at 99” for a price.`;
+    return { trade: null, problem };
+  }
   const par = side === 'sell' ? -Math.abs(amount) : side === 'buy' ? Math.abs(amount) : amount;
   return { trade: { query, par, max: false, price }, problem: null };
 }
 
-/** Everything typed in one message. Trades come out in the order typed. */
-export function parseChat(input: string): ParsedChat {
+/** Everything typed in one message. Trades come out in the order typed. `names` are names picked from the list. */
+export function parseChat(input: string, names: readonly string[] = []): ParsedChat {
   const text = input.trim();
   const out: ParsedChat = { trades: [], command: null, problems: [] };
   if (!text) return out;
@@ -64,11 +111,11 @@ export function parseChat(input: string): ParsedChat {
   if (rm) return { ...out, command: { kind: 'remove', query: rm[1].trim() } };
   const at = text.indexOf('@');
   if (at < 0) return { ...out, problems: ['Start each trade with @ and the security’s name, for example @BrightwaterTLB $5M.'] };
-  for (const segment of text.slice(at + 1).split('@')) {
-    // "at 99.5" is a price; a lone @ before a number is also a price and belongs to the trade before it.
+  // An @ before a number is a price ("@X 5M @ 99", "@X @99 5M"), not a new trade: read it as "at".
+  const line = text.slice(at + 1).replace(/(?:\b(?:at|px|price)\s*)?@(?=\s*\d)/gi, ' at ');
+  for (const segment of line.split('@')) {
     if (!segment.trim()) continue;
-    if (/^\s*\d+(?:\.\d+)?\s*[,;]*\s*$/.test(segment) && out.trades.length) { out.trades[out.trades.length - 1].price = Number(segment.trim().replace(/[,;]/g, '')); continue; }
-    const { trade, problem } = parseSegment(segment);
+    const { trade, problem } = parseSegment(segment, names);
     if (trade) out.trades.push(trade);
     if (problem) out.problems.push(problem);
   }

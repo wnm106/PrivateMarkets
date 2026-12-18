@@ -269,7 +269,7 @@ function CloManager() {
   }, []);
   const onHypoSend = useCallback((text: string, picks: Record<string, string> = {}) => {
     say('you', text.trim());
-    const p = parseChat(text);
+    const p = parseChat(text, Object.keys(picks));
     if (p.command?.kind === 'clear') { setTrades([]); say('hypo', 'Cleared every trade.'); return; }
     if (p.command?.kind === 'undo') {
       if (!trades.length) { say('hypo', 'There is nothing to undo.'); return; }
@@ -286,7 +286,7 @@ function CloManager() {
     const picked = (q: string) => picks[q.trim().toLowerCase()] ?? null;
     addTrades(p.trades.map((t) => ({ key: tradeKey(t.query), query: t.query, securityId: picked(t.query), par: t.par, max: t.max, price: t.price, from: 'chat' as const })));
     replyNext.current = true;
-    say('hypo', `Added ${p.trades.map((t) => `${t.max ? 'max buy' : t.par! > 0 ? `buy ${fmtPar(t.par!)}` : `sell ${fmtPar(-t.par!)}`} @${t.query}`).join(', ')}. Scoring…${p.problems.length ? ` Could not read: ${p.problems.join(' ')}` : ''}`);
+    say('hypo', `Added ${p.trades.map((t) => `${t.max ? 'max buy' : t.par! > 0 ? `buy ${fmtPar(t.par!)}` : `sell ${fmtPar(-t.par!)}`} @${t.query}${t.price != null ? ` at ${t.price}` : ''}`).join(', ')}. Scoring…${p.problems.length ? ` Could not read: ${p.problems.join(' ')}` : ''}`);
   }, [trades, hypo.data, say, addTrades]);
   const setTradeSize = useCallback((key: string, par: number | null, max: boolean) => setTrades((cur) => cur.map((t) => (t.key === key ? { ...t, par, max } : t))), []);
   const searchHypoSecurities = useCallback(async (query: string) => (fundId ? (await searchSecurities(host, fundId, query)).list : []), [fundId, host]);

@@ -2,7 +2,7 @@
  * What the Hypo tab says about a pro forma, worked out once so the screen, the chat reply and what
  * the assistant is told agree. Pure: no React. Every figure is the engine's or a sum of its legs.
  */
-import type { Hypo, HypoLeg, HypoTrade, SavedHypo } from './hypo';
+import type { Hypo, HypoLeg, HypoTest, HypoTrade, SavedHypo } from './hypo';
 import { fmtMeasure, fmtMeasureChange } from './format';
 import { fmtPar } from './hypo-parse';
 
@@ -13,6 +13,29 @@ export function legLine(l: HypoLeg): string {
   const name = l.name || (l.query ? `@${l.query}` : 'a security');
   if (l.par == null) return l.max ? `Buy max of ${name}` : name;
   return `${l.par > 0 ? 'Buy' : 'Sell'} ${fmtPar(Math.abs(l.par))} ${name}${l.price != null ? ` at ${l.price}` : ''}`;
+}
+
+const failing = (status: string | null) => Boolean(status && status !== 'PASS' && status !== 'NO_DATA');
+
+/**
+ * Where a test line sits in the Hypo's test list: new breach, then worse, then better (cured before improved),
+ * then unchanged (still failing before passing).
+ */
+export function testRank(t: Pick<HypoTest, 'verdict' | 'scenarioStatus'>): number {
+  switch (t.verdict) {
+    case 'NEW_BREACH': return 0;
+    case 'DETERIORATES': return 1;
+    case 'CURED': return 2;
+    case 'IMPROVES': return 3;
+    default: return failing(t.scenarioStatus) ? 4 : 5;
+  }
+}
+
+/** The Hypo's tests in the order they are listed: by testRank, the whole-portfolio test before its groups, then as the engine sent them. */
+export function sortHypoTests<T extends Pick<HypoTest, 'verdict' | 'scenarioStatus' | 'groupByValue'>>(tests: readonly T[]): T[] {
+  return tests.map((t, i) => ({ t, i }))
+    .sort((a, b) => testRank(a.t) - testRank(b.t) || Number(Boolean(a.t.groupByValue)) - Number(Boolean(b.t.groupByValue)) || a.i - b.i)
+    .map((x) => x.t);
 }
 
 /** The chat's reply once a pro forma is back: the verdict, then the measures that moved most. */
@@ -34,7 +57,7 @@ export function summaryText(h: Hypo): string {
   return parts.join(' ');
 }
 
-/** The Hypo tab's story for the assistant: the trades, the verdict and what moved, the failing tests first. */
+/** The Hypo tab's story for the assistant: the trades, the verdict and what moved, the tests in the screen's order (new breach, worse, better, unchanged). */
 export interface HypoInput {
   trades: readonly HypoTrade[]; result: Hypo | null;
   /** Every hypo kept for the CLO, and the open one (null for one not yet kept). */
@@ -61,7 +84,7 @@ export function hypoStory(i: HypoInput): Record<string, unknown> | null {
     testsCured: h.cures, newBreaches: h.newBreaches, failingTestsWorse: h.worsensFailing, failingTestsBetter: h.improvesFailing,
     measures: h.measures.map((m) => ({ measure: m.label, before: r2(m.before), after: r2(m.after), limit: r2(m.limit), gainBetterIsPositive: r2(m.gain) })),
     cash: h.cash, collateral: h.collateral,
-    tests: h.tests.slice(0, 60).map((t) => ({ test: t.ruleName, group: t.groupByValue, before: r2(t.baselineValue), after: r2(t.scenarioValue), limit: r2(t.hardLimitValue), verdict: t.verdict, beforeStatus: t.baselineStatus, afterStatus: t.scenarioStatus })),
+    tests: sortHypoTests(h.tests).slice(0, 60).map((t) => ({ test: t.ruleName, group: t.groupByValue, before: r2(t.baselineValue), after: r2(t.scenarioValue), limit: r2(t.hardLimitValue), verdict: t.verdict, beforeStatus: t.baselineStatus, afterStatus: t.scenarioStatus })),
     testsTotal: h.testsTotal,
     industryAfter: h.industry.map((s) => ({ industry: s.label, beforePct: r2(s.beforePct, 1), afterPct: r2(s.afterPct, 1), changePts: r2(s.changePts, 1) })),
     ratingAfter: h.rating.map((s) => ({ rating: s.label, beforePct: r2(s.beforePct, 1), afterPct: r2(s.afterPct, 1), changePts: r2(s.changePts, 1) })),
