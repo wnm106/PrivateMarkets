@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { DataQualityDashboard, unopenedQualityTabs } from '@/components/quality/DataQualityDashboard';
 import { DqRulesList, countHow } from '@/components/quality/DqRulesList';
 import { DqPatternsPanel } from '@/components/quality/DqPatternsPanel';
@@ -21,7 +21,6 @@ const PAGE_TABS: PageTab[] = ['dashboard', 'rules', 'patterns'];
  * the rules list is light, so it loads at once and publishes its tab whether or not it is open.
  */
 export function DataQualityPage() {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const asked = params.get('tab') as PageTab | null;
@@ -58,7 +57,9 @@ export function DataQualityPage() {
     else query.set('tab', next);
     if (next !== 'patterns') query.delete('pattern');
     const search = query.toString();
-    router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
+    // History API, not router.replace: the server page would be rendered again first (seconds on
+    // the hosted Worker) and the tab would look reloaded. Passed null, Next updates useSearchParams.
+    window.history.replaceState(null, '', search ? `${pathname}?${search}` : pathname);
   };
 
   // Until the dashboard is opened, its tabs are published with their purpose and a note.

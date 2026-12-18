@@ -68,3 +68,39 @@ export async function keptTokens(supabase: SupabaseClient, questions: string[]):
   }
   return (data || {}) as Record<string, string>;
 }
+
+/** GraphQL operation name -> kept question, for browser copies (kept.questions.operation). */
+export async function keptOperations(supabase: SupabaseClient): Promise<Record<string, string>> {
+  const { data, error } = await supabase.rpc('kept_operations');
+  if (error) {
+    if (!isMissingFunction(error)) console.warn(`kept_operations failed: ${error.message}`);
+    return {};
+  }
+  return (data || {}) as Record<string, string>;
+}
+
+/** One kept answer and whether a client keeps it ready (public.client_warm_list). */
+export interface ClientWarmRow {
+  question: string;
+  label: string;
+  shownOn: string | null;
+  note: string | null;
+  canWarm: boolean;
+  sharedWarm: boolean;
+  clientWarm: boolean | null;
+  warm: boolean;
+  chosenAt: string | null;
+  askedLastWeek: number;
+}
+
+export async function clientWarmList(supabase: SupabaseClient, clientId: string): Promise<ClientWarmRow[]> {
+  const { data, error } = await supabase.rpc('client_warm_list', { p_client_id: clientId });
+  if (error) throw error;
+  return (data || []) as ClientWarmRow[];
+}
+
+/** Sets a client's choice for one kept answer; null follows the shared default. */
+export async function setClientWarm(supabase: SupabaseClient, clientId: string, question: string, warm: boolean | null): Promise<void> {
+  const { error } = await supabase.rpc('set_client_warm', { p_client_id: clientId, p_question: question, p_warm: warm });
+  if (error) throw error;
+}

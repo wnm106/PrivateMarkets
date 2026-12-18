@@ -1,5 +1,6 @@
 -- Kept answers warmed in the background, a token per question, and answers worked out in
--- the app (supabase/migrations/20270630100000_kept_warm.sql).
+-- the app (supabase/migrations/20270630100000_kept_warm.sql), and the warm list chosen per
+-- client (20270640100000_kept_warm_per_client.sql).
 -- Run by scripts/db-tests/kept-warm.ts against a database built from supabase/migrations
 -- and the seed. Everything is rolled back; any failed check raises.
 --
@@ -66,6 +67,8 @@ DECLARE
     v_version UUID;
     v_run UUID;
     v_app JSONB;
+    v_admin UUID := gen_random_uuid();
+    v_list JSONB;
 BEGIN
     SELECT domain_code INTO v_domain FROM metadata_register.domain_types WHERE client_id IS NULL ORDER BY domain_code LIMIT 1;
     INSERT INTO tenancy.clients (id, client_code, client_name) VALUES (v_a, 'KW_A', 'Warm A'), (v_b, 'KW_B', 'Warm B');
@@ -207,5 +210,73 @@ BEGIN
         RAISE EXCEPTION 'a warmed question has no function to call';
     END IF;
     RAISE NOTICE 'ok: every warmed question has its function';
+
+    -- 11. A client that turns a page off is not warmed for it; the other client still is.
+    PERFORM pg_temp.sign_in(NULL);
+    INSERT INTO kept.client_warm (client_id, question, warm) VALUES (v_a, 'DATA_QUALITY_DASHBOARD', FALSE);
+    UPDATE kept.asks SET warmed_token = NULL, warm_note = NULL;
+    v_out := pg_temp.warm();
+    IF (v_out ->> 'notForClient')::int <> 1 OR (v_out ->> 'warmed')::int <> 1 THEN RAISE EXCEPTION 'client A''s choice was not followed: %', v_out; END IF;
+    IF (SELECT warm_note FROM kept.asks WHERE user_id = v_user_a) IS DISTINCT FROM 'not kept ready for this client'
+       OR (SELECT warmed_token FROM kept.asks WHERE user_id = v_user_a) IS NOT NULL THEN
+        RAISE EXCEPTION 'A''s ask was warmed although A keeps the page off';
+    END IF;
+    RAISE NOTICE 'ok: a client that turns a page off is not warmed for it';
+
+    -- 12. With the shared default off, only the client that turns the page on is warmed.
+    UPDATE kept.questions SET warm = FALSE WHERE code = 'DATA_QUALITY_DASHBOARD';
+    DELETE FROM kept.client_warm;
+    INSERT INTO kept.client_warm (client_id, question, warm) VALUES (v_b, 'DATA_QUALITY_DASHBOARD', TRUE);
+    UPDATE kept.asks SET warmed_token = NULL, warm_note = NULL;
+    v_out := pg_temp.warm();
+    IF (v_out ->> 'notForClient')::int <> 1 OR (v_out ->> 'warmed')::int <> 1
+       OR (SELECT warmed_token FROM kept.asks WHERE user_id = v_user_b) IS NULL THEN
+        RAISE EXCEPTION 'client B''s own choice was not followed: %', v_out;
+    END IF;
+    -- Turning A on again warms A at the next run, though nothing it reads changed.
+    INSERT INTO kept.client_warm (client_id, question, warm) VALUES (v_a, 'DATA_QUALITY_DASHBOARD', TRUE);
+    v_out := pg_temp.warm();
+    IF (v_out ->> 'warmed')::int <> 1 OR (SELECT warmed_token FROM kept.asks WHERE user_id = v_user_a) IS NULL THEN
+        RAISE EXCEPTION 'turning the page on for A did not warm it: %', v_out;
+    END IF;
+    RAISE NOTICE 'ok: each client''s own choice wins over the shared default';
+
+    -- 13. Tenant admins choose; a client's members read their own client's list only.
+    INSERT INTO auth.users (id, email) VALUES (v_admin, 'kw-admin@example.test');
+    INSERT INTO tenancy.profiles (id, display_name, is_active, is_tenant_admin) VALUES (v_admin, 'Admin', TRUE, TRUE)
+        ON CONFLICT (id) DO UPDATE SET is_active = TRUE, is_tenant_admin = TRUE;
+    PERFORM pg_temp.sign_in(v_user_a);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    v_list := public.client_warm_list(v_a);
+    BEGIN
+        PERFORM public.client_warm_list(v_b);
+        RAISE EXCEPTION 'a member of A read B''s list';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+        PERFORM public.set_client_warm(v_a, 'DATA_QUALITY_DASHBOARD', FALSE);
+        RAISE EXCEPTION 'a client member changed the warm list';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    EXECUTE 'RESET ROLE';
+    IF jsonb_array_length(v_list) <> (SELECT count(*) FROM kept.questions)
+       OR NOT EXISTS (SELECT 1 FROM jsonb_array_elements(v_list) r
+                      WHERE r ->> 'question' = 'DATA_QUALITY_DASHBOARD' AND (r ->> 'clientWarm')::boolean AND (r ->> 'warm')::boolean
+                        AND NOT (r ->> 'sharedWarm')::boolean AND (r ->> 'askedLastWeek')::int = 1) THEN
+        RAISE EXCEPTION 'unexpected list: %', v_list;
+    END IF;
+    -- A tenant admin acts with a second factor.
+    PERFORM pg_temp.sign_in(v_admin);
+    PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_admin, 'role', 'authenticated', 'aal', 'aal2')::TEXT, TRUE);
+    EXECUTE 'SET LOCAL ROLE authenticated';
+    PERFORM public.set_client_warm(v_a, 'DATA_QUALITY_DASHBOARD', NULL);
+    BEGIN
+        PERFORM public.set_client_warm(v_a, 'OPERATIONS_BOOK', TRUE);
+        RAISE EXCEPTION 'an app answer was turned on for background warming';
+    EXCEPTION WHEN invalid_parameter_value THEN NULL;
+    END;
+    EXECUTE 'RESET ROLE';
+    IF EXISTS (SELECT 1 FROM kept.client_warm WHERE client_id = v_a) THEN RAISE EXCEPTION 'Follow shared did not clear A''s choice'; END IF;
+    RAISE NOTICE 'ok: tenant admins choose, members read their own client''s list';
 END $$;
 ROLLBACK;

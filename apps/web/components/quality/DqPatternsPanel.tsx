@@ -2,7 +2,7 @@
 
 import type { ICellRendererParams } from 'ag-grid-community';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import {
   kindWords,
   patternCounts,
@@ -84,7 +84,6 @@ function nodeMatches(node: PatternTreeNode, finding: PatternFinding): boolean {
  * Published as the page's `dq-patterns` tab whether or not it is open.
  */
 export function DqPatternsPanel({ active }: { active: boolean }) {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const selected = params.get('pattern');
@@ -129,7 +128,8 @@ export function DqPatternsPanel({ active }: { active: boolean }) {
     const query = new URLSearchParams(params.toString());
     if (next) query.set('pattern', next);
     else query.delete('pattern');
-    router.replace(`${pathname}?${query.toString()}`, { scroll: false });
+    // In place (History API): router.replace would render the server page again first.
+    window.history.replaceState(null, '', `${pathname}?${query.toString()}`);
   };
 
   const findings = useMemo(() => (state?.findings || []).filter((finding) => finding.status === shown), [state, shown]);

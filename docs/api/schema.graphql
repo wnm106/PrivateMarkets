@@ -3162,6 +3162,23 @@ input UpdateProfileInput {
   chatInstructions: String
 }
 
+type ClientWarmRow {
+  question: String!
+  label: String!
+  shownOn: String
+  note: String
+  "False when the answer is worked out in the app: kept when opened, not ready in the background."
+  canWarm: Boolean!
+  sharedWarm: Boolean!
+  "This client's own choice; null follows the shared default."
+  clientWarm: Boolean
+  "What is in force for this client."
+  warm: Boolean!
+  chosenAt: DateTime
+  "Distinct asks by this client's people in the last 7 days."
+  askedLastWeek: Int!
+}
+
 type MutationResult {
   success: Boolean!
   errors: [MutationError!]!
@@ -5616,6 +5633,10 @@ type Query {
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
   """The cache token of each kept question named (OPERATIONS_BOOK, FUND_REC_BOARD, DATA_QUALITY_DASHBOARD, ...) for the caller: it moves when anything the question reads changes for the caller's clients. A page keeps a copy of a kept answer in the browser with the token it was read under and uses it while the token is the same, for at most ten minutes. Unknown questions are left out."""
   keptTokens(questions: [String!]!): JSON!
+  "GraphQL operation name -> kept question: the reads whose whole answer the server keeps, so the browser keeps a copy."
+  keptOperations: JSON!
+  "The kept answers and whether this client keeps each ready in the background (Client Management > Kept ready)."
+  clientWarmList(clientId: ID!): [ClientWarmRow!]!
   """The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this."""
   crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else."""
@@ -6246,6 +6267,8 @@ type Mutation {
   setClientModules(clientId: ID!, curated: Boolean!, moduleCodes: [String!]!): MutationResult!
   # Switch one entity type, surface, workflow or tool on or off for a curated client.
   setClientFeature(clientId: ID!, kind: String!, code: String!, on: Boolean!): MutationResult!
+  "Tenant admin: keep one answer ready in the background for a client (true), not (false), or follow the shared default (null)."
+  setClientWarm(clientId: ID!, question: String!, warm: Boolean): MutationResult!
   createRole(input: CreateRoleInput!): MutationResult!
   inviteUser(input: InviteUserInput!): MutationResult!
   assignRole(input: AssignRoleInput!): MutationResult!

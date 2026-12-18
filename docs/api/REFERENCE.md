@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 287 | 143 |
-| Mutations | 368 | 166 |
+| Queries | 289 | 145 |
+| Mutations | 369 | 167 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -105,6 +105,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `clientModuleCatalog: [ClientModule!]!`
 - `clients: [Client!]!`
 - `clientUsers(clientId: ID!): [ClientUser!]!`
+- `clientWarmList(clientId: ID!): [ClientWarmRow!]!`  
+  The kept answers and whether this client keeps each ready in the background (Client Management > Kept ready).
 - `cloBook(fundIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   Every CLO among the funds given (a fund with a CLO transaction): indenture terms, notes, trustee accounts, holdings, the compliance engine's tests, the diversity score and the payment-date waterfall.
 - `cloDrift(fundId: ID!, quarters: Int, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
@@ -281,6 +283,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Schedules for the caller's clients. Tenant admins also see platform schedules.
 - `jobTypes: [JobType!]!`  
   Job types the worker can run.
+- `keptOperations: JSON!`  
+  GraphQL operation name -> kept question: the reads whose whole answer the server keeps, so the browser keeps a copy.
 - `keptTokens(questions: [String!]!): JSON!`  
   The cache token of each kept question named (OPERATIONS_BOOK, FUND_REC_BOARD, DATA_QUALITY_DASHBOARD, ...) for the caller: it moves when anything the question reads changes for the caller's clients. A page keeps a copy of a kept answer in the browser with the token it was read under and uses it while the token is the same, for at most ten minutes. Unknown questions are left out.
 - `kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!`  
@@ -862,6 +866,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `setClientModules(clientId: ID!, curated: Boolean!, moduleCodes: [String!]!): MutationResult!`
 - `setClientTypeHidden(clientId: ID!, domainCode: String!, hidden: Boolean!): ClientCatalogTypeResult!`
 - `setClientTypeName(clientId: ID!, domainCode: String!, displayName: String): ClientCatalogTypeResult!`
+- `setClientWarm(clientId: ID!, question: String!, warm: Boolean): MutationResult!`  
+  Tenant admin: keep one answer ready in the background for a client (true), not (false), or follow the shared default (null).
 - `setDataPatternStatus(key: String!, status: String!, reason: String): DataPatternResult!`  
   Marks a data pattern NORMAL for this data (with the reason; it comes back if it grows) or OPEN again. Needs data quality management in the client.
 - `setDealStage(dealId: ID!, stage: String!, asOfDate: Date, reason: String): DealStageResult!`  

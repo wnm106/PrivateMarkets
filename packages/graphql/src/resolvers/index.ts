@@ -138,6 +138,7 @@ export const resolvers = {
     ...entityResolvers.Mutation,
     ...crmResolvers.Mutation,
     ...fundRecResolvers.Mutation,
+    ...operationsResolvers.Mutation,
     ...securityBookResolvers.Mutation,
     ...cloResolvers.Mutation,
     ...entityAliasResolvers.Mutation,

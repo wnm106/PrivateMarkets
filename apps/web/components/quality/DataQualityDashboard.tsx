@@ -23,6 +23,7 @@ import { GroupDecisions, RuleSuggestionsStrip, onlyChoices, SuggestionLines, Sug
 import { FIX_NOUN, RULE_NOUN, fixesFor, forRule, indexSuggestions, ruleInUniverse, splitFixes, suggestionTypes, suggestionsInUniverse, suggestionsSummary, undecided, universeOf, withChoice, type DashboardAsk, type MarkNoun, type Suggestion } from '@/lib/dq-suggestions';
 import { CHOOSE_REVIEW_ITEMS } from '@/lib/workflows';
 import { useTemporalStore } from '@/lib/store';
+import { recallPage, rememberPage } from '@/lib/page-memory';
 import { CLEAR_MANUAL_OVERRIDE_MUTATION, DATA_QUALITY_DASHBOARD_QUERY, DATA_QUALITY_DASHBOARD_WITH_ENTITIES_QUERY, DQ_AVAILABILITY_DETAIL_QUERY, FIELD_LINEAGE_QUERY, STALE_ATTRIBUTES_QUERY, graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { CommittedDateInput } from '@/components/forms/CommittedDateInput';
 import { TypeaheadSelect, type TypeaheadOption } from '@/components/forms/TypeaheadSelect';
@@ -46,6 +47,12 @@ const PAGE_SIZE = 40;
 const DETAIL_PAGE = 25;
 /** How often the page rereads its figures in the background while it is in view. */
 const BACKGROUND_REFRESH_MS = 120_000;
+/** The figures each ask last showed, for coming back to the page (lib/page-memory.ts). */
+const QUALITY_MEMORY = 'data-quality-dashboard';
+interface RememberedQuality {
+  dashboard: Dashboard;
+  staleReport: StaleReport;
+}
 function slicePage<T>(items: readonly T[], page: number) {
   const pageCount = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const current = Math.min(Math.max(0, page), pageCount - 1);
@@ -776,7 +783,27 @@ export function DataQualityDashboard({
   useEffect(() => {
     const askOf = (job: typeof refreshJob.current) => JSON.stringify({ ...job, refreshToken: 0 });
     const job = refreshJob.current;
-    const quietNow = job.refreshToken === quietToken.current && askOf(job) === shownAsk.current;
+    let quietNow = job.refreshToken === quietToken.current && askOf(job) === shownAsk.current;
+    if (!quietNow) {
+      // Figures this tab showed for the same ask in the last ten minutes show at once; a read
+      // runs behind them only once they are older than the background refresh would allow.
+      const remembered = recallPage<RememberedQuality>(QUALITY_MEMORY, askOf(job));
+      if (remembered) {
+        setError(null);
+        setLoadedAsk({ domainCode: job.domainCode, entityId: job.entityId, mine: job.mine });
+        setDashboard(remembered.value.dashboard);
+        setKnownDomains(remembered.value.dashboard.domains || []);
+        setStaleReport(remembered.value.staleReport);
+        setLoading(false);
+        shownAsk.current = askOf(job);
+        shownAt.current = remembered.at;
+        refreshApplied.current = JSON.stringify(job);
+        // A read already running for another ask swaps this one in quietly when it gets to it.
+        quietToken.current = job.refreshToken;
+        if (Date.now() - remembered.at < BACKGROUND_REFRESH_MS) return;
+        quietNow = true;
+      }
+    }
     if (!quietNow) {
       setLoading(true);
       setError(null);
@@ -810,6 +837,9 @@ export function DataQualityDashboard({
               if (quiet.data?.dataQualityDashboard && !quiet.error) {
                 setDashboard(quiet.data.dataQualityDashboard);
                 setKnownDomains(quiet.data.dataQualityDashboard.domains || []);
+                if (quietStale.data?.staleAttributes && !quietStale.error) {
+                  rememberPage<RememberedQuality>(QUALITY_MEMORY, askOf(job), { dashboard: quiet.data.dataQualityDashboard, staleReport: quietStale.data.staleAttributes });
+                }
               }
               if (quietStale.data?.staleAttributes && !quietStale.error) setStaleReport(quietStale.data.staleAttributes);
               shownAt.current = Date.now();
@@ -868,6 +898,7 @@ export function DataQualityDashboard({
               setError(qualityError(staleResult.error?.message, 'Could not load stale attributes.'));
             } else {
               setStaleReport(staleResult.data.staleAttributes);
+              rememberPage<RememberedQuality>(QUALITY_MEMORY, askOf(job), { dashboard: dashboardResult.data.dataQualityDashboard, staleReport: staleResult.data.staleAttributes });
             }
             setLoading(false);
             shownAsk.current = askOf(job);

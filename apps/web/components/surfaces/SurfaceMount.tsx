@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import type { SurfaceFocus, SurfaceHost, SurfaceSubject } from '@tapestrai/surface-sdk';
 import { SurfaceHostProvider } from '@tapestrai/surface-sdk/react';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
+import { recallPage, rememberPage } from '@/lib/page-memory';
 import { findSurface } from '@/lib/surface-registry';
 import { useSurfaceNav } from '@/lib/surface-nav';
 import { useTemporalStore } from '@/lib/store';
@@ -128,6 +129,8 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       useQueryParam: useHostQueryParam,
       query: (document, variables, policy) => graphqlQuery(document, variables ?? {}, policy) as never,
       mutate: (document, variables) => graphqlMutation(document, variables ?? {}) as never,
+      recall: (name, ask) => recallPage(`surface:${code}:${name}`, ask) as never,
+      remember: (name, ask, value) => rememberPage(`surface:${code}:${name}`, ask, value),
       post: (path, body, options) => surfacePost(path, body, options),
       useCertification,
       CertifiedBanner: CertifiedBanner as SurfaceHost['CertifiedBanner'],
@@ -144,7 +147,7 @@ export function SurfaceMount({ code, clientCode, permissions, subject = null, ba
       ComplianceResults: SurfaceComplianceResultsPanel as SurfaceHost['ComplianceResults'],
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- viewScopeVersion only renews the host
-    [subjectId, subjectDomain, mountedAt, basePath, clientCode, permissionKey, asOfDate, knowledgeDate, viewScopeVersion, router, openInspect, openDerived],
+    [code, subjectId, subjectDomain, mountedAt, basePath, clientCode, permissionKey, asOfDate, knowledgeDate, viewScopeVersion, router, openInspect, openDerived],
   );
 
   if (error) return <div className="xp-error">{error}</div>;

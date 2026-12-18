@@ -253,6 +253,15 @@ export interface SurfaceHost {
     variables?: Record<string, unknown>,
   ): Promise<GraphqlResult<TData>>;
   /**
+   * What this surface last showed for `ask` (any JSON: the dates and filters it read under), if it
+   * showed it in this browser tab in the last ten minutes, for this person and view scope. Show it at
+   * once while a fresh read runs, so coming back to the surface does not start from a loading state.
+   * Absent where nothing is remembered (the assistant's server reads).
+   */
+  recall?<T = unknown>(name: string, ask: unknown): { value: T; at: number } | null;
+  /** Keeps what the surface shows for `ask`, for `recall`. */
+  remember?<T = unknown>(name: string, ask: unknown, value: T): void;
+  /**
    * POST JSON to one of the platform's own `/api/` routes as the signed-in user, for work that is
    * not GraphQL (a model's reading of a page). Resolves with the route's JSON; rejects with its
    * error message. Any other path is refused.

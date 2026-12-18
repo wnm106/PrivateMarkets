@@ -1,6 +1,7 @@
 'use client';
 
 import { clearKeptCopies } from '@/lib/kept-copies';
+import { forgetPages } from '@/lib/page-memory';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -36,6 +37,7 @@ async function endSession() {
   }
   // Browser copies of kept answers belong to the person leaving.
   await clearKeptCopies().catch(() => undefined);
+  forgetPages();
   try {
     localStorage.removeItem('auth_token');
   } catch {

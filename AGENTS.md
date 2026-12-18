@@ -63,5 +63,6 @@ Read `docs/GUARDRAILS.md` before changing a database function, a migration, comp
 
 - No code names a client, rule or entity by its code. Put the difference in data: rule metadata, a fund threshold, a client flag, or an id passed in.
 - One interpreter per concept. Rules are interpreted by `compliance.evaluate_rule`. Which rules a deal is scored on, and for which funds, is `compliance.deal_score_plans`. Capacity reads the evaluator and is solved in `compliance-capacity.ts`. Call these; do not copy them.
+- No client-specific configuration in code (GUARDRAILS rule 6). Anything one client has, sees or gets differently from another (features, limits, layouts, labels, schedules, which pages are kept ready, any switch or default) is a shared default row in `supabase/seed` plus the client's own row in a table, read through one function and set on a screen with a guide. Build that table, function and screen in the same change; never ship a hard-coded list, map, `if` or default to move later.
 - Migrations change schema and functions. Records go in `supabase/seed`. Never edit an applied migration.
 - Run `npm run guard` before you finish. The Stop hook runs it too. CI also rebuilds the database from migrations and runs `npm run guard:db` and `npm run test:db`. Do not finish a change that breaks any of them; if you cannot meet one, say which and why.

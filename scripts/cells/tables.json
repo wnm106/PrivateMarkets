@@ -219,6 +219,7 @@
     "golden_master.value_receipts": "child:golden_master.entity_attribute_values.value_id",
     "kept.answers": "platform",
     "kept.asks": "platform",
+    "kept.client_warm": "client",
     "ops.worker_failures": "platform",
     "kept.questions": "catalog",
     "kept.quiet_writers": "catalog",
