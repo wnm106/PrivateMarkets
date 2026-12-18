@@ -26,6 +26,8 @@ import { registerNarrativeTools } from '@tapestrai/mcp-server/src/tools/narrativ
 import { registerExternalIdTools } from '@tapestrai/mcp-server/src/tools/external-id-tools';
 import { registerCovenantTools } from '@tapestrai/mcp-server/src/tools/covenant-tools';
 import { registerSurfaceTools } from '@tapestrai/mcp-server/src/tools/surface-tools';
+import { registerViewTools } from '@tapestrai/mcp-server/src/tools/view-tools';
+import { registerPopulationTools } from '@tapestrai/mcp-server/src/tools/population-tools';
 import { registerGuideTools } from '@tapestrai/mcp-server/src/tools/guide-tools';
 import { registerSupportTools } from '@tapestrai/mcp-server/src/tools/support-tools';
 import { registerWebSearchTool } from '@/lib/web-search-tool';
@@ -55,6 +57,8 @@ registerNarrativeTools(toolRegistry);
 registerExternalIdTools(toolRegistry);
 registerCovenantTools(toolRegistry);
 registerSurfaceTools(toolRegistry);
+registerViewTools(toolRegistry);
+registerPopulationTools(toolRegistry);
 registerGuideTools(toolRegistry);
 registerSupportTools(toolRegistry);
 registerWebSearchTool(toolRegistry);

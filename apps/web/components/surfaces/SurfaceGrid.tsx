@@ -428,7 +428,7 @@ export function SurfaceGrid<T, TTotal = never>({
         groupDefaultExpanded={-1}
         groupMaintainOrder
         postSortRows={family ? postSortRows : undefined}
-        getGroupRowAgg={totals || totalLabel ? getGroupRowAgg : undefined}
+        getGroupRowAgg={groupBy || totals || totalLabel ? getGroupRowAgg : undefined}
         grandTotalRow={totalLabel ? 'pinnedBottom' : undefined}
         quickFilterText={text}
         includeHiddenColumnsInQuickFilter

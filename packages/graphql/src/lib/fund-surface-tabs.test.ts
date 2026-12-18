@@ -35,7 +35,9 @@ const fund = {
 
 describe('fund surface tabs', () => {
   it('builds every unconditional tab, and the conditional ones only when the surface rules open them', () => {
-    expect(Object.keys(fundTabs(fund, new Set()))).toEqual(['nav', 'pacing', 'activity', 'review', 'returns', 'liquidity', 'investors', 'exposure']);
+    expect(Object.keys(fundTabs(fund, new Set()))).toEqual(['nav', 'pacing', 'activity', 'review', 'returns', 'liquidity', 'investors', 'exposure', 'positions']);
+    expect(fundTabs(fund, new Set()).positions.data).toBeNull();
+    expect(pendingFundTabs(new Set()).positions.data).toBeNull();
     expect(Object.keys(fundTabs(fund, new Set(['accounts', 'filings'])))).toContain('accounts');
     expect(Object.keys(pendingFundTabs(new Set(['filings'])))).toContain('filings');
     expect(Object.values(pendingFundTabs(new Set())).every((tab) => tab.data === null)).toBe(true);

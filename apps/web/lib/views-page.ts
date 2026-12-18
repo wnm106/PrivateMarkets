@@ -13,7 +13,7 @@ export const VIEWS_KINDS: ReadonlyArray<{ kind: ViewsKind; label: string; purpos
   {
     kind: 'views',
     label: 'Views',
-    purpose: 'Saved data tables for one entity type: the attributes shown, from the record and its related records, how rows are grouped and totalled, their order, and the population filter they open with.',
+    purpose: 'Saved data tables for one entity type: the attributes shown, from the record and its related records, how rows are grouped and totalled, their order, the population filter they open with, and their presentation: a filter tree, conditional column sets, KPI cards, cell highlights and row detail.',
   },
   {
     kind: 'filters',
@@ -71,4 +71,49 @@ export function viewTypes<T extends { domainCode: string; domainName: string; is
     .filter((type) => type.isActive)
     .filter((type) => !needle || type.domainName.toLowerCase().includes(needle) || type.domainCode.toLowerCase().includes(needle))
     .sort((a, b) => a.domainName.localeCompare(b.domainName));
+}
+
+export interface ViewTreeItem {
+  id: string;
+  domainCode: string;
+  viewName: string;
+  displayOrder?: number | null;
+}
+
+export interface ViewTreeGroup<T extends { domainCode: string; domainName: string; isActive: boolean }> {
+  type: T;
+  views: ViewTreeItem[];
+}
+
+/**
+ * The Views tree: only active entity types that have at least one saved view,
+ * each with its views. A search narrows by entity type or view name; matching
+ * an entity keeps all its views.
+ */
+export function viewTreeGroups<T extends { domainCode: string; domainName: string; isActive: boolean }>(
+  types: readonly T[],
+  views: readonly ViewTreeItem[],
+  search: string,
+): Array<ViewTreeGroup<T>> {
+  const needle = search.trim().toLowerCase();
+  const active = types.filter((type) => type.isActive);
+  const byDomain = new Map<string, ViewTreeItem[]>();
+  for (const view of views) {
+    const list = byDomain.get(view.domainCode) || [];
+    list.push(view);
+    byDomain.set(view.domainCode, list);
+  }
+  return active
+    .map((type) => {
+      const own = (byDomain.get(type.domainCode) || [])
+        .slice()
+        .sort((a, b) => (a.displayOrder ?? 0) - (b.displayOrder ?? 0) || a.viewName.localeCompare(b.viewName));
+      if (!own.length) return null;
+      const typeMatches = !needle || type.domainName.toLowerCase().includes(needle) || type.domainCode.toLowerCase().includes(needle);
+      const shownViews = typeMatches ? own : own.filter((view) => view.viewName.toLowerCase().includes(needle));
+      if (!typeMatches && !shownViews.length) return null;
+      return { type, views: shownViews };
+    })
+    .filter((group): group is ViewTreeGroup<T> => group !== null)
+    .sort((a, b) => a.type.domainName.localeCompare(b.type.domainName));
 }

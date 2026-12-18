@@ -2,10 +2,12 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  graphClusters,
   linkShape,
   linkShapes,
   longDate,
   pointLabel,
+  type GraphClusters,
   type LinkShape,
   sliceGraph,
   type KgNode,
@@ -40,6 +42,7 @@ export interface EngineOptions {
   sizeBy: SizeBy;
   hiddenLinkTypes: ReadonlySet<string>;
   showLabels: boolean;
+  showGroupLabels: boolean;
   showPulses: boolean;
   showGrid: boolean;
   autoRotate: boolean;
@@ -53,6 +56,8 @@ export interface EngineOptions {
   isolate: { id: string; hops: 1 | 2; incident?: boolean } | null;
   selected: GraphPick | null;
   layerGap: number;
+  /** Entity types the types-level graph may draw; null shows every type. */
+  visibleDomains: ReadonlySet<string> | null;
 }
 
 export interface GraphPick {
@@ -100,6 +105,11 @@ interface Plane {
 interface Tag {
   el: HTMLDivElement;
   at: THREE.Vector3;
+}
+
+interface EnvelopeTag extends Tag {
+  title: string;
+  sub: string;
 }
 
 const BACKGROUND = new THREE.Color(0xf8fafc);
@@ -180,9 +190,13 @@ export class GraphEngine {
   private sims = new Map<string, Sim>();
   private entries = new Map<string, NodeEntry>();
   private envelope = new Map<string, { fill: THREE.Mesh; wire: THREE.LineSegments }>();
+  private envelopeTags = new Map<string, EnvelopeTag>();
   private tags: Tag[] = [];
   private planes: Plane[] = [];
+  private clusters: GraphClusters | null = null;
+  /** Each node's sphere: a parent entity type in its category, or the rest of that category. */
   private groupOf = new Map<string, string>();
+  private domainOf = new Map<string, string>();
   private view: { nodes: ViewNode[]; edges: SliceEdge[] } = { nodes: [], edges: [] };
   private slots: Array<{ edge: SliceEdge; a: THREE.Vector3; b: THREE.Vector3 }> = [];
   private edgeCapacity = 0;
@@ -206,7 +220,7 @@ export class GraphEngine {
     this.options = options;
 
     this.scene.background = BACKGROUND;
-    this.scene.fog = new THREE.FogExp2(0xf8fafc, 0.00052);
+    this.scene.fog = new THREE.FogExp2(0xf8fafc, 0.00024);
     this.camera.position.set(420, 310, 460);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -228,7 +242,7 @@ export class GraphEngine {
     this.controls.dampingFactor = 0.065;
     this.controls.rotateSpeed = 0.85;
     this.controls.minDistance = 90;
-    this.controls.maxDistance = 1750;
+    this.controls.maxDistance = 3000;
     this.controls.maxPolarAngle = Math.PI;
     this.controls.autoRotateSpeed = 1.2;
 
@@ -265,19 +279,26 @@ export class GraphEngine {
 
   setGraph(graph: DataFabric) {
     this.graph = graph;
-    this.groupOf = new Map(graph.nodes.map((node) => [node.id, graph.domains.find((domain) => domain.code === node.domainCode)?.groupName ?? '']));
+    this.clusters = graphClusters(graph);
+    this.groupOf = new Map(graph.nodes.map((node) => [node.id, this.clusters!.of(node.domainCode).key]));
+    this.domainOf = new Map(graph.nodes.map((node) => [node.id, node.domainCode]));
     this.sims = new Map();
-    const groups = [...new Set(graph.domains.map((domain) => domain.groupName))];
+    this.clearEnvelopeTags();
+    const groups = this.clusters.list.map((cluster) => cluster.key);
+    const groupIndex = new Map(groups.map((key, index) => [key, index]));
+    // Spread the parent groups around a ring scaled to how many there are, with each group's own types near one another.
+    const types = graph.level === 'types';
+    const spread = (types ? 150 : 110) + Math.sqrt(Math.max(1, groups.length)) * (types ? 40 : 26);
     graph.nodes.forEach((node, idx) => {
-      const g = Math.max(0, groups.indexOf(this.groupOf.get(node.id) ?? ''));
+      const g = Math.max(0, groupIndex.get(this.groupOf.get(node.id) ?? '') ?? 0);
       const angle = (g / Math.max(1, groups.length)) * Math.PI * 2;
       const phi = Math.acos(1 - 2 * ((idx + 0.5) / graph.nodes.length));
       const theta = Math.PI * (1 + Math.sqrt(5)) * idx;
       const r = 50 + (idx % 3) * 22;
       this.sims.set(node.id, {
-        x: Math.cos(angle) * 150 + r * Math.sin(phi) * Math.cos(theta),
+        x: Math.cos(angle) * spread + r * Math.sin(phi) * Math.cos(theta),
         y: ((g % 3) - 1) * 70 + r * Math.cos(phi),
-        z: Math.sin(angle) * 150 + r * Math.sin(phi) * Math.sin(theta),
+        z: Math.sin(angle) * spread + r * Math.sin(phi) * Math.sin(theta),
         vx: 0, vy: 0, vz: 0,
       });
     });
@@ -297,8 +318,8 @@ export class GraphEngine {
     this.alpha = 1;
     this.recompute();
     // Settle the layout before the first frame so the picture opens still, not mid-collapse.
-    for (let i = 0; i < 260; i++) this.step(true);
-    this.alpha = 0.25;
+    for (let i = 0; i < 360; i++) this.step(true);
+    this.alpha = 0.12;
     this.backdropDirty = true;
     this.frameAll();
   }
@@ -310,7 +331,8 @@ export class GraphEngine {
     const shapeChanged = o.mode !== before.mode || o.layerGap !== before.layerGap || o.at !== before.at || o.diff !== before.diff;
     const dataChanged =
       o.at !== before.at || o.previous !== before.previous || o.diff !== before.diff || o.colorBy !== before.colorBy ||
-      o.sizeBy !== before.sizeBy || o.hiddenLinkTypes !== before.hiddenLinkTypes || o.isolate !== before.isolate || o.query !== before.query;
+      o.sizeBy !== before.sizeBy || o.hiddenLinkTypes !== before.hiddenLinkTypes || o.visibleDomains !== before.visibleDomains ||
+      o.isolate !== before.isolate || o.query !== before.query;
     // A choice cleared or a filter lifted from outside the canvas (a button, the detail panel) leaves
     // the pointer where it was: forget what it was over, so nothing stays highlighted and the rest dimmed.
     if ((before.selected && !o.selected) || (before.isolate && !o.isolate) || before.isolate?.id !== o.isolate?.id) {
@@ -354,6 +376,10 @@ export class GraphEngine {
     const o = this.options;
     const slice = sliceGraph(graph, o.at, o.previous, o.diff);
     let edges = slice.edges.filter((edge) => !o.hiddenLinkTypes.has(edge.code));
+    if (o.visibleDomains) {
+      edges = edges.filter((edge) =>
+        o.visibleDomains!.has(this.domainOf.get(edge.parentId) ?? '') && o.visibleDomains!.has(this.domainOf.get(edge.childId) ?? ''));
+    }
     let ids = new Set(edges.flatMap((edge) => [edge.parentId, edge.childId]));
     if (o.isolate?.incident) {
       const chosen = o.isolate.id;
@@ -475,22 +501,75 @@ export class GraphEngine {
     const rest = types ? 170 : 115;
     for (let i = 0; i < live.length; i++) {
       const a = live[i].sim;
+      const groupA = this.groupOf.get(live[i].id);
       for (let j = i + 1; j < live.length; j++) {
         const b = live[j].sim;
         const dx = a.x - b.x, dy = a.y - b.y, dz = a.z - b.z;
         const d2 = dx * dx + dy * dy + dz * dz + 1;
         const d = Math.sqrt(d2);
-        const push = (repel / d2) * alpha;
+        const sameGroup = groupA === this.groupOf.get(live[j].id);
+        // Within a sphere nodes pack more gently; between spheres they push apart more, leaving gaps for the links to read.
+        const push = ((repel * (sameGroup ? 0.9 : 1.3)) / d2) * alpha;
         const fx = (dx / d) * push, fy = (dy / d) * push, fz = (dz / d) * push;
         a.vx += fx; a.vy += fy; a.vz += fz;
         b.vx -= fx; b.vy -= fy; b.vz -= fz;
-        if (this.groupOf.get(live[i].id) === this.groupOf.get(live[j].id)) {
-          const pull = 0.0024 * alpha;
+        if (sameGroup) {
+          const pull = (types ? 0.0018 : 0.002) * alpha;
           a.vx -= dx * pull; a.vy -= dy * pull; a.vz -= dz * pull;
           b.vx += dx * pull; b.vy += dy * pull; b.vz += dz * pull;
         }
       }
     }
+
+    // Keep each parent group together as its own sphere, and push spheres apart so their envelopes and links do not overlap.
+    interface GroupState {
+      members: Array<{ id: string; sim: Sim }>;
+      cx: number; cy: number; cz: number; radius: number;
+    }
+    const byGroup = new Map<string, GroupState>();
+    for (const item of live) {
+      const key = this.groupOf.get(item.id) ?? '';
+      const held = byGroup.get(key);
+      if (held) held.members.push(item);
+      else byGroup.set(key, { members: [item], cx: 0, cy: 0, cz: 0, radius: types ? 35 : 25 });
+    }
+    const states: GroupState[] = [...byGroup.values()];
+    for (const state of states) {
+      let cx = 0, cy = 0, cz = 0;
+      for (const member of state.members) { cx += member.sim.x; cy += member.sim.y; cz += member.sim.z; }
+      const count = state.members.length;
+      state.cx = cx / count; state.cy = cy / count; state.cz = cz / count;
+      let radius = types ? 35 : 25;
+      for (const member of state.members) {
+        radius = Math.max(radius, Math.hypot(member.sim.x - state.cx, member.sim.y - state.cy, member.sim.z - state.cz));
+      }
+      state.radius = radius;
+    }
+    const gap = types ? 90 : 80;
+    for (let i = 0; i < states.length; i++) {
+      for (let j = i + 1; j < states.length; j++) {
+        const a = states[i], b = states[j];
+        let dx = b.cx - a.cx, dy = b.cy - a.cy, dz = b.cz - a.cz;
+        let d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (d < 0.001) {
+          const angle = i * 2.399 + j;
+          dx = Math.cos(angle); dy = i % 2 === 0 ? 0.35 : -0.35; dz = Math.sin(angle);
+          d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        }
+        const want = a.radius + b.radius + gap;
+        if (d >= want) continue;
+        const force = (want - d) * 0.004 * alpha;
+        const ux = dx / d, uy = dy / d, uz = dz / d;
+        for (const member of a.members) { member.sim.vx -= ux * force; member.sim.vy -= uy * force; member.sim.vz -= uz * force; }
+        for (const member of b.members) { member.sim.vx += ux * force; member.sim.vy += uy * force; member.sim.vz += uz * force; }
+      }
+    }
+    // A weak pull on each sphere's centre keeps the whole picture near the origin without flattening the spheres together.
+    for (const state of states) {
+      const gx = state.cx * 0.004 * alpha, gy = state.cy * 0.004 * alpha, gz = state.cz * 0.004 * alpha;
+      for (const member of state.members) { member.sim.vx -= gx; member.sim.vy -= gy; member.sim.vz -= gz; }
+    }
+
     for (const edge of springs) {
       const a = this.sims.get(edge.parentId);
       const b = this.sims.get(edge.childId);
@@ -503,7 +582,6 @@ export class GraphEngine {
     }
     for (const { id, sim } of live) {
       if (this.dragging === id) { sim.vx = sim.vy = sim.vz = 0; continue; }
-      sim.vx -= sim.x * 0.011 * alpha; sim.vy -= sim.y * 0.011 * alpha; sim.vz -= sim.z * 0.011 * alpha;
       sim.vx *= 0.84; sim.vy *= 0.84; sim.vz *= 0.84;
       sim.x += sim.vx; sim.y += sim.vy; sim.z += sim.vz;
     }
@@ -626,7 +704,7 @@ export class GraphEngine {
       at.y -= vn.radius + 3;
       const projected = at.project(this.camera);
       const distance = this.camera.position.distanceTo(entry.group.position);
-      const show = o.showLabels && projected.z < 1 && (selected || hovered || (focus !== null && near.has(node.id)) || distance < 900);
+      const show = o.showLabels && projected.z < 1 && (selected || hovered || (focus !== null && near.has(node.id)) || distance < 2200);
       if (show) {
         const text = node.name;
         if (entry.shown !== text) { entry.label.textContent = text; entry.shown = text; }
@@ -826,14 +904,25 @@ export class GraphEngine {
     }
   }
 
-  /** One translucent sphere around each group of records, following them as they move. */
+  private clearEnvelopeTags() {
+    for (const tag of this.envelopeTags.values()) tag.el.remove();
+    this.envelopeTags.clear();
+  }
+
+  /** One translucent sphere around each parent group (or category remainder), following them as they move. */
   private drawEnvelopes() {
     const show = this.options.mode === 'network';
     this.envelopes.visible = show;
-    if (!show || !this.graph) return;
+    if (!show || !this.graph || !this.clusters) {
+      this.clearEnvelopeTags();
+      return;
+    }
+    const showLabels = this.options.showGroupLabels;
+    if (!showLabels) this.clearEnvelopeTags();
     const byGroup = new Map<string, THREE.Vector3[]>();
     this.entries.forEach((entry, id) => {
-      const group = this.groupOf.get(id) ?? '';
+      const group = this.groupOf.get(id);
+      if (!group) return;
       const list = byGroup.get(group) ?? [];
       list.push(entry.group.position);
       byGroup.set(group, list);
@@ -841,30 +930,62 @@ export class GraphEngine {
     const seen = new Set<string>();
     byGroup.forEach((points, group) => {
       if (points.length < 2) return;
+      const cluster = this.clusters!.byKey.get(group);
+      if (!cluster) return;
       seen.add(group);
       const centre = new THREE.Vector3();
       points.forEach((p) => centre.add(p));
       centre.divideScalar(points.length);
       let far = 35;
       points.forEach((p) => { far = Math.max(far, p.distanceTo(centre)); });
+      const colour = hex(cluster.color);
       let held = this.envelope.get(group);
       if (!held) {
-        const colour = this.graph!.domains.find((domain) => domain.groupName === group)?.color ?? '#64748b';
-        const fill = new THREE.Mesh(UNIT_SPHERE, new THREE.MeshPhysicalMaterial({ color: hex(colour), transparent: true, opacity: 0.055, roughness: 0.4, side: THREE.BackSide, depthWrite: false }));
-        const wire = new THREE.LineSegments(UNIT_WIRE, new THREE.LineBasicMaterial({ color: hex(colour), transparent: true, opacity: 0.16 }));
+        const fill = new THREE.Mesh(UNIT_SPHERE, new THREE.MeshPhysicalMaterial({ color: colour, transparent: true, opacity: 0.055, roughness: 0.4, side: THREE.BackSide, depthWrite: false }));
+        const wire = new THREE.LineSegments(UNIT_WIRE, new THREE.LineBasicMaterial({ color: colour, transparent: true, opacity: 0.16 }));
         this.envelopes.add(fill, wire);
         held = { fill, wire };
         this.envelope.set(group, held);
       }
+      (held.fill.material as THREE.MeshPhysicalMaterial).color.setHex(colour);
+      (held.wire.material as THREE.LineBasicMaterial).color.setHex(colour);
       held.fill.visible = held.wire.visible = true;
       held.fill.position.copy(centre);
       held.wire.position.copy(centre);
-      held.fill.scale.setScalar(far + 34);
-      held.wire.scale.setScalar(far + 34);
+      const radius = far + 34;
+      held.fill.scale.setScalar(radius);
+      held.wire.scale.setScalar(radius);
+      if (showLabels) {
+        // A label at the top of the sphere names the parent group (or category remainder) and its count.
+        const types = this.graph!.level === 'types';
+        const many = points.length === 1 ? (types ? 'type' : 'record') : (types ? 'types' : 'records');
+        const title = cluster.label;
+        const sub = cluster.parentDomainCode ? `${cluster.groupName} · ${points.length} ${many}` : `${points.length} ${many}`;
+        let tag = this.envelopeTags.get(group);
+        if (!tag) {
+          const el = document.createElement('div');
+          el.className = 'kg-tag';
+          const titleEl = document.createElement('b');
+          const subEl = document.createElement('span');
+          el.append(titleEl, subEl);
+          this.labels.appendChild(el);
+          tag = { el, at: new THREE.Vector3(), title: '', sub: '' };
+          this.envelopeTags.set(group, tag);
+        }
+        const titleEl = tag.el.firstElementChild as HTMLElement;
+        const subEl = tag.el.lastElementChild as HTMLElement;
+        titleEl.style.color = cluster.color;
+        if (tag.title !== title) { titleEl.textContent = title; tag.title = title; }
+        if (tag.sub !== sub) { subEl.textContent = sub; tag.sub = sub; }
+        tag.at.set(centre.x, centre.y + radius, centre.z);
+      }
     });
     this.envelope.forEach((held, group) => {
       if (!seen.has(group)) held.fill.visible = held.wire.visible = false;
     });
+    for (const [group, tag] of this.envelopeTags) {
+      if (!seen.has(group)) { tag.el.remove(); this.envelopeTags.delete(group); }
+    }
   }
 
   private tag(text: string, sub: string, color: string, at: THREE.Vector3) {
@@ -891,6 +1012,7 @@ export class GraphEngine {
     }
     this.tags.forEach((tag) => tag.el.remove());
     this.tags = [];
+    this.clearEnvelopeTags();
   }
 
   /** Planes, pillars and labels for the strata and timeline projections. Rebuilt when they change, not every frame. */
@@ -962,7 +1084,7 @@ export class GraphEngine {
   private projectTags() {
     const width = this.renderer.domElement.clientWidth;
     const height = this.renderer.domElement.clientHeight;
-    for (const tag of this.tags) {
+    for (const tag of [...this.tags, ...this.envelopeTags.values()]) {
       const projected = tag.at.clone().project(this.camera);
       if (projected.z > 1) {
         tag.el.style.display = 'none';
@@ -995,13 +1117,13 @@ export class GraphEngine {
   frameAll() {
     const { centre, radius } = this.graphBounds();
     const dir = new THREE.Vector3(0.6, 0.45, 0.66).normalize();
-    const distance = Math.min(1200, Math.max(360, radius * 2.8));
+    const distance = Math.min(2800, Math.max(360, radius * 2.8));
     this.flyTo(centre, centre.clone().addScaledVector(dir, distance));
   }
 
   preset(name: 'iso' | 'top' | 'front' | 'side') {
     const { centre, radius } = this.graphBounds();
-    const distance = Math.min(1200, Math.max(360, radius * 2.4));
+    const distance = Math.min(2800, Math.max(360, radius * 2.4));
     if (name === 'iso') this.frameAll();
     else if (name === 'top') this.flyTo(centre, new THREE.Vector3(centre.x, centre.y + distance, centre.z));
     else if (name === 'front') this.flyTo(centre, new THREE.Vector3(centre.x, centre.y, centre.z + distance));

@@ -1,5 +1,6 @@
 import type { DataQuerySpec, DataQueryResult } from '@tapestrai/graphql/src/lib/data-query-engine';
 import { readBrowserAccessToken } from '@/lib/auth-token';
+import { graphqlQuery } from '@/lib/graphql';
 import type { RunReview, ReviewIssue } from '@tapestrai/graphql/src/lib/narrative-review';
 import type {
   ColumnSpec,
@@ -29,6 +30,9 @@ export interface ReportParameter {
   type?: ParameterType;
   options?: string[];
   default?: any;
+  /** When set, a record-scoped dashboard starts this parameter from the record's attribute value. */
+  attributeCode?: string;
+  fromRecord?: boolean;
 }
 
 export interface DashboardTemplate {
@@ -127,7 +131,8 @@ export interface DataQueryPayload {
 // ---------------------------------------------------------------------------
 
 const DASHBOARD_FIELDS = `
-  id dashboardCode dashboardName description domainCode htmlTemplate dataQueries parameters isActive createdAt updatedAt
+  id dashboardCode dashboardName description domainCode familyCode applicabilityRules qualificationPriority
+  htmlTemplate dataQueries parameters isActive createdAt updatedAt
 `;
 
 const NARRATIVE_FIELDS = `
@@ -146,6 +151,44 @@ export const DASHBOARD_QUERY = `
     dashboard(dashboardCode: $dashboardCode) { ${DASHBOARD_FIELDS} }
   }
 `;
+
+export const DASHBOARD_FOR_ENTITY_QUERY = `
+  query DashboardForEntity($domainCode: String!, $entityId: ID!, $family: String, $dashboardCode: String, $asOfDate: String, $knowledgeDate: String) {
+    dashboardForEntity(domainCode: $domainCode, entityId: $entityId, family: $family, dashboardCode: $dashboardCode, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
+      dashboard { ${DASHBOARD_FIELDS} }
+      ruleTrace
+      candidates { dashboardCode dashboardName familyCode status ruleTrace qualificationPriority }
+    }
+  }
+`;
+
+export interface DashboardCandidate {
+  dashboardCode: string;
+  dashboardName: string;
+  familyCode?: string | null;
+  status: 'QUALIFIED' | 'NOT_QUALIFIED' | string;
+  ruleTrace: string;
+  qualificationPriority: number;
+}
+
+export interface DashboardResolution {
+  dashboard: DashboardTemplate | null;
+  ruleTrace: string;
+  candidates: DashboardCandidate[];
+}
+
+export function resolveDashboardForEntity(variables: {
+  domainCode: string;
+  entityId: string;
+  family?: string | null;
+  dashboardCode?: string | null;
+  asOfDate?: string | null;
+  knowledgeDate?: string | null;
+}) {
+  return graphqlQuery<{ dashboardForEntity: DashboardResolution }, typeof variables>(
+    DASHBOARD_FOR_ENTITY_QUERY, variables, 'network-only',
+  );
+}
 
 export const CREATE_DASHBOARD_MUTATION = `
   mutation CreateDashboard($input: CreateDashboardInput!) {
@@ -233,8 +276,8 @@ export const UNPUBLISH_NARRATIVE_RUN_MUTATION = `
 export { ageOf, chooseRun } from './narrative-runs';
 
 export const RUN_DATA_QUERIES_QUERY = `
-  query RunDataQueries($queries: JSON!, $entityId: ID, $params: JSON, $asOfDate: String) {
-    runDataQueries(queries: $queries, entityId: $entityId, params: $params, asOfDate: $asOfDate) {
+  query RunDataQueries($queries: JSON!, $entityId: ID, $params: JSON, $asOfDate: String, $knowledgeDate: String) {
+    runDataQueries(queries: $queries, entityId: $entityId, params: $params, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) {
       anchor results warnings validationErrors asOfDate
     }
   }
