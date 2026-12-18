@@ -101,7 +101,7 @@ export const FLOWS: Record<FlowKey, FlowDefinition> = {
     howToRead: "The company is the deal's issuer, picked or set up new; a new tranche security is issued by it. Each tranche is linked to its security (Tranche security) and the deal to each tranche's security (Deal security). Rank orders the tranches, 1 most senior. The capital structure is not set up here: it is worked out from the borrower's statement periods.",
     root: {
       key: 'deal', domain: 'DEAL', label: 'Deal', mode: 'NEW',
-      essentials: ['DEAL_STAGE', 'DEAL_TYPE', 'DEAL_STRATEGY', 'DEAL_SECTOR', 'DEAL_TARGET_CLOSE_DATE', 'DEAL_FACILITY_SIZE', 'DEAL_TARGET_HOLD', 'DEAL_DESCRIPTION'],
+      essentials: ['DEAL_STAGE', 'DEAL_TYPE', 'DEAL_STRATEGY', 'DEAL_ABF_SUBTYPE', 'DEAL_SECTOR', 'DEAL_TARGET_CLOSE_DATE', 'DEAL_FACILITY_SIZE', 'DEAL_TARGET_HOLD', 'DEAL_DESCRIPTION'],
       needs: ['DEAL_STAGE'],
       help: 'The financing being worked on, from pipeline to close.',
       links: [],

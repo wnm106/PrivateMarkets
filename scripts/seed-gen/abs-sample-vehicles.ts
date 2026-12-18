@@ -29,6 +29,8 @@ export interface VehicleDef {
   dayCount: '30_360' | 'ACT_360'; description: string; lines: LineDef[]; classes: ClassDef[]; holdings: HoldingDef[];
   /** For a vehicle with no notes: the equity's fair value as a share of the pool balance. */
   equityMarkOfPool?: Array<[string, number]>;
+  /** The deal in the pipeline we bought into it through: its ABF sub type (ABF_SUBTYPE), deal type label, when it opened, team and pricing. */
+  deal: { subtype: string; type: string; opened: string; team: string; pricing: string };
 }
 
 export const VEHICLES: VehicleDef[] = [
@@ -53,6 +55,7 @@ export const VEHICLES: VehicleDef[] = [
       { key: 'XS', label: 'Class XS (residual)', residual: true, amount: 18_370_000 },
     ],
     holdings: [{ cls: 'M1', par: 18_000_000, tradeDate: '2025-03-27', price: 99.25, marks: [['2025-03-31', 99.25], ['2025-06-30', 99.6], ['2025-09-30', 100.15], ['2025-12-31', 99.8], ['2026-03-31', 100.4], ['2026-06-30', 100.85], ['2026-09-30', 101.2]] }],
+    deal: { subtype: 'RESIDENTIAL_MORTGAGE', type: 'Securitization', opened: '2025-02-24', team: 'R. Okafor, J. Lindqvist', pricing: 'M-1 at 99.25, 6.85% fixed' },
   },
   {
     key: 'HARROW', name: 'Harrow Point CRE CLO 2026-FL1', kind: 'CRE_CLO', collateral: 'floating-rate commercial real estate bridge loans', closing: '2026-02-26', cutoff: '2026-01-31',
@@ -78,6 +81,7 @@ export const VEHICLES: VehicleDef[] = [
       { cls: 'C', par: 30_000_000, tradeDate: '2026-02-26', price: 100, marks: [['2026-03-31', 100], ['2026-06-30', 100.3], ['2026-09-30', 100.45]] },
       { cls: 'D', par: 20_000_000, tradeDate: '2026-02-26', price: 99.5, marks: [['2026-03-31', 99.5], ['2026-06-30', 99.65], ['2026-09-30', 99.1]] },
     ],
+    deal: { subtype: 'COMMERCIAL_MORTGAGE', type: 'Securitization', opened: '2026-01-20', team: 'R. Okafor, P. Danvers', pricing: 'C at par, SOFR + 260; D at 99.50, SOFR + 310' },
   },
   {
     key: 'BAYSIDE', name: 'Bayside Commercial Mortgage Trust 2024-C5', kind: 'CMBS', collateral: 'fixed-rate commercial mortgages (conduit)', closing: '2024-11-21', cutoff: '2024-10-31',
@@ -104,6 +108,7 @@ export const VEHICLES: VehicleDef[] = [
       { key: 'RR', label: 'Class F-RR (risk retention)', residual: true, amount: 66_500_000 },
     ],
     holdings: [{ cls: 'B', par: 25_000_000, tradeDate: '2024-11-21', price: 98.75, marks: [['2024-12-31', 98.9], ['2025-03-31', 99.5], ['2025-06-30', 100.2], ['2025-09-30', 99.4], ['2025-12-31', 98.95], ['2026-03-31', 99.6], ['2026-06-30', 100.3], ['2026-09-30', 100.8]] }],
+    deal: { subtype: 'COMMERCIAL_MORTGAGE', type: 'Securitization', opened: '2024-10-15', team: 'P. Danvers, J. Lindqvist', pricing: 'B at 98.75, 6.35% fixed' },
   },
   {
     key: 'WRENFIELD', name: 'Wrenfield Residential Whole Loan SPV', kind: 'SPV', collateral: 're-performing and second-lien residential whole loans', closing: '2025-09-30', cutoff: '2025-08-31',
@@ -118,6 +123,7 @@ export const VEHICLES: VehicleDef[] = [
     classes: [{ key: 'EQ', label: 'Membership interest (100% equity)', residual: true, amount: 86_400_000 }],
     holdings: [{ cls: 'EQ', par: 86_400_000, tradeDate: '2025-09-30', price: 92, marks: [] }],
     equityMarkOfPool: [['2025-09-30', 92], ['2025-12-31', 92.4], ['2026-03-31', 92.9], ['2026-06-30', 93.1], ['2026-09-30', 93.4]],
+    deal: { subtype: 'RESIDENTIAL_MORTGAGE', type: 'Acquisition', opened: '2025-08-04', team: 'R. Okafor, M. Castellanos', pricing: 'Whole loans at 92.0 of balance' },
   },
 ];
 
