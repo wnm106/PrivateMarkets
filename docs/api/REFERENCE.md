@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 286 | 142 |
+| Queries | 287 | 143 |
 | Mutations | 368 | 166 |
 | Subscriptions | 3 | 0 |
 
@@ -281,6 +281,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Schedules for the caller's clients. Tenant admins also see platform schedules.
 - `jobTypes: [JobType!]!`  
   Job types the worker can run.
+- `keptTokens(questions: [String!]!): JSON!`  
+  The cache token of each kept question named (OPERATIONS_BOOK, FUND_REC_BOARD, DATA_QUALITY_DASHBOARD, ...) for the caller: it moves when anything the question reads changes for the caller's clients. A page keeps a copy of a kept answer in the browser with the token it was read under and uses it while the token is the same, for at most ten minutes. Unknown questions are left out.
 - `kycHitReview(hitId: ID!, asOfDate: Date, knowledgeDate: DateTime): KycHitReviewResult!`  
   One screening hit compared with our record, and the open review that decides it.
 - `kycRegister(asOfDate: Date, knowledgeDate: DateTime): KycRegisterResult!`  

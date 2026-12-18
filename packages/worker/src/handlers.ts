@@ -351,6 +351,21 @@ export function complianceWatchHandler(supabase: SupabaseClient): JobHandler {
 }
 
 /**
+ * Keeps the kept answers people asked for in the last 7 days ready (kept.warm,
+ * supabase/migrations/20270630100000_kept_warm.sql). Every minute, from a platform schedule.
+ */
+export function keptWarmHandler(supabase: SupabaseClient): JobHandler {
+  return async (run) => {
+    const { data, error } = await supabase.rpc('job_run_kept_warm', {
+      p_budget_ms: wholeNumber(run.payload.budgetMs, 20000, 1000, 45000),
+      p_limit: wholeNumber(run.payload.limit, 12, 1, 50),
+    });
+    if (error) throw new Error(error.message);
+    return (data || {}) as Record<string, unknown>;
+  };
+}
+
+/**
  * Connectors refuse private and loopback addresses. FEED_ALLOW_PRIVATE_HOSTS=true
  * lifts that, for testing against a server on this machine. Never set it where
  * the worker can reach an internal network.
@@ -395,6 +410,7 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'calc.process': calcProcessHandler(supabase),
     'compliance.evaluate': complianceEvaluateHandler(supabase),
     'compliance.watch': complianceWatchHandler(supabase),
+    'kept.warm': keptWarmHandler(supabase),
     'loader.run': loaderRunHandler(supabase),
     'feed.poll': feedPollHandler({ supabase, loadFile: mapFileLoader(supabase), http: connectorOptions() }),
     'feed.check': feedCheckHandler({ supabase }),

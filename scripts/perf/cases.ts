@@ -54,6 +54,7 @@ export interface Fixtures {
   /** Whether the database has the accounting watch, and its paths seeded (checked each run). */
   hasAccountingWatch?: boolean;
   hasComplianceWatch?: boolean;
+  hasKeptWarm?: boolean;
   /** Whether the database can score legs as a fund's only positions (20270300110000; checked each run). */
   hasLegsAlone?: boolean;
   /** metadata_register.list_property exists (20270350100000). */
@@ -515,6 +516,15 @@ export const CASES: PerfCase[] = [
     sql: `SELECT public.job_run_compliance_watch()::text`,
     params: () => [],
     needs: (f) => !!f.hasComplianceWatch,
+  },
+  {
+    name: 'kept_warm',
+    why: 'The warm job, every minute: each kept answer asked for in the last 7 days, as its asker. With nothing changed (the measured calls) it is a token per ask and no work',
+    signedIn: false,
+    asWorker: true,
+    sql: `SELECT public.job_run_kept_warm(20000, 12)::text`,
+    params: () => [],
+    needs: (f) => !!f.hasKeptWarm,
   },
   {
     name: 'compliance_rule_versions',

@@ -1,3 +1,4 @@
+import { keptAppAnswer } from '../lib/kept-app';
 import type { Context } from '../context';
 import { loadCashRec } from '../lib/cash-rec-store';
 import { loadFundRecClose } from '../lib/fund-rec-close';
@@ -13,7 +14,9 @@ import { callerClientId } from './jobs';
 export const fundRecResolvers = {
   Query: {
     fundRecBoard: async (_: unknown, args: { asOfDate?: string | null; knowledgeDate?: string | null }, context: Context) => ({
-      ...(await loadFundRecBoard(context.supabase, args.asOfDate, args.knowledgeDate, context.user?.email ?? null)),
+      // Kept per person (it names the reader) until anything it reads changes (FUND_REC_BOARD in kept.questions).
+      ...(await keptAppAnswer(context, 'FUND_REC_BOARD', { asOfDate: args.asOfDate ?? null, knowledgeDate: args.knowledgeDate ?? null },
+        () => loadFundRecBoard(context.supabase, args.asOfDate, args.knowledgeDate, context.user?.email ?? null))),
       // The four sign-off points every close goes through, for the queue's column heads.
       process: STAGES.map(({ key, label, question, who }) => ({ key, label, question, who })),
     }),

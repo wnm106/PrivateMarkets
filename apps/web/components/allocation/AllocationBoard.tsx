@@ -53,7 +53,7 @@ function segmentWeight(size: number, all: Array<{ size: number }>): number {
 }
 
 const LOCKED = 'This allocation is certified. Reopen it to change it.';
-import { usePublishTab, usePublishTabs, usePublishViewContext, useWarmTabs, type TabPayload } from '@/lib/view-context';
+import { usePublishTab, usePublishTabs, useOpenedTabs, usePublishViewContext, type TabPayload } from '@/lib/view-context';
 
 
 /** Each deal tab the page can show, as the assistant is told of it before it loads. */
@@ -281,7 +281,6 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     // History API, not router.replace: Next keeps useSearchParams in sync without re-rendering the page on the server.
     window.history.replaceState(window.history.state, '', text ? `${pathname}?${text}` : pathname);
   }, [pathname]);
-  // Every tab stays mounted once warmed, so the assistant sees all of them, not only the open one.
   // Raised after each commit, so the saved allocation is scored again in the background.
   const [scoreVersion, setScoreVersion] = useState(0);
   const complianceScore = useDealComplianceScore({
@@ -295,21 +294,14 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     enabled: scope.ready && seeded,
     version: scoreVersion,
   });
-  // Which tabs the deal has is decided at once. Their panels warm once the grid is up.
-  const releaseTabs = seeded;
   const live = useLiveSurface('DEAL_PIPELINE', dealId);
   // The surface has answered, or failed and the fallback tabs stand in.
   const surfaceSettled = live.pages.length > 0 || Boolean(live.error);
   // A private equity deal (the surface qualified the PRIVATE_EQUITY experience): its Capital structure tab is the
   // company's cap table, drawn from the same run as the other private equity tabs, not the credit stack.
   const peDeal = useMemo(() => isPeDeal(live.pages.filter((page) => page.status === 'RENDERED').map((page) => page.panelKey)), [live.pages]);
-  const warmKeys = useMemo(() => {
-    if (!releaseTabs || !surfaceSettled) return [];
-    const open = live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is string => Boolean(key));
-    return (open.length ? open : FALLBACK_KEYS).filter((key) => key !== 'capital' && !RE_KEYS.has(key) && !PE_KEYS.has(key) && !(peDeal && key === 'capStructure'));
-  }, [live.pages, peDeal, releaseTabs, surfaceSettled]);
   // Real estate tabs show only when the surface qualified them for this deal (the RE_CREDIT experience).
-  // They load together and publish themselves, so they are not warmed one by one.
+  // They load together and publish themselves.
   const reShown = useMemo(
     () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is ReTabKey => Boolean(key) && RE_KEYS.has(key as string)),
     [live.pages],
@@ -319,7 +311,8 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     () => live.pages.map((page) => mountedPanel(page, DEAL_PANEL_KEYS)).filter((key): key is PeDealTabKey => Boolean(key) && PE_KEYS.has(key as string)),
     [live.pages],
   );
-  const warmed = useWarmTabs(warmKeys, tab);
+  // Only the open tab loads; a tab stays mounted, hidden, once opened (docs/SURFACE_TABS.md).
+  const warmed = useOpenedTabs(tab);
   // Every tab is published from the start, as not loaded (docs/SURFACE_TABS.md rule 4).
   // Each tab's own entry replaces its placeholder once it has loaded.
   const shownKeys = useMemo(() => {
@@ -327,8 +320,13 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     return (open.length ? open : FALLBACK_KEYS).filter((key) => key in DEAL_TAB_INFO);
   }, [live.pages]);
   usePublishTabs(useMemo(
-    () => Object.fromEntries(shownKeys.map((key) => [key, { ...(peDeal && key === 'capStructure' ? PE_CAP_STRUCTURE_TAB : DEAL_TAB_INFO[key]), data: null } satisfies TabPayload])),
-    [peDeal, shownKeys],
+    () => ({
+      ...Object.fromEntries(shownKeys.map((key) => [key, { ...(peDeal && key === 'capStructure' ? PE_CAP_STRUCTURE_TAB : DEAL_TAB_INFO[key]), data: null } satisfies TabPayload])),
+      // Real estate and private equity tabs publish themselves once their load starts; until then, by name.
+      ...Object.fromEntries(reShown.map((key) => [key, { ...RE_TAB_INFO[key], data: null } satisfies TabPayload])),
+      ...Object.fromEntries(peShown.map((key) => [key, { ...PE_DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
+    }),
+    [peDeal, shownKeys, reShown, peShown],
   ));
   // A full before-and-after test of every rule is a Hypo run the user starts. It never saves the allocation.
   const hypo = useDealHypo({ dealId, asOfDate, holds, adjustments });
@@ -1007,11 +1005,12 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </div>
       )}
 
-      {reShown.length > 0 && (
+      {/* Real estate and private equity tabs share one load each: it starts when one of them is first opened. */}
+      {reShown.some((key) => warmed.has(key)) && (
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
-      {peDeal && (
+      {peDeal && (peShown.some((key) => warmed.has(key)) || warmed.has('capStructure')) && (
         <PrivateEquityDeal dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={peShown} />
       )}
 

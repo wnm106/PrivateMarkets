@@ -5614,6 +5614,8 @@ type Query {
   peInvestment(securityId: ID, dealId: ID, asOfDate: Date, knowledgeDate: DateTime, scenario: JSON): JSON!
   """The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary."""
   operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!
+  """The cache token of each kept question named (OPERATIONS_BOOK, FUND_REC_BOARD, DATA_QUALITY_DASHBOARD, ...) for the caller: it moves when anything the question reads changes for the caller's clients. A page keeps a copy of a kept answer in the browser with the token it was read under and uses it while the token is the same, for at most ten minutes. Unknown questions are left out."""
+  keptTokens(questions: [String!]!): JSON!
   """The CRM's facts at the As Of and Knowledge dates: every company, contact and affiliation with their values, the role records linked to each company (and those with no company yet), the CRM lists with their metadata (a role's link, a tier's cadence), the last 400 days of emails, meetings, calls, notes and tasks without their bodies, the last touch of every record over all time, staged addresses and the client's own email domains. The CRM surface works out staleness and its KPIs from this."""
   crmBook(asOfDate: Date, knowledgeDate: DateTime): JSON!
   """One CRM interaction in full: body, parties and attached files. Nothing when it is private to someone else."""

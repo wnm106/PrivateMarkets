@@ -69,9 +69,12 @@ other half of the budget; the cases here are its database share.
 ## Kept answers
 
 A heavy answer that many visits ask again can be kept until anything it could read
-changes (`20270101140000_kept_answers_follow_sources`). The Data quality dashboard
-(`data_quality_dashboard_kept`) and the CLO book and Pro forma scores
-(`compliance.proforma_snapshot_kept`) use it.
+changes (`20270101140000_kept_answers_follow_sources`, `20270630100000_kept_warm`). Kept
+today: the Data quality dashboard (`data_quality_dashboard_kept`), the CLO book and Pro forma
+scores (`compliance.proforma_snapshot_kept`), Deal allocation's capacity calls
+(`compliance.deal_capacity_observations_kept`), shape facts, and two answers worked out in
+the app: the Operations book and the Fund rec board (`keptAppAnswer` in
+`packages/graphql/src/lib/kept-app.ts`).
 
 - Every writing statement on a source table adds a row to `kept.source_changes` for each
   client it touched (shared data: client NULL). Statement triggers only, so writers never
@@ -87,8 +90,46 @@ changes (`20270101140000_kept_answers_follow_sources`). The Data quality dashboa
   `npm run guard:db` refuses one that is not.
 - Writes that are not changes to anyone's data (pro forma's ephemeral positions) run with
   `kept.quiet = 'on'` set on the function that makes them.
-- To keep another answer: read the token first, build the key with `kept.caller_key`, try
-  `kept.answer(key, token)`, else work it out and `kept.keep(key, token, result)`.
+- Each kept answer is a row in `kept.questions`: its code, the function that answers it (none
+  for an app answer), what it reads (`reads`: schemas or `schema.table`, `-schema.table` to
+  leave one out) and whether it is kept per person. `kept.question_token(code)` is the token
+  over only what it reads, so a compliance run moves the Operations book's token but not the
+  Data quality dashboard's. `compliance.rule_evaluation_results` is watched but kept out of
+  the default `kept.source_token()`.
+- To keep another answer in the database: add its row to `kept.questions`, read
+  `kept.question_token(code)` first, build the key with `kept.caller_key`, try
+  `kept.answer(key, token)`, else work it out and `kept.keep(key, token, result)`. Call
+  `kept.note_ask(code, args)` with the arguments (dates through `kept.ask_date`) so the warm
+  job can keep it ready.
+- To keep an answer worked out in the app: add its row with no function, and wrap the
+  resolver in `keptAppAnswer(context, code, args, compute)`. The browser can look one up under
+  its own access (`kept_app_answer`); only the app server keeps one (`kept_app_keep`, service
+  role), so nobody can plant an answer for others.
+
+## Warming
+
+The first person after a change used to wait for the whole computation. The `kept.warm` job
+(every minute, platform schedule from `supabase/seed/kept_warm.sql`; needs the job worker)
+keeps ready the answers people asked for in the last 7 days (`kept.asks`, newest first, at
+most `limit` computations within `budgetMs`). For each ask it becomes the person who asked,
+checks their access still makes the same key (a changed role is skipped until they ask
+again), and works the answer out again when its question's token has moved and the client's
+changes have been still for 30 s, when the day changes, or before the copy passes the
+10-minute ceiling while someone is using it (seen in the last hour). The run's answer says
+how many it warmed, found fresh, left settling or failed; `kept.asks.warm_note` holds the
+last failure.
+
+## Browser copies and reads on intent
+
+- The page keeps a copy of a kept app answer (`KEPT_OPERATIONS` in
+  `apps/web/lib/kept-copies.ts`) in IndexedDB with the token it was read under, and uses it
+  across reloads while `keptTokens` gives the same token and the copy is under ten minutes
+  old. Copies are per person, sign-in and view scope, dropped on sign-out, and a past
+  Knowledge date is always read live.
+- Hovering or focusing a link for 100 ms prefetches its route; for a record page it also
+  starts the record's own reads, which the page takes when it opens within 15 s
+  (`apps/web/lib/intent-prefetch.ts`, `prefetchQuery`). A mutation drops reads started before it.
+- Only the open tab of a surface loads (docs/SURFACE_TABS.md); unopened tabs cost nothing.
 - Give the keeping function the same `statement_timeout` as the function it wraps. PostgREST
   applies only the called function's own limit, so a wrapper without one stops a stale
   answer's rework at the role's 8 s (`20270400100000`: the Data quality page timed out this

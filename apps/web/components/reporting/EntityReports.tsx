@@ -28,6 +28,13 @@ type Selection = { kind: 'dashboard'; id: string } | { kind: 'narrative'; id: st
  * Shows every active dashboard and narrative attached to this entity's type,
  * rendered for the entity currently being viewed.
  */
+/** The Reports tab's name and words, for its own entry and the placeholder of a page that has not opened it. */
+export const REPORTS_TAB_INFO = {
+  label: 'Reports',
+  purpose: 'The reports, dashboards and narratives defined for this type of record, run for the record being viewed.',
+  howToRead: 'The figures inside a report, dashboard or narrative are worked out when it runs and are not listed here. read_surface reads a report off its page (the Reports surface); otherwise ask for the underlying data.',
+};
+
 export function EntityReports({ domainCode, entityId, asOfDate, embedded = false }: EntityReportsProps) {
   const [dashboards, setDashboards] = useState<DashboardTemplate[]>([]);
   const [narratives, setNarratives] = useState<NarrativeTemplate[]>([]);
@@ -68,9 +75,7 @@ export function EntityReports({ domainCode, entityId, asOfDate, embedded = false
   const activeReport = selected?.kind === 'report' ? reports.find((r) => r.id === selected.id) : undefined;
 
   usePublishTab('dashboards', {
-    label: 'Reports',
-    purpose: 'The reports, dashboards and narratives defined for this type of record, run for the record being viewed.',
-    howToRead: 'The figures inside a report, dashboard or narrative are worked out when it runs and are not listed here. read_surface reads a report off its page (the Reports surface); otherwise ask for the underlying data.',
+    ...REPORTS_TAB_INFO,
     data: loading ? null : {
       reports: reports.map((item) => ({ name: item.name, description: item.description || null, version: item.version, open: selected?.kind === 'report' && selected.id === item.id })),
       dashboards: dashboards.map((item) => ({ name: item.dashboardName, description: item.description || null, open: selected?.kind === 'dashboard' && selected.id === item.id })),
