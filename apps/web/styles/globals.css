@@ -15849,6 +15849,9 @@ details.rb-step[open] { overflow: visible; }
 }
 
 .hw-widget {
+  --hw-accent: var(--brand-sky);
+  --hw-accent-soft: #eef3f7;
+  --hw-accent-ink: var(--ink);
   flex: 1;
   min-width: 0;
   display: flex;
@@ -15948,6 +15951,52 @@ details.rb-step[open] { overflow: visible; }
 .hw-note { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--ink-3); }
 .hw-more { margin-top: auto; font-size: 12.5px; font-weight: 600; color: var(--entity-link); text-decoration: none; }
 .hw-more:hover { text-decoration: underline; }
+
+/* Designed widgets (docs/HOME_WIDGETS.md, "Widgets you design"): a design picks one of the house
+   accents and a style; the colours are the app's, so a widget never strays from the theme. */
+.hw-widget.hw-accent-blue { --hw-accent: #2a78d6; --hw-accent-soft: #eaf2fc; --hw-accent-ink: #164a8a; }
+.hw-widget.hw-accent-teal { --hw-accent: #0f8a8a; --hw-accent-soft: #e6f5f4; --hw-accent-ink: #0b5c5c; }
+.hw-widget.hw-accent-green { --hw-accent: #047857; --hw-accent-soft: #e7f5ee; --hw-accent-ink: #065f46; }
+.hw-widget.hw-accent-amber { --hw-accent: #b45309; --hw-accent-soft: #fdf3e2; --hw-accent-ink: #8a3f06; }
+.hw-widget.hw-accent-red { --hw-accent: #b91c1c; --hw-accent-soft: #fdecec; --hw-accent-ink: #8f1515; }
+.hw-widget.hw-accent-violet { --hw-accent: #6d4bc9; --hw-accent-soft: #f1edfb; --hw-accent-ink: #4c3196; }
+.hw-widget.hw-accent-slate { --hw-accent: #475569; --hw-accent-soft: #eef1f5; --hw-accent-ink: #1e293b; }
+.hw-widget[class*='hw-accent-'] .hw-head { border-left-color: var(--hw-accent); }
+.hw-widget.hw-style-tinted .hw-content { background: var(--hw-accent-soft); }
+.hw-widget.hw-style-bold .hw-head { background: var(--hw-accent); border-left-color: var(--hw-accent); }
+.hw-widget.hw-style-bold .hw-head h2,
+.hw-widget.hw-style-bold .hw-head .hw-grip { color: #fff; }
+.hw-designed-figure { color: var(--hw-accent-ink); font-size: 30px; }
+.hw-designed-note { margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink); white-space: pre-wrap; }
+.hw-designed-dates { margin-top: auto; }
+.hw-bars { list-style: none; margin: 2px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.hw-bars li { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; }
+.hw-bars .hw-bar { fill: var(--hw-accent); }
+.hw-bars g:hover .hw-bar { opacity: 0.8; }
+.hw-table { min-width: 0; }
+.hw-allow { align-items: flex-start; }
+.hw-design-more { margin-top: 10px; }
+
+/* Settings > Widgets: the widgets in a tree beside the chosen one. */
+.sw-split { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2.4fr); gap: 12px; align-items: start; }
+.sw-pane { position: sticky; top: calc(var(--da-stick-h, 0px) + 8px); max-height: calc(100vh - 170px); overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
+.sw-search { width: calc(100% - 16px); margin: 8px; }
+.sw-tree, .sw-tree ul { list-style: none; margin: 0; padding: 0; }
+.sw-group { padding: 10px 12px 4px; font-size: 12px; font-weight: 700; color: var(--ink-3); }
+.sw-item { display: block; width: 100%; padding: 7px 12px 7px 24px; border: 0; background: none; font: inherit; font-size: 13px; color: var(--ink); text-align: left; cursor: pointer; }
+.sw-item:hover { background: var(--bg-alt); }
+.sw-item[aria-selected='true'] { background: var(--accent-light); font-weight: 600; }
+.sw-none { padding: 4px 12px 8px 24px; font-size: 12.5px; color: var(--ink-3); }
+.sw-panel { border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; min-width: 0; }
+.sw-panel > section { padding: 0 16px 16px; border-top: 1px solid var(--line); }
+.sw-panel > section:first-child { border-top: 0; }
+.sw-panel > section > h3 { margin: 0 -16px 12px; padding: 9px 16px 9px 13px; font-size: 14px; font-weight: 700; color: var(--ink); background: #eef3f7; border-bottom: 1px solid var(--line); border-left: 3px solid var(--brand-navy); }
+.sw-text { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: var(--ink-2); }
+.sw-ok { color: var(--hx-ok, #047857); }
+.sw-preview { max-width: 560px; }
+.sw-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.sw-delete { color: var(--hx-critical); }
+@media (max-width: 900px) { .sw-split { grid-template-columns: minmax(0, 1fr); } .sw-pane { position: static; } }
 
 /* --- Loading --------------------------------------------------------------- */
 

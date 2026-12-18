@@ -1,4 +1,5 @@
 import type { Context } from '../context';
+import { checkWidgetSpec, outsideSourceOf, sameSource, type OutsideSource } from '../lib/home-widget-designs';
 
 /**
  * The caller's home page: where it differs from their role default, the
@@ -17,6 +18,8 @@ export interface HomeWidgetRow {
   widget: string;
   size: 'S' | 'M' | 'L';
   scope: string | null;
+  /** For a widget of kind custom: the design it draws. */
+  design: string | null;
 }
 
 /** A stored widget list, keeping only well-formed entries. Null stays null (the default applies). */
@@ -29,6 +32,7 @@ export function mapHomeWidgets(value: unknown): HomeWidgetRow[] | null {
       widget: String(item.widget || ''),
       size: (['S', 'M', 'L'].includes(item.size) ? item.size : 'M') as HomeWidgetRow['size'],
       scope: item.scope ? String(item.scope) : null,
+      design: item.design ? String(item.design) : null,
     }))
     .filter((item) => item.id && item.widget);
 }
@@ -61,7 +65,51 @@ export function mapHomeLayout(row: Row | null) {
 function widgetsArg(value: unknown): Row[] | null {
   if (value === null || value === undefined) return null;
   if (!Array.isArray(value)) return [];
-  return value.map((item: Row) => ({ id: item.id, widget: item.widget, size: item.size, scope: item.scope || null }));
+  return value.map((item: Row) => ({ id: item.id, widget: item.widget, size: item.size, scope: item.scope || null, design: item.design || null }));
+}
+
+export function mapHomeWidgetDesign(row: Row) {
+  return {
+    id: row.id,
+    kind: row.kind || 'MINE',
+    code: row.code || null,
+    name: row.name || '',
+    description: row.description || null,
+    spec: row.spec || {},
+    allowedSources: Array.isArray(row.allowed_sources) ? row.allowed_sources : [],
+    allowedAt: row.allowed_at || null,
+    homeSize: row.home_size || null,
+    canEdit: row.can_edit === true,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+/**
+ * Saves one design after checking its shape. The say-so sent is kept only for what the design reads,
+ * so a person cannot allow one site and have the design read another.
+ */
+export async function saveHomeWidgetDesign(
+  supabase: Context['supabase'],
+  input: { id?: string | null; name: string; description?: string | null; spec: unknown; allowedSources?: unknown; asTemplate?: boolean | null; homeSize?: string | null },
+) {
+  const { spec, problems } = checkWidgetSpec(input.spec);
+  if (!spec) throw new Error(`The widget design is not valid: ${problems.join('; ')}`);
+  const needed = outsideSourceOf(spec);
+  let allowed: OutsideSource[] | null = null;
+  if (Array.isArray(input.allowedSources)) {
+    allowed = (input.allowedSources as OutsideSource[]).filter((item) => sameSource(item, needed));
+  }
+  const { data, error } = await supabase.rpc('home_widget_design_save', {
+    p_id: input.id || null,
+    p_name: input.name,
+    p_description: input.description ?? null,
+    p_spec: spec,
+    p_allowed_sources: allowed,
+    p_as_template: input.asTemplate === true,
+    p_home_size: input.homeSize && ['S', 'M', 'L'].includes(input.homeSize) ? input.homeSize : null,
+  });
+  if (error) throw error;
+  return mapHomeWidgetDesign(data as Row);
 }
 
 function failure(error: unknown, fallback: string) {
@@ -130,6 +178,12 @@ export const homeResolvers = {
       return ((data as Row[] | null) || []).map(mapHomeWidgetTemplate).filter(Boolean);
     },
 
+    homeWidgetDesigns: async (_: unknown, __: unknown, context: Context) => {
+      const { data, error } = await context.supabase.rpc('home_widget_designs');
+      if (error) throw error;
+      return ((data as Row[] | null) || []).map(mapHomeWidgetDesign);
+    },
+
     homeActivity: async (_: unknown, args: { days?: number | null; first?: number | null }, context: Context) => {
       const { data, error } = await context.supabase.rpc('home_activity', {
         p_days: args.days ?? 14,
@@ -173,6 +227,25 @@ export const homeResolvers = {
         return { template: mapHomeWidgetTemplate(data as Row), errors: [] };
       } catch (error) {
         return { template: null, errors: failure(error, 'The template could not be saved.') };
+      }
+    },
+
+    saveHomeWidgetDesign: async (_: unknown, args: { input: Row }, context: Context) => {
+      try {
+        const design = await saveHomeWidgetDesign(context.supabase, args.input as any);
+        return { design, errors: [] };
+      } catch (error) {
+        return { design: null, errors: failure(error, 'The widget could not be saved.') };
+      }
+    },
+
+    deleteHomeWidgetDesign: async (_: unknown, args: { id: string }, context: Context) => {
+      try {
+        const { error } = await context.supabase.rpc('home_widget_design_delete', { p_id: args.id });
+        if (error) throw error;
+        return { success: true, errors: [] };
+      } catch (error) {
+        return { success: false, errors: failure(error, 'The widget could not be deleted.') };
       }
     },
 

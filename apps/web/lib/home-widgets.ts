@@ -9,7 +9,7 @@
 import { defaultHiddenModules, homeRole, type HomeModuleCode, type HomeUser } from './home';
 
 export type WidgetSize = 'S' | 'M' | 'L';
-export type WidgetKind = 'brief' | 'needs-you' | 'funds' | 'compliance' | 'agents' | 'following' | 'data-health' | 'places';
+export type WidgetKind = 'brief' | 'needs-you' | 'funds' | 'compliance' | 'agents' | 'following' | 'data-health' | 'places' | 'custom';
 
 export interface WidgetDef {
   kind: WidgetKind;
@@ -23,6 +23,8 @@ export interface WidgetDef {
   wide?: boolean;
   /** Only one of it makes sense on a page. */
   single?: boolean;
+  /** Drawn from a design the person or their client made (docs/HOME_WIDGETS.md, "Widgets you design"), named by `design`. */
+  designed?: boolean;
 }
 
 export const WIDGETS: readonly WidgetDef[] = [
@@ -34,6 +36,7 @@ export const WIDGETS: readonly WidgetDef[] = [
   { kind: 'following', title: 'Following', description: 'The latest change on each thing you follow.', sizes: ['S', 'M'], defaultSize: 'S', scoped: false, single: true },
   { kind: 'data-health', title: 'Data health', description: 'Records, quality, open exceptions and sources.', sizes: ['M', 'L'], defaultSize: 'M', scoped: false, single: true },
   { kind: 'places', title: 'Jump back in', description: 'The surfaces and pages you work in, one tap away.', sizes: ['L'], defaultSize: 'L', scoped: false, wide: true, single: true },
+  { kind: 'custom', title: 'Designed widget', description: 'A widget you described to the assistant, or one started from a template in Settings > Widgets.', sizes: ['S', 'M', 'L'], defaultSize: 'M', scoped: false, designed: true },
 ];
 
 const BY_KIND = new Map<string, WidgetDef>(WIDGETS.map((def) => [def.kind, def]));
@@ -50,6 +53,8 @@ export interface HomeWidget {
   widget: string;
   size: WidgetSize;
   scope: string | null;
+  /** For a designed widget: the id of the design it draws. */
+  design?: string | null;
 }
 
 export interface WidgetTemplate {
@@ -114,6 +119,7 @@ export function tidy(widgets: readonly HomeWidget[]): HomeWidget[] {
   for (const item of widgets) {
     const def = widgetDef(item.widget);
     if (!def || !item.id || seenIds.has(item.id)) continue;
+    if (def.designed && !item.design) continue;
     if (def.single && seenSingles.has(def.kind)) continue;
     seenIds.add(item.id);
     if (def.single) seenSingles.add(def.kind);
@@ -122,6 +128,7 @@ export function tidy(widgets: readonly HomeWidget[]): HomeWidget[] {
       widget: def.kind,
       size: def.sizes.includes(item.size) ? item.size : def.defaultSize,
       scope: def.scoped ? item.scope || null : null,
+      ...(def.designed ? { design: item.design || null } : {}),
     });
   }
   return out;
@@ -130,7 +137,7 @@ export function tidy(widgets: readonly HomeWidget[]): HomeWidget[] {
 /** Kinds that can still be added: every scoped kind (again, with another scope), and singles not on the page. */
 export function addable(widgets: readonly HomeWidget[]): WidgetDef[] {
   const present = new Set(widgets.map((item) => item.widget));
-  return WIDGETS.filter((def) => !def.single || !present.has(def.kind));
+  return WIDGETS.filter((def) => !def.designed && (!def.single || !present.has(def.kind)));
 }
 
 function newId(kind: string, widgets: readonly HomeWidget[]): string {
@@ -149,6 +156,15 @@ export function addWidget(widgets: readonly HomeWidget[], kind: WidgetKind, scop
   const item: HomeWidget = { id: newId(kind, widgets), widget: kind, size: def.defaultSize, scope: def.scoped ? scope : null };
   const last = widgets[widgets.length - 1];
   if (last && widgetDef(last.widget)?.wide && !def.wide) return [...widgets.slice(0, -1), item, last];
+  return [...widgets, item];
+}
+
+/** Adds a designed widget, at the size asked for, just before the wide dock when it is last. Once per design. */
+export function addDesignedWidget(widgets: readonly HomeWidget[], design: string, size: WidgetSize = 'M'): HomeWidget[] {
+  if (widgets.some((item) => item.design === design)) return [...widgets];
+  const item: HomeWidget = { id: newId('custom', widgets), widget: 'custom', size, scope: null, design };
+  const last = widgets[widgets.length - 1];
+  if (last && widgetDef(last.widget)?.wide) return [...widgets.slice(0, -1), item, last];
   return [...widgets, item];
 }
 
@@ -179,7 +195,7 @@ export function moveWidget(widgets: readonly HomeWidget[], id: string, to: strin
 export function sameWidgets(a: readonly HomeWidget[], b: readonly HomeWidget[]): boolean {
   return a.length === b.length && a.every((item, index) => {
     const other = b[index];
-    return item.id === other.id && item.widget === other.widget && item.size === other.size && (item.scope || null) === (other.scope || null);
+    return item.id === other.id && item.widget === other.widget && item.size === other.size && (item.scope || null) === (other.scope || null) && (item.design || null) === (other.design || null);
   });
 }
 

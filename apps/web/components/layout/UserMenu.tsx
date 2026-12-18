@@ -258,6 +258,9 @@ export function UserMenu({
           <Link href="/profile" onClick={() => setOpen(false)} style={itemStyle}>
             Manage profile
           </Link>
+          <Link href="/settings/widgets" onClick={() => setOpen(false)} style={itemStyle}>
+            Settings
+          </Link>
           <button style={{ ...itemStyle, borderTop: '1px solid var(--line)' }} onClick={signOutAndRedirect}>
             Sign out
           </button>

@@ -6,7 +6,7 @@ import { HomeComposer } from '@/components/home/HomeComposer';
 import { HOME_SCOPE_KEY, UNIVERSE_QUERY, isNarrowed, narrowNeedsYou, parseScope, universeLabel, type HomeScope, type Universe } from '@/lib/home-universe';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { goToSignIn } from '@/components/layout/UserMenu';
 import { browserSessionIsActive } from '@/lib/auth-token';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
@@ -27,6 +27,7 @@ import {
   type HomeUser,
 } from '@/lib/home';
 import {
+  addDesignedWidget,
   addWidget,
   defaultLabel,
   moveWidget,
@@ -43,6 +44,16 @@ import {
 import { complianceStory, fundsStory, ROWS_BY_SIZE } from '@/lib/home-fund-widgets';
 import { MY_VIEW_SCOPE_QUERY, type MyViewScope } from '@/lib/view-scopes';
 import { ComplianceWidget, FundsWidget, useFundBook } from './FundWidgets';
+import { DesignedWidget, designClass } from './DesignedWidget';
+import {
+  SAVE_WIDGET_DESIGN,
+  WIDGET_DESIGNS_QUERY,
+  checkWidgetSpec,
+  outsideSourceOf,
+  sourceAllowed,
+  type WidgetDesign,
+  type WidgetStory,
+} from '@/lib/home-widget-designs';
 import { EditPanel, WidgetFrame, type EditTarget, type ScopeOption } from './HomeWidgets';
 import type { HomeShape, ShapeSection } from '@/lib/home-shape';
 import { DataHealthModule } from './DataHealthModule';
@@ -69,7 +80,7 @@ interface Layout {
   canEditTemplates?: boolean;
 }
 
-const WIDGET_FIELDS = 'id widget size scope';
+const WIDGET_FIELDS = 'id widget size scope design';
 const LAYOUT_FIELDS = `clientId canSave hiddenModules pinnedPlaces widgets { ${WIDGET_FIELDS} } template { roleId roleCode roleName widgets { ${WIDGET_FIELDS} } updatedAt } canEditTemplates`;
 const ME_QUERY = `query HomeMe { me { id displayName } }`;
 const LAYOUT_QUERY = `query HomeLayout { homeLayout { ${LAYOUT_FIELDS} } }`;
@@ -111,7 +122,13 @@ const WIDGET_LINKS: Partial<Record<WidgetKind, { href: string; label: string }>>
   'data-health': { href: '/quality', label: 'Data quality' },
 };
 
-const asInput = (widgets: readonly HomeWidget[]) => widgets.map(({ id, widget, size, scope }) => ({ id, widget, size, scope: scope || null }));
+const asInput = (widgets: readonly HomeWidget[]) => widgets.map(({ id, widget, size, scope, design }) => ({ id, widget, size, scope: scope || null, design: design || null }));
+
+/** A designed widget that reads from outside Tapestrai, and whether the person's say-so covers it. */
+function readsOutside(design: WidgetDesign): { outside: boolean; allowed: boolean } {
+  const spec = checkWidgetSpec(design.spec).spec;
+  return { outside: !!spec && !!outsideSourceOf(spec), allowed: !spec || sourceAllowed(spec, design.allowedSources) };
+}
 
 export function HomeView({
   user,
@@ -144,6 +161,19 @@ export function HomeView({
   const [now, setNow] = useState<Date | null>(null);
   // A change confirmed in the assistant may have started a run, so the agents panel asks again.
   const changesConfirmed = useTemporalStore((state) => state.changesConfirmed);
+  const askAssistant = useTemporalStore((state) => state.askAssistant);
+  // Widgets the person designed with the assistant, and the templates they can start from.
+  // Read again after a change is confirmed in the assistant, which is how a new design arrives.
+  const [designs, setDesigns] = useState<WidgetDesign[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void graphqlQuery<{ homeWidgetDesigns: WidgetDesign[] }>(WIDGET_DESIGNS_QUERY, {}, 'network-only').then((result) => {
+      if (!cancelled) setDesigns(result.data?.homeWidgetDesigns || []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [changesConfirmed]);
   // What the person follows and is responsible for, and whether the page is narrowed to it.
   const [universe, setUniverse] = useState<Universe | null>(null);
   const [scope, setScope] = useState<HomeScope>('mine');
@@ -339,6 +369,35 @@ export function HomeView({
       ? resolveWidgets(user, { template: editingTemplate }).widgets
       : resolveWidgets(user, { hiddenModules: null }).widgets
     : resolved.widgets;
+  const designById = useMemo(() => new Map((designs || []).map((design) => [design.id, design])), [designs]);
+  // A design the person asked for on their home (the assistant's save, or Settings > Widgets) goes on it
+  // here, where the page knows which widgets the home has; saving the list clears the ask.
+  const placing = useRef(false);
+  useEffect(() => {
+    if (!layout?.canSave || !designs || placing.current) return;
+    const asked = designs.filter((design) => design.kind === 'MINE' && design.homeSize);
+    if (!asked.length) return;
+    let next = resolved.widgets;
+    for (const design of asked) next = addDesignedWidget(next, design.id, design.homeSize || 'M');
+    placing.current = true;
+    void saveWidgets(next).finally(() => {
+      placing.current = false;
+      setDesigns((current) => (current || []).map((design) => (design.homeSize ? { ...design, homeSize: null } : design)));
+    });
+  }, [designs, layout?.canSave, resolved.widgets, saveWidgets]);
+
+  /** The person's say-so for what a design reads from outside Tapestrai. */
+  const allowDesign = useCallback(async (design: WidgetDesign) => {
+    const spec = checkWidgetSpec(design.spec).spec;
+    const source = spec ? outsideSourceOf(spec) : null;
+    if (!spec || !source) return;
+    const result = await graphqlMutation<{ saveHomeWidgetDesign: { design: WidgetDesign | null; errors: Array<{ message: string }> } }>(SAVE_WIDGET_DESIGN, {
+      input: { id: design.id, name: design.name, description: design.description, spec, allowedSources: [source] },
+    });
+    const saved = result.data?.saveHomeWidgetDesign?.design;
+    if (saved) setDesigns((current) => (current || []).map((item) => (item.id === saved.id ? saved : item)));
+    else setSaveProblem(result.data?.saveHomeWidgetDesign?.errors?.[0]?.message || result.error?.message || 'The widget could not be allowed.');
+  }, []);
   const pinned = useMemo(() => pinnedPlaces(places, layout?.pinnedPlaces), [places, layout?.pinnedPlaces]);
   const unpinned = places.filter((place) => !pinned.some((pin) => pin.key === place.key));
   const canSave = layout?.canSave === true;
@@ -348,6 +407,7 @@ export function HomeView({
   // What each widget that reads its own data shows, for the assistant. Null until it has loaded.
   const [stories, setStories] = useState<Record<string, unknown>>({});
   const tellStory = useCallback((id: string, story: unknown) => setStories((current) => (current[id] === story ? current : { ...current, [id]: story })), []);
+  const tellDesignedStory = useCallback((id: string) => (story: WidgetStory | null) => tellStory(id, story), [tellStory]);
 
   const summary = useMemo(() => (needsYou ? summarize(needsYou.items, needsYou.urgentExceptionCount) : null), [needsYou]);
   const allGroups = useMemo(() => (needsYou ? groupNeedsYou(needsYou.items) : null), [needsYou]);
@@ -367,7 +427,7 @@ export function HomeView({
       agents: agentLine(agents.board),
       brief: briefPageData(brief, briefDoc, openTopic, openLevel),
       widgets: widgets.map((item) => ({
-        title: widgetDef(item.widget)?.title || item.widget,
+        title: item.design ? designById.get(item.design)?.name || 'A widget whose design was deleted' : widgetDef(item.widget)?.title || item.widget,
         size: item.size,
         scope: widgetDef(item.widget)?.scoped ? scopeName(item.scope, scopes) || 'The scope in the top bar' : null,
         data: stories[item.id] ?? null,
@@ -474,6 +534,15 @@ export function HomeView({
         return needsSetup ? <p className="hw-note">Follow records, feeds or kinds of alerts and their latest changes show here.</p> : <FollowingModule follows={follows} problem={followsProblem} />;
       case 'data-health':
         return <DataHealthModule />;
+      case 'custom':
+        return (
+          <DesignedWidget
+            design={designs ? designById.get(item.design || '') || null : null}
+            size={item.size}
+            onStory={tellDesignedStory(item.id)}
+            onAllow={(design) => void allowDesign(design)}
+          />
+        );
       case 'places':
         return <PlacesModule places={pinned} customizing={customizing && canSave && target.kind === 'mine'} onUnpin={(key) => setPin(key, false)} />;
       default:
@@ -576,7 +645,13 @@ export function HomeView({
           saveProblem={saveProblem}
           defaultFor={defaultLabel(user)}
           onTarget={setTarget}
+          designs={(designs || [])
+            .filter((design) => !widgets.some((item) => item.design === design.id))
+            .filter((design) => (target.kind === 'template' ? design.kind !== 'MINE' && (!readsOutside(design).outside || readsOutside(design).allowed) : design.kind === 'MINE'))
+            .map((design) => ({ id: design.id, name: design.name, description: design.description }))}
           onAdd={(kind, scope) => change(addWidget(widgets, kind, scope))}
+          onAddDesign={(id) => change(addDesignedWidget(widgets, id))}
+          onDescribe={() => askAssistant('I want a new widget on my home page. Ask me what it should show and how it should look.')}
           onPin={(key) => setPin(key, true)}
           onReset={reset}
         />
@@ -597,6 +672,8 @@ export function HomeView({
               <div key={item.id} className={`hw-cell hw-${widgetDef(item.widget)?.wide ? 'wide' : item.size}`} {...(shapeKey && !customizing ? hold(shapeKey) : {})}>
                 <WidgetFrame
                   item={item}
+                  title={item.design ? designById.get(item.design)?.name : undefined}
+                  className={item.design ? designClass(designById.get(item.design) || null) : undefined}
                   editing={customizing && canSave}
                   scopes={scopes}
                   aside={aside(item)}

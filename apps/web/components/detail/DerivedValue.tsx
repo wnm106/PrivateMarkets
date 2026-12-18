@@ -186,6 +186,19 @@ export function Derived({ name, how, children, className }: {
   );
 }
 
+/**
+ * Opens how a figure is worked out, for a figure that is not a span of text, such as a bar in a chart.
+ * The same panel Derived opens.
+ */
+export function useOpenDerivation(): (how: Derivation, x: number, y: number) => void {
+  const show = useContext(DerivationContext);
+  const { openDerived } = useAttributeInspect();
+  return useCallback((how: Derivation, x: number, y: number) => {
+    if (show) show(how, x, y);
+    else openDerived(toPanel(how));
+  }, [show, openDerived]);
+}
+
 /** A value bound to its attribute, marked for the page's checks. */
 export function Bound({ bind, value, children }: { bind: AttrBind | null; value?: string; children: ReactNode }) {
   if (!bind) return <>{children}</>;

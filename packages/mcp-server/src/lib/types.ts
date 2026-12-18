@@ -18,6 +18,7 @@ export type ToolCategory =
   | 'reconciliation'     // Fund close: NAV, position, and cash reconciliation
   | 'accounting'         // Accounting: checking, booking and rolling back postings, running books, manual journals
   | 'external'           // The client's own MCP servers, and remembering ids in those systems
+  | 'home'               // Designing the person's own home widgets
   | 'web';               // Searching the public web
 
 /**

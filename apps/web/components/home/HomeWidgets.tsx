@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState, type ReactNode } from 'react';
 import type { HomePlace } from '@/lib/home';
 import {
@@ -46,6 +47,8 @@ export function ScopePick({ value, options, onChange, label }: { value: string |
  */
 export function WidgetFrame({
   item,
+  title,
+  className,
   editing,
   scopes,
   aside,
@@ -58,6 +61,10 @@ export function WidgetFrame({
   onDropOn,
 }: {
   item: HomeWidget;
+  /** A designed widget's own heading, in place of its kind's. */
+  title?: string;
+  /** A designed widget's accent and style. */
+  className?: string;
   editing: boolean;
   scopes: ScopeOption[];
   aside?: ReactNode;
@@ -73,11 +80,12 @@ export function WidgetFrame({
   const [over, setOver] = useState(false);
   if (!def) return null;
   const pinned = scopeName(item.scope, scopes);
+  const heading = title || def.title;
   return (
     <section
       id={`widget-${item.id}`}
-      className={`hw-widget hw-${def.wide ? 'wide' : item.size}${editing ? ' is-editing' : ''}${over ? ' is-over' : ''}`}
-      aria-label={def.title}
+      className={`hw-widget hw-${def.wide ? 'wide' : item.size}${className ? ` ${className}` : ''}${editing ? ' is-editing' : ''}${over ? ' is-over' : ''}`}
+      aria-label={heading}
       data-widget={item.widget}
       draggable={editing}
       onDragStart={(event) => {
@@ -99,7 +107,7 @@ export function WidgetFrame({
     >
       <header className="hw-head">
         {editing && <span className="hw-grip" aria-hidden title="Drag to move">⠿</span>}
-        <h2>{def.title}</h2>
+        <h2>{heading}</h2>
         {!editing && (
           <span className="hw-head-aside">
             {pinned && <span className="hw-pinned" title="This widget reads its own scope, whatever the top bar shows">{pinned}</span>}
@@ -109,7 +117,7 @@ export function WidgetFrame({
         {editing && (
           <span className="hw-tools">
             {def.sizes.length > 1 && (
-              <span className="hw-sizes" role="group" aria-label={`${def.title} size`}>
+              <span className="hw-sizes" role="group" aria-label={`${heading} size`}>
                 {def.sizes.map((size) => (
                   <button
                     key={size}
@@ -124,10 +132,10 @@ export function WidgetFrame({
                 ))}
               </span>
             )}
-            {def.scoped && <ScopePick value={item.scope} options={scopes} onChange={onScope} label={`${def.title} scope`} />}
-            <button type="button" className="hw-step" onClick={() => onMove(-1)} title="Move earlier" aria-label={`Move ${def.title} earlier`}>←</button>
-            <button type="button" className="hw-step" onClick={() => onMove(1)} title="Move later" aria-label={`Move ${def.title} later`}>→</button>
-            <button type="button" className="hw-remove" onClick={onRemove} aria-label={`Remove ${def.title}`} title="Remove">×</button>
+            {def.scoped && <ScopePick value={item.scope} options={scopes} onChange={onScope} label={`${heading} scope`} />}
+            <button type="button" className="hw-step" onClick={() => onMove(-1)} title="Move earlier" aria-label={`Move ${heading} earlier`}>←</button>
+            <button type="button" className="hw-step" onClick={() => onMove(1)} title="Move later" aria-label={`Move ${heading} later`}>→</button>
+            <button type="button" className="hw-remove" onClick={onRemove} aria-label={`Remove ${heading}`} title="Remove">×</button>
           </span>
         )}
       </header>
@@ -148,8 +156,11 @@ export function EditPanel({
   unpinned,
   saveProblem,
   defaultFor,
+  designs,
   onTarget,
   onAdd,
+  onAddDesign,
+  onDescribe,
   onPin,
   onReset,
 }: {
@@ -163,8 +174,13 @@ export function EditPanel({
   unpinned: HomePlace[];
   saveProblem: string | null;
   defaultFor: string;
+  /** Designed widgets that can be added: the person's own, or the client's and built-in templates for a role template. */
+  designs: Array<{ id: string; name: string; description: string | null }>;
   onTarget: (target: EditTarget) => void;
   onAdd: (kind: WidgetKind, scope: string | null) => void;
+  onAddDesign: (id: string) => void;
+  /** Opens the assistant to describe a new widget. */
+  onDescribe: () => void;
   onPin: (key: string) => void;
   onReset: () => void;
 }) {
@@ -231,7 +247,22 @@ export function EditPanel({
                 </button>
               </li>
             ))}
+            {designs.map((design) => (
+              <li key={design.id}>
+                <span>
+                  <strong>{design.name}</strong>
+                  <span className="hw-edit-note">{design.description || 'A widget you designed.'}</span>
+                </span>
+                <button type="button" className="btn btn-sm" disabled={!canSave} onClick={() => onAddDesign(design.id)}>
+                  Add
+                </button>
+              </li>
+            ))}
           </ul>
+          <p className="hw-edit-note hw-design-more">
+            <button type="button" className="home-link-button" onClick={onDescribe}>Describe a widget to the assistant</button>
+            {' '}or start from a template in <Link href="/settings/widgets">Settings &gt; Widgets</Link>.
+          </p>
         </section>
         {!forTemplate && (
           <section>
