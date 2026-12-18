@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { activeMention, fmtPar, parseAmount, parseChat } from '@surfaces/clo/src/lib/hypo-parse';
+import { sortHypoTests } from '@surfaces/clo/src/lib/hypo-view';
 
 describe('parseAmount', () => {
   it('reads units, signs and dollar marks', () => {
@@ -43,6 +44,38 @@ describe('parseChat', () => {
       { query: 'Gamma', par: -1_000_000, max: false, price: null },
     ]);
   });
+  it('reads a price after or before the size, in every way it is typed', () => {
+    const one = (t: string) => { const r = parseChat(t); assert.deepEqual(r.problems, [], t); return r.trades[0]; };
+    const want = { query: 'Juniper Vale Holdings Term Loan B', par: -2_000_000, max: false, price: 99 };
+    for (const t of [
+      '@Juniper Vale Holdings Term Loan B -2m at 99',
+      '@Juniper Vale Holdings Term Loan B -2m @ 99',
+      '@Juniper Vale Holdings Term Loan B -2m @99',
+      '@Juniper Vale Holdings Term Loan B -2m 99',
+      '@Juniper Vale Holdings Term Loan B 99 -2m',
+      '@Juniper Vale Holdings Term Loan B at 99 -2m',
+      '@Juniper Vale Holdings Term Loan B @ 99 -2m',
+      '@Juniper Vale Holdings Term Loan B sell 2M at 99',
+      '@Juniper Vale Holdings Term Loan B at 99 sell 2M',
+      '@Juniper Vale Holdings Term Loan B $-2M px 99',
+    ]) assert.deepEqual(one(t), want, t);
+    assert.deepEqual(one('@Alpha max at 98.25'), { query: 'Alpha', par: null, max: true, price: 98.25 });
+    assert.deepEqual(one('@Alpha 1,250,000 101.5'), { query: 'Alpha', par: 1_250_000, max: false, price: 101.5 });
+    assert.deepEqual(parseChat('@Alpha 5M at @ 99.5, @Beta 99 -2M @Gamma 1M').trades.map((t) => [t.query, t.par, t.price]),
+      [['Alpha', 5_000_000, 99.5], ['Beta', -2_000_000, 99], ['Gamma', 1_000_000, null]]);
+  });
+  it('keeps a name that ends in a number when it was picked from the list', () => {
+    assert.deepEqual(parseChat('@Northgate TLB 2 5M', ['Northgate TLB 2']).trades[0], { query: 'Northgate TLB 2', par: 5_000_000, max: false, price: null });
+    assert.deepEqual(parseChat('@northgate tlb 2 99 5M', ['Northgate TLB 2']).trades[0], { query: 'northgate tlb 2', par: 5_000_000, max: false, price: 99 });
+    assert.deepEqual(parseChat('@Cedar CLO 2027 5M').trades[0], { query: 'Cedar CLO 2027', par: 5_000_000, max: false, price: null });
+  });
+  it('says what is wrong with a price or a missing size', () => {
+    const [noSize] = parseChat('@Alpha 99').problems;
+    assert.match(noSize, /reads as a price, but there is no size/);
+    assert.match(noSize, /@Alpha 2M at 99/);
+    assert.match(parseChat('@Alpha 5M at 500').problems[0], /“500” for @Alpha is not a price/);
+    assert.match(parseChat('@Alpha lots').problems[0], /@Name -3M at 99/);
+  });
   it('reports what it could not read and keeps the rest', () => {
     const r = parseChat('@Alpha 5, @Beta 2M');
     assert.equal(r.trades.length, 1);
@@ -80,4 +113,13 @@ it('activeMention is the name being typed after the last @, until a size starts'
   assert.equal(m('@Juniper Vale TLB $5M at @ 99.5'), null);
   assert.equal(m('no mention here'), null);
   assert.equal(m('@Juniper Vale TLB $5M, @ced', 6)?.query, 'Junip');
+});
+
+it('sortHypoTests lists new breaches, then worse, then better, then unchanged', () => {
+  const t = (name: string, verdict: string, scenarioStatus = 'PASS', groupByValue: string | null = null) => ({ name, verdict, scenarioStatus, groupByValue });
+  const order = sortHypoTests([
+    t('unchanged', 'UNCHANGED'), t('better', 'IMPROVES', 'FAIL'), t('still failing', 'UNCHANGED', 'FAIL'), t('worse group', 'DETERIORATES', 'FAIL', 'Retail'),
+    t('cured', 'CURED'), t('breach', 'NEW_BREACH', 'FAIL'), t('worse', 'DETERIORATES', 'FAIL'),
+  ]).map((x) => x.name);
+  assert.deepEqual(order, ['breach', 'worse', 'worse group', 'cured', 'better', 'still failing', 'unchanged']);
 });

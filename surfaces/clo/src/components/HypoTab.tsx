@@ -8,6 +8,7 @@ import { countHow } from '../lib/how';
 import { fmtBps, fmtDay, fmtMeasure, fmtMeasureChange, fmtNum, fmtPct, fmtUsd } from '../lib/format';
 import { activeMention, fmtPar, parseAmount } from '../lib/hypo-parse';
 import { inGroup, inIndustry, inRating, positionsIn, type Membership } from '../lib/hypo-drill';
+import { sortHypoTests } from '../lib/hypo-view';
 import { onIssuer, onSecurity, recordPath } from '../lib/binds';
 import { BoundOr, Derived, ErrorPanel, RecordLink } from './common';
 
@@ -45,7 +46,7 @@ function HypoBar({ hypos, activeId, hasTrades, save, onSwitch, onNew, onSave, on
   );
 }
 
-const EXAMPLE = '@Brightwater TLB $5M, @Cedar Health TLA -3M, @Northgate TLB max';
+const EXAMPLE = '@Brightwater TLB $5M at 99.5, @Cedar Health TLA -3M, @Northgate TLB max';
 
 /**
  * The line trades are typed in. Type @ and a few letters of a security's or its issuer's name: a drop-down of
@@ -93,7 +94,7 @@ function Composer({ messages, onSend, onSearch, busy }: {
   const last = messages[messages.length - 1];
   return (
     <div className="x-compose">
-      <label htmlFor="x-hypocmd">Add trades. Type <b>@</b> and part of a name, pick the security, then a size. Several trades fit on one line.</label>
+      <label htmlFor="x-hypocmd">Add trades. Type <b>@</b> and part of a name, pick the security, then a size and, if you like, a price: <b>@Loan -2M at 99</b>. Several trades fit on one line.</label>
       <div className="x-cmdwrap">
         <input
           id="x-hypocmd" ref={box} value={text} autoComplete="off" spellCheck={false}
@@ -125,7 +126,7 @@ function Composer({ messages, onSend, onSearch, busy }: {
           </ul>
         )}
       </div>
-      {messages.length === 0 && <p className="x-note">A positive size buys, a negative size sells, and <b>max</b> buys the most the tests allow. Add <b>at 99.5</b> to set a price.</p>}
+      {messages.length === 0 && <p className="x-note">A positive size buys, a negative size sells, and <b>max</b> buys the most the tests allow. A price goes after the size (<b>5M at 99.5</b>, <b>5M @ 99.5</b>) or before it (<b>99.5 5M</b>); with none, the CLO’s own price is used, then the offer, then 100.</p>}
       <div className="x-chatlog" role="log" aria-live="polite">
         {busy && <div className="x-msg hypo"><span className="x-nil">Scoring…</span></div>}
         {last && <div className={`x-msg ${last.from}`}><span>{last.text}</span></div>}
@@ -360,7 +361,7 @@ export function HypoTab({ v, trades, hypo, loading, error, messages, onSend, onS
   onClear: () => void; onRetry: () => void;
 }) {
   const legOf = (t: HypoTrade) => hypo?.legs.find((l) => l.key === t.key);
-  const sorted = hypo ? [...hypo.tests].sort((a, b) => Number(Boolean(a.groupByValue)) - Number(Boolean(b.groupByValue))) : [];
+  const sorted = hypo ? sortHypoTests(hypo.tests) : [];
   const moved = hypo?.measures.filter((m) => m.before != null && m.after != null && Math.abs(m.after - m.before) > 1e-9).slice(0, 4) ?? [];
   const [railOpen, setRailOpen] = useState(true);
   return (
@@ -453,7 +454,7 @@ export function HypoTab({ v, trades, hypo, loading, error, messages, onSend, onS
 
               <div className="x-section x-band">
                 <h2>Tests that move or fail</h2>
-                <p>Every test the trades push into breach, make worse, cure or improve, and any test still failing, then the ungrouped tests. {hypo.tests.length} of {hypo.testsTotal} scored lines are listed. Open a row for its pro forma detail and the positions behind it.</p>
+                <p>Every test the trades push into breach, make worse, cure or improve, and any test still failing, listed in that order: new breaches first, then worse, then better, then unchanged. {hypo.tests.length} of {hypo.testsTotal} scored lines are listed. Open a row for its pro forma detail and the positions behind it.</p>
                 <div className="x-frame">
                   <table className="da-grid x-table">
                     <thead><tr><th className="x-name">Test</th><th className="num">Before</th><th className="num">After</th><th className="num">Limit</th><th>Result</th></tr></thead>
