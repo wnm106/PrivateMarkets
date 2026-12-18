@@ -7,6 +7,7 @@ import type { Book, Drift, Opportunities, Test, Vehicle } from './data';
 import { COLLATERAL_VIEWS, COLLATERAL_VIEW_LABEL, byIndustry, byMaturityYear, byObligor, byRating, flagWords, holdingsInGroup, termSections, testGroups } from './view';
 import { orderOpenFirst } from './view';
 import { COMPARE_VIEW_LABEL, compareRows, type CompositionView } from './compare';
+import { failCount, verdictLabel } from './format';
 import { driftSeries, improvement, opportunityColumns } from './series';
 import { COLLATERAL_TAB, DRIFT_TAB, HYPO_TAB, INDENTURE_TAB, KPI_TAB, LIABILITIES_TAB, MATRIX_TAB, MODEL_TAB, OPPORTUNITIES_TAB, OVERRIDES_TAB } from './tab-info';
 import { overridesStory } from './overrides-view';
@@ -174,10 +175,10 @@ export function buildTabs(input: {
       offered: opportunities.candidates, scored: opportunities.scored, ticketRule: opportunities.ticketRule, baseline: opportunities.baseline,
       ranked: opportunities.opportunities.slice(0, 30).map((o, i) => ({
         rank: i + 1, loan: o.name, obligor: o.issuer, industry: o.industry, newIndustry: o.newIndustry, moodys: o.ratingMoodys, spreadBps: o.spreadBps, offerPrice: o.offerPrice, ticket: o.ticket,
-        approved: o.score?.approved ?? null, cures: o.score?.cures ?? null, newBreaches: o.score?.newBreaches ?? null, compositionScore: r1(o.score?.compositionScore, 1),
+        approved: o.score?.approved ?? null, engine: o.score ? verdictLabel(o.score) : null, testsFailed: o.score ? failCount(o.score) : null, cures: o.score?.cures ?? null, newBreaches: o.score?.newBreaches ?? null, failingTestsWorse: o.score?.worsensFailing ?? null, compositionScore: r1(o.score?.compositionScore, 1),
         changes: opportunityColumns(v!).map((c) => { const m = c.pick(o); return m ? { measure: c.label, before: r1(m.before), after: r1(m.after) } : null; }).filter(Boolean),
       })),
-    }, 'Ranked: buys the compliance engine approves first (no test pushed into breach or made worse while failing), then the most failing tests cured, then the composition score: each measure’s gain as a share of its cushion, each held to ±100, added up. A ranking is a proposal; buying goes through the allocation and pre-trade flow.'),
+    }, 'engine is the Engine column as the screen shows it: Approved, or N Fail(s), where testsFailed counts the tests the buy fails (newBreaches, passing tests put into breach, plus failingTestsWorse, failing tests made worse); any failed test blocks the buy. Ranked: buys the compliance engine approves first (no test pushed into breach or made worse while failing), then the most failing tests cured, then the composition score: each measure’s gain as a share of its cushion, each held to ±100, added up. A ranking is a proposal; buying goes through the allocation and pre-trade flow.'),
 
     hypo: base('hypo', !ready ? null : !hypo ? { ...openClo, note: 'The hypos are not loaded.' } : hypoStory(hypo),
       'A CLO can have several hypos, each kept by name and reopened as it was left (hypos lists them; open is the one on screen). Trades are typed as @Name and a signed par: positive buys, negative sells; max buys the most the compliance engine allows with the other trades in the package. Price is the quote typed, else the CLO’s own price, else the offer, else 100 (priceFrom). Cash is par at price: positive pays out for a buy, negative comes in from a sale. verdict is the engine’s: approved when no test is pushed into breach or made worse while failing; blocked otherwise. measures are the tracked tests before and after; gainBetterIsPositive is signed so positive is better. tests lists every test that moves or is not passing, then the ungrouped tests (testsTotal is how many the engine scored); verdict per test is NEW_BREACH, DETERIORATES, CURED, IMPROVES or unchanged. industryAfter and ratingAfter are the biggest movers in share of collateral par. A trade with a problem is left out of the pro forma and says why. It is a what-if: nothing is booked. A kept hypo holds the trades as typed; its pro forma is scored again each time it is opened, at the dates then in force.'),

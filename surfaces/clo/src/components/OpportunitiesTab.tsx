@@ -8,9 +8,9 @@ import type { Capacity, MetricChange, Opportunities, Opportunity, Vehicle } from
 import { ATTR, loadCapacity } from '../lib/data';
 import { onIssuer, onOffer, recordPath } from '../lib/binds';
 import { countHow } from '../lib/how';
-import { fmtBps, fmtDay, fmtMeasure, fmtMeasureChange, fmtNum, fmtUsd, fmtYears } from '../lib/format';
+import { verdictLabel, fmtBps, fmtDay, fmtMeasure, fmtMeasureChange, fmtNum, fmtUsd, fmtYears } from '../lib/format';
 import { opportunityColumns } from '../lib/series';
-import { BoundOr, Derived, Empty, ErrorPanel, Loading, RecordLink, StatusPill } from './common';
+import { BoundOr, Derived, Empty, ErrorPanel, Loading, RecordLink } from './common';
 
 
 
@@ -34,11 +34,18 @@ function ChangeCell({ o, c }: { o: Opportunity; c: MetricChange | undefined }) {
 function Verdict({ o }: { o: Opportunity }) {
   const s = o.score;
   if (!s) return <span className="x-nil">{o.error ? 'Could not score' : '—'}</span>;
-  const how = () => countHow(`${o.name} · Engine verdict`, s.approved ? 'Approved' : 'Blocked', 'The compliance engine’s pro forma of buying this loan at the ticket size. A buy is blocked when it puts a passing test into breach, or makes a failing test worse (maintain or improve).',
-    o.moves.map((m) => ({ label: m.ruleName, sub: m.groupByValue || undefined, value: `${m.verdict.toLowerCase().replace(/_/g, ' ')}: ${fmtNum(m.baselineValue, 2)} to ${fmtNum(m.scenarioValue, 2)}` })));
+  const label = verdictLabel(s);
+  const how = () => countHow(`${o.name} · Engine verdict`, label, 'The compliance engine’s pro forma of buying this loan at the ticket size. A buy fails a test when it puts a passing test into breach, or makes a failing test worse (maintain or improve). The count is how many tests it fails; any failed test blocks the buy.',
+    [
+      ...(s.approved ? [] : [
+        { label: 'Passing tests put into breach', value: fmtNum(s.newBreaches, 0) },
+        { label: 'Failing tests made worse', value: fmtNum(s.worsensFailing, 0) },
+      ]),
+      ...o.moves.map((m) => ({ label: m.ruleName, sub: m.groupByValue || undefined, value: `${m.verdict.toLowerCase().replace(/_/g, ' ')}: ${fmtNum(m.baselineValue, 2)} to ${fmtNum(m.scenarioValue, 2)}` })),
+    ]);
   return (
     <Derived name={`${o.name} verdict`} how={how}>
-      <span className={`x-st ${s.approved ? 'ok' : 'breach'}`}>{s.approved ? 'Approved' : `Blocked${s.newBreaches ? `, ${s.newBreaches} new` : ''}`}</span>
+      <span className={`x-st ${s.approved ? 'ok' : 'breach'}`}>{label}</span>
     </Derived>
   );
 }
@@ -159,7 +166,7 @@ export function OpportunitiesTab({ v, asOf, data, loading, error, onRetry, hypo,
         </table>
       </div>
       {data.errors.length > 0 && <p className="x-note">{data.errors.length} loan{data.errors.length === 1 ? '' : 's'} could not be scored: {data.errors.slice(0, 2).join('; ')}</p>}
-      <p className="x-note">Add puts a buy of the par shown into the Hypo tab; Max adds the most the tests allow, sized there with the other trades in place. A proposal, not a trade: buying goes through the allocation and pre-trade flow. <StatusPill status="PASS" /> here means the engine found no test this buy would push past its limit.</p>
+      <p className="x-note">Add puts a buy of the par shown into the Hypo tab; Max adds the most the tests allow, sized there with the other trades in place. A proposal, not a trade: buying goes through the allocation and pre-trade flow. In Engine, Approved means the buy fails no test; 1 Fail, 2 Fails and so on count the tests it fails, each a passing test put into breach or a failing test made worse. Any fail blocks the buy.</p>
     </>
   );
 }
