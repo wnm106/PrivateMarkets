@@ -13,14 +13,17 @@ describe('kept copies', () => {
     assert.equal(keptQuestionOf('query toString { x }', kept), null);
   });
 
-  it('uses a copy only under the same token and within ten minutes', () => {
-    const now = 1_000_000_000;
+  it('uses a copy only under the same token and the same day', () => {
+    const now = Date.parse('2026-12-18T12:00:00Z');
     const copy = { token: 'OPERATIONS_BOOK:4.120', at: now - 1000, data: { a: 1 } };
     assert.equal(copyIsGood(copy, 'OPERATIONS_BOOK:4.120', now), true);
     assert.equal(copyIsGood(copy, 'OPERATIONS_BOOK:5.121', now), false);
     assert.equal(copyIsGood(copy, null, now), false);
     assert.equal(copyIsGood({ ...copy, at: now - COPY_MAX_AGE_MS }, copy.token, now), false);
     assert.equal(copyIsGood(null, copy.token, now), false);
+    // An hour old with nothing changed is still good; yesterday's is not.
+    assert.equal(copyIsGood({ ...copy, at: now - 60 * 60 * 1000 }, copy.token, now), true);
+    assert.equal(copyIsGood({ ...copy, at: Date.parse('2026-12-17T23:59:00Z') }, copy.token, now), false);
   });
 
   it('reads only now as now', () => {

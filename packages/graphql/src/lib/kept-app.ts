@@ -1,7 +1,7 @@
 /**
  * Answers worked out in the app from many reads (the Operations book, the Fund rec board),
  * kept the way the database keeps its own heavy answers: until anything the question reads
- * changes, at most ten minutes, shared by callers with the same access
+ * changes (and within the day), shared by callers with the same access
  * (supabase/migrations/20270630100000_kept_warm.sql, docs/PERFORMANCE_TESTS.md "Kept answers").
  *
  * The database gives the key and token under the caller's own access, and the answer if one

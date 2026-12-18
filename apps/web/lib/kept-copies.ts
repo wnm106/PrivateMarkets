@@ -6,7 +6,7 @@
  * that happens (kept.questions, migration 20270630100000). The page keeps its own copy of
  * such an answer in IndexedDB, with the token it was read under. On the next read, across
  * reloads, it asks for the token (one tiny read) and uses the copy while the token is the
- * same and the copy is under ten minutes old, the same rule the server keeps. A moved token
+ * same and the copy is from today, the same rule the server keeps (only a change moves a token). A moved token
  * or an older copy is read again. A past Knowledge date is always read live.
  *
  * Copies are kept per person, sign-in and view scope, and dropped on sign-out.
@@ -49,8 +49,8 @@ export function knownKeptOperations(readOperations?: () => Promise<Record<string
   return operations ?? {};
 }
 
-/** A copy older than this is read again, whatever its token says. */
-export const COPY_MAX_AGE_MS = 10 * 60 * 1000;
+/** A copy older than this is read again, whatever its token says: a day, the server's ceiling. */
+export const COPY_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface KeptCopy {
   token: string;
@@ -75,7 +75,9 @@ export function knowledgeIsNow(knowledge: unknown, now: Date = new Date()): bool
 
 /** A copy may stand in for a read when its token is the current one and it is young enough. */
 export function copyIsGood(copy: KeptCopy | null | undefined, token: string | null | undefined, now = Date.now()): boolean {
-  return Boolean(copy && token && copy.token === token && now - copy.at >= 0 && now - copy.at < COPY_MAX_AGE_MS);
+  // The server's keys carry the (UTC) day, so a copy never outlives its day either.
+  const sameDay = copy ? new Date(copy.at).toISOString().slice(0, 10) === new Date(now).toISOString().slice(0, 10) : false;
+  return Boolean(copy && token && copy.token === token && now - copy.at >= 0 && now - copy.at < COPY_MAX_AGE_MS && sameDay);
 }
 
 /** JSON with object keys in order, so the same variables always make the same key. */
