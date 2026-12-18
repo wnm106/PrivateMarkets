@@ -34,6 +34,14 @@ const STRATEGY_LABEL: Record<string, string> = {
 
 const ACTIVE_STAGES = new Set(['ALLOCATION', 'CLOSING']);
 
+/** The attribute and list a strategy's deals are split by under it in the pipeline. */
+const SUBTYPE_ATTRIBUTE = 'DEAL_ABF_SUBTYPE';
+const SUBTYPE_LIST = 'ABF_SUBTYPE';
+/** URL and state value for deals in a split strategy that have no sub type. */
+const NO_SUBTYPE = 'none';
+
+interface SubtypeValue { valueCode: string; valueLabel: string; displayOrder: number }
+
 function labelOf(code: string) {
   if (!code) return 'Unassigned';
   return STRATEGY_LABEL[code] || code.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (char) => char.toUpperCase());
@@ -74,11 +82,57 @@ function Bound({ deal, code, name, value, children }: { deal: DealCard; code: st
   return (
     <span
       className="attr-inspectable"
+      data-attr={code}
       title="Right-click to view sources"
       onContextMenu={(event) => {
         event.preventDefault();
         event.stopPropagation();
         host.inspectAttribute({ entityId: deal.id, entityName: deal.entityName, domainCode: 'DEAL', attributeCode: code, attributeName: name, value });
+      }}
+    >
+      {children}
+    </span>
+  );
+}
+
+interface Counted { deal: DealCard; facility: number; facilityCode: string; hold: number | null; allocated: number | null; stageLabel: string; needsAttention?: boolean }
+type Measure = 'count' | 'facility' | 'hold' | 'allocated' | 'attention';
+
+const MEASURE: Record<Measure, { title: string; formula: string; code: (row: Counted) => string; name: string; amount: (row: Counted) => number | null }> = {
+  count: { title: 'Deals', formula: 'The deals counted here, each with its facility size.', code: (row) => row.facilityCode, name: 'Facility Size', amount: (row) => row.facility },
+  facility: { title: 'Facility size', formula: 'The sum of each deal\'s facility size (or deal value where no facility size is on file).', code: (row) => row.facilityCode, name: 'Facility Size', amount: (row) => row.facility },
+  hold: { title: 'Our target hold', formula: 'The sum of each deal\'s target hold across our funds.', code: () => 'DEAL_TARGET_HOLD', name: 'Target Hold', amount: (row) => row.hold },
+  allocated: { title: 'Allocated', formula: 'The sum of what each deal has allocated to our funds so far.', code: () => 'DEAL_ALLOCATED_AMOUNT', name: 'Allocated Amount', amount: (row) => row.allocated },
+  attention: { title: 'Need attention', formula: 'Open deals in Allocation or Closing whose allocation is missing or more than 1% of the facility away from the target hold.', code: () => 'DEAL_ALLOCATED_AMOUNT', name: 'Allocated Amount', amount: (row) => row.allocated },
+};
+
+/** A figure added up from the deals: right-click lists each deal's value, which opens its sources. */
+function Derived({ name, measure, list, shown, children }: { name: string; measure: Measure; list: Counted[]; shown: string; children: ReactNode }) {
+  const host = useSurfaceHost();
+  const m = MEASURE[measure];
+  return (
+    <span
+      data-derived={name}
+      title="Right-click to see how it is worked out"
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const rows = (measure === 'attention' ? list.filter((row) => row.needsAttention) : list);
+        host.inspectDerived({
+          title: `${name}: ${m.title}`,
+          value: shown,
+          formula: m.formula,
+          rows: rows.slice(0, 60).map((row) => {
+            const amount = m.amount(row);
+            return {
+              label: row.deal.entityName,
+              sub: row.stageLabel,
+              value: amount == null ? '—' : money(amount),
+              source: { entityId: row.deal.id, entityName: row.deal.entityName, domainCode: 'DEAL', attributeCode: m.code(row), attributeName: m.name, value: amount == null ? undefined : String(amount) },
+            };
+          }),
+          more: Math.max(0, rows.length - 60),
+        });
       }}
     >
       {children}
@@ -102,11 +156,14 @@ function DealPipeline() {
   const host = useSurfaceHost();
   const { asOfDate, knowledgeDate } = host;
   const [strategyParam, setStrategyParam] = host.useQueryParam('strategy');
+  const [subParam, setSubParam] = host.useQueryParam('sub');
+  const [subtypeValues, setSubtypeValues] = useState<SubtypeValue[]>([]);
   const [experience, setExperience] = useState<RecordExperience | null>(null);
   const [deals, setDeals] = useState<DealCard[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [strategy, setStrategy] = useState(() => strategyParam || 'all');
+  const [sub, setSub] = useState(() => subParam || 'all');
   const [stage, setStage] = useState('all');
   const [query, setQuery] = useState('');
   const [attentionOnly, setAttentionOnly] = useState(false);
@@ -118,7 +175,7 @@ function DealPipeline() {
   const load = useCallback(async () => {
     // Keep the current board on screen while a refresh runs; loading starts true for the first load.
     setError(null);
-    const [experiences, entities] = await Promise.all([
+    const [experiences, entities, subtypes] = await Promise.all([
       host.query<{ recordExperiences: RecordExperience[] }>(
         RECORD_EXPERIENCES_QUERY,
         { anchorDomainCode: 'DEAL', isActive: true },
@@ -133,6 +190,12 @@ function DealPipeline() {
         { asOfDate, knowledgeDate },
         'network-only',
       ),
+      host.query<{ referenceList: { values: Array<SubtypeValue & { isActive: boolean }> } | null }>(
+        `query PipelineSubtypes($listCode: String) {
+          referenceList(listCode: $listCode) { values { valueCode valueLabel displayOrder isActive } }
+        }`,
+        { listCode: SUBTYPE_LIST },
+      ),
     ]);
     const message = experiences.error?.message || entities.error?.message;
     if (message) {
@@ -142,6 +205,8 @@ function DealPipeline() {
     }
     setExperience((experiences.data?.recordExperiences || []).find((item) => item.pipeline) || null);
     setDeals((entities.data?.entities?.edges || []).map((edge) => edge.node));
+    // The sub type labels are optional: without the list the codes are shown.
+    setSubtypeValues([...(subtypes.data?.referenceList?.values || [])].sort((a, b) => a.displayOrder - b.displayOrder));
     setLoading(false);
     // host identity is stable for the life of the surface
   }, [host, asOfDate, knowledgeDate]);
@@ -151,17 +216,34 @@ function DealPipeline() {
   useEffect(() => {
     setStrategy(strategyParam || 'all');
   }, [strategyParam]);
+  useEffect(() => {
+    setSub(subParam || 'all');
+  }, [subParam]);
 
-  const selectStrategy = (code: string) => {
+  const selectSub = (code: string) => {
+    setSub(code);
+    setSubParam(!code || code === 'all' ? null : code);
+  };
+  const selectStrategy = (code: string, subCode = 'all') => {
     setStrategy(code);
     setStrategyParam(!code || code === 'all' ? null : code);
+    selectSub(code === 'all' ? 'all' : subCode);
   };
+
+  const subLabel = (code: string) => (
+    code === NO_SUBTYPE || !code
+      ? 'No sub type'
+      : subtypeValues.find((item) => item.valueCode === code)?.valueLabel || code.replace(/_/g, ' ').toLowerCase().replace(/^\w/, (char) => char.toUpperCase())
+  );
 
   host.useCrumbs(strategy === 'all'
     ? []
     : [
         { label: 'Pipeline', href: host.basePath },
-        { label: labelOf(strategy) },
+        sub === 'all'
+          ? { label: labelOf(strategy) }
+          : { label: labelOf(strategy), href: `${host.basePath}?strategy=${encodeURIComponent(strategy)}` },
+        ...(sub === 'all' ? [] : [{ label: subLabel(sub) }]),
       ]);
 
   const stages = experience?.pipeline?.stages?.length ? experience.pipeline.stages : FALLBACK_STAGES;
@@ -176,6 +258,7 @@ function DealPipeline() {
     const closeDay = attributeText(deal.attributes?.DEAL_TARGET_CLOSE_DATE).slice(0, 10);
     if (stageCode === 'CLOSED' && closeDay && closeDay > asOfDay) stageCode = 'CLOSING';
     const strategyCode = attributeText(deal.attributes?.DEAL_STRATEGY);
+    const subtypeCode = attributeText(deal.attributes?.[SUBTYPE_ATTRIBUTE]);
     const facility = amountOf(deal.attributes?.DEAL_FACILITY_SIZE) ?? amountOf(deal.attributes?.DEAL_VALUE) ?? 0;
     const hold = amountOf(deal.attributes?.DEAL_TARGET_HOLD);
     const allocated = amountOf(deal.attributes?.DEAL_ALLOCATED_AMOUNT);
@@ -186,7 +269,9 @@ function DealPipeline() {
       deal,
       stageCode,
       stageIndex: stages.findIndex((item) => item.code === stageCode),
+      stageLabel: stages.find((item) => item.code === stageCode)?.label || 'Unstaged',
       strategyCode,
+      subtypeCode,
       sector: attributeText(deal.attributes?.DEAL_SECTOR) || attributeText(deal.attributes?.DEAL_TYPE),
       // Which attribute each shown value came from, so the drill-down opens the right one.
       sectorCode: attributeText(deal.attributes?.DEAL_SECTOR) ? 'DEAL_SECTOR' : 'DEAL_TYPE',
@@ -209,14 +294,31 @@ function DealPipeline() {
     return ordered;
   }, [rows]);
 
+  // A strategy whose deals carry a sub type is split by it, in the list's order; deals without one go last.
+  const subtypesOf = useMemo(() => {
+    const byStrategy = new Map<string, string[]>();
+    for (const code of strategies) {
+      const inStrategy = rows.filter((row) => row.strategyCode === code);
+      const present = new Set(inStrategy.map((row) => row.subtypeCode).filter(Boolean));
+      if (!present.size) continue;
+      const ordered = subtypeValues.map((item) => item.valueCode).filter((value) => present.has(value));
+      for (const value of [...present].sort()) if (!ordered.includes(value)) ordered.push(value);
+      if (inStrategy.some((row) => !row.subtypeCode)) ordered.push(NO_SUBTYPE);
+      byStrategy.set(code, ordered);
+    }
+    return byStrategy;
+  }, [rows, strategies, subtypeValues]);
+  const subOf = (row: { subtypeCode: string }) => row.subtypeCode || NO_SUBTYPE;
+
   const searched = rows.filter((row) => {
-    const haystack = `${row.deal.entityName} ${row.deal.entityCode} ${row.sector} ${labelOf(row.strategyCode)}`.toLowerCase();
+    const haystack = `${row.deal.entityName} ${row.deal.entityCode} ${row.sector} ${labelOf(row.strategyCode)} ${row.subtypeCode ? subLabel(row.subtypeCode) : ''}`.toLowerCase();
     if (query.trim() && !haystack.includes(query.trim().toLowerCase())) return false;
     if (attentionOnly && !row.needsAttention) return false;
     return true;
   });
   const visible = searched.filter((row) => (
     (strategy === 'all' || row.strategyCode === strategy)
+    && (sub === 'all' || subOf(row) === sub)
     && (stage === 'all' || row.stageCode === stage)
   ));
 
@@ -251,11 +353,67 @@ function DealPipeline() {
 
   const openDeal = (id: string) => host.navigate(`/deals/${id}/allocation`);
 
-  const groups = group === 'strategy'
-    ? strategies.map((code) => ({ id: code || 'none', label: labelOf(code), rows: visible.filter((row) => row.strategyCode === code) }))
+  type Row = typeof visible[number];
+  type Group = { id: string; label: string; rows: Row[]; children?: Array<{ id: string; label: string; rows: Row[] }> };
+  const groups: Group[] = group === 'strategy'
+    ? strategies.map((code) => {
+      const id = code || 'none';
+      const inGroup = visible.filter((row) => row.strategyCode === code);
+      const split = subtypesOf.get(code);
+      return {
+        id,
+        label: labelOf(code),
+        rows: inGroup,
+        children: split?.map((value) => ({ id: `${id}:${value}`, label: subLabel(value), rows: inGroup.filter((row) => subOf(row) === value) })),
+      };
+    })
     : group === 'stage'
       ? stages.map((item) => ({ id: item.code, label: item.label, rows: visible.filter((row) => row.stageCode === item.code) }))
       : [{ id: 'all', label: 'All', rows: visible }];
+  // The timeline lists one level: a split strategy's sub types stand in for it.
+  const timelineGroups = groups.flatMap((item) => (item.children
+    ? item.children.map((child) => ({ ...child, label: `${item.label}: ${child.label}` }))
+    : [item]));
+  const dealRow = (row: Row, indent: '' | 'in' | 'in2') => {
+    const ratio = row.hold ? (row.allocated || 0) / row.hold : 0;
+    return (
+      <tr key={row.deal.id} className={`deal ${indent}`} onClick={() => openDeal(row.deal.id)}>
+        <td><span className="pipe-name">{row.deal.entityName}</span><span className="sm2"><Bound deal={row.deal} code={row.sectorCode} name="Sector" value={row.sector}>{row.sector}</Bound></span></td>
+        {group !== 'strategy' && (
+          <td>
+            <Bound deal={row.deal} code="DEAL_STRATEGY" name="Strategy" value={row.strategyCode}>{labelOf(row.strategyCode)}</Bound>
+            {row.subtypeCode && <span className="sm2"><Bound deal={row.deal} code={SUBTYPE_ATTRIBUTE} name="ABF Sub Type" value={row.subtypeCode}>{subLabel(row.subtypeCode)}</Bound></span>}
+          </td>
+        )}
+        {group !== 'stage' && (
+          <td>
+            <span className="pipe-stg">
+              <span className="pipe-trk">{stages.map((itemStage, index) => <i key={itemStage.code} className={index <= row.stageIndex ? 'on' : ''} />)}</span>
+              <Bound deal={row.deal} code={stageAttribute} name="Stage" value={row.stageCode}>{stages[row.stageIndex]?.label || 'Unstaged'}</Bound>
+            </span>
+          </td>
+        )}
+        <td className="r"><Bound deal={row.deal} code={row.facilityCode} name="Facility Size" value={String(row.facility)}>{money(row.facility)}</Bound></td>
+        <td className="r"><Bound deal={row.deal} code="DEAL_TARGET_HOLD" name="Target Hold" value={row.hold == null ? undefined : String(row.hold)}>{row.hold != null ? money(row.hold) : '—'}</Bound></td>
+        <td>
+          {row.hold != null && (
+            <span className="pipe-prog"><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></span>
+          )}
+          <Bound deal={row.deal} code="DEAL_ALLOCATED_AMOUNT" name="Allocated Amount" value={row.allocated == null ? undefined : String(row.allocated)}>{row.allocated != null ? `${Math.round(ratio * 100)}%` : '—'}</Bound>
+        </td>
+        <td>
+          {row.needsAttention && <span className="pipe-pill bad">needs attention</span>}
+          {row.gap != null && row.gap > row.facility * 0.01 && <span className="pipe-pill">{money(row.gap)} unallocated</span>}
+        </td>
+        <td><Bound deal={row.deal} code={row.closeCode} name="Target Close" value={formatDate(row.close)}>{formatDate(row.close)}</Bound></td>
+      </tr>
+    );
+  };
+  const toggleGroup = (id: string) => setCollapsed((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   return (
     <div className="view-fade da pipe">
@@ -266,15 +424,15 @@ function DealPipeline() {
           <p>Where every deal sits in its life cycle, across strategies. Pick a cell to filter the list, then open a deal.</p>
         </div>
         <div className="da-facts">
-          <div className="da-fact big"><span>Open deals</span><strong>{open.length}</strong></div>
-          <div className="da-fact"><span>Facility size</span><strong>{money(facility)}</strong></div>
-          <div className="da-fact"><span>Our target hold</span><strong>{holdTotal ? money(holdTotal) : '—'}</strong></div>
-          <div className="da-fact"><span>Allocated</span><strong>{allocatedTotal ? money(allocatedTotal) : '—'}</strong></div>
+          <div className="da-fact big"><span>Open deals</span><strong><Derived name="Open deals" measure="count" list={open} shown={String(open.length)}>{open.length}</Derived></strong></div>
+          <div className="da-fact"><span>Facility size</span><strong><Derived name="Open deals" measure="facility" list={open} shown={money(facility)}>{money(facility)}</Derived></strong></div>
+          <div className="da-fact"><span>Our target hold</span><strong><Derived name="Open deals" measure="hold" list={open} shown={holdTotal ? money(holdTotal) : '—'}>{holdTotal ? money(holdTotal) : '—'}</Derived></strong></div>
+          <div className="da-fact"><span>Allocated</span><strong><Derived name="Open deals" measure="allocated" list={open} shown={allocatedTotal ? money(allocatedTotal) : '—'}>{allocatedTotal ? money(allocatedTotal) : '—'}</Derived></strong></div>
         </div>
         <div className="da-holdbox">
-          <div className="da-holdtop"><span>Need attention</span><b>{attention}</b></div>
+          <div className="da-holdtop"><span>Need attention</span><b><Derived name="Open deals" measure="attention" list={open} shown={String(attention)}>{attention}</Derived></b></div>
           <div className="da-bar"><i style={{ width: `${open.length ? Math.min(100, (attention / open.length) * 100) : 0}%` }} /></div>
-          <p>{attention ? `${attention} of ${open.length} open deals need a look.` : 'No open deal needs attention.'}</p>
+          <p>{attention ? <><Derived name="Open deals" measure="attention" list={open} shown={String(attention)}>{attention}</Derived> of <Derived name="Open deals" measure="count" list={open} shown={String(open.length)}>{open.length}</Derived> open deals need a look.</> : 'No open deal needs attention.'}</p>
         </div>
       </header>
 
@@ -299,7 +457,9 @@ function DealPipeline() {
                       <th key={item.code}>
                         <button type="button" className="hb" aria-pressed={strategy === 'all' && stage === item.code} onClick={() => { selectStrategy('all'); setStage(stage === item.code ? 'all' : item.code); }}>
                           {item.label}
-                          <span className="sx">{count} deal{count === 1 ? '' : 's'}, {money(dollars)}</span>
+                          <span className="sx">
+                            <Derived name={item.label} measure="count" list={searched.filter((row) => row.stageCode === item.code)} shown={String(count)}>{count} deal{count === 1 ? '' : 's'}</Derived>, <Derived name={item.label} measure="facility" list={searched.filter((row) => row.stageCode === item.code)} shown={money(dollars)}>{money(dollars)}</Derived>
+                          </span>
                         </button>
                       </th>
                     );
@@ -310,44 +470,62 @@ function DealPipeline() {
               <tbody>
                 {strategies.map((code) => {
                   const inStrategy = searched.filter((row) => row.strategyCode === code);
+                  // One matrix row: the strategy, or one of its sub types under it.
+                  const matrixRow = (key: string, subCode: string, list: typeof inStrategy, label: string) => {
+                    const rowOn = strategy === code && sub === subCode;
+                    const rowName = subCode === 'all' ? label : `${labelOf(code)}: ${label}`;
+                    return (
+                      <tr key={key} className={subCode === 'all' ? '' : 'subrow'}>
+                        <th>
+                          <button type="button" className="hb" aria-pressed={rowOn && stage === 'all'} onClick={() => { if (rowOn && stage === 'all') selectStrategy('all'); else selectStrategy(code, subCode); setStage('all'); }}>
+                            {label}
+                            <span className="sx">
+                              <Derived name={rowName} measure="count" list={list} shown={String(list.length)}>{list.length} deal{list.length === 1 ? '' : 's'}</Derived>, <Derived name={rowName} measure="facility" list={list} shown={money(list.reduce((total, row) => total + row.facility, 0))}>{money(list.reduce((total, row) => total + row.facility, 0))}</Derived>
+                            </span>
+                          </button>
+                        </th>
+                        {stages.map((item) => {
+                          const cell = list.filter((row) => row.stageCode === item.code);
+                          const attn = cell.filter((row) => row.needsAttention).length;
+                          const pressed = rowOn && stage === item.code;
+                          return (
+                            <td key={item.code}>
+                              <button
+                                type="button"
+                                className={`cb ${cell.length ? '' : 'zero'}`}
+                                style={{ ['--t' as string]: cell.length / maxCount }}
+                                aria-pressed={pressed}
+                                onClick={() => {
+                                  if (pressed) { selectStrategy('all'); setStage('all'); }
+                                  else { selectStrategy(code, subCode); setStage(item.code); }
+                                }}
+                              >
+                                <span className="n"><Derived name={`${rowName}, ${item.label}`} measure="count" list={cell} shown={String(cell.length)}>{cell.length}</Derived></span>
+                                <span className="d">{cell.length ? <Derived name={`${rowName}, ${item.label}`} measure="facility" list={cell} shown={money(cell.reduce((total, row) => total + row.facility, 0))}>{money(cell.reduce((total, row) => total + row.facility, 0))}</Derived> : 'none'}</span>
+                                {attn > 0 && <span className="at" title={`${attn} need attention`}><Derived name={`${rowName}, ${item.label}`} measure="attention" list={cell} shown={String(attn)}>{attn}</Derived></span>}
+                              </button>
+                            </td>
+                          );
+                        })}
+                        <td className="tc">
+                          <button type="button" className="cb" aria-pressed={rowOn && stage === 'all'} onClick={() => { if (rowOn && stage === 'all') selectStrategy('all'); else selectStrategy(code, subCode); setStage('all'); }}>
+                            <span className="n"><Derived name={rowName} measure="count" list={list} shown={String(list.length)}>{list.length}</Derived></span>
+                            <span className="d"><Derived name={rowName} measure="facility" list={list} shown={money(list.reduce((total, row) => total + row.facility, 0))}>{money(list.reduce((total, row) => total + row.facility, 0))}</Derived></span>
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  };
                   return (
-                    <tr key={code || 'none'}>
-                      <th>
-                        <button type="button" className="hb" aria-pressed={strategy === code && stage === 'all'} onClick={() => { selectStrategy(strategy === code ? 'all' : code); setStage('all'); }}>
-                          {labelOf(code)}
-                          <span className="sx">{inStrategy.length} deal{inStrategy.length === 1 ? '' : 's'}, {money(inStrategy.reduce((total, row) => total + row.facility, 0))}</span>
-                        </button>
-                      </th>
-                      {stages.map((item) => {
-                        const cell = inStrategy.filter((row) => row.stageCode === item.code);
-                        const attn = cell.filter((row) => row.needsAttention).length;
-                        const pressed = strategy === code && stage === item.code;
-                        return (
-                          <td key={item.code}>
-                            <button
-                              type="button"
-                              className={`cb ${cell.length ? '' : 'zero'}`}
-                              style={{ ['--t' as string]: cell.length / maxCount }}
-                              aria-pressed={pressed}
-                              onClick={() => {
-                                if (pressed) { selectStrategy('all'); setStage('all'); }
-                                else { selectStrategy(code); setStage(item.code); }
-                              }}
-                            >
-                              <span className="n">{cell.length}</span>
-                              <span className="d">{cell.length ? money(cell.reduce((total, row) => total + row.facility, 0)) : 'none'}</span>
-                              {attn > 0 && <span className="at" title={`${attn} need attention`}>{attn}</span>}
-                            </button>
-                          </td>
-                        );
-                      })}
-                      <td className="tc">
-                        <button type="button" className="cb" aria-pressed={strategy === code && stage === 'all'} onClick={() => { selectStrategy(strategy === code && stage === 'all' ? 'all' : code); setStage('all'); }}>
-                          <span className="n">{inStrategy.length}</span>
-                          <span className="d">{money(inStrategy.reduce((total, row) => total + row.facility, 0))}</span>
-                        </button>
-                      </td>
-                    </tr>
+                    <Fragment key={code || 'none'}>
+                      {matrixRow(code || 'none', 'all', inStrategy, labelOf(code))}
+                      {(subtypesOf.get(code) || []).map((value) => matrixRow(
+                        `${code || 'none'}:${value}`,
+                        value,
+                        inStrategy.filter((row) => subOf(row) === value),
+                        subLabel(value),
+                      ))}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -359,6 +537,7 @@ function DealPipeline() {
               <input className="pipe-search" type="search" placeholder="Search deal, sponsor or sector" aria-label="Search deals" value={query} onChange={(event) => setQuery(event.target.value)} />
               <button type="button" className="pipe-chip" aria-pressed={attentionOnly} onClick={() => setAttentionOnly((value) => !value)}>Needs attention</button>
               {strategy !== 'all' && <button type="button" className="pipe-chip on" onClick={() => selectStrategy('all')}>{labelOf(strategy)} ×</button>}
+              {sub !== 'all' && <button type="button" className="pipe-chip on" onClick={() => selectSub('all')}>{subLabel(sub)} ×</button>}
               {stage !== 'all' && <button type="button" className="pipe-chip on" onClick={() => setStage('all')}>{stages.find((item) => item.code === stage)?.label} ×</button>}
             </div>
             <div className="r">
@@ -375,10 +554,10 @@ function DealPipeline() {
                 ))}
               </div>
               <button type="button" className="btn" onClick={() => setCollapsed(new Set())}>Expand all</button>
-              <button type="button" className="btn" onClick={() => setCollapsed(new Set(groups.map((item) => item.id)))}>Collapse all</button>
+              <button type="button" className="btn" onClick={() => setCollapsed(new Set(groups.flatMap((item) => [item.id, ...(item.children || []).map((child) => child.id)])))}>Collapse all</button>
             </div>
           </div>
-          <div className="pipe-count">Showing {visible.length} of {rows.length} deals</div>
+          <div className="pipe-count">Showing <Derived name="Shown" measure="count" list={visible} shown={String(visible.length)}>{visible.length}</Derived> of <Derived name="All deals" measure="count" list={rows} shown={String(rows.length)}>{rows.length}</Derived> deals</div>
 
           {view === 'list' ? (
             <div className="pipe-tablewrap">
@@ -409,53 +588,33 @@ function DealPipeline() {
                   {groups.map((item) => {
                     if (!item.rows.length) return null;
                     const openGroup = !collapsed.has(item.id);
-                    const list = sorted(item.rows);
                     const columns = 6 + (group === 'strategy' ? 0 : 1) + (group === 'stage' ? 0 : 1);
+                    const header = (id: string, label: string, list: Row[], open: boolean, level: 0 | 1) => (
+                      <tr key={`h:${id}`} className={level ? 'grp sub' : 'grp'} onClick={() => toggleGroup(id)}>
+                        <td colSpan={columns} style={level ? { paddingLeft: 30 } : undefined}>
+                          <span style={{ display: 'inline-block', width: 14, transform: `rotate(${open ? 90 : 0}deg)` }}>▸</span>
+                          {label}
+                          <span className="gs">
+                            <Derived name={label} measure="count" list={list} shown={String(list.length)}>{list.length} deal{list.length === 1 ? '' : 's'}</Derived>, <Derived name={label} measure="facility" list={list} shown={money(list.reduce((total, row) => total + row.facility, 0))}>{money(list.reduce((total, row) => total + row.facility, 0))}</Derived> facility
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                    const children = (item.children || []).filter((child) => child.rows.length);
                     return (
                       <Fragment key={item.id}>
-                        {group !== 'none' && (
-                          <tr className="grp" onClick={() => setCollapsed((current) => {
-                            const next = new Set(current);
-                            if (next.has(item.id)) next.delete(item.id); else next.add(item.id);
-                            return next;
-                          })}>
-                            <td colSpan={columns}>
-                              <span style={{ display: 'inline-block', width: 14, transform: `rotate(${openGroup ? 90 : 0}deg)` }}>▸</span>
-                              {item.label}
-                              <span className="gs">{list.length} deal{list.length === 1 ? '' : 's'}, {money(list.reduce((total, row) => total + row.facility, 0))} facility</span>
-                            </td>
-                          </tr>
-                        )}
-                        {(group === 'none' || openGroup) && list.map((row) => {
-                          const ratio = row.hold ? (row.allocated || 0) / row.hold : 0;
-                          return (
-                            <tr key={row.deal.id} className={`deal ${group === 'none' ? '' : 'in'}`} onClick={() => openDeal(row.deal.id)}>
-                              <td><span className="pipe-name">{row.deal.entityName}</span><span className="sm2"><Bound deal={row.deal} code={row.sectorCode} name="Sector" value={row.sector}>{row.sector}</Bound></span></td>
-                              {group !== 'strategy' && <td><Bound deal={row.deal} code="DEAL_STRATEGY" name="Strategy" value={row.strategyCode}>{labelOf(row.strategyCode)}</Bound></td>}
-                              {group !== 'stage' && (
-                                <td>
-                                  <span className="pipe-stg">
-                                    <span className="pipe-trk">{stages.map((itemStage, index) => <i key={itemStage.code} className={index <= row.stageIndex ? 'on' : ''} />)}</span>
-                                    <Bound deal={row.deal} code={stageAttribute} name="Stage" value={row.stageCode}>{stages[row.stageIndex]?.label || 'Unstaged'}</Bound>
-                                  </span>
-                                </td>
-                              )}
-                              <td className="r"><Bound deal={row.deal} code={row.facilityCode} name="Facility Size" value={String(row.facility)}>{money(row.facility)}</Bound></td>
-                              <td className="r"><Bound deal={row.deal} code="DEAL_TARGET_HOLD" name="Target Hold" value={row.hold == null ? undefined : String(row.hold)}>{row.hold != null ? money(row.hold) : '—'}</Bound></td>
-                              <td>
-                                {row.hold != null && (
-                                  <span className="pipe-prog"><i style={{ width: `${Math.min(100, ratio * 100)}%` }} /></span>
-                                )}
-                                <Bound deal={row.deal} code="DEAL_ALLOCATED_AMOUNT" name="Allocated Amount" value={row.allocated == null ? undefined : String(row.allocated)}>{row.allocated != null ? `${Math.round(ratio * 100)}%` : '—'}</Bound>
-                              </td>
-                              <td>
-                                {row.needsAttention && <span className="pipe-pill bad">needs attention</span>}
-                                {row.gap != null && row.gap > row.facility * 0.01 && <span className="pipe-pill">{money(row.gap)} unallocated</span>}
-                              </td>
-                              <td><Bound deal={row.deal} code={row.closeCode} name="Target Close" value={formatDate(row.close)}>{formatDate(row.close)}</Bound></td>
-                            </tr>
-                          );
-                        }                        )}
+                        {group !== 'none' && header(item.id, item.label, item.rows, openGroup, 0)}
+                        {(group === 'none' || openGroup) && (children.length
+                          ? children.map((child) => {
+                            const openChild = !collapsed.has(child.id);
+                            return (
+                              <Fragment key={child.id}>
+                                {header(child.id, child.label, child.rows, openChild, 1)}
+                                {openChild && sorted(child.rows).map((row) => dealRow(row, 'in2'))}
+                              </Fragment>
+                            );
+                          })
+                          : sorted(item.rows).map((row) => dealRow(row, group === 'none' ? '' : 'in')))}
                       </Fragment>
                     );
                   })}
@@ -467,15 +626,11 @@ function DealPipeline() {
             </div>
           ) : (
             <PipelineTimeline
-              groups={group === 'none' ? [{ id: 'all', label: 'All', rows: sorted(visible) }] : groups.map((item) => ({ ...item, rows: sorted(item.rows) }))}
+              groups={group === 'none' ? [{ id: 'all', label: 'All', rows: sorted(visible) }] : timelineGroups.map((item) => ({ ...item, rows: sorted(item.rows) }))}
               stages={stages}
               collapsed={collapsed}
               grouped={group !== 'none'}
-              onToggle={(id) => setCollapsed((current) => {
-                const next = new Set(current);
-                if (next.has(id)) next.delete(id); else next.add(id);
-                return next;
-              })}
+              onToggle={toggleGroup}
               onOpen={openDeal}
             />
           )}
