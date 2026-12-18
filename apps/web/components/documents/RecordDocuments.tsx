@@ -22,6 +22,15 @@ function roleText(role: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** The Documents tab's name and words, for its own entry and the record page's placeholder. */
+export function documentsTabInfo(entityName: string) {
+  return {
+    label: 'Documents',
+    purpose: `The agreements and other documents linked to ${entityName}, what each is and what this record is to it.`,
+    howToRead: 'role is what this record is to the document. A document with no passages has not been read yet, so its contents cannot be searched.',
+  };
+}
+
 export function RecordDocuments({ entityId, entityName }: { entityId: string; entityName: string }) {
   const [documents, setDocuments] = useState<DocumentRow[] | null>(null);
   const [message, setMessage] = useState('');
@@ -57,9 +66,7 @@ export function RecordDocuments({ entityId, entityName }: { entityId: string; en
   };
 
   usePublishTab('documents', {
-    label: 'Documents',
-    purpose: `The agreements and other documents linked to ${entityName}, what each is and what this record is to it.`,
-    howToRead: 'role is what this record is to the document. A document with no passages has not been read yet, so its contents cannot be searched.',
+    ...documentsTabInfo(entityName),
     data: documents === null ? null : {
       count: documents.length,
       documents: documents.slice(0, 100).map((document) => ({

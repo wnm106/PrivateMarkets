@@ -21,7 +21,8 @@ describe('combinePageData', () => {
   it('says a tab has not loaded instead of publishing empty data', () => {
     const result = combinePageData(null, [{ key: 'returns', entry: returns }]) as Record<string, any>;
     assert.equal(result.tabs.returns.data, undefined);
-    assert.match(result.tabs.returns.note, /not finished loading/);
+    assert.match(result.tabs.returns.note, /has not loaded on the page/);
+    assert.match(result.tabs.returns.note, /read_surface/);
   });
 
   it('lets a loaded tab replace the surface\'s placeholder for it, whichever was published first', () => {
@@ -31,7 +32,7 @@ describe('combinePageData', () => {
       assert.deepEqual(result.tabs.nav.data, { nav: 100 });
     }
     const pending = combinePageData(null, [{ key: 'nav', entry: placeholder }]) as Record<string, any>;
-    assert.match(pending.tabs.nav.note, /not finished loading/);
+    assert.match(pending.tabs.nav.note, /has not loaded on the page/);
   });
 
   it('leaves out howToRead when a tab has none', () => {

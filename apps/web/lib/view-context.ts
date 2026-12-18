@@ -66,6 +66,13 @@ let assistStack: Array<{ id: number; assist: PageAssist | null }> = [];
 let state: ViewContextState = { focus: null, pageData: null, assist: null, version: 0 };
 const listeners = new Set<Listener>();
 
+/**
+ * What the assistant is told about a tab with no data. Only the open tab loads in the
+ * browser, so an unopened tab is read on the server, by the same builder the page uses.
+ */
+export const UNLOADED_TAB_NOTE =
+  'This tab has not loaded on the page: only the open tab loads, so it has not been opened yet or is still loading. To answer from it, read the record\'s surface with read_surface, naming this tab, and say the figures come from there. If read_surface does not cover it, use the tool that does, or say it is not loaded. Never guess its figures.';
+
 /** The page's own data plus every published tab, keyed by tab. */
 export function combinePageData(
   base: Record<string, unknown> | null,
@@ -92,7 +99,7 @@ export function combinePageData(
       ...(entry.howToRead ? { howToRead: entry.howToRead } : {}),
       ...(entry.data
         ? { data: entry.data }
-        : { note: 'This tab has not finished loading. Say so instead of guessing its figures.' }),
+        : { note: UNLOADED_TAB_NOTE }),
     }])),
   };
 }
@@ -309,29 +316,20 @@ export function usePublishTabs(tabs: Record<string, TabPayload | null>) {
 }
 
 /**
- * The tabs to keep mounted. The open tab mounts at once; the rest follow one at a
- * time so their data loads and reaches the assistant without a burst of requests.
- * A warmed tab stays mounted, hidden, so its data stays current.
+ * The tabs to keep mounted: the open tab, and every tab opened before it on this page.
+ * Only the open tab loads. A tab nobody has opened loads nothing in the browser; its
+ * surface publishes it with `data: null`, and the assistant reads it on the server with
+ * `read_surface` (docs/SURFACE_TABS.md). An opened tab stays mounted, hidden, so going
+ * back to it is instant and its data stays current.
  */
-export function useWarmTabs(keys: readonly string[], active: string, delayMs = 350): ReadonlySet<string> {
-  const [warmed, setWarmed] = useState<ReadonlySet<string>>(() => new Set([active]));
-  const keyList = keys.join('|');
+export function useOpenedTabs(active: string): ReadonlySet<string> {
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set([active]));
 
   useEffect(() => {
-    setWarmed((current) => (current.has(active) ? current : new Set([...current, active])));
+    setOpened((current) => (current.has(active) ? current : new Set([...current, active])));
   }, [active]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setWarmed((current) => {
-        const next = keyList.split('|').find((key) => key && !current.has(key));
-        return next ? new Set([...current, next]) : current;
-      });
-    }, delayMs);
-    return () => window.clearTimeout(timer);
-  }, [keyList, warmed, delayMs]);
-
-  return warmed;
+  return opened.has(active) ? opened : new Set([...opened, active]);
 }
 
 function plainValue(value: unknown, depth = 0): unknown {

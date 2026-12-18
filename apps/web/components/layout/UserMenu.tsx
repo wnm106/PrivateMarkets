@@ -1,5 +1,6 @@
 'use client';
 
+import { clearKeptCopies } from '@/lib/kept-copies';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -33,6 +34,8 @@ async function endSession() {
   } catch {
     /* Still leave the app if the auth server cannot be reached. */
   }
+  // Browser copies of kept answers belong to the person leaving.
+  await clearKeptCopies().catch(() => undefined);
   try {
     localStorage.removeItem('auth_token');
   } catch {

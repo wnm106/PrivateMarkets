@@ -11,6 +11,7 @@ import { TaskWatcher } from './TaskCenter';
 import { LivePage } from './LivePage';
 import { RecordWindow } from './RecordWindow';
 import { useStickHeight } from './StickHeight';
+import { IntentPrefetch } from '@/lib/intent-prefetch';
 import { AttributeInspectProvider } from '@/components/detail/AttributeInspect';
 import type { SurfaceNavLink } from '@/lib/surface-links';
 import type { RecordSurfaceLink } from '@/lib/record-surfaces';
@@ -42,6 +43,8 @@ export function AppChrome({
   const shell = (
     <div className="app-frame">
       <div className="app-shell">
+        {/* Hovering a link starts its page's reads (lib/intent-prefetch.ts). */}
+        <IntentPrefetch />
         <AppSidebar surfaceLinks={surfaceLinks} enabledToolHrefs={enabledToolHrefs} />
         <div className="app-shell-main">
           <TopBar />

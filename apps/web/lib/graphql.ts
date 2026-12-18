@@ -2,6 +2,7 @@ import { Client, cacheExchange, fetchExchange } from '@urql/core';
 import { readBrowserAccessToken } from '@/lib/auth-token';
 import { viewScopeHeaders } from '@/lib/view-scope-pick';
 import { FRAME_READ_HEADER, forgetFrameReads, frameRead, trackedFetch } from '@/lib/frame-reads';
+import { stableJson, throughKeptCopy } from '@/lib/kept-copies';
 
 const graphqlEndpoint = process.env.NEXT_PUBLIC_GRAPHQL_ENDPOINT || '/api/graphql';
 
@@ -61,6 +62,23 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
    */
   viewScope?: string | null,
 ): Promise<{ data?: TData; error?: any; aborted?: boolean }> {
+  // A read started on hover (prefetchQuery) a moment ago answers this one.
+  const early = viewScope ? null : takePrefetched(query, variables);
+  if (early) return early as Promise<{ data?: TData; error?: any; aborted?: boolean }>;
+  // A page with a kept answer uses its browser copy while the answer's token stands (lib/kept-copies.ts).
+  if (!viewScope && requestPolicy !== 'cache-only') {
+    return throughKeptCopy(query, variables, () => sendQuery<TData, TVariables>(query, variables, requestPolicy, signal, viewScope), readKeptTokens);
+  }
+  return sendQuery<TData, TVariables>(query, variables, requestPolicy, signal, viewScope);
+}
+
+async function sendQuery<TData, TVariables extends Record<string, any> = Record<string, any>>(
+  query: string,
+  variables: TVariables | undefined,
+  requestPolicy: 'cache-first' | 'cache-and-network' | 'network-only' | 'cache-only' | undefined,
+  signal: AbortSignal | undefined,
+  viewScope: string | null | undefined,
+): Promise<{ data?: TData; error?: any; aborted?: boolean }> {
   try {
     const result = await graphqlClient.query(query, variables, {
       requestPolicy: viewScope ? 'network-only' : requestPolicy || 'cache-first',
@@ -79,6 +97,45 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
     const message = error instanceof Error ? error.message : 'The request failed.';
     return { error: { message } };
   }
+}
+
+const KEPT_TOKENS_QUERY = `query KeptTokens($questions: [String!]!) { keptTokens(questions: $questions) }`;
+
+/** The caller's token for each kept question (lib/kept-copies.ts). */
+async function readKeptTokens(questions: string[]): Promise<Record<string, string>> {
+  const result = await sendQuery<{ keptTokens: Record<string, string> }>(KEPT_TOKENS_QUERY, { questions }, 'network-only', undefined, null);
+  return result.data?.keptTokens ?? {};
+}
+
+// ---------------------------------------------------------------------------
+// Reads started on intent: hovering a link to a record starts the record's reads, and the
+// page, when it opens within a few seconds, takes them instead of asking again.
+// ---------------------------------------------------------------------------
+
+/** A prefetched read is used once, and only this soon after it started. */
+export const PREFETCH_KEEP_MS = 15_000;
+const prefetched = new Map<string, { at: number; result: Promise<{ data?: unknown; error?: any }> }>();
+
+function prefetchKey(query: string, variables: unknown): string {
+  return `${query}\u0000${stableJson(variables ?? {})}`;
+}
+
+function takePrefetched(query: string, variables: unknown): Promise<{ data?: unknown; error?: any }> | null {
+  if (!prefetched.size) return null;
+  const key = prefetchKey(query, variables);
+  const held = prefetched.get(key);
+  if (!held) return null;
+  prefetched.delete(key);
+  return Date.now() - held.at < PREFETCH_KEEP_MS ? held.result : null;
+}
+
+/** Starts a read the page is likely to make next, so it is under way before the click. */
+export function prefetchQuery(query: string, variables?: Record<string, any>): void {
+  const key = prefetchKey(query, variables);
+  const held = prefetched.get(key);
+  if (held && Date.now() - held.at < PREFETCH_KEEP_MS) return;
+  for (const [other, entry] of prefetched) if (Date.now() - entry.at >= PREFETCH_KEEP_MS) prefetched.delete(other);
+  prefetched.set(key, { at: Date.now(), result: sendQuery(query, variables, 'network-only', undefined, null) });
 }
 
 /**
@@ -114,6 +171,8 @@ export async function graphqlMutation<TData, TVariables extends Record<string, a
   variables?: TVariables
 ): Promise<{ data?: TData; error?: any }> {
   const result = await graphqlClient.mutation(mutation, variables).toPromise();
+  // A read started before the change may not show it.
+  prefetched.clear();
   // A change can move the sidebar's counts: the next page reads them again.
   if (!result.error) forgetFrameReads('sidebar:');
   return { data: result.data as TData, error: unwrapGraphqlError(result.error) };
