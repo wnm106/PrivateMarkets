@@ -122,6 +122,12 @@ for (const name of ['certify_population_filter', 'withdraw_population_certificat
   rules.set(name, { permission: null, tenantAdminOnly: true });
 }
 
+// Home widgets a person designs. The designs are their own (or their firm's
+// templates, which the database lets only role.manage save), so saving and
+// removing need membership only; previewing runs a data query over records.
+grant(null, ['list_home_widgets', 'save_home_widget', 'remove_home_widget']);
+grant('entity.read', ['preview_home_widget']);
+
 // Records and their schema. Schema edits currently use entity.write in the
 // database (docs/SECURITY_REVAMP.md F5); the dedicated schema right lands with
 // phase 2. Global catalog rows (client_id NULL) still need a tenant admin in
