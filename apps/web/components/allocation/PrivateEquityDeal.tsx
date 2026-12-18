@@ -10,15 +10,16 @@ import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { usePublishTabs, type TabPayload } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { pageRun } from '@/lib/deal-tabs/page-run';
-import { loadPeDeal, peDealTabs, peInputsFrom, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey, type PeInputs, type PeInvestment } from '@/lib/deal-tabs/private-equity';
+import { loadPeDeal, peCapStructureTab, peDealTabs, peInputsFrom, PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey, type PeInputs, type PeInvestment } from '@/lib/deal-tabs/private-equity';
 import type { PeBalanceSheet, PeClass, PeEvent, PeFund, PeHolder, PeSensitivity, PeStatementLine, PeWaterfall } from '@surfaces/security/src/lib/pe';
 import {
-  attachHow, classTerm, eventHow, evHow, fdHow, fundHow, holderHow, kindHow, leverageHow, onHolderCost, onHolderUnits, onLine, oursHow, ownershipHow, sensitivityHow, stepHow, waterfallHow,
+  attachHow, classTerm, eventHow, evHow, fdHow, fundHow, holderHow, kindHow, leverageHow, onHolderCost, onHolderUnits, onLine, oursHow, ownershipHow, sensitivityHow, stepHow, throughHow, waterfallHow,
 } from '@surfaces/security/src/lib/pe-how';
 import { PE_ATTR } from '@surfaces/security/src/lib/pe';
+import { leverageThrough } from '@surfaces/security/src/lib/pe-class';
 import { fmtDay, fmtMoney, fmtPct, fmtRate, fmtShares, fmtX } from '@surfaces/security/src/lib/format';
 
-export { PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey };
+export { PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey };
 
 /**
  * The security surface's workings carry no loader of their own, so they read as the page's
@@ -69,7 +70,7 @@ export function PrivateEquityDeal({
   dealName?: string;
   /** The open tab on the deal page. */
   tab: string;
-  /** The private equity tabs the surface qualified for this deal, in page order. */
+  /** The private equity tabs the surface qualified for this deal, in page order. Capital structure is always one: it is the cap table. */
   shown: PeDealTabKey[];
 }) {
   const { asOfDate, knowledgeDate } = useSurfaceDates();
@@ -105,14 +106,15 @@ export function PrivateEquityDeal({
 
   useEffect(() => { void load(); }, [load]);
 
-  // The same story the assistant reads off the page (lib/deal-tabs/private-equity.ts).
-  usePublishTabs(useMemo(() => peDealTabs(pe, shown) as Record<string, TabPayload>, [pe, shown]));
+  // The same story the assistant reads off the page (lib/deal-tabs/private-equity.ts). On a private equity
+  // deal the Capital structure tab is the company's cap table, so it is published from the same run.
+  usePublishTabs(useMemo(() => ({ ...peDealTabs(pe, shown), capStructure: peCapStructureTab(pe) }) as Record<string, TabPayload>, [pe, shown]));
 
-  if (!shown.includes(tab as PeDealTabKey)) return null;
+  if (tab !== 'capStructure' && !shown.includes(tab as PeDealTabKey)) return null;
   return (
     <div className="da pe-deal">
       {error && <div className="xp-error">{error}</div>}
-      {!pe && !error && <div className="xp-empty">Loading the company&apos;s cap table…</div>}
+      {!pe && !error && <div className="xp-empty">Loading the company&apos;s capital structure…</div>}
       {pe && !pe.ok && <div className="pe-empty">{pe.reason || `No company cap table is linked to ${dealName || 'this deal'} yet.`}</div>}
       {pe?.ok && pe.company && (
         <>
@@ -126,7 +128,7 @@ export function PrivateEquityDeal({
               Run with the exit inputs typed on the Exit tab (exit {[inputs.exitMultiple != null ? fmtX(inputs.exitMultiple) : null, inputs.exitEbitda != null ? `on ${fmtMoney(inputs.exitEbitda)} EBITDA` : null, inputs.exitDate ? `on ${fmtDay(inputs.exitDate)}` : null, inputs.partialSoldPct != null ? `partial sale ${fmtPct(inputs.partialSoldPct, 0)}` : null].filter(Boolean).join(', ')}). Reset them there to go back to the plan on file.
             </div>
           )}
-          {tab === 'pe_captable' && <CapTable pe={pe} />}
+          {tab === 'capStructure' && <CapTable pe={pe} />}
           {tab === 'pe_balance' && <BalanceSheet pe={pe} />}
           {tab === 'pe_exit' && <Exit pe={pe} running={running} onRun={onRun} />}
           {tab === 'pe_waterfall' && <Waterfall pe={pe} />}
@@ -137,7 +139,7 @@ export function PrivateEquityDeal({
   );
 }
 
-// ---------------------------------------------------------------- Cap table
+// ---------------------------------------------------------------- Capital structure (the cap table)
 
 type CapRow = { id: string; level: 0 | 1; c: PeClass; h: PeHolder | null };
 
@@ -194,6 +196,16 @@ function CapTable({ pe }: { pe: PeInvestment }) {
         : <Fig name={`Attachment, ${p.data!.c.name}`} how={() => attachHow(pe, p.data!.c)}>{fmtPct(p.data!.c.attachPct, 0)} – {fmtPct(p.data!.c.detachPct, 0)}</Fig>),
     },
     {
+      colId: 'leverage', headerName: 'Leverage through', type: 'numericColumn', flex: 0.9, minWidth: 150,
+      valueGetter: (p) => (p.data?.h ? null : leverageThrough(pe, p.data!.c.id)?.turns ?? null),
+      cellRenderer: (p: { data?: CapRow }) => {
+        const r = p.data!;
+        if (r.h) return null;
+        if (!r.c.debt) return '—';
+        return <Fig name={`Leverage through ${r.c.name}`} how={() => throughHow(pe, r.c)}>{fmtX(leverageThrough(pe, r.c.id)?.turns ?? null)}</Fig>;
+      },
+    },
+    {
       colId: 'cost', headerName: 'Cost', type: 'numericColumn', flex: 1, minWidth: 110,
       valueGetter: (p) => p.data?.h?.cost ?? null,
       cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? <Kept bind={onHolderCost(p.data.h)} value={p.data.h.cost}>{fmtMoney(p.data.h.cost)}</Kept> : null),
@@ -235,7 +247,7 @@ function CapTable({ pe }: { pe: PeInvestment }) {
         </div>
       </section>
       <section className="da-sec">
-        <Head title="Capitalization">Each class in order of payment, with every holder under it. Our funds and vehicles are marked. Open a class for its own page.</Head>
+        <Head title="Capitalization">Every class from the senior debt down to the incentive pool, in order of payment, with every holder under it. Our funds and vehicles are marked. Fully diluted counts preferred as converted. Open a class for its own page.</Head>
         <AppGrid rows={rows} columns={columns} getRowId={(r) => r.id} autoHeight getRowHeight={TALL} getRowClass={(p) => (p.data?.level === 0 ? 'pe-classrow' : 'pe-holderrow')} />
       </section>
       <section className="da-sec">

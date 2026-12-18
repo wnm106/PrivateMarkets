@@ -27,7 +27,7 @@ import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingB
 import { COMPLIANCE_TAB, dealComplianceTab, loadComplianceScore } from './deal-tabs/compliance';
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
-import { loadPeDeal, peDealTabs, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey, type PeInvestment } from './deal-tabs/private-equity';
+import { isPeDeal, loadPeDeal, peCapStructureTab, peDealTabs, PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, RETIRED_CAP_TABLE_KEY, type PeDealTabKey, type PeInvestment } from './deal-tabs/private-equity';
 import type { Loaded } from './deal-tabs/common';
 import { loadNarrativeBook, NARRATIVE_TAB, narrativeTab } from './narrative-tab';
 import { DEAL_PANE } from './deal-tabs/pane';
@@ -58,6 +58,8 @@ interface TabRead {
   reBook: () => Promise<Loaded<ReBook>>;
   /** The deal's company cap table and plan, run once per read and shared by the private equity tabs. */
   peRun: () => Promise<Loaded<PeInvestment>>;
+  /** The surface qualified the deal as private equity: its Capital structure is the company's cap table. */
+  pe: boolean;
 }
 
 interface DealTabReader {
@@ -150,7 +152,13 @@ const READERS: Record<string, DealTabReader> = {
   },
   capStructure: {
     info: CAP_STRUCTURE_TAB,
-    read: async ({ run, dates, preview }) => {
+    read: async ({ run, dates, preview, pe, peRun }) => {
+      // A private equity deal's capital structure is the company's cap table, from the same run as its other tabs.
+      if (pe) {
+        const loaded = await peRun();
+        if (!('value' in loaded)) return failed(PE_CAP_STRUCTURE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
+        return peCapStructureTab(loaded.value);
+      }
       const loaded = preview.borrowerId ? await loadCapitalStructure(run, { borrowerId: preview.borrowerId, ...dates }) : { value: null };
       if (loaded == null || !('value' in loaded)) return failed(CAP_STRUCTURE_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
       // Drawn amounts at the default period, as the tab opens.
@@ -256,7 +264,9 @@ export async function readDealTabs(
   const preview = await loadPreview(run, { dealId, ...dates });
   if (!('value' in preview)) throw new Error('error' in preview ? preview.error : 'Could not preview the allocation');
   // The tabs the deal's surface rules render; only the ones asked for when tabs were named.
-  const keys = [...request.open].filter((key) => !request.requested || request.requested.has(key));
+  // A private equity deal shows its cap table as Capital structure; the retired Cap table panel is never read on its own.
+  const pe = isPeDeal(request.open);
+  const keys = [...request.open].filter((key) => key !== RETIRED_CAP_TABLE_KEY && (!request.requested || request.requested.has(key)));
   let scoring: ReturnType<typeof loadComplianceScore> | null = null;
   const score = () => (scoring ??= loadComplianceScore(run, { dealId, ...dates }));
   let booking: Promise<Loaded<ReBook>> | null = null;
@@ -266,7 +276,7 @@ export async function readDealTabs(
   const tabs = await Promise.all(keys.map(async (key): Promise<[string, SurfaceTab]> => {
     const reader = READERS[key];
     if (!reader) return [key, { label: key, purpose: 'A deal tab not yet readable off the page.', data: { note: 'This tab is read on the deal page only, for now.' } }];
-    return [key, await reader.read({ run, dealId, dates, preview: preview.value, score, reBook, peRun })];
+    return [key, await reader.read({ run, dealId, dates, preview: preview.value, score, reBook, peRun, pe })];
   }));
   return Object.fromEntries(tabs);
 }

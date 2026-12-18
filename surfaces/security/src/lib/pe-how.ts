@@ -54,6 +54,21 @@ export function leverageHow(pe: PeInvestment, what: 'debt' | 'netDebt' | 'levera
   };
 }
 
+/** Leverage through a debt class: the debt down to and including its rank over LTM EBITDA. */
+export function throughHow(pe: PeInvestment, c: PeClass): Derivation {
+  const through = pe.classes.filter((x) => x.debt && x.rank <= c.rank);
+  const debt = through.reduce((total, x) => total + (x.principal ?? 0), 0);
+  const ebitda = pe.company?.ltmEbitda ?? null;
+  return {
+    title: `Leverage through ${c.name}`, value: fmtX(ebitda && ebitda > 0 ? debt / ebitda : null),
+    formula: 'Every debt class ranked at or above this one (pari passu classes together), balances added up, over LTM EBITDA. Equity is never in leverage.',
+    rows: [
+      ...through.map((x) => ({ label: x.name, sub: x.kindLabel, value: money(x.principal), bind: onClass(x, PE_ATTR.class.principal, 'Balance') })),
+      { label: 'LTM EBITDA', value: money(ebitda), bind: onCompany(pe, PE_ATTR.company.ebitda, 'LTM EBITDA') ?? undefined },
+    ],
+  };
+}
+
 /** A waterfall stepped through: what each class is paid, in order, at one enterprise value. */
 export function waterfallHow(pe: PeInvestment, w: PeWaterfall, title: string): Derivation {
   return {

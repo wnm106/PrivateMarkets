@@ -30,15 +30,18 @@ const ALLOCATION: PaneField[] = [
   { label: 'Booked into funds', path: 'booking.confirmed', format: 'yesNo' },
 ];
 
+// A private equity deal's Capital structure is the company's cap table (company, totalDebt, netLeverage, ourFdPct,
+// asOf); a credit deal's is the borrower's stack (borrower, leverage rows, period). Each field reads either.
 const CAPITAL_STRUCTURE: PaneField[] = [
-  { label: 'Borrower', path: 'borrower' },
+  { label: 'Borrower', value: (data) => data.borrower ?? data.company ?? null },
   { label: 'Enterprise value', path: 'enterpriseValue', format: 'amount' },
   { label: 'Valuation basis', path: 'valuationBasis' },
   { label: 'LTM EBITDA', path: 'ltmEbitda', format: 'amount' },
   { label: 'Total debt', path: 'totalDebt', format: 'amount' },
-  { label: 'Total leverage', value: turnsAt('Total debt'), format: 'multiple' },
-  { label: 'Net leverage', value: turnsAt('Net of cash'), format: 'multiple' },
-  { label: 'Period end', path: 'period', format: 'date' },
+  { label: 'Total leverage', value: (data) => turnsAt('Total debt')(data) ?? data.totalLeverage ?? null, format: 'multiple' },
+  { label: 'Net leverage', value: (data) => turnsAt('Net of cash')(data) ?? data.netLeverage ?? null, format: 'multiple' },
+  { label: 'Our fully diluted', path: 'ourFdPct', format: 'percent' },
+  { label: 'Period end', value: (data) => data.period ?? data.asOf ?? null, format: 'date' },
 ];
 
 const MEMO: PaneField[] = [
