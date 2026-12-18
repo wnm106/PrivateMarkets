@@ -84,3 +84,17 @@ export function fmtPar(n: number): string {
   const body = a >= 1e9 ? `${+(a / 1e9).toFixed(2)}bn` : a >= 1e6 ? `${+(a / 1e6).toFixed(3)}M` : a >= 1e3 ? `${+(a / 1e3).toFixed(1)}K` : String(Math.round(a));
   return `${n < 0 ? '-' : ''}$${body}`;
 }
+
+/**
+ * The name being typed after an @, when the caret is in one: from the last @ before the caret to the caret,
+ * and null once a size has been started ("@Juniper Vale TLB $5") or the name is a price ("@ 99.5").
+ */
+export function activeMention(text: string, caret: number): { start: number; end: number; query: string } | null {
+  const upTo = text.slice(0, caret);
+  const at = upTo.lastIndexOf('@');
+  if (at < 0) return null;
+  const typed = upTo.slice(at + 1);
+  if (/[,;]/.test(typed) || /^\s*[\d.]/.test(typed)) return null;
+  if (/\s(?:buy|sell|max)\b/i.test(typed) || /\s[+-]?\s*\$|\s[+-]\s*\d/.test(typed)) return null;
+  return { start: at + 1, end: caret, query: typed.trim() };
+}

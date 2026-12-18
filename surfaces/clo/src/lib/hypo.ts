@@ -59,6 +59,14 @@ export async function loadHypo(host: SurfaceHost, fundId: string, trades: readon
   return r.data?.cloHypo ? { hypo: r.data.cloHypo, error: null } : { hypo: null, error: 'Nothing came back.' };
 }
 
+const SEARCH = `query CloHypoSecurities($fundId: ID!, $query: String!, $asOfDate: Date, $knowledgeDate: DateTime) { cloHypoSecurities(fundId: $fundId, query: $query, asOfDate: $asOfDate, knowledgeDate: $knowledgeDate) }`;
+
+/** The securities whose name, or whose issuer's name, fits what is typed after an @. The CLO's holdings come first. */
+export async function searchSecurities(host: SurfaceHost, fundId: string, query: string): Promise<{ list: HypoCandidate[]; error: string | null }> {
+  const r = await host.query<{ cloHypoSecurities: HypoCandidate[] }>(SEARCH, { fundId, query, asOfDate: host.asOfDate || null, knowledgeDate: knowledgeArg(host.knowledgeDate) }, 'network-only');
+  return r.error ? { list: [], error: r.error.message } : { list: r.data?.cloHypoSecurities ?? [], error: null };
+}
+
 /** A hypo kept for the CLO (public.clo_hypos): a name and its trades as typed. The pro forma is scored again when it is opened. */
 export interface SavedHypo {
   id: string; fundId: string; name: string; trades: HypoTrade[];

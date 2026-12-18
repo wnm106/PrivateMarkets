@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { fmtPar, parseAmount, parseChat } from '@surfaces/clo/src/lib/hypo-parse';
+import { activeMention, fmtPar, parseAmount, parseChat } from '@surfaces/clo/src/lib/hypo-parse';
 
 describe('parseAmount', () => {
   it('reads units, signs and dollar marks', () => {
@@ -66,4 +66,18 @@ describe('fmtPar', () => {
     assert.equal(fmtPar(-3_000_000), '-$3M');
     assert.equal(fmtPar(750_000), '$750K');
   });
+});
+
+it('activeMention is the name being typed after the last @, until a size starts', () => {
+  const m = (t: string, c = t.length) => activeMention(t, c);
+  assert.deepEqual(m('@juni'), { start: 1, end: 5, query: 'juni' });
+  assert.equal(m('@Juniper Vale TLB')?.query, 'Juniper Vale TLB');
+  assert.equal(m('@Juniper Vale TLB $5M, @ced')?.query, 'ced');
+  assert.equal(m('@Juniper Vale TLB $5'), null);
+  assert.equal(m('@Juniper Vale TLB -3M'), null);
+  assert.equal(m('@Juniper Vale TLB max'), null);
+  assert.equal(m('@Juniper Vale TLB sell 3M'), null);
+  assert.equal(m('@Juniper Vale TLB $5M at @ 99.5'), null);
+  assert.equal(m('no mention here'), null);
+  assert.equal(m('@Juniper Vale TLB $5M, @ced', 6)?.query, 'Junip');
 });

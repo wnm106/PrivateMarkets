@@ -12,10 +12,31 @@ export function nameTokens(query: string): string[] {
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
+/** "TLB" typed for a loan named "Term Loan B": the words the abbreviation stands for, else the word itself. */
+function spelledOut(tokens: string[]): string[] {
+  return tokens.flatMap((t) => {
+    const m = t.match(/^tl([a-z])?$/);
+    return m ? ['term', 'loan', ...(m[1] ? [m[1]] : [])] : [t];
+  });
+}
+
+/** Where the words fall in the name, in order: the gap they leave, or null when one is missing. */
+function inOrder(tokens: string[], lower: string): number | null {
+  let at = 0;
+  let span = 0;
+  for (const token of tokens) {
+    const i = lower.indexOf(token, at);
+    if (i < 0) return null;
+    span += i - at;
+    at = i + token.length;
+  }
+  return span + Math.max(0, lower.length - at) / 1000;
+}
+
 /**
  * How well a typed name fits a record's name: null when it does not, else a rank where lower is better.
- * Every word must appear in the name, in order. A name typed as one lower-case run ("brightwatertlb")
- * fits when it is contained in the name with its spaces taken out.
+ * Every word must appear in the name, in order; "TLB" also fits a name that spells it "Term Loan B". A name
+ * typed as one lower-case run ("brightwatertlb") fits when it is contained in the name with its spaces taken out.
  */
 export function matchRank(query: string, label: string): number | null {
   const q = squash(query);
@@ -23,16 +44,9 @@ export function matchRank(query: string, label: string): number | null {
   if (!q || !l) return null;
   if (q === l) return 0;
   const lower = label.toLowerCase();
-  let at = 0;
-  let span = 0;
-  let ok = true;
-  for (const token of nameTokens(query)) {
-    const i = lower.indexOf(token, at);
-    if (i < 0) { ok = false; break; }
-    span += i - at;
-    at = i + token.length;
-  }
-  if (ok) return 1 + span + Math.max(0, lower.length - at) / 1000;
+  const tokens = nameTokens(query);
+  const fits = [inOrder(tokens, lower), inOrder(spelledOut(tokens), lower)].filter((r): r is number => r != null);
+  if (fits.length) return 1 + Math.min(...fits);
   const i = l.indexOf(q);
   return i < 0 ? null : 500 + i;
 }

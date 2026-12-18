@@ -117,6 +117,21 @@ async function findSecurities(supabase: SupabaseClient, query: string, held: Map
   return ranked.sort((a, b) => a.rank - b.rank || a.name.localeCompare(b.name)).slice(0, 8).map(({ rank: _r, ...c }) => c);
 }
 
+/**
+ * The securities whose name, or whose issuer's name, fits what is typed after an @: the "like" search behind
+ * the Hypo chat's drop-down. The CLO's own holdings come first. Reads the same names the trade is resolved from.
+ */
+export async function searchCloSecurities(supabase: SupabaseClient, args: { fundId: string; query: string; asOfDate?: string | null; knowledgeDate?: string | null }): Promise<HypoCandidate[]> {
+  const query = (args.query || '').trim();
+  if (query.replace(/[^A-Za-z0-9]/g, '').length < 2) return [];
+  const asOf = asOfDate(args.asOfDate);
+  const knowledge = knowledgeInstant(args.knowledgeDate);
+  const { vehicles } = await bookAt(supabase, [args.fundId], asOf, knowledge);
+  const held = new Map<string, { name: string; issuer: string }>();
+  for (const h of vehicles[0]?.holdings ?? []) if (h.securityId) held.set(h.securityId, { name: h.name, issuer: h.issuer });
+  return findSecurities(supabase, query, held, asOf, knowledge);
+}
+
 export async function loadCloHypo(supabase: SupabaseClient, args: { fundId: string; trades: HypoTradeInput[]; asOfDate?: string | null; knowledgeDate?: string | null }): Promise<CloHypo> {
   const asOf = asOfDate(args.asOfDate);
   const knowledge = knowledgeInstant(args.knowledgeDate);
