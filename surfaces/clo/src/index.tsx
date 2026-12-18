@@ -100,12 +100,16 @@ function CloManager() {
 
   useEffect(() => { void load(); }, [host.asOfDate, host.knowledgeDate, fundId]);
   // Opening a CLO opens the hypo it was left on: the one in the link, else the one changed last.
+  // Only a new CLO starts this again. A new host (new dates, the right-click panel opening) must not
+  // clear the trades on screen: they may not be kept yet.
+  const hostRef = useRef(host);
+  hostRef.current = host;
   useEffect(() => {
     setTrades([]); setMessages([]); setHypo({ data: null, loading: false, error: null }); resolved.current = {};
     setHypos([]); setActiveHypo(null); activeRef.current = null; hypoLoaded.current = false; savedSig.current = tradesSig([]); setSave({ state: 'idle', error: null });
     if (!fundId) return;
     let live = true;
-    void loadHypos(host, fundId).then((r) => {
+    void loadHypos(hostRef.current, fundId).then((r) => {
       if (!live) return;
       hypoLoaded.current = true;
       if (r.error) { setSave({ state: 'error', error: `Could not read the kept hypos: ${r.error}` }); return; }
@@ -115,7 +119,7 @@ function CloManager() {
       activeRef.current = pick.id; setActiveHypo(pick.id); savedSig.current = tradesSig(pick.trades); setTrades(pick.trades);
     });
     return () => { live = false; };
-  }, [fundId, host]);
+  }, [fundId]);
   useEffect(() => { if (hypoLoaded.current) setHypoParam(activeHypo); }, [activeHypo, setHypoParam]);
 
   const vehicle = useMemo(() => book?.vehicles.find((x) => x.id === fundId) ?? null, [book, fundId]);

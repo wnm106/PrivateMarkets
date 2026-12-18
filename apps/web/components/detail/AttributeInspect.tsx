@@ -105,20 +105,25 @@ interface DetailDrawerApi {
 
 const DetailDrawerContext = createContext<DetailDrawerApi | null>(null);
 
+const NO_DRAWER: DetailDrawerApi = { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined, release: () => undefined };
+
 export function useDetailDrawer(): DetailDrawerApi {
-  const api = useContext(DetailDrawerContext);
-  if (!api) return { view: null, under: null, open: () => undefined, push: () => undefined, back: () => undefined, close: () => undefined, release: () => undefined };
-  return api;
+  return useContext(DetailDrawerContext) ?? NO_DRAWER;
 }
 
+/**
+ * Open the right-click panel. The two openers keep their identity while the panel opens, changes
+ * and closes: a surface host is built from them, and a new host makes a surface read (and reset)
+ * its state again, which wiped the CLO's hypo trades on every right-click.
+ */
 export function useAttributeInspect() {
-  const drawer = useDetailDrawer();
+  const { open: openView } = useDetailDrawer();
   const open = useCallback((target: AttributeInspectTarget) => {
-    drawer.open({ kind: 'attribute', target });
-  }, [drawer]);
+    openView({ kind: 'attribute', target });
+  }, [openView]);
   const openDerived = useCallback((derivation: DerivedInspectTarget) => {
-    drawer.open({ kind: 'derived', derivation });
-  }, [drawer]);
+    openView({ kind: 'derived', derivation });
+  }, [openView]);
   return { open, openDerived };
 }
 
