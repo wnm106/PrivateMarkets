@@ -6,7 +6,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 285 | 141 |
+| Queries | 286 | 142 |
 | Mutations | 368 | 166 |
 | Subscriptions | 3 | 0 |
 
@@ -121,6 +121,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Loans offered in the market that one CLO does not hold, each scored as a buy by the compliance engine's pro forma, ranked by how much it improves the CLO.
 - `cloOverrides(fundId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   The attributes a manager may override per portfolio, and the overrides in force for one CLO at the As Of and Knowledge dates.
+- `collateralPool(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON!`  
+  A deal's collateral pool as its Collateral tab adds it up: the collateral type the deal names (DEAL_COLLATERAL_TYPE), that type's visible fields (with how each adds up: aggregationType SUM or WEIGHTED_AVG by weightAttributeCode, and listValues for a stratum), and every record of the type linked to the deal (an equipment lease, a receivable pool, a mortgage loan on a tape), each with its values as one string per field in the fields' order, as of the dates. noType is true when the deal names none.
 - `complianceDashboard(asOfDate: Date, knowledgeDate: DateTime, domainCode: String, entityIds: [ID!]): ComplianceDashboard!`
 - `complianceEvaluationRun(id: ID!): ComplianceEvaluationRun`
 - `complianceEvaluationRuns(ruleId: ID, first: Int): [ComplianceEvaluationRun!]!`
