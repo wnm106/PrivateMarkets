@@ -25,7 +25,8 @@ export function CompanyHead({ ctx, companyId, editable, onSaved, onTab }: { ctx:
     <>
       <div className="x-headrow">
         {r.lenses.map((l) => <span key={l} className="x-chip">{ctx.listLabel('CRM_LENS', l)}</span>)}
-        {r.reference && <span className="x-chip quiet">Reference data</span>}
+        {r.roles.includes('BORROWER') && <span className="x-chip">Issuer / borrower</span>}
+        {r.reference && !r.roles.includes('BORROWER') && <span className="x-chip quiet">Reference data</span>}
         {r.unscored && <Status text={ctx.listLabel('CRM_COMPANY_STATUS', c.values.COMPANY_STATUS)} tone="breach" target={bind(c.id, 'COMPANY', 'COMPANY_STATUS', 'Status', c.name)} />}
         <span className="x-headfact">Tier {r.tier ? <Val id={c.id} domain="COMPANY" code="COMPANY_COVERAGE_TIER" name="Coverage Tier" value={r.tier} shown={ctx.listLabel('CRM_COVERAGE_TIER', r.tier)} entityName={c.name} /> : editable && !r.reference ? <SetCompanyValue ctx={ctx} row={r} code="COMPANY_COVERAGE_TIER" label="Tier" onSaved={onSaved} /> : <Nil why="No tier" />}</span>
         <span className="x-headfact">Owner {r.owner ? <Val id={c.id} domain="COMPANY" code="COMPANY_COVERAGE_OWNER" name="Coverage Owner" value={c.values.COMPANY_COVERAGE_OWNER} shown={r.owner.name} entityName={c.name} /> : editable ? <SetCompanyValue ctx={ctx} row={r} code="COMPANY_COVERAGE_OWNER" label="Owner" onSaved={onSaved} /> : <Nil why="No owner" />}</span>

@@ -22,6 +22,8 @@ interface FakeOptions {
   choicesError?: boolean;
   chooseError?: boolean;
   signedIn?: boolean;
+  capabilities?: Array<{ permission_code: string; label?: string; allowed?: boolean }>;
+  capabilitiesError?: boolean;
 }
 
 function fakeSession(options: FakeOptions = {}) {
@@ -53,6 +55,23 @@ function fakeSession(options: FakeOptions = {}) {
         }
         state.chosen = id;
         return { data: null, error: null };
+      }
+      case 'my_capabilities': {
+        if (options.capabilitiesError) return { data: null, error };
+        const requested = args?.p_client_id as string | null;
+        const rows = options.capabilities ?? [{ permission_code: 'entity.read', label: 'Read records', allowed: true }];
+        return {
+          data: rows.map((row, index) => ({
+            client_id: requested ?? state.chosen ?? memberOf[0]?.client_id ?? ACME,
+            permission_code: row.permission_code,
+            area: 'Records',
+            label: row.label ?? row.permission_code,
+            description: row.label ?? row.permission_code,
+            sort_order: index,
+            allowed: row.allowed !== false,
+          })),
+          error: null,
+        };
       }
       default:
         throw new Error(`unexpected rpc ${fn}`);
@@ -204,5 +223,30 @@ describe('/api/mcp, the shared address, still works in one client', () => {
     const { state, deps } = fakeSession({ supportAgent: true, chosen: ACME });
     await handleMcpEndpoint(request('/api/mcp'), undefined, deps);
     assert.deepEqual((state.served[0] as { effects: unknown }).effects, SUPPORT_AGENT_TOOL_EFFECTS);
+  });
+
+  it('resolves the caller\'s capabilities for the client the sign-in is fixed to', async () => {
+    const { state, deps } = fakeSession({
+      chosen: ACME,
+      capabilities: [
+        { permission_code: 'entity.read', label: 'Read records', allowed: true },
+        { permission_code: 'entity.write', label: 'Create and edit records', allowed: false },
+      ],
+    });
+    const response = await handleMcpEndpoint(request('/api/mcp/acme'), 'acme', deps);
+    assert.equal(response.status, 200);
+    assert.ok(state.calls.some((call) => call.fn === 'my_capabilities' && (call.args as { p_client_id: string }).p_client_id === ACME));
+    const served = state.served[0] as { capabilities: { allows: (code: string, clientId?: string) => boolean } };
+    assert.equal(served.capabilities.allows('entity.read', ACME), true);
+    assert.equal(served.capabilities.allows('entity.write', ACME), false);
+  });
+
+  it('fails closed for rights when the capability read fails', async () => {
+    const { state, deps } = fakeSession({ chosen: ACME, capabilitiesError: true });
+    const response = await handleMcpEndpoint(request('/api/mcp/acme'), 'acme', deps);
+    assert.equal(response.status, 200);
+    const served = state.served[0] as { capabilities: { resolved: boolean; allows: (code: string) => boolean } };
+    assert.equal(served.capabilities.resolved, false);
+    assert.equal(served.capabilities.allows('entity.read'), false);
   });
 });

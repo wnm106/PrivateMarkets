@@ -1,6 +1,8 @@
 import { SupabaseClient } from '@supabase/supabase-js';
 import { ChangeSummary, ToolDefinition, ToolEffect, ToolExecutionResult } from './types';
 import { ToolContext, getContextProfile, isCategoryAllowed } from './context-profiles';
+import { type CallerCapabilities, type ToolPermissionRule } from './capabilities';
+import { assertToolAllowed, isToolAllowed, permissionRuleOf } from './tool-capabilities';
 
 /**
  * The tools an assistant or a workflow may call.
@@ -29,12 +31,13 @@ export class ToolRegistry {
     this.tools.set(tool.name, tool);
   }
 
-  listTools(context?: ToolContext | string): any[] {
+  listTools(context?: ToolContext | string, capabilities?: CallerCapabilities): any[] {
     const tools = Array.from(this.tools.values());
-    const filtered = context 
+    const filtered = (context
       ? tools.filter(tool => isCategoryAllowed(tool.category, context))
-      : tools;
-    
+      : tools
+    ).filter((tool) => !capabilities || this.isAllowed(tool.name, capabilities));
+
     return filtered.map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -48,9 +51,10 @@ export class ToolRegistry {
    * Tool definitions in the Anthropic Messages API format: the tool's own JSON Schema,
    * which Claude reads directly, so nothing is lost in conversion.
    */
-  listToolsForClaude(context?: ToolContext | string): Array<{ name: string; description: string; input_schema: Record<string, any> }> {
+  listToolsForClaude(context?: ToolContext | string, capabilities?: CallerCapabilities): Array<{ name: string; description: string; input_schema: Record<string, any> }> {
     const tools = Array.from(this.tools.values());
-    const filtered = context ? tools.filter((tool) => isCategoryAllowed(tool.category, context)) : tools;
+    const filtered = (context ? tools.filter((tool) => isCategoryAllowed(tool.category, context)) : tools)
+      .filter((tool) => !capabilities || this.isAllowed(tool.name, capabilities));
     return filtered.map((tool) => {
       const schema = tool.inputSchema && typeof tool.inputSchema === 'object' ? tool.inputSchema : {};
       return {
@@ -64,12 +68,13 @@ export class ToolRegistry {
   /**
    * Get tool definitions in Gemini function calling format
    */
-  listToolsForGemini(context?: ToolContext | string): any[] {
+  listToolsForGemini(context?: ToolContext | string, capabilities?: CallerCapabilities): any[] {
     const tools = Array.from(this.tools.values());
-    const filtered = context 
+    const filtered = (context
       ? tools.filter(tool => isCategoryAllowed(tool.category, context))
-      : tools;
-    
+      : tools
+    ).filter((tool) => !capabilities || this.isAllowed(tool.name, capabilities));
+
     return filtered.map((tool) => ({
       name: tool.name,
       description: tool.description,
@@ -122,7 +127,7 @@ export class ToolRegistry {
    * @param supabase The client this call runs as: the caller's own, carrying their JWT.
    * Required. A call without one is refused instead of running as anyone else.
    */
-  async executeTool(name: string, args: Record<string, any>, supabase: SupabaseClient): Promise<ToolExecutionResult> {
+  async executeTool(name: string, args: Record<string, any>, supabase: SupabaseClient, capabilities?: CallerCapabilities): Promise<ToolExecutionResult> {
     const tool = this.tools.get(name);
     if (!tool) {
       throw new Error(`Unknown tool: ${name}`);
@@ -130,17 +135,36 @@ export class ToolRegistry {
     if (!supabase) {
       throw new Error(`Tool ${name} was called without a database client. Pass the client of the user the call runs as.`);
     }
+    if (capabilities) this.assertAllowed(name, capabilities);
     return tool.execute(args, supabase);
   }
 
   /** The tool's own wording of a change before it is held, or null when it has none. */
-  async reviewChange(name: string, args: Record<string, any>, supabase: SupabaseClient): Promise<ChangeSummary | null> {
+  async reviewChange(name: string, args: Record<string, any>, supabase: SupabaseClient, capabilities?: CallerCapabilities): Promise<ChangeSummary | null> {
+    if (capabilities) this.assertAllowed(name, capabilities);
     const tool = this.tools.get(name);
     if (!tool?.review) return null;
     if (!supabase) {
       throw new Error(`Tool ${name} was called without a database client. Pass the client of the user the call runs as.`);
     }
     return tool.review(args, supabase);
+  }
+
+  /** The client-wide right a tool needs, or null when membership is enough. */
+  permissionRuleOf(name: string): ToolPermissionRule | undefined {
+    return permissionRuleOf(name);
+  }
+
+  /** Whether a caller with these capabilities may use the tool. Unknown tools are not allowed. */
+  isAllowed(name: string, capabilities: CallerCapabilities): boolean {
+    if (!this.tools.has(name)) return false;
+    return isToolAllowed(name, capabilities);
+  }
+
+  /** Throws ToolNotAllowedError before a tool the caller lacks the right for runs or is reviewed. */
+  assertAllowed(name: string, capabilities: CallerCapabilities): void {
+    if (!this.tools.has(name)) throw new Error(`Unknown tool: ${name}`);
+    assertToolAllowed(name, capabilities);
   }
 
   hasTool(name: string): boolean {

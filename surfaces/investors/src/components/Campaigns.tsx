@@ -114,7 +114,7 @@ export function CampaignsTab({ data, raiseId, onRaise }: { data: InvestorCampaig
   if (!data.campaigns.length) {
     return (
       <Empty>
-        {data.investorName} is in no fundraising campaign. Add it to a raise in the <a href={crm()}>CRM, Fundraising</a>.
+        {data.investorName} is in no fundraising campaign. Add it to a raise in the <a href={crm()}>CRM, Fundraising closes</a>.
         {data.untagged.count > 0 && <> {data.untagged.count} {data.untagged.count === 1 ? 'touch with it is' : 'touches with it are'} tagged to no campaign.</>}
       </Empty>
     );

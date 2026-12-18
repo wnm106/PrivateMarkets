@@ -32,20 +32,21 @@ export function ViewsWorkspace() {
     <div className="fl-page vw-page">
       <div className="vw-head">
         <h1>Views</h1>
-        <div className="vw-kinds" role="group" aria-label="What to build">
-          {VIEWS_KINDS.map((item) => (
-            <button
-              key={item.kind}
-              type="button"
-              aria-pressed={item.kind === kind}
-              onClick={() => { if (item.kind !== kind) { setScopeError(null); router.replace(kindHref(item.kind), { scroll: false }); } }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
       </div>
-      <p className="vw-purpose">{current.purpose}</p>
+      <div className="da-tabs" role="tablist" aria-label="What to build">
+        {VIEWS_KINDS.map((item) => (
+          <button
+            key={item.kind}
+            type="button"
+            role="tab"
+            aria-selected={item.kind === kind}
+            className={item.kind === kind ? 'on' : ''}
+            onClick={() => { if (item.kind !== kind) { setScopeError(null); router.replace(kindHref(item.kind), { scroll: false }); } }}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
 
       {kind === 'views' && <ViewsByType />}
       {kind === 'filters' && <PopulationFilters />}

@@ -2,6 +2,11 @@
 
 import { useMemo, useState } from 'react';
 import {
+  BUSIEST_ENTITY_TYPES,
+  ENTITY_SCOPE_ALL,
+  ENTITY_SCOPE_BUSIEST,
+  entityScopeCodes,
+  entityScopeOptions,
   longDate,
   schemaModel,
   type DataFabric,
@@ -23,22 +28,12 @@ function n(value: number): string {
   return value.toLocaleString('en-US');
 }
 
-const BUSIEST = 'busiest';
-const EVERYTHING = 'all';
-const BUSIEST_COUNT = 16;
-
 /** The model cut to the entity types the diagram is asked to show, with the relationships between them. */
-function diagramFor(model: SchemaModel, scope: string, chosen: string | null): { model: SchemaModel; entityCount: number; lineCount: number } {
+function diagramFor(graph: DataFabric, model: SchemaModel, scope: string, chosen: string | null): { model: SchemaModel; entityCount: number; lineCount: number } {
   const entities = model.tables.filter((table) => table.kind === 'entity');
-  const touches = new Map<string, number>(entities.map((table) => [table.name, 0]));
-  for (const link of model.links) {
-    touches.set(link.parentTable, (touches.get(link.parentTable) ?? 0) + 1);
-    if (link.childTable !== link.parentTable) touches.set(link.childTable, (touches.get(link.childTable) ?? 0) + 1);
-  }
-  let keep: Set<string>;
   if (chosen && entities.some((table) => table.name === chosen)) {
     // A chosen entity type hides every unrelated one, and every relationship that is not its own, until it is cleared.
-    keep = new Set([chosen]);
+    const keep = new Set([chosen]);
     for (const link of model.links) {
       if (link.parentTable === chosen) keep.add(link.childTable);
       if (link.childTable === chosen) keep.add(link.parentTable);
@@ -51,23 +46,8 @@ function diagramFor(model: SchemaModel, scope: string, chosen: string | null): {
       lineCount: links.length,
     };
   }
-  if (scope === EVERYTHING) {
-    keep = new Set(entities.map((table) => table.name));
-  } else if (scope.startsWith('group:')) {
-    const group = scope.slice(6);
-    keep = new Set(entities.filter((table) => (table.groupName ?? 'Other') === group).map((table) => table.name));
-    for (const link of model.links) {
-      if (keep.has(link.parentTable)) keep.add(link.childTable);
-      if (keep.has(link.childTable)) keep.add(link.parentTable);
-    }
-  } else {
-    keep = new Set(
-      [...entities]
-        .sort((a, b) => (touches.get(b.name) ?? 0) - (touches.get(a.name) ?? 0) || (b.rows ?? 0) - (a.rows ?? 0) || a.name.localeCompare(b.name))
-        .slice(0, BUSIEST_COUNT)
-        .map((table) => table.name),
-    );
-  }
+  const keepCodes = entityScopeCodes(graph, scope);
+  const keep = new Set(entities.filter((table) => table.domainCode && keepCodes.has(table.domainCode)).map((table) => table.name));
   const drawn = entities.filter((table) => keep.has(table.name));
   const links = model.links.filter((link) => keep.has(link.parentTable) && keep.has(link.childTable));
   return {
@@ -85,7 +65,7 @@ function diagramFor(model: SchemaModel, scope: string, chosen: string | null): {
 export function SchemaTab({ graph, at }: { graph: DataFabric; at: string }) {
   const model = useMemo(() => schemaModel(graph, at), [graph, at]);
   const [selection, setSelection] = useState<ErdSelection>(null);
-  const [scope, setScopeState] = useState<string>(BUSIEST);
+  const [scope, setScopeState] = useState<string>(ENTITY_SCOPE_BUSIEST);
   /** The entity type chosen on the diagram: only it and what it relates to are drawn until it is cleared. */
   const [chosen, setChosen] = useState<string | null>(null);
   const setScope = (next: string) => {
@@ -152,12 +132,8 @@ export function SchemaTab({ graph, at }: { graph: DataFabric; at: string }) {
   ];
 
   // A client has dozens of entity types, too many to read in one diagram: it opens on the busiest, and a group or all can be chosen.
-  const groups = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const table of entityTables) counts.set(table.groupName ?? 'Other', (counts.get(table.groupName ?? 'Other') ?? 0) + 1);
-    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  }, [entityTables]);
-  const diagram = useMemo(() => diagramFor(model, scope, chosen), [model, scope, chosen]);
+  const scopeOptions = useMemo(() => entityScopeOptions(graph), [graph]);
+  const diagram = useMemo(() => diagramFor(graph, model, scope, chosen), [graph, model, scope, chosen]);
   const chosenTable = chosen ? entityTables.find((table) => table.name === chosen) ?? null : null;
 
   const selectedTable = selection?.kind === 'table' ? entityTables.find((table) => table.name === selection.id) ?? null : null;
@@ -189,9 +165,7 @@ export function SchemaTab({ graph, at }: { graph: DataFabric; at: string }) {
           ) : (
             <label className="kg-field kg-inline">Show
               <select value={scope} onChange={(event) => setScope(event.target.value)}>
-                <option value={BUSIEST}>The {Math.min(BUSIEST_COUNT, entityTables.length)} busiest entity types</option>
-                {groups.map(([group, count]) => <option key={group} value={`group:${group}`}>{group} and what it links to ({count} types)</option>)}
-                <option value={EVERYTHING}>All {entityTables.length} entity types</option>
+                {scopeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
           )}
@@ -200,7 +174,7 @@ export function SchemaTab({ graph, at }: { graph: DataFabric; at: string }) {
               title: 'Entity types drawn', value: String(diagram.entityCount),
               formula: chosenTable
                 ? `The chosen entity type and each entity type it has a relationship with. Everything unrelated is hidden until the selection is cleared.`
-                : scope === BUSIEST ? `The ${BUSIEST_COUNT} entity types with the most relationships, then the most records.` : scope === EVERYTHING ? 'Every entity type the client\'s relationships join.' : 'The group\'s entity types, and the entity types they have a relationship with.',
+                : scope === ENTITY_SCOPE_BUSIEST ? `The ${Math.min(BUSIEST_ENTITY_TYPES, entityTables.length)} entity types with the most relationships, then the most records.` : scope === ENTITY_SCOPE_ALL ? 'Every entity type the client\'s relationships join.' : 'The group\'s entity types, and the entity types they have a relationship with.',
             })}>{diagram.entityCount}</Derived>
             {' '}of {entityTables.length} entity types, <Derived name="Relationship types drawn" how={() => ({ title: 'Relationship types drawn', value: String(diagram.lineCount), formula: chosenTable ? 'Relationship types that touch the chosen entity type.' : 'Relationship types with both ends among the entity types drawn.' })}>{diagram.lineCount}</Derived> relationship types.
           </span>

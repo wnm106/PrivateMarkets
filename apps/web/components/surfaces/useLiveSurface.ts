@@ -5,7 +5,7 @@ import { loadSurfaceResolution, type SurfaceResolution } from '@/lib/surfaces';
 
 /** Panels this build can mount. The database names which tab uses which one. */
 export const FUND_PANEL_KEYS = new Set([
-  'nav', 'pacing', 'activity', 'review', 'returns', 'liquidity', 'investors', 'exposure', 'accounts', 'filings', 'compliance', 'narrative',
+  'nav', 'pacing', 'activity', 'review', 'returns', 'liquidity', 'investors', 'exposure', 'positions', 'accounts', 'filings', 'compliance', 'narrative',
 ]);
 
 export const DEAL_PANEL_KEYS = new Set([

@@ -9,6 +9,9 @@ import {
   linkShapeSentence,
   addMonths,
   dataFabricTabs,
+  entityScopeCodes,
+  entityScopeOptions,
+  graphClusters,
   pickNeighbourhood,
   previousPoint,
   quarterEnd,
@@ -40,15 +43,15 @@ function graph(): DataFabric {
     ],
     domains: [
       {
-        code: 'FUND', name: 'Fund', groupName: 'Funds', color: '#7c3aed', entities: 1,
+        code: 'FUND', name: 'Fund', groupName: 'Funds', parentDomainCode: null, color: '#7c3aed', entities: 1,
         attributes: [
           { code: 'FUND_NAME', name: 'Fund name', dataType: 'TEXT', timeVarying: false, refDomain: null, values: 1 },
           { code: 'NAV', name: 'NAV', dataType: 'NUMBER', timeVarying: true, refDomain: null, values: 1 },
         ],
         attributeCount: 2, timeVaryingCount: 1, referenceCount: 0,
       },
-      { code: 'POSITION', name: 'Position', groupName: 'Securities', color: '#2563eb', entities: 1, attributes: [{ code: 'COST', name: 'Cost', dataType: 'NUMBER', timeVarying: false, refDomain: null, values: 1 }], attributeCount: 1, timeVaryingCount: 0, referenceCount: 0 },
-      { code: 'SECURITY', name: 'Security', groupName: 'Securities', color: '#2563eb', entities: 1, attributes: [], attributeCount: 0, timeVaryingCount: 0, referenceCount: 0 },
+      { code: 'POSITION', name: 'Position', groupName: 'Securities', parentDomainCode: null, color: '#2563eb', entities: 1, attributes: [{ code: 'COST', name: 'Cost', dataType: 'NUMBER', timeVarying: false, refDomain: null, values: 1 }], attributeCount: 1, timeVaryingCount: 0, referenceCount: 0 },
+      { code: 'SECURITY', name: 'Security', groupName: 'Securities', parentDomainCode: null, color: '#2563eb', entities: 1, attributes: [], attributeCount: 0, timeVaryingCount: 0, referenceCount: 0 },
     ],
     linkTypes: [
       { code: 'POSITION_FUND', name: 'Position in fund', parentDomain: 'POSITION', childDomain: 'FUND', cardinality: 'MANY_TO_ONE', declared: true, links: 1 },
@@ -132,6 +135,92 @@ describe('a date\'s slice', () => {
   });
 });
 
+describe('graph clusters', () => {
+  const domain = (code: string, name: string, groupName: string, parentDomainCode: string | null = null) => ({
+    code, name, groupName, parentDomainCode, color: groupName === 'Funds' ? '#7c3aed' : '#2563eb',
+    entities: 1, attributes: [], attributeCount: 0, timeVaryingCount: 0, referenceCount: 0,
+  });
+
+  it('gives every parent with children its own group, with its non-parent children, and leaves the rest in the category group', () => {
+    const clusters = graphClusters({
+      domains: [
+        domain('FUND', 'Fund', 'Funds'),
+        domain('CAPITAL_ACTIVITY', 'Capital Activity', 'Funds', 'FUND'),
+        domain('NAV_STATEMENT', 'NAV Statement', 'Funds', 'FUND'),
+        domain('NAV_LINE', 'NAV Line', 'Funds', 'NAV_STATEMENT'),
+        domain('POSITION', 'Position', 'Funds'),
+        domain('CASH_FLOW', 'Cash Flow', 'Funds', 'POSITION'),
+        domain('CUSTODIAN', 'Custodian', 'Funds'),
+        domain('ISSUER', 'Issuer', 'Securities'),
+        domain('SECURITY', 'Security', 'Securities', 'ISSUER'),
+        domain('PRICE', 'Price', 'Securities', 'SECURITY'),
+      ],
+    });
+    const shape = (key: string) => {
+      const cluster = clusters.byKey.get(key);
+      return cluster && { label: cluster.label, parent: cluster.parentDomainCode, types: cluster.domainCodes.slice().sort() };
+    };
+    expect(shape('parent:FUND')).toEqual({ label: 'Fund', parent: 'FUND', types: ['CAPITAL_ACTIVITY', 'FUND'] });
+    expect(shape('parent:NAV_STATEMENT')).toEqual({ label: 'NAV Statement', parent: 'NAV_STATEMENT', types: ['NAV_LINE', 'NAV_STATEMENT'] });
+    expect(shape('parent:POSITION')).toEqual({ label: 'Position', parent: 'POSITION', types: ['CASH_FLOW', 'POSITION'] });
+    expect(shape('group:Funds')).toEqual({ label: 'Funds', parent: null, types: ['CUSTODIAN'] });
+    // A parent whose only child is itself a parent still starts a group of its own.
+    expect(shape('parent:ISSUER')).toEqual({ label: 'Issuer', parent: 'ISSUER', types: ['ISSUER'] });
+    expect(shape('parent:SECURITY')).toEqual({ label: 'Security', parent: 'SECURITY', types: ['PRICE', 'SECURITY'] });
+    expect(clusters.of('CAPITAL_ACTIVITY').key).toBe('parent:FUND');
+    expect(clusters.of('NAV_LINE').key).toBe('parent:NAV_STATEMENT');
+    expect(clusters.of('CUSTODIAN').key).toBe('group:Funds');
+    expect(clusters.list).toHaveLength(6);
+  });
+
+  it('keeps a type in its own category when its catalog parent sits in another category', () => {
+    const clusters = graphClusters({
+      domains: [
+        domain('FUND', 'Fund', 'Funds'),
+        domain('SECURITY', 'Security', 'Securities', 'FUND'),
+        domain('OTHER', 'Other', 'Other', 'OTHER'),
+      ],
+    });
+    expect(clusters.of('SECURITY').key).toBe('group:Securities');
+    expect(clusters.of('FUND').key).toBe('group:Funds');
+    expect(clusters.of('OTHER').key).toBe('group:Other');
+  });
+});
+
+describe('Show entity type scopes', () => {
+  const domain = (code: string, groupName: string, entities: number) => ({ ...({
+    code, name: code, groupName, parentDomainCode: null, color: '#2563eb',
+    entities, attributes: [], attributeCount: 0, timeVaryingCount: 0, referenceCount: 0,
+  }) });
+
+  it('offers the same Show choices from one shared list', () => {
+    const graph = typeGraph();
+    expect(entityScopeOptions(graph)).toEqual([
+      { value: 'busiest', label: 'The 3 busiest entity types' },
+      { value: 'group:Securities', label: 'Securities and what it links to (2 types)' },
+      { value: 'group:Funds', label: 'Funds and what it links to (1 types)' },
+      { value: 'all', label: 'All 3 entity types' },
+    ]);
+  });
+
+  it('keeps one category and its direct relationship neighbours, and all types for all', () => {
+    const graph = typeGraph();
+    expect([...entityScopeCodes(graph, 'group:Funds')].sort()).toEqual(['FUND', 'POSITION']);
+    expect([...entityScopeCodes(graph, 'group:Securities')].sort()).toEqual(['FUND', 'POSITION', 'SECURITY']);
+    expect([...entityScopeCodes(graph, 'all')].sort()).toEqual(['FUND', 'POSITION', 'SECURITY']);
+  });
+
+  it('keeps the 16 busiest by relationship types touching them, then records', () => {
+    const domains = Array.from({ length: 20 }, (_, i) => domain(`D${i}`, 'Group', i + 1));
+    const linkTypes = Array.from({ length: 10 }, (_, i) => ({
+      code: `L${i}`, name: `L${i}`, parentDomain: 'D19', childDomain: `D${i}`, cardinality: 'ONE_TO_MANY', declared: true, links: 1,
+    }));
+    const keep = entityScopeCodes({ domains, linkTypes }, 'busiest');
+    expect(keep.size).toBe(16);
+    expect([...keep].sort()).toEqual(['D0', 'D1', 'D14', 'D15', 'D16', 'D17', 'D18', 'D19', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8', 'D9']);
+  });
+});
+
 describe('table schema', () => {
   const model = schemaModel(graph(), '2026-12-05');
 
@@ -204,6 +293,16 @@ describe('tabs for the assistant', () => {
     expect(story.timeline[0]).toMatchObject({ entityTypes: 0, relationshipTypes: 0 });
     expect(story.timeline[1]).toMatchObject({ entityTypes: 2, relationshipTypes: 1, links: 3 });
     expect(story.timeline[7]).toMatchObject({ entityTypes: 3, relationshipTypes: 2, links: 6 });
+  });
+
+  it('publishes the parent groups the graph draws and which parent each type is grouped under', () => {
+    const grouped = typeGraph();
+    grouped.domains = grouped.domains.map((domain) => (domain.code === 'SECURITY' ? { ...domain, parentDomainCode: 'POSITION' } : domain));
+    const story = dataFabricTabs(grouped, '2026-12-05').dataFabric.data as Record<string, any>;
+    expect(story.typeGroups).toContainEqual({ group: 'Position', category: 'Securities', parentEntityType: 'Position', entityTypes: 2 });
+    expect(story.group).toBeUndefined();
+    expect(story.entityTypeList.find((row: any) => row.entityType === 'Security')).toMatchObject({ group: 'Securities', groupedUnder: 'Position' });
+    expect(story.entityTypeList.find((row: any) => row.entityType === 'Fund')).toMatchObject({ groupedUnder: null });
   });
 
   it('puts the table schema story beside it, with each relationship in a sentence', () => {

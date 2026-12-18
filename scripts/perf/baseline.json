@@ -1,5 +1,5 @@
 {
-  "recordedAt": "2026-12-18T16:46:47.055Z",
+  "recordedAt": "2026-12-18T22:36:50.947Z",
   "fixtures": {
     "clientId": "6c6bac30-6911-4cd7-97e5-d5447a8f06fb",
     "userId": "d90bbd56-a5bb-4dfc-ae50-b6e1171585a4",
@@ -110,30 +110,30 @@
   },
   "dataSize": {
     "records": 8595,
-    "values": 155982,
+    "values": 157338,
     "links": 13018
   },
   "cases": {
     "readable_entity_ids": {
-      "blocks": 61,
+      "blocks": 58,
       "temp": 0,
       "rows": 1,
       "ms": 6
     },
     "entity_master_page": {
-      "blocks": 771,
+      "blocks": 765,
       "temp": 0,
       "rows": 20,
-      "ms": 24
+      "ms": 25
     },
     "entity_master_count": {
-      "blocks": 549,
+      "blocks": 544,
       "temp": 0,
       "rows": 1,
       "ms": 4
     },
     "entity_master_links": {
-      "blocks": 932,
+      "blocks": 926,
       "temp": 0,
       "rows": 1,
       "ms": 26
@@ -142,55 +142,55 @@
       "blocks": 4,
       "temp": 0,
       "rows": 99,
-      "ms": 4
+      "ms": 5
     },
     "domain_record_counts": {
-      "blocks": 553,
+      "blocks": 529,
       "temp": 0,
       "rows": 93,
       "ms": 10
     },
     "relationship_link_counts": {
-      "blocks": 1612,
+      "blocks": 1620,
       "temp": 0,
       "rows": 131,
-      "ms": 121
+      "ms": 116
     },
     "winning_attribute_values": {
       "blocks": 100,
       "temp": 0,
       "rows": 1,
-      "ms": 4
+      "ms": 8
     },
     "walk_positions_of_funds": {
-      "blocks": 370,
+      "blocks": 255,
       "temp": 0,
       "rows": 1,
-      "ms": 16
+      "ms": 13
     },
     "deal_capacity_observations": {
-      "blocks": 175198,
+      "blocks": 154087,
       "temp": 0,
       "rows": 1,
-      "ms": 6510
+      "ms": 3586
     },
     "proforma_snapshot": {
-      "blocks": 25296,
+      "blocks": 23746,
       "temp": 0,
       "rows": 1,
-      "ms": 841
+      "ms": 589
     },
     "period_returns": {
-      "blocks": 27640,
+      "blocks": 27804,
       "temp": 0,
       "rows": 1,
-      "ms": 1705
+      "ms": 1636
     },
     "data_quality_dashboard": {
-      "blocks": 10336,
+      "blocks": 75859,
       "temp": 0,
       "rows": 1,
-      "ms": 710
+      "ms": 808
     },
     "golden_values_of_source_value": {
       "blocks": 4,
@@ -205,16 +205,16 @@
       "ms": 1
     },
     "clo_snapshot": {
-      "blocks": 69797,
+      "blocks": 70201,
       "temp": 0,
       "rows": 1,
-      "ms": 1812
+      "ms": 1489
     },
     "compliance_rule_versions": {
       "blocks": 264,
       "temp": 0,
       "rows": 1,
-      "ms": 7
+      "ms": 6
     },
     "view_scope_for_caller": {
       "blocks": 0,
@@ -229,85 +229,85 @@
       "ms": 1
     },
     "view_scope_deal_list": {
-      "blocks": 7240,
+      "blocks": 7279,
       "temp": 0,
       "rows": 1,
-      "ms": 295
+      "ms": 288
     },
     "period_returns_figure": {
-      "blocks": 5975,
+      "blocks": 5995,
       "temp": 0,
       "rows": 1,
-      "ms": 568
+      "ms": 558
     },
     "view_summary": {
-      "blocks": 4380,
+      "blocks": 4694,
       "temp": 0,
       "rows": 1,
-      "ms": 86
+      "ms": 79
     },
     "report_bind_holdings": {
-      "blocks": 106,
+      "blocks": 105,
       "temp": 0,
       "rows": 1,
-      "ms": 20
+      "ms": 18
     },
     "accounting_book": {
-      "blocks": 3417,
+      "blocks": 3432,
       "temp": 0,
       "rows": 1,
-      "ms": 42
+      "ms": 41
     },
     "accounting_transactions": {
-      "blocks": 222,
+      "blocks": 235,
       "temp": 0,
       "rows": 1,
       "ms": 6
     },
     "accounting_activity": {
-      "blocks": 1967,
+      "blocks": 2037,
       "temp": 0,
       "rows": 1,
-      "ms": 16
+      "ms": 15
     },
     "accounting_write_position_figures": {
-      "blocks": 14070,
+      "blocks": 15098,
       "temp": 0,
       "rows": 1,
-      "ms": 294
+      "ms": 282
     },
     "accounting_watch": {
-      "blocks": 3974,
+      "blocks": 3500,
       "temp": 0,
       "rows": 1,
-      "ms": 51
+      "ms": 48
     },
     "data_fabric_links": {
-      "blocks": 1251,
+      "blocks": 1202,
       "temp": 0,
       "rows": 1,
-      "ms": 29
+      "ms": 28
     },
     "dq_rules_for_client": {
       "blocks": 1537,
       "temp": 0,
       "rows": 1,
-      "ms": 174
+      "ms": 163
     },
     "golden_numeric_one_by_one": {
       "blocks": 1322,
       "temp": 0,
       "rows": 1,
-      "ms": 37
+      "ms": 34
     },
     "compliance_watch": {
-      "blocks": 6697,
+      "blocks": 6508,
       "temp": 0,
       "rows": 1,
-      "ms": 146
+      "ms": 140
     },
     "dq_profile_findings": {
-      "blocks": 1035,
+      "blocks": 1157,
       "temp": 0,
       "rows": 1,
       "ms": 9
@@ -316,82 +316,82 @@
       "blocks": 2902,
       "temp": 0,
       "rows": 1,
-      "ms": 77
+      "ms": 74
     },
     "dq_gate_summary": {
-      "blocks": 215,
+      "blocks": 24,
       "temp": 0,
       "rows": 1,
-      "ms": 6
+      "ms": 2
     },
     "shape_facts_fund": {
-      "blocks": 17,
+      "blocks": 18,
       "temp": 0,
       "rows": 1,
-      "ms": 19
+      "ms": 22
     },
     "clo_model_snapshot": {
-      "blocks": 285431,
+      "blocks": 271592,
       "temp": 0,
       "rows": 1,
-      "ms": 6055
+      "ms": 4091
     },
     "list_property_scale": {
       "blocks": 4222,
       "temp": 0,
       "rows": 1,
-      "ms": 72
+      "ms": 53
     },
     "clo_matrix_read": {
-      "blocks": 167,
+      "blocks": 171,
       "temp": 0,
       "rows": 1,
-      "ms": 23
+      "ms": 14
     },
     "accounting_periods": {
-      "blocks": 125,
+      "blocks": 144,
       "temp": 0,
       "rows": 1,
-      "ms": 7
+      "ms": 4
     },
     "accounting_prior_period_adjustments": {
-      "blocks": 98,
+      "blocks": 58,
       "temp": 0,
       "rows": 1,
-      "ms": 4
+      "ms": 2
     },
     "accounting_manual_journals": {
-      "blocks": 41,
+      "blocks": 83,
       "temp": 0,
       "rows": 1,
-      "ms": 4
+      "ms": 3
     },
     "accounting_admin_book": {
-      "blocks": 73,
+      "blocks": 53,
       "temp": 0,
       "rows": 1,
-      "ms": 7
+      "ms": 5
     },
     "accounting_structure": {
-      "blocks": 194,
+      "blocks": 199,
       "temp": 0,
       "rows": 1,
-      "ms": 21
+      "ms": 20
     },
     "accounting_capital": {
-      "blocks": 139491,
+      "blocks": 140760,
       "temp": 0,
       "rows": 1,
-      "ms": 2504
+      "ms": 1889
     },
     "accounting_fees_and_carry": {
-      "blocks": 114663,
+      "blocks": 116670,
       "temp": 0,
       "rows": 1,
-      "ms": 2099
+      "ms": 1529
     },
     "accounting_owner_allocations": {
-      "blocks": 2897,
+      "blocks": 2895,
       "temp": 0,
       "rows": 1,
       "ms": 32
@@ -403,7 +403,7 @@
       "ms": 11
     },
     "accounting_consolidation": {
-      "blocks": 1973,
+      "blocks": 3037,
       "temp": 0,
       "rows": 1,
       "ms": 45
@@ -412,91 +412,91 @@
       "blocks": 26,
       "temp": 0,
       "rows": 1,
-      "ms": 4
+      "ms": 3
     },
     "accounting_book_holdings": {
       "blocks": 33,
       "temp": 0,
       "rows": 1,
-      "ms": 7
+      "ms": 8
     },
     "accounting_admin_balances": {
-      "blocks": 20,
+      "blocks": 10,
       "temp": 0,
       "rows": 1,
-      "ms": 2
+      "ms": 1
     },
     "kept_warm": {
-      "blocks": 811,
+      "blocks": 1341,
       "temp": 0,
       "rows": 1,
-      "ms": 105
+      "ms": 157
     },
     "surface_variant_requirements": {
-      "blocks": 529,
+      "blocks": 532,
       "temp": 0,
       "rows": 1,
-      "ms": 81
+      "ms": 85
     },
     "surface_page_variants": {
-      "blocks": 98,
+      "blocks": 100,
       "temp": 0,
       "rows": 1,
-      "ms": 33
+      "ms": 36
     },
     "data_quality_dashboard_all": {
-      "blocks": 22020,
+      "blocks": 25262,
       "temp": 0,
       "rows": 1,
-      "ms": 10839
+      "ms": 3703
     },
     "stale_attributes": {
-      "blocks": 158760,
+      "blocks": 159556,
       "temp": 0,
       "rows": 1,
-      "ms": 625
+      "ms": 607
     },
     "entity_resolution_population": {
-      "blocks": 449185,
+      "blocks": 453696,
       "temp": 0,
       "rows": 1,
-      "ms": 763
+      "ms": 782
     },
     "compliance_latest_results": {
-      "blocks": 24874,
+      "blocks": 23383,
       "temp": 0,
       "rows": 1,
-      "ms": 344
+      "ms": 325
     },
     "accounting_books": {
-      "blocks": 527,
+      "blocks": 531,
       "temp": 0,
       "rows": 1,
-      "ms": 28
+      "ms": 31
     },
     "accounting_kept_positions": {
-      "blocks": 82,
+      "blocks": 81,
       "temp": 0,
       "rows": 1,
-      "ms": 17
+      "ms": 14
     },
     "on_read_attribute_values": {
-      "blocks": 96,
+      "blocks": 87,
       "temp": 0,
       "rows": 1,
-      "ms": 7
+      "ms": 4
     },
     "kyc_investor_overviews": {
-      "blocks": 5498,
+      "blocks": 5328,
       "temp": 0,
       "rows": 1,
-      "ms": 588
+      "ms": 558
     },
     "kyc_review_queue": {
-      "blocks": 7575,
+      "blocks": 7361,
       "temp": 0,
       "rows": 1,
-      "ms": 553
+      "ms": 486
     }
   }
 }

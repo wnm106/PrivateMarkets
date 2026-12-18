@@ -14,6 +14,8 @@ import { NARRATIVE_COMPOSE_GUIDE } from '@tapestrai/mcp-server/src/lib/narrative
 import { assistantHeaders } from '@tapestrai/mcp-server/src/lib/assistant-reader';
 import { formatLessons, lessonFromRow, matchLessons } from '@tapestrai/mcp-server/src/lib/chat-lessons';
 import { getContextProfile, isCategoryAllowed } from '@tapestrai/mcp-server/src/lib/context-profiles';
+import { blockedPermissionsFor, capabilityPromptBlock, resolveCallerCapabilities } from '@tapestrai/mcp-server/src/lib/capabilities';
+import { assertToolAllowed, isToolAllowed, permissionRuleOf } from '@tapestrai/mcp-server/src/lib/tool-capabilities';
 import {
   coerceSkillState,
   completeAssistantTurn,
@@ -370,6 +372,10 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
     // their user and client. run(), not enterWith(): Cloudflare's Worker runtime has no enterWith().
     return await runWithAgentContext({ userId: auth.userId, clientId, feature: 'chat', activity: 'chat.turn' }, async () => {
     const audits: AgentAudit[] = [];
+    // What this person may do in the client(s) this session can act in. Used
+    // to offer only usable tools and explain a missing right; every tool still
+    // runs as the caller and the database decides each actual read or write.
+    const capabilities = await resolveCallerCapabilities(auth.supabase, clientId);
     /** Outside writes the model asked for this turn. Each runs only if the person presses Confirm. */
     const heldActions: HeldAction[] = [];
     const withUsage = (payload: Record<string, unknown>, status = 200) =>
@@ -542,9 +548,16 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const tools = toolRegistry
+    const contextTools = toolRegistry
       .listToolsForGemini(skill?.toolContext ?? toolContext)
       .filter((tool) => skillAllowsTool(skill, skillState, tool.name));
+    const blockedPermissions = blockedPermissionsFor(
+      contextTools.map((tool) => ({ name: tool.name })),
+      capabilities,
+      (name) => permissionRuleOf(name),
+    );
+    const tools = contextTools.filter((tool) => isToolAllowed(tool.name, capabilities));
+    systemInstruction += capabilityPromptBlock(capabilities, blockedPermissions);
 
     // Outside systems the client has connected. Offered only to a signed-in
     // caller, in a context that allows them, and not while a guided skill runs.
@@ -709,16 +722,22 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
           callCache.set(cacheKey, outcome);
           return outcome;
         }
+        // An internal tool outside the caller's rights is refused before any
+        // review or change, even if the model names it without being offered it.
+        if (!externalToolset?.has(name)) {
+          if (!toolRegistry.hasTool(name)) throw new Error(`Unknown tool: ${name}`);
+          assertToolAllowed(name, capabilities);
+        }
         // A tool that changes live records, rules or settings is never run by the model:
         // it is held like an outside write, and runs only on the person's Confirm.
         if (!externalToolset?.has(name) && toolRegistry.effectOf(name) === 'write') {
           // Checked and worded before it is held: a call that cannot be made is not offered.
-          summary = (await toolRegistry.reviewChange(name, args || {}, toolSupabase)) ?? undefined;
+          summary = (await toolRegistry.reviewChange(name, args || {}, toolSupabase, capabilities)) ?? undefined;
           throw new ConfirmationRequired(name, 'Tapestrai', 'internal');
         }
         const value = externalToolset?.has(name)
           ? await externalToolset.execute(name, args || {})
-          : await toolRegistry.executeTool(name, args || {}, toolSupabase);
+          : await toolRegistry.executeTool(name, args || {}, toolSupabase, capabilities);
         successfulTools.add(name);
         callCache.set(cacheKey, { ok: true });
         return { ok: true, value };
@@ -776,7 +795,7 @@ async function answer(request: NextRequest, body: any, emit?: (event: ChatProgre
       const claudeMessages = toClaudeMessages(history.length ? history : incoming, attachmentParts);
       const claudeTools = toolRegistry
         .listToolsForClaude(skill?.toolContext ?? toolContext)
-        .filter((tool) => skillAllowsTool(skill, skillState, tool.name))
+        .filter((tool) => isToolAllowed(tool.name, capabilities) && skillAllowsTool(skill, skillState, tool.name))
         .map((tool) => ({ ...tool, input_schema: tool.input_schema as Anthropic.Beta.BetaTool['input_schema'] }));
       for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
         const allowTools = round < MAX_TOOL_ROUNDS;

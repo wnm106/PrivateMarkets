@@ -3,6 +3,8 @@
 import '../../../../apps/web/lib/deal-surface-reader';
 // The Narrative tab on the other surfaces that mount it (the fund page), built by the tab's one builder.
 import '../../../../apps/web/lib/narrative-surface-reader';
+// The fund page's All positions tab, read from the saved position view and grid.
+import '../../../../apps/web/lib/positions-tab-reader';
 import { readEntitySurface, readableSurfaceIndex, registerReadableSurface } from '@tapestrai/graphql/src/lib/surface-reader';
 import { loadBdcBook } from '@tapestrai/graphql/src/lib/bdc-book-store';
 import { loadCloBook, loadCloDrift, loadCloOpportunities } from '@tapestrai/graphql/src/lib/clo-book-store';
