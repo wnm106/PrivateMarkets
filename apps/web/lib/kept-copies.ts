@@ -14,12 +14,40 @@
 import { readBrowserAccessToken } from '@/lib/auth-token';
 import { useViewScopePick } from '@/lib/view-scope-pick';
 
-/** The GraphQL operations whose whole answer is kept by the server, and the question each is. */
-export const KEPT_OPERATIONS: Readonly<Record<string, string>> = {
-  OperationsBook: 'OPERATIONS_BOOK',
-  FundRecBoard: 'FUND_REC_BOARD',
-  DataQualityDashboard: 'DATA_QUALITY_DASHBOARD',
-};
+/**
+ * The GraphQL operations whose whole answer the server keeps, and the question each is. They
+ * come from the database (kept.questions.operation, via keptOperations), never from a list
+ * here: the last map read is kept in localStorage and used at once on the next page load
+ * while it is read again, and until it has been read once no read has a copy.
+ */
+const OPERATIONS_STORAGE_KEY = 'tapestrai-kept-operations';
+let operations: Readonly<Record<string, string>> | null = null;
+let operationsRead: Promise<void> | null = null;
+
+function storedOperations(): Readonly<Record<string, string>> | null {
+  try {
+    const text = typeof localStorage === 'undefined' ? null : localStorage.getItem(OPERATIONS_STORAGE_KEY);
+    const parsed = text ? JSON.parse(text) : null;
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The operations map as far as it is known now; starts reading it (once per page load) if it has not been. */
+export function knownKeptOperations(readOperations?: () => Promise<Record<string, string> | null>): Readonly<Record<string, string>> {
+  if (!operations) operations = storedOperations();
+  if (!operationsRead && readOperations) {
+    operationsRead = readOperations()
+      .then((map) => {
+        if (!map) return;
+        operations = map;
+        try { localStorage.setItem(OPERATIONS_STORAGE_KEY, JSON.stringify(map)); } catch { /* ignore */ }
+      })
+      .catch(() => undefined);
+  }
+  return operations ?? {};
+}
 
 /** A copy older than this is read again, whatever its token says. */
 export const COPY_MAX_AGE_MS = 10 * 60 * 1000;
@@ -30,10 +58,10 @@ export interface KeptCopy {
   data: unknown;
 }
 
-/** The kept question a GraphQL document asks, or null. */
-export function keptQuestionOf(document: string): string | null {
+/** The kept question a GraphQL document asks, given the operations map, or null. */
+export function keptQuestionOf(document: string, kept: Readonly<Record<string, string>>): string | null {
   const name = /\bquery\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(document)?.[1];
-  return name ? KEPT_OPERATIONS[name] ?? null : null;
+  return name && Object.prototype.hasOwnProperty.call(kept, name) ? kept[name] ?? null : null;
 }
 
 /** True when a Knowledge variable means now: none, today or later, or within a minute. */
@@ -132,6 +160,7 @@ async function writeCopy(key: string, copy: KeptCopy): Promise<void> {
 /** Drops every copy (sign-out). */
 export async function clearKeptCopies(): Promise<void> {
   tokenMemo.clear();
+  try { localStorage.removeItem(OPERATIONS_STORAGE_KEY); } catch { /* ignore */ }
   await withStore('readwrite', (store) => store.clear());
 }
 
@@ -171,8 +200,9 @@ export async function throughKeptCopy<T extends { data?: unknown; error?: unknow
   variables: Record<string, unknown> | undefined,
   read: () => Promise<T>,
   readTokens: TokenReader,
+  readOperations?: () => Promise<Record<string, string> | null>,
 ): Promise<T> {
-  const question = keptQuestionOf(document);
+  const question = keptQuestionOf(document, knownKeptOperations(readOperations));
   const reader = question ? readerOf(readBrowserAccessToken()) : null;
   if (!question || !reader || typeof indexedDB === 'undefined' || !knowledgeIsNow(variables?.knowledgeDate)) return read();
   const key = copyKey(reader, useViewScopePick.getState().pick, question, variables);

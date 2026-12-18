@@ -67,7 +67,7 @@ export async function graphqlQuery<TData, TVariables extends Record<string, any>
   if (early) return early as Promise<{ data?: TData; error?: any; aborted?: boolean }>;
   // A page with a kept answer uses its browser copy while the answer's token stands (lib/kept-copies.ts).
   if (!viewScope && requestPolicy !== 'cache-only') {
-    return throughKeptCopy(query, variables, () => sendQuery<TData, TVariables>(query, variables, requestPolicy, signal, viewScope), readKeptTokens);
+    return throughKeptCopy(query, variables, () => sendQuery<TData, TVariables>(query, variables, requestPolicy, signal, viewScope), readKeptTokens, readKeptOperations);
   }
   return sendQuery<TData, TVariables>(query, variables, requestPolicy, signal, viewScope);
 }
@@ -100,6 +100,13 @@ async function sendQuery<TData, TVariables extends Record<string, any> = Record<
 }
 
 const KEPT_TOKENS_QUERY = `query KeptTokens($questions: [String!]!) { keptTokens(questions: $questions) }`;
+const KEPT_OPERATIONS_QUERY = `query KeptOperations { keptOperations }`;
+
+/** Which GraphQL operations have browser copies, and the question each is (kept.questions.operation). */
+async function readKeptOperations(): Promise<Record<string, string> | null> {
+  const result = await sendQuery<{ keptOperations: Record<string, string> }>(KEPT_OPERATIONS_QUERY, {}, 'network-only', undefined, null);
+  return result.error ? null : result.data?.keptOperations ?? null;
+}
 
 /** The caller's token for each kept question (lib/kept-copies.ts). */
 async function readKeptTokens(questions: string[]): Promise<Record<string, string>> {
@@ -3599,5 +3606,20 @@ export const SET_DATA_PATTERN_STATUS_MUTATION = `
       status
       errors { field message code }
     }
+  }
+`;
+
+/** The kept answers and whether a client keeps each ready in the background (Client Management > Kept ready). */
+export const CLIENT_WARM_LIST_QUERY = `
+  query ClientWarmList($clientId: ID!) {
+    clientWarmList(clientId: $clientId) {
+      question label shownOn note canWarm sharedWarm clientWarm warm chosenAt askedLastWeek
+    }
+  }
+`;
+
+export const SET_CLIENT_WARM_MUTATION = `
+  mutation SetClientWarm($clientId: ID!, $question: String!, $warm: Boolean) {
+    setClientWarm(clientId: $clientId, question: $question, warm: $warm) { success errors { message } }
   }
 `;

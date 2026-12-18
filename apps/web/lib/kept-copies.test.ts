@@ -3,11 +3,14 @@ import { describe, it } from 'node:test';
 import { COPY_MAX_AGE_MS, copyIsGood, copyKey, keptQuestionOf, knowledgeIsNow, readerOf, stableJson } from './kept-copies';
 
 describe('kept copies', () => {
-  it('knows which reads are kept questions', () => {
-    assert.equal(keptQuestionOf('query OperationsBook($asOfDate: Date) { operationsBook(asOfDate: $asOfDate) }'), 'OPERATIONS_BOOK');
-    assert.equal(keptQuestionOf('\n  query FundRecBoard($asOfDate: Date) { fundRecBoard }'), 'FUND_REC_BOARD');
-    assert.equal(keptQuestionOf('query Entity($id: ID) { entity(id: $id) { id } }'), null);
-    assert.equal(keptQuestionOf('mutation OperationsBook { x }'), null);
+  it('knows which reads are kept questions, from the map the database gives', () => {
+    const kept = { OperationsBook: 'OPERATIONS_BOOK', FundRecBoard: 'FUND_REC_BOARD' };
+    assert.equal(keptQuestionOf('query OperationsBook($asOfDate: Date) { operationsBook(asOfDate: $asOfDate) }', kept), 'OPERATIONS_BOOK');
+    assert.equal(keptQuestionOf('\n  query FundRecBoard($asOfDate: Date) { fundRecBoard }', kept), 'FUND_REC_BOARD');
+    assert.equal(keptQuestionOf('query Entity($id: ID) { entity(id: $id) { id } }', kept), null);
+    assert.equal(keptQuestionOf('mutation OperationsBook { x }', kept), null);
+    assert.equal(keptQuestionOf('query OperationsBook { x }', {}), null);
+    assert.equal(keptQuestionOf('query toString { x }', kept), null);
   });
 
   it('uses a copy only under the same token and within ten minutes', () => {

@@ -22,6 +22,7 @@ import {
 } from '@/lib/graphql';
 import { EntityRoleAccess, type AccessGrant } from '@/components/security/EntityRoleAccess';
 import { ClientAuthentication } from '@/components/admin/ClientAuthentication';
+import { ClientKeptReady } from '@/components/admin/ClientKeptReady';
 import { ClientCatalogTree } from '@/components/admin/ClientCatalogTree';
 import { experienceLabel, ModuleChoices, type ClientModuleOption } from '@/components/admin/ClientExperience';
 import { legacyScopesHref } from '@/lib/views-page';
@@ -69,7 +70,7 @@ interface SessionAccess {
   canManageEntityAccess: boolean;
 }
 
-type Tab = 'clients' | 'members' | 'profiles' | 'catalog' | 'authentication' | 'entity-access';
+type Tab = 'clients' | 'members' | 'profiles' | 'catalog' | 'kept-ready' | 'authentication' | 'entity-access';
 
 export default function TenancyAdminPage() {
   const [tab, setTabState] = useState<Tab>('clients');
@@ -80,7 +81,7 @@ export default function TenancyAdminPage() {
     if (moved) { window.location.replace(moved); return; }
     const asked = new URLSearchParams(window.location.search).get('tab');
     // Tabs shown to everyone on this page; the gated ones open by clicking.
-    if (asked === 'members' || asked === 'profiles' || asked === 'catalog') setTabState(asked);
+    if (asked === 'members' || asked === 'profiles' || asked === 'catalog' || asked === 'kept-ready') setTabState(asked);
   }, []);
   const setTab = (next: Tab) => {
     setTabState(next);
@@ -139,6 +140,7 @@ export default function TenancyAdminPage() {
           ['members', 'Members & Roles'],
           ['profiles', 'Role Profiles'],
           ['catalog', 'Features & Entities'],
+          ['kept-ready', 'Kept ready'],
           ...(me?.isTenantAdmin ? [['authentication', 'Authentication'] as [Tab, string]] : []),
           ...(me?.canManageEntityAccess ? [['entity-access', 'Entity Access'] as [Tab, string]] : []),
         ] as [Tab, string][]).map(([key, label]) => (
@@ -175,6 +177,14 @@ export default function TenancyAdminPage() {
           clients={clients}
           selectedClientId={selectedClientId}
           onSelectClient={setSelectedClientId}
+        />
+      ) : tab === 'kept-ready' ? (
+        <ClientKeptReady
+          clients={clients}
+          selectedClientId={selectedClientId}
+          onSelectClient={setSelectedClientId}
+          onError={setError}
+          canChoose={!!me?.isTenantAdmin}
         />
       ) : tab === 'authentication' ? (
         <ClientAuthentication

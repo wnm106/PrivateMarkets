@@ -96,7 +96,10 @@ the app: the Operations book and the Fund rec board (`keptAppAnswer` in
   over only what it reads, so a compliance run moves the Operations book's token but not the
   Data quality dashboard's. `compliance.rule_evaluation_results` is watched but kept out of
   the default `kept.source_token()`.
-- To keep another answer in the database: add its row to `kept.questions`, read
+- The rows are records: they live in `supabase/seed/kept_questions.sql` (code, function,
+  reads, per person, shared warm default, the GraphQL `operation` the browser copies, and
+  where it is shown), never in a migration or in app code.
+- To keep another answer in the database: add its row to `kept_questions.sql`, read
   `kept.question_token(code)` first, build the key with `kept.caller_key`, try
   `kept.answer(key, token)`, else work it out and `kept.keep(key, token, result)`. Call
   `kept.note_ask(code, args)` with the arguments (dates through `kept.ask_date`) so the warm
@@ -116,12 +119,19 @@ checks their access still makes the same key (a changed role is skipped until th
 again), and works the answer out again when its question's token has moved and the client's
 changes have been still for 30 s, when the day changes, or before the copy passes the
 10-minute ceiling while someone is using it (seen in the last hour). The run's answer says
-how many it warmed, found fresh, left settling or failed; `kept.asks.warm_note` holds the
-last failure.
+how many it warmed, found fresh, left settling, skipped as not kept ready for the asker's
+client (`notForClient`) or failed; `kept.asks.warm_note` holds the last failure.
+
+Which pages are kept ready is chosen per client, in data: `kept.warm_on(clients, question)`
+is the client's own choice in `kept.client_warm` (Client Management > Kept ready, tenant
+admins, `public.set_client_warm`), else the question's shared default (`kept.questions.warm`
+from the seed). An answer worked out in the app has no function the job can call, so it is
+kept when opened but cannot be kept ready yet.
 
 ## Browser copies and reads on intent
 
-- The page keeps a copy of a kept app answer (`KEPT_OPERATIONS` in
+- The page keeps a copy of a kept answer whose question names a GraphQL `operation`
+  (`keptOperations`, read once per page load and remembered in localStorage;
   `apps/web/lib/kept-copies.ts`) in IndexedDB with the token it was read under, and uses it
   across reloads while `keptTokens` gives the same token and the copy is under ten minutes
   old. Copies are per person, sign-in and view scope, dropped on sign-out, and a past
