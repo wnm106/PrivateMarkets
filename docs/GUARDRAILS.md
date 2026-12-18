@@ -110,6 +110,21 @@ checked by a machine, so they hold no matter who or what writes the change.
    catalog or platform), so a client can be moved between databases
    ([scripts/cells/README.md](../scripts/cells/README.md)).
 5. **Surfaces reach the platform only through `@tapestrai/surface-sdk`.**
+6. **No client-specific configuration in code.** What one client has, sees or
+   gets differently from another (which surfaces, tools, entity types or fields
+   it uses, its limits, layouts, labels, schedules, which pages are kept ready,
+   any on/off switch or default) is a row in the database, never a constant,
+   list, map, `if` or default in a migration, function, resolver, page,
+   surface manifest or script. The pattern is a shared default row (client_id
+   NULL, from `supabase/seed`) plus the client's own row that wins over it,
+   read through one function, and changed on a screen by the people allowed
+   to (with a guide in `app-guide.ts`). A new setting comes with that table,
+   that function and that screen in the same change, not a hard-coded first
+   version to move later. Examples: `tenancy.client_feature_choices` (features),
+   `compliance.rule_thresholds` (limits), `kept.client_warm` (pages kept
+   ready). If a value really is the same for every client forever, it is a
+   shared row, not code, unless it is part of the engine itself (a function
+   name, a column, a GraphQL operation wired to its resolver).
 
 ## How they are enforced
 
