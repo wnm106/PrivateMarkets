@@ -10,15 +10,18 @@ import {
   summaryFromRow,
 } from '@/lib/surface-builder/records';
 
-/** Saved Surface Builder blueprints, newest first. */
+/** Saved Surface Builder blueprints for the client this session is in, newest first. */
 export async function GET(request: NextRequest) {
   const auth = await requireTenantAdmin(request);
   if (auth instanceof NextResponse) return auth;
-  const { data, error } = await auth.supabase
+  const clientId = await callerClientId(auth.supabase).catch(() => null);
+  let query = auth.supabase
     .from('surface_blueprints')
     .select(BLUEPRINT_LIST_COLUMNS)
     .order('updated_at', { ascending: false })
     .limit(200);
+  query = clientId ? query.eq('client_id', clientId) : query.is('client_id', null);
+  const { data, error } = await query;
   if (error) {
     if (missingTable(error.message)) return NextResponse.json({ blueprints: [], unavailable: MISSING_TABLE_TEXT });
     return NextResponse.json({ error: `Saved blueprints could not be read: ${error.message}` }, { status: 500 });
@@ -41,14 +44,16 @@ export async function POST(request: NextRequest) {
   }
   const write = blueprintWrite(body);
   if (typeof write === 'string') return NextResponse.json({ error: write }, { status: 400 });
+  const clientId = await callerClientId(auth.supabase).catch(() => null);
 
   const id = typeof body?.id === 'string' && /^[0-9a-f-]{36}$/i.test(body.id) ? body.id : null;
   if (id) {
-    const { data: current, error: readError } = await auth.supabase
+    let read = auth.supabase
       .from('surface_blueprints')
-      .select('revision')
-      .eq('id', id)
-      .maybeSingle();
+      .select('revision, client_id')
+      .eq('id', id);
+    read = clientId ? read.eq('client_id', clientId) : read.is('client_id', null);
+    const { data: current, error: readError } = await read.maybeSingle();
     if (readError) {
       if (missingTable(readError.message)) return NextResponse.json({ error: MISSING_TABLE_TEXT }, { status: 503 });
       return NextResponse.json({ error: `The blueprint could not be read: ${readError.message}` }, { status: 500 });
@@ -64,7 +69,6 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ blueprint: savedFromRow(data) });
   }
 
-  const clientId = await callerClientId(auth.supabase).catch(() => null);
   const { data, error } = await auth.supabase
     .from('surface_blueprints')
     .insert({ ...write, client_id: clientId, created_by: auth.userId, updated_by: auth.userId })

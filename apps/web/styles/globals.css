@@ -13768,6 +13768,24 @@ textarea.skill-in { min-height: 84px; line-height: 1.5; resize: vertical; }
 
 .da { --line: #b6c2d0; --bg-alt: #e3eaf2; --da-muted: var(--ink-3); --da-line: var(--line); --da-serif: var(--font-ibm-plex-sans); color: var(--ink); }
 .da-ribbon { display: flex; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--da-line); border-radius: 10px; overflow: hidden; }
+/* A deal's ribbon keeps the title, the fact grid and the hold control on one row. The title takes the
+   width left beside them and its description wraps; a long description must not push the hold block
+   onto a second row by itself (docs/NAVIGATION.md). Where the page column is too narrow for three
+   columns the title goes above the facts and hold, instead of leaving a half-empty second row. */
+.da-ribbon.deal-ribbon { display: grid; grid-template-columns: minmax(0, 1fr) minmax(480px, 1fr) 320px; align-items: stretch; }
+.da-ribbon.deal-ribbon .da-title { min-width: 0; }
+.da-ribbon.deal-ribbon .da-title p, .da-ribbon.deal-ribbon .da-title .field-edit { white-space: normal; overflow-wrap: anywhere; }
+.da-ribbon.deal-ribbon .da-holdbox { min-width: 0; }
+@container shell-main (max-width: 1100px) {
+  .da-ribbon.deal-ribbon { grid-template-columns: minmax(0, 1fr) 320px; }
+  .da-ribbon.deal-ribbon .da-title { grid-column: 1 / -1; border-right: 0; border-bottom: 1px solid var(--da-line); }
+  .da-ribbon.deal-ribbon .da-facts { min-width: 0; }
+}
+@container shell-main (max-width: 860px) {
+  .da-ribbon.deal-ribbon { grid-template-columns: minmax(0, 1fr); }
+  .da-ribbon.deal-ribbon .da-holdbox { grid-column: auto; }
+  .da-ribbon.deal-ribbon .da-facts { grid-template-columns: repeat(2, minmax(120px, 1fr)); }
+}
 .da-title { padding: 16px 22px; min-width: 260px; border-right: 1px solid var(--da-line); }
 .da-title h1 { margin: 4px 0; font-family: var(--font-ibm-plex-sans); font-weight: 600; font-size: 22px; line-height: 1.2; letter-spacing: -0.2px; }
 .da-title p { margin: 0; color: var(--da-muted); font-size: 12px; }
@@ -14298,6 +14316,9 @@ button.da-track:hover i:not(.on) { background: var(--line-strong); }
 .pipe-mx .cb.zero .n { color: var(--p-muted); }
 .pipe-mx .cb .at { position: absolute; top: 7px; right: 8px; font-size: 12px; font-weight: 600; background: var(--p-warn-soft); color: var(--p-warn); border-radius: 999px; padding: 0 7px; }
 .pipe-mx tr.tot .cb, .pipe-mx td.tc .cb { background: var(--p-surface2); }
+/* The strategy column is wide enough for a label like "Asset-Based Finance" to sit on one line. */
+.pipe .pipe-mx thead th:first-child { width: 200px; }
+.pipe .pipe-mx tbody th .hb { white-space: nowrap; }
 .pipe-mx tr.subrow th { background: color-mix(in srgb, var(--accent) 4%, var(--surface)); font-weight: 500; }
 .pipe-mx tr.subrow th .hb { padding-left: 26px; }
 .pipe-mx tr.subrow .cb { min-height: 46px; }

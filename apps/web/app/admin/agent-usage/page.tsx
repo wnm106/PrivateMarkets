@@ -6,7 +6,7 @@ import { usePublishTabs, usePublishViewContext, type TabPayload } from '@/lib/vi
 import { formatTokens, formatUsd } from '@tapestrai/mcp-server/src/agent/pricing';
 
 /**
- * Token use of every model call, for the clients this session can see.
+ * Token use of every model call in the client this session is working in.
  * Days are America/New_York, the same zone the usage function groups by.
  */
 
@@ -342,7 +342,7 @@ export default function AgentUsagePage() {
         <div className="da-title">
           <span className="da-chip">Audit</span>
           <h1>Agent usage</h1>
-          <p>Every model call, with who asked, which feature, the tokens, the cost, and the thinking.</p>
+          <p>Every model call in this client, with who asked, which feature, the tokens, the cost, and the thinking.</p>
         </div>
         <div className="da-facts">
           <div className="da-fact big"><span>Cost</span><strong>{totals ? formatUsd(totals.costUsd) : '—'}</strong></div>

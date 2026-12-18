@@ -1434,7 +1434,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'admin-agent-usage',
     title: 'Agent usage',
     paths: ['/admin/agent-usage'],
-    summary: 'What the assistant, narratives and workflows spent on model calls: by day, request, conversation, subject, agent, feature, person and model, down to each call.',
+    summary: 'What the assistant, narratives and workflows spent on model calls in this client: by day, request, conversation, subject, agent, feature, person and model, down to each call.',
     tasks: [
       { title: 'Find what cost the most', steps: ['Open Subjects or Conversations; both list the costliest first.', 'Open Turns to see one request with every model call it made.'] },
       { title: 'Change the period', steps: ['Set the period at the top of the page. Days are counted in New York time.'] },

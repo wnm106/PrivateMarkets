@@ -802,7 +802,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
     <>
     <div className="da">
       <div className="da-stick">
-        <header className="da-ribbon">
+        <header className="da-ribbon deal-ribbon">
           <div className="da-title">
             <div className="dstage">
               {stageControl.chip}
