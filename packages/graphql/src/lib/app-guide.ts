@@ -451,11 +451,12 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
-        title: 'Read a private equity company\'s cap table',
+        title: 'Read a deal\'s capital structure',
         steps: [
-          'Open the Capital structure tab of a private equity deal. It is the company\'s full cap table: every class from the senior debt down to the incentive pool, in order of payment, with every holder under it and our funds and vehicles marked.',
-          'Fully diluted counts preferred as converted; Attach / detach and Leverage through place each class in the enterprise value and in turns of LTM EBITDA; Value at the mark is what each class and holder is paid through the waterfall.',
-          'Before the deal closes, our proposed amounts are shown as if it closed on the target close date. Balance sheet, Exit, Waterfall and Equity cashflows tell the rest of the company\'s story from the same run.',
+          'Open the Capital structure tab of a deal, credit or private equity. The top strip shows enterprise value, LTM EBITDA, total debt, leverage and equity cushion, with Period and Drawn / Fully drawn; the stacked bars and the matrix under Over time show how the stack moved period by period.',
+          'Use the lens toggle. Credit lens shows commitment, outstanding, attach/detach, cushion below and leverage through each level; Equity lens shows units or balance, fully diluted share, cost and value at the mark, with expandable holder rows for our funds and everyone else.',
+          'On a private equity deal the Equity lens opens first, and Ownership by holder and Waterfall at the mark appear under the stack whenever our funds hold equity, preferred or incentive units. Before closing, our proposed amounts are shown as if the deal closed on the target close date.',
+          'Right-click any value to see its sources or how it is worked out. Balance sheet, Exit, Waterfall and Equity cashflows on a private equity deal tell the rest of the company\'s story.',
         ],
       },
       {

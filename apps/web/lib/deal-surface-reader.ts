@@ -27,7 +27,7 @@ import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingB
 import { COMPLIANCE_TAB, dealComplianceTab, loadComplianceScore } from './deal-tabs/compliance';
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
-import { isPeDeal, loadPeDeal, peCapStructureTab, peDealTabs, PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, RETIRED_CAP_TABLE_KEY, type PeDealTabKey, type PeInvestment } from './deal-tabs/private-equity';
+import { isPeDeal, loadPeDeal, peDealTabs, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, RETIRED_CAP_TABLE_KEY, type PeDealTabKey, type PeInvestment } from './deal-tabs/private-equity';
 import type { Loaded } from './deal-tabs/common';
 import { loadNarrativeBook, NARRATIVE_TAB, narrativeTab } from './narrative-tab';
 import { DEAL_PANE } from './deal-tabs/pane';
@@ -58,7 +58,7 @@ interface TabRead {
   reBook: () => Promise<Loaded<ReBook>>;
   /** The deal's company cap table and plan, run once per read and shared by the private equity tabs. */
   peRun: () => Promise<Loaded<PeInvestment>>;
-  /** The surface qualified the deal as private equity: its Capital structure is the company's cap table. */
+  /** The surface qualified the deal as private equity: its Capital structure uses the Equity lens and its ownership/waterfall blocks. */
   pe: boolean;
 }
 
@@ -153,17 +153,18 @@ const READERS: Record<string, DealTabReader> = {
   capStructure: {
     info: CAP_STRUCTURE_TAB,
     read: async ({ run, dates, preview, pe, peRun }) => {
-      // A private equity deal's capital structure is the company's cap table, from the same run as its other tabs.
-      if (pe) {
-        const loaded = await peRun();
-        if (!('value' in loaded)) return failed(PE_CAP_STRUCTURE_TAB, 'error' in loaded ? loaded.error : 'cancelled');
-        return peCapStructureTab(loaded.value);
-      }
+      // Both credit and private equity deals read the same shared capital-stack model. A private equity
+      // deal also supplies the ownership/waterfall lens from the same run as its other tabs.
       const loaded = preview.borrowerId ? await loadCapitalStructure(run, { borrowerId: preview.borrowerId, ...dates }) : { value: null };
       if (loaded == null || !('value' in loaded)) return failed(CAP_STRUCTURE_TAB, loaded && 'error' in loaded ? loaded.error : 'cancelled');
+      let peValue: PeInvestment | null = null;
+      if (pe) {
+        const peLoaded = await peRun();
+        if ('value' in peLoaded) peValue = peLoaded.value;
+      }
       // Drawn amounts at the default period, as the tab opens.
       const view = capStructureView(loaded.value, { basis: 'drawn', picked: null, asOfDate: asOfOf(dates), tranches: preview.tranches });
-      return capStructureTab({ borrowerId: preview.borrowerId, borrowerName: preview.borrower, loading: false, loaded: loaded.value, basis: 'drawn', holds: {}, view });
+      return capStructureTab({ borrowerId: preview.borrowerId, borrowerName: preview.borrower, loading: false, loaded: loaded.value, basis: 'drawn', holds: {}, view, pe: peValue, lens: pe ? 'equity' : 'credit' });
     },
   },
   financials: {
@@ -264,7 +265,7 @@ export async function readDealTabs(
   const preview = await loadPreview(run, { dealId, ...dates });
   if (!('value' in preview)) throw new Error('error' in preview ? preview.error : 'Could not preview the allocation');
   // The tabs the deal's surface rules render; only the ones asked for when tabs were named.
-  // A private equity deal shows its cap table as Capital structure; the retired Cap table panel is never read on its own.
+  // A private equity deal's Capital structure is the shared cap-stack view with the Equity lens; the retired Cap table panel is never read on its own.
   const pe = isPeDeal(request.open);
   const keys = [...request.open].filter((key) => key !== RETIRED_CAP_TABLE_KEY && (!request.requested || request.requested.has(key)));
   let scoring: ReturnType<typeof loadComplianceScore> | null = null;

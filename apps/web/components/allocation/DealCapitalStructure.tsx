@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { pageRun } from '@/lib/deal-tabs/page-run';
 import { domainHref } from '@/lib/domain-routes';
@@ -25,7 +25,20 @@ import {
   type StackTrancheView,
   type StackView,
 } from '@/lib/capital-structure';
-import { capStructureTab, capStructureView, findTranche, isProjected, loadCapitalStructure, CAP_STRUCTURE_TAB, CASH, DEBT, DEBT_SERIES, EQUITY_SERIES, QUARTER_EBITDA, SERIES, longDay, type DealTranche, type Loaded } from '@/lib/deal-tabs/capital-structure';
+import { capStructureTab, capStructureView, findTranche, isProjected, loadCapitalStructure, type CapStackLens, CAP_STRUCTURE_TAB, CASH, DEBT, DEBT_SERIES, EQUITY_SERIES, QUARTER_EBITDA, SERIES, longDay, type DealTranche, type Loaded } from '@/lib/deal-tabs/capital-structure';
+import { loadPeDeal, type PeInvestment } from '@/lib/deal-tabs/private-equity';
+import type { PeClass, PeHolder } from '@surfaces/security/src/lib/pe';
+import { fdHow, holderHow, onHolderCost, onHolderUnits, ownershipHow, stepHow } from '@surfaces/security/src/lib/pe-how';
+
+type SurfaceHow = { title: string; value?: string; formula: string; rows?: Array<{ label: string; sub?: string; value: string; bind?: AttrBind; how?: () => SurfaceHow }>; more?: number };
+const web = (how: () => SurfaceHow) => () => how() as unknown as Derivation;
+function PeFig({ name, how, children }: { name: string; how: () => SurfaceHow; children: ReactNode }) {
+  return <Derived name={name} how={web(how)}>{children}</Derived>;
+}
+const fmtUnits = (value: number | null | undefined, moneyLike = false) => {
+  if (value == null || !Number.isFinite(value)) return '—';
+  return moneyLike ? money(value) : Math.round(value).toLocaleString('en-US');
+};
 
 export { CAP_STRUCTURE_TAB };
 
@@ -36,6 +49,7 @@ export function DealCapitalStructure({
   borrowerName,
   tranches,
   holds,
+  peDeal = false,
 }: {
   dealId: string;
   dealName: string;
@@ -43,26 +57,46 @@ export function DealCapitalStructure({
   borrowerName?: string | null;
   tranches: DealTranche[];
   holds: Record<string, number>;
+  /** The deal is a private equity deal: default to the equity lens and load its ownership/waterfall. */
+  peDeal?: boolean;
 }) {
   const { asOfDate, knowledgeDate } = useSurfaceDates();
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [peData, setPeData] = useState<PeInvestment | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [peError, setPeError] = useState<string | null>(null);
   const [basis, setBasis] = useState<StackBasis>('drawn');
   const [picked, setPicked] = useState<string | null>(null);
+  const [lens, setLens] = useState<CapStackLens>(peDeal ? 'equity' : 'credit');
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const latest = useLatestRequest();
+  useEffect(() => { setLens(peDeal ? 'equity' : 'credit'); }, [peDeal]);
 
   const load = useCallback(async () => {
     const request = latest.begin();
     setLoading(true);
     setError(null);
-    if (!borrowerId) { setLoaded(null); setLoading(false); return; }
-    const result = await loadCapitalStructure(pageRun(request.signal), { borrowerId, asOfDate, knowledgeDate }, request.current);
+    setPeError(null);
+    if (!borrowerId) { setLoaded(null); setPeData(null); setLoading(false); return; }
+    const peRequest = peDeal
+      ? loadPeDeal(pageRun(request.signal), { dealId, asOfDate, knowledgeDate, inputs: null })
+      : Promise.resolve(null);
+    const [result, peResult] = await Promise.all([
+      loadCapitalStructure(pageRun(request.signal), { borrowerId, asOfDate, knowledgeDate }, request.current),
+      peRequest,
+    ]);
     if (result == null || !request.current(result) || 'aborted' in result) return;
+    if (peResult && 'aborted' in peResult && peResult.aborted) return;
+    if (peResult && !request.current(peResult)) return;
     if ('error' in result) { setError(result.error); setLoading(false); return; }
     setLoaded(result.value);
+    if (peResult) {
+      if ('error' in peResult) setPeError(peResult.error);
+      else if ('value' in peResult) setPeData(peResult.value);
+    } else setPeData(null);
     setLoading(false);
-  }, [asOfDate, borrowerId, knowledgeDate, latest]);
+  }, [asOfDate, borrowerId, dealId, knowledgeDate, latest, peDeal]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -81,10 +115,54 @@ export function DealCapitalStructure({
     return [...labels.filter((label) => !fixed.includes(label)), ...fixed.filter((label) => labels.includes(label))];
   }, [series]);
 
+  const peOk = peData?.ok ? peData : null;
+  const hasEquity = view ? view.levels.some((level) => level.isEquity) : false;
+  const holdsEquity = Boolean(peOk?.holders.some((h) => h.ours && !h.hypothetical && ['PREFERRED', 'COMMON', 'INCENTIVE'].includes(peOk.classes.find((c) => c.id === h.classId)?.kind ?? '')));
+  const classOfSecurity = useMemo(() => new Map((peOk?.classes ?? []).map((c) => [c.id, c])), [peOk]);
+  const holdersOf = (tranche: StackTrancheView): PeHolder[] => (peOk?.holders ?? []).filter((h) => h.classId === tranche.securityId);
+  const holdersOfClass = (c: PeClass): PeHolder[] => (peOk?.holders ?? []).filter((h) => h.classId === c.id);
+  const fdOf = (tranche: StackTrancheView): number | null => {
+    if (view) {
+      const all = view.levels.flatMap((level) => level.tranches);
+      const fd = (item: StackTrancheView) => (item.kind === 'PREFERRED' || item.kind === 'PREFERRED_EQUITY') ? (item.units ?? 0) * (item.conversionRatio ?? 1) : item.isEquity ? (item.units ?? 0) : 0;
+      const total = all.reduce((sum, item) => sum + fd(item), 0);
+      if (total > 0) return (fd(tranche) / total) * 100;
+    }
+    const cls = tranche.securityId ? classOfSecurity.get(tranche.securityId) : undefined;
+    return cls?.fdPct ?? null;
+  };
+  const valueAtMarkOf = (tranche: StackTrancheView): number | null => {
+    const cls = tranche.securityId ? classOfSecurity.get(tranche.securityId) : undefined;
+    if (cls?.valueNow != null) return cls.valueNow;
+    return tranche.isEquity ? tranche.amount : null;
+  };
+  const costOf = (tranche: StackTrancheView): number | null => {
+    const rows = holdersOf(tranche);
+    const total = rows.reduce((sum, h) => sum + (h.cost ?? 0), 0);
+    return total > 0 ? total : null;
+  };
+  const termsOf = (tranche: StackTrancheInput): string => {
+    if (!tranche.isEquity) return tranche.coupon || '';
+    const parts: string[] = [];
+    if (tranche.kind === 'PREFERRED' || tranche.prefRatePct != null) {
+      if (tranche.prefRatePct != null) parts.push(`${tranche.prefRatePct}% pref`);
+      if (tranche.liqPrefMultiple != null) parts.push(`${tranche.liqPrefMultiple.toFixed(1)}x liq pref`);
+      if (tranche.conversionRatio != null) parts.push(`${tranche.conversionRatio.toFixed(2)} conv`);
+    } else if (tranche.kind === 'INCENTIVE' || tranche.strikePrice != null) {
+      if (tranche.strikePrice != null) parts.push(`strike ${tranche.strikePrice.toFixed(2)}`);
+      if (tranche.vestedPct != null) parts.push(`${tranche.vestedPct.toFixed(0)}% vested`);
+    } else if (tranche.issuePrice != null) parts.push(`${tranche.issuePrice.toFixed(2)} a unit`);
+    return parts.join(', ');
+  };
+  const toggleHolders = (id: string) => setCollapsed((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   usePublishTab('capStructure', useMemo(
-    () => capStructureTab({ borrowerId, borrowerName, loading, loaded, basis, holds, view: shared }),
-    [borrowerId, borrowerName, loading, loaded, basis, holds, shared],
+    () => capStructureTab({ borrowerId, borrowerName, loading, loaded, basis, holds, view: shared, pe: peData, lens }),
+    [borrowerId, borrowerName, loading, loaded, basis, holds, shared, peData, lens],
   ));
 
   if (!borrowerId) return <div className="xp-empty">This deal names no borrower, so it has no capital structure.</div>;
@@ -224,8 +302,14 @@ export function DealCapitalStructure({
                 <button type="button" aria-pressed={basis === 'drawn'} onClick={() => setBasis('drawn')}>Drawn</button>
                 <button type="button" aria-pressed={basis === 'committed'} onClick={() => setBasis('committed')}>Fully drawn</button>
               </div>
+              <div className="da-seg2 cs-basis cs-lens" role="group" aria-label="Cap stack lens">
+                <button type="button" aria-pressed={lens === 'credit'} onClick={() => setLens('credit')}>Credit lens</button>
+                <button type="button" aria-pressed={lens === 'equity'} onClick={() => setLens('equity')}>Equity lens</button>
+              </div>
             </div>
           </div>
+          {peError && <p className="cs-note dn">Ownership and waterfall could not be read: {peError}</p>}
+          {peOk?.proForma && <p className="cs-note">Pro forma: our proposed positions are shown as if the deal closed on {peOk.proForma.closeDate}; the statement-period tie-out compares them with the company&apos;s pre-close statements.</p>}
           <div className="cb-tiles">
             <div className="cb-tile big">
               <span>Enterprise value</span>
@@ -274,6 +358,12 @@ export function DealCapitalStructure({
                 rows: view.levels.flatMap((level) => level.tranches).filter((tranche) => tranche.undrawn > 0).map((tranche) => ({ label: baseName(tranche.name), value: money(tranche.undrawn), bind: trancheBind(tranche, 'CAPSTACK_COMMITMENT', 'Commitment') })),
               })}>{money(view.undrawn)}</Derived></strong>
             </div>
+            {peOk && (
+              <div className="cb-tile">
+                <span>Our fully diluted</span>
+                <strong><Derived name="Our fully diluted ownership" how={() => ownershipHow(peOk) as unknown as Derivation}>{percent(peOk.ownership.ourFdPct == null ? null : peOk.ownership.ourFdPct / 100)}</Derived></strong>
+              </div>
+            )}
             <div className="cb-tile">
               <span>Debt against the statement</span>
               <strong className={breaks ? 'dn' : ''}>{view.statementDebt == null ? '—' : (
@@ -310,22 +400,38 @@ export function DealCapitalStructure({
         <section className="da-sec">
           <div className="da-sechead">
             <h2>Cap stack, {periodLabel(view.end)}</h2>
-            <p>Most senior first. Tranches at one level are pari passu. Points are {basis === 'drawn' ? 'on what is outstanding' : 'with every commitment fully drawn'}.</p>
+            <p>{lens === 'equity' ? 'Ownership lens: units or balance, fully diluted share, attach/detach, cost and value at the mark, with expandable holder rows.' : 'Credit / risk lens: commitment, outstanding, attach/detach (turns and share), cushion below, leverage through and terms.'} Most senior first. Tranches at one level are pari passu. Points are {basis === 'drawn' ? 'on what is outstanding' : 'with every commitment fully drawn'}.</p>
           </div>
           <div className="cb-frame">
             <table className="cb-tape cs-stack">
               <thead>
-                <tr>
-                  <th>Level</th>
-                  <th>Tranche</th>
-                  <th className="num">Commitment</th>
-                  <th className="num">Outstanding</th>
-                  <th className="num">Attaches</th>
-                  <th className="num">Detaches</th>
-                  <th className="num">Attach, share</th>
-                  <th className="num">Detach, share</th>
-                  <th className="num">Cushion below</th>
-                </tr>
+                {lens === 'equity' ? (
+                  <tr>
+                    <th>Level</th>
+                    <th>Class and holder</th>
+                    <th className="num">Units or balance</th>
+                    <th className="num">Fully diluted</th>
+                    <th className="num">Attaches</th>
+                    <th className="num">Detaches</th>
+                    <th className="num">Cushion below</th>
+                    <th className="num">Leverage through</th>
+                    <th className="num">Cost</th>
+                    <th className="num">Value at the mark</th>
+                  </tr>
+                ) : (
+                  <tr>
+                    <th>Level</th>
+                    <th>Tranche</th>
+                    <th className="num">Commitment</th>
+                    <th className="num">Outstanding</th>
+                    <th className="num">Attaches</th>
+                    <th className="num">Detaches</th>
+                    <th className="num">Attach, share</th>
+                    <th className="num">Detach, share</th>
+                    <th className="num">Cushion below</th>
+                    <th className="num">Leverage through</th>
+                  </tr>
+                )}
               </thead>
               <tbody>
                 {view.levels.map((level) => (
@@ -333,6 +439,7 @@ export function DealCapitalStructure({
                     key={level.level}
                     level={level}
                     view={view}
+                    lens={lens}
                     color={(tranche) => colorOf.get(trancheKey(tranche)) || SERIES[0]}
                     deal={(tranche) => (tranche.securityId ? dealBySecurity.get(tranche.securityId) || null : null)}
                     holds={holds}
@@ -340,6 +447,15 @@ export function DealCapitalStructure({
                     trancheBind={trancheBind}
                     pointHow={pointHow}
                     levelTotalHow={levelTotalHow}
+                    peOk={peOk}
+                    classOfSecurity={classOfSecurity}
+                    holdersOf={holdersOf}
+                    fdOf={fdOf}
+                    valueAtMarkOf={valueAtMarkOf}
+                    costOf={costOf}
+                    termsOf={termsOf}
+                    collapsed={collapsed}
+                    toggleHolders={toggleHolders}
                   />
                 ))}
               </tbody>
@@ -347,16 +463,90 @@ export function DealCapitalStructure({
                 <tr>
                   <td colSpan={2}>Total debt</td>
                   <td colSpan={2} className="num"><Derived name="Total debt" how={() => totalHow(view, false)}>{money(view.totalDebt)}</Derived></td>
-                  <td colSpan={5} />
+                  <td colSpan={lens === 'equity' ? 6 : 6} />
                 </tr>
                 <tr>
                   <td colSpan={2}>Total equity</td>
                   <td colSpan={2} className="num"><Derived name="Total equity" how={() => totalHow(view, true)}>{money(view.totalEquity)}</Derived></td>
-                  <td colSpan={5} />
+                  <td colSpan={lens === 'equity' ? 6 : 6} />
                 </tr>
               </tfoot>
             </table>
           </div>
+          {peOk && (
+            <div className="cs-adaptive">
+              <details open={holdsEquity}>
+                <summary>Ownership by holder</summary>
+                <div className="cb-frame">
+                  <table className="cb-tape cs-own">
+                    <thead>
+                      <tr>
+                        <th>Holder</th>
+                        <th>Kind</th>
+                        <th>Class</th>
+                        <th className="num">Units or balance</th>
+                        <th className="num">Share of class</th>
+                        <th className="num">Fully diluted</th>
+                        <th className="num">Cost</th>
+                        <th className="num">Value at the mark</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {peOk.holders.filter((h) => !h.hypothetical).sort((a, b) => Number(b.ours) - Number(a.ours) || b.units - a.units).map((h) => {
+                        const cls = peOk.classes.find((c) => c.id === h.classId);
+                        const debt = Boolean(cls?.debt);
+                        const unitsBind = onHolderUnits(h, debt);
+                        const costBind = onHolderCost(h);
+                        return (
+                          <tr key={h.id}>
+                            <td>{h.ours && h.fundId ? <Link href={`/funds/${h.fundId}/overview`}>{h.fundName ?? h.name}</Link> : h.ours ? <b>{h.fundName ?? h.name}</b> : h.name}</td>
+                            <td>{h.kindLabel}</td>
+                            <td>{h.className}</td>
+                            <td className="num"><Bound bind={unitsBind as unknown as AttrBind} value={h.units == null ? '' : String(h.units)}>{fmtUnits(h.units, debt)}</Bound></td>
+                            <td className="num"><PeFig name={`Share of class, ${h.name}`} how={() => holderHow(peOk, h)}>{percent(h.pctOfClass == null ? null : h.pctOfClass / 100)}</PeFig></td>
+                            <td className="num"><PeFig name={`Fully diluted, ${h.name}`} how={() => holderHow(peOk, h)}>{h.fdPct == null ? '—' : `${h.fdPct.toFixed(1)}%`}</PeFig></td>
+                            <td className="num">{h.cost == null ? <span className="cb-nil">—</span> : <Bound bind={costBind as unknown as AttrBind} value={String(h.cost)}>{money(h.cost)}</Bound>}</td>
+                            <td className="num"><PeFig name={`Value at the mark, ${h.name}`} how={() => holderHow(peOk, h)}>{money(h.valueNow)}</PeFig></td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </details>
+              {peOk.valueNow && (
+                <details open={holdsEquity}>
+                  <summary>Waterfall at the mark</summary>
+                  <div className="cb-frame">
+                    <table className="cb-tape cs-own">
+                      <thead>
+                        <tr>
+                          <th>Paid in order</th>
+                          <th className="num">Claim</th>
+                          <th className="num">Paid</th>
+                          <th className="num">Shortfall</th>
+                          <th className="num">Per unit</th>
+                          <th className="num">To our funds</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {peOk.valueNow.steps.map((s) => (
+                          <tr key={s.classId}>
+                            <td><b>{s.name}</b><small className="cb-subline">{s.kindLabel}{s.converted ? ' · converts' : ''}</small></td>
+                            <td className="num"><PeFig name={`Claim, ${s.name}`} how={() => stepHow(peOk, peOk.valueNow!, s.classId)}>{money(s.claim)}</PeFig></td>
+                            <td className="num"><PeFig name={`Paid, ${s.name}`} how={() => stepHow(peOk, peOk.valueNow!, s.classId)}>{money(s.paid)}</PeFig></td>
+                            <td className="num"><PeFig name={`Shortfall, ${s.name}`} how={() => stepHow(peOk, peOk.valueNow!, s.classId)}>{money(s.shortfall)}</PeFig></td>
+                            <td className="num"><PeFig name={`Per unit, ${s.name}`} how={() => stepHow(peOk, peOk.valueNow!, s.classId)}>{s.perUnit == null ? '—' : s.perUnit.toFixed(2)}</PeFig></td>
+                            <td className="num"><PeFig name={`To our funds, ${s.name}`} how={() => stepHow(peOk, peOk.valueNow!, s.classId)}>{money(s.toUs)}</PeFig></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </details>
+              )}
+            </div>
+          )}
         </section>
 
         <section className="da-sec">
@@ -531,10 +721,12 @@ export function DealCapitalStructure({
 }
 
 function LevelRows({
-  level, view, color, deal, holds, dealName, trancheBind, pointHow, levelTotalHow,
+  level, view, lens, color, deal, holds, dealName, trancheBind, pointHow, levelTotalHow,
+  peOk, classOfSecurity, holdersOf, fdOf, valueAtMarkOf, costOf, termsOf, collapsed, toggleHolders,
 }: {
   level: StackLevel;
   view: StackView;
+  lens: CapStackLens;
   color: (tranche: StackTrancheView) => string;
   deal: (tranche: StackTrancheView) => DealTranche | null;
   holds: Record<string, number>;
@@ -542,8 +734,30 @@ function LevelRows({
   trancheBind: (tranche: StackTrancheInput, code: string, name: string) => AttrBind | null;
   pointHow: (item: StackView, level: StackLevel, what: 'attach' | 'detach' | 'attachTurns' | 'detachTurns' | 'attachShare' | 'detachShare' | 'cushion', shown: string) => Derivation;
   levelTotalHow: (item: StackView, level: StackLevel) => Derivation;
+  peOk: PeInvestment | null;
+  classOfSecurity: Map<string, PeClass>;
+  holdersOf: (tranche: StackTrancheView) => PeHolder[];
+  fdOf: (tranche: StackTrancheView) => number | null;
+  valueAtMarkOf: (tranche: StackTrancheView) => number | null;
+  costOf: (tranche: StackTrancheView) => number | null;
+  termsOf: (tranche: StackTrancheInput) => string;
+  collapsed: Set<string>;
+  toggleHolders: (id: string) => void;
 }) {
-  const points = (
+  const leverageCell = (
+    <td className="num">{level.isEquity || level.leverageThrough == null
+      ? <span className="cb-nil">—</span>
+      : <Derived name={`Leverage through ${level.label}`} how={() => ({
+        title: `Leverage through ${level.label}`,
+        value: multiple(level.leverageThrough),
+        formula: 'Debt down to and including this level over LTM EBITDA. Equity is never leverage.',
+        rows: [
+          ...view.levels.filter((item) => !item.isEquity && item.level <= level.level).flatMap((item) => item.tranches).map((item) => ({ label: baseName(item.name), value: money(item.outstanding), bind: trancheBind(item, 'CAPSTACK_OUTSTANDING', 'Outstanding') })),
+          ...(view.ltmEbitda != null ? [{ label: 'LTM EBITDA', value: money(view.ltmEbitda) }] : []),
+        ],
+      })}>{multiple(level.leverageThrough)}</Derived>}</td>
+  );
+  const creditPoints = (
     <>
       <td className="num">
         <Derived name="Attachment" how={() => pointHow(view, level, 'attachTurns', multiple(level.attachTurns))}>{multiple(level.attachTurns)}</Derived>
@@ -558,62 +772,163 @@ function LevelRows({
       <td className="num"><Derived name="Cushion below" how={() => pointHow(view, level, 'cushion', money(level.cushion))}>{money(level.cushion)}</Derived></td>
     </>
   );
+  const equityPoints = (
+    <>
+      <td className="num">
+        <Derived name="Attachment" how={() => pointHow(view, level, 'attachTurns', multiple(level.attachTurns))}>{multiple(level.attachTurns)}</Derived>
+        <small><Derived name="Attachment, share" how={() => pointHow(view, level, 'attachShare', percent(level.attachShare))}>{percent(level.attachShare)}</Derived></small>
+      </td>
+      <td className="num">
+        <Derived name="Detachment" how={() => pointHow(view, level, 'detachTurns', multiple(level.detachTurns))}>{multiple(level.detachTurns)}</Derived>
+        <small><Derived name="Detachment, share" how={() => pointHow(view, level, 'detachShare', percent(level.detachShare))}>{percent(level.detachShare)}</Derived></small>
+      </td>
+      <td className="num"><Derived name="Cushion below" how={() => pointHow(view, level, 'cushion', money(level.cushion))}>{money(level.cushion)}</Derived></td>
+    </>
+  );
+  const levelCell = (rowSpan?: number) => (
+    <td rowSpan={rowSpan} className="cs-level">
+      <b>{level.priority == null ? 'Unranked' : (
+        <Bound bind={trancheBind(level.tranches[0], 'CAPSTACK_PRIORITY', 'Subordination Level')} value={String(level.priority)}>{level.priority}</Bound>
+      )}</b>
+      <small><Derived name={`Level ${level.priority ?? level.level} lien`} how={() => ({
+        title: `Level ${level.priority ?? level.level}`,
+        value: level.label,
+        formula: `The lien of each tranche ranked at level ${level.priority ?? level.level}${level.tranches.length > 1 ? '. They are pari passu.' : '.'}`,
+        rows: level.tranches.map((item) => ({ label: baseName(item.name), value: item.lien || '—', bind: trancheBind(item, 'CAPSTACK_LIEN', 'Lien') })),
+      })}>{level.label}</Derived></small>
+    </td>
+  );
   const many = level.tranches.length > 1;
+  const creditRows = level.tranches.map((tranche, index) => {
+    const ours = deal(tranche);
+    const hold = ours ? holds[ours.id] ?? ours.holdPct : null;
+    return (
+      <tr key={tranche.id} className={level.isEquity ? 'cs-equity' : ''}>
+        {index === 0 && levelCell(level.tranches.length + (many ? 1 : 0))}
+        <td className="cs-name">
+          <span className="cs-namerow">
+            <i className="cs-key" style={{ background: color(tranche) }} />
+            <Link href={`${domainHref('CAPITAL_STACK_TRANCHE')}/${tranche.id}`}>{baseName(tranche.name)}</Link>
+            {tranche.securityId && <Link className="cs-sec" href={`${domainHref('SECURITY')}/${tranche.securityId}`}>Security</Link>}
+            {ours && <span className="cb-st ok">{dealName}</span>}
+          </span>
+          <small>
+            {tranche.holder && <Bound bind={trancheBind(tranche, 'CAPSTACK_HOLDER', 'Holder')} value={tranche.holder}>{tranche.holder}</Bound>}
+            {tranche.coupon && <>{tranche.holder ? ', ' : ''}<Bound bind={trancheBind(tranche, 'CAPSTACK_COUPON', 'Coupon')} value={tranche.coupon}>{tranche.coupon}</Bound></>}
+            {hold != null && ours && <>, our hold <Derived name="Our hold" how={() => ({
+              title: `Our hold of ${ours.name}`,
+              value: `${hold.toFixed(0)}%`,
+              formula: 'Our share of the tranche as set on the Allocation tab, including any change not yet committed.',
+              rows: [{ label: ours.name, value: `${hold.toFixed(1)}%`, bind: attrBind(ours.id, 'DEAL_TRANCHE', 'TRANCHE_HOLD_PCT', 'Our Hold', ours.name) }],
+            })}>{hold.toFixed(0)}%</Derived></>}
+          </small>
+        </td>
+        <td className="num">{tranche.isEquity ? <span className="cb-nil">—</span> : <Bound bind={trancheBind(tranche, 'CAPSTACK_COMMITMENT', 'Commitment')} value={String(tranche.commitment ?? '')}>{money(tranche.commitment)}</Bound>}</td>
+        <td className="num"><Bound bind={trancheBind(tranche, 'CAPSTACK_OUTSTANDING', 'Outstanding')} value={String(tranche.outstanding ?? '')}>{money(tranche.outstanding)}</Bound></td>
+        {!many ? creditPoints : index === 0 ? <td colSpan={5} className="cs-pari">Pari passu: see the level total</td> : <td colSpan={5} />}
+        {leverageCell}
+      </tr>
+    );
+  });
+  const equityRows = level.tranches.flatMap((tranche) => {
+    const ours = deal(tranche);
+    const hold = ours ? holds[ours.id] ?? ours.holdPct : null;
+    const holders = peOk ? holdersOf(tranche) : [];
+    const open = !collapsed.has(tranche.id);
+    const cls = tranche.securityId ? classOfSecurity.get(tranche.securityId) : undefined;
+    const fd = fdOf(tranche);
+    const cost = costOf(tranche);
+    const valueAtMark = valueAtMarkOf(tranche);
+    const terms = termsOf(tranche);
+    const debt = !tranche.isEquity;
+    const holderRows = holders.map((h) => {
+      const hUnitsBind = onHolderUnits(h, debt) as unknown as AttrBind;
+      const hCostBind = onHolderCost(h) as unknown as AttrBind;
+      return (
+        <tr key={`${tranche.id}:${h.id}`} className="cs-holderrow">
+          <td />
+          <td className="cs-name cs-holder-name">
+            <span className="cs-namerow">
+              {h.ours && h.fundId ? <Link href={`/funds/${h.fundId}/overview`}>{h.fundName ?? h.name}</Link> : h.ours ? <b>{h.fundName ?? h.name}</b> : h.name}
+              {h.hypothetical && <span className="cb-st na">proposal</span>}
+            </span>
+            <small>{h.kindLabel}{h.pctOfClass != null ? `, ${h.pctOfClass.toFixed(1)}% of class` : ''}</small>
+          </td>
+          <td className="num"><Bound bind={hUnitsBind} value={h.units == null ? '' : String(h.units)}>{fmtUnits(h.units, debt)}</Bound></td>
+          <td className="num">{h.fdPct == null ? <span className="cb-nil">—</span> : <PeFig name={`Fully diluted, ${h.name}`} how={() => holderHow(peOk!, h)}>{`${h.fdPct.toFixed(1)}%`}</PeFig>}</td>
+          <td className="num"><span className="cb-nil">—</span></td>
+          <td className="num"><span className="cb-nil">—</span></td>
+          <td className="num"><span className="cb-nil">—</span></td>
+          <td className="num"><span className="cb-nil">—</span></td>
+          <td className="num">{h.cost == null ? <span className="cb-nil">—</span> : <Bound bind={hCostBind} value={String(h.cost)}>{money(h.cost)}</Bound>}</td>
+          <td className="num">{h.valueNow == null ? <span className="cb-nil">—</span> : <PeFig name={`Value at the mark, ${h.name}`} how={() => holderHow(peOk!, h)}>{money(h.valueNow)}</PeFig>}</td>
+        </tr>
+      );
+    });
+    return [
+      <tr key={tranche.id} className={level.isEquity ? 'cs-equity' : ''}>
+        {levelCell()}
+        <td className="cs-name">
+          <span className="cs-namerow">
+            <i className="cs-key" style={{ background: color(tranche) }} />
+            {holders.length > 0 && (
+              <button type="button" className="cb-toggle cs-expand" aria-expanded={open} aria-label={`${open ? 'Collapse' : 'Expand'} holders of ${baseName(tranche.name)}`} title={`${open ? 'Collapse' : 'Expand'} holders`} onClick={() => toggleHolders(tranche.id)}>
+                {open ? '?' : '?'}
+              </button>
+            )}
+            <Link href={`${domainHref('CAPITAL_STACK_TRANCHE')}/${tranche.id}`}>{baseName(tranche.name)}</Link>
+            {tranche.securityId && <Link className="cs-sec" href={`${domainHref('SECURITY')}/${tranche.securityId}`}>Security</Link>}
+            {ours && <span className="cb-st ok">{dealName}</span>}
+          </span>
+          <small>
+            {tranche.holder && <Bound bind={trancheBind(tranche, 'CAPSTACK_HOLDER', 'Holder')} value={tranche.holder}>{tranche.holder}</Bound>}
+            {terms && <>{tranche.holder ? ', ' : ''}{terms}</>}
+            {hold != null && ours && <>, our hold <Derived name="Our hold" how={() => ({
+              title: `Our hold of ${ours.name}`,
+              value: `${hold.toFixed(0)}%`,
+              formula: 'Our share of the tranche as set on the Allocation tab, including any change not yet committed.',
+              rows: [{ label: ours.name, value: `${hold.toFixed(1)}%`, bind: attrBind(ours.id, 'DEAL_TRANCHE', 'TRANCHE_HOLD_PCT', 'Our Hold', ours.name) }],
+            })}>{hold.toFixed(0)}%</Derived></>}
+          </small>
+        </td>
+        <td className="num">{tranche.isEquity
+          ? (tranche.units != null
+            ? <Bound bind={trancheBind(tranche, 'CAPSTACK_UNITS', 'Units outstanding')} value={String(tranche.units)}>{fmtUnits(tranche.units)}</Bound>
+            : <span className="cb-nil">—</span>)
+          : <Bound bind={trancheBind(tranche, 'CAPSTACK_OUTSTANDING', 'Outstanding')} value={String(tranche.outstanding ?? '')}>{money(tranche.outstanding)}</Bound>}</td>
+        <td className="num">{fd == null ? <span className="cb-nil">—</span> : cls && peOk
+          ? <PeFig name={`Fully diluted, ${cls.name}`} how={() => fdHow(peOk, cls)}>{`${fd.toFixed(1)}%`}</PeFig>
+          : <Derived name="Fully diluted" how={() => ({ title: 'Fully diluted', value: `${fd.toFixed(1)}%`, formula: 'Class fully diluted units over every equity class fully diluted units; preferred as converted.' })}>{`${fd.toFixed(1)}%`}</Derived>}</td>
+        {equityPoints}
+        {leverageCell}
+        <td className="num">{cost == null ? <span className="cb-nil">—</span> : <Derived name={`Cost, ${baseName(tranche.name)}`} how={() => ({
+          title: `Cost, ${baseName(tranche.name)}`,
+          value: money(cost),
+          formula: 'The cost of every holder in this class added up.',
+          rows: holders.filter((h) => h.cost != null).map((h) => ({ label: h.ours ? h.fundName ?? h.name : h.name, value: money(h.cost) })),
+        })}>{money(cost)}</Derived>}</td>
+        <td className="num">{valueAtMark == null ? <span className="cb-nil">—</span> : cls && peOk?.valueNow
+          ? <PeFig name={`Value at the mark, ${cls.name}`} how={() => stepHow(peOk, peOk.valueNow!, cls.id)}>{money(valueAtMark)}</PeFig>
+          : <Derived name={`Value at the mark, ${baseName(tranche.name)}`} how={() => ({ title: `Value at the mark, ${baseName(tranche.name)}`, value: money(valueAtMark), formula: 'What the class is paid in the waterfall at the enterprise value on file.' })}>{money(valueAtMark)}</Derived>}</td>
+      </tr>,
+      ...(open ? holderRows : []),
+    ];
+  });
+  if (lens === 'equity') return <>{equityRows}</>;
   return (
     <>
-      {level.tranches.map((tranche, index) => {
-        const ours = deal(tranche);
-        const hold = ours ? holds[ours.id] ?? ours.holdPct : null;
-        return (
-          <tr key={tranche.id} className={level.isEquity ? 'cs-equity' : ''}>
-            {index === 0 && (
-              <td rowSpan={level.tranches.length + (many ? 1 : 0)} className="cs-level">
-                <b>{level.priority == null ? 'Unranked' : (
-                  <Bound bind={trancheBind(level.tranches[0], 'CAPSTACK_PRIORITY', 'Subordination Level')} value={String(level.priority)}>{level.priority}</Bound>
-                )}</b>
-                <small><Derived name={`Level ${level.priority ?? level.level} lien`} how={() => ({
-                  title: `Level ${level.priority ?? level.level}`,
-                  value: level.label,
-                  formula: `The lien of each tranche ranked at level ${level.priority ?? level.level}${many ? '. They are pari passu.' : '.'}`,
-                  rows: level.tranches.map((item) => ({ label: baseName(item.name), value: item.lien || '—', bind: trancheBind(item, 'CAPSTACK_LIEN', 'Lien') })),
-                })}>{level.label}</Derived></small>
-              </td>
-            )}
-            <td className="cs-name">
-              <span className="cs-namerow">
-                <i className="cs-key" style={{ background: color(tranche) }} />
-                <Link href={`${domainHref('CAPITAL_STACK_TRANCHE')}/${tranche.id}`}>{baseName(tranche.name)}</Link>
-                {tranche.securityId && <Link className="cs-sec" href={`${domainHref('SECURITY')}/${tranche.securityId}`}>Security</Link>}
-                {ours && <span className="cb-st ok">{dealName}</span>}
-              </span>
-              <small>
-                {tranche.holder && <Bound bind={trancheBind(tranche, 'CAPSTACK_HOLDER', 'Holder')} value={tranche.holder}>{tranche.holder}</Bound>}
-                {tranche.coupon && <>{tranche.holder ? ', ' : ''}<Bound bind={trancheBind(tranche, 'CAPSTACK_COUPON', 'Coupon')} value={tranche.coupon}>{tranche.coupon}</Bound></>}
-                {hold != null && ours && <>, our hold <Derived name="Our hold" how={() => ({
-                  title: `Our hold of ${ours.name}`,
-                  value: `${hold.toFixed(0)}%`,
-                  formula: 'Our share of the tranche as set on the Allocation tab, including any change not yet committed.',
-                  rows: [{ label: ours.name, value: `${hold.toFixed(1)}%`, bind: attrBind(ours.id, 'DEAL_TRANCHE', 'TRANCHE_HOLD_PCT', 'Our Hold', ours.name) }],
-                })}>{hold.toFixed(0)}%</Derived></>}
-              </small>
-            </td>
-            <td className="num">{tranche.isEquity ? <span className="cb-nil">—</span> : <Bound bind={trancheBind(tranche, 'CAPSTACK_COMMITMENT', 'Commitment')} value={String(tranche.commitment ?? '')}>{money(tranche.commitment)}</Bound>}</td>
-            <td className="num"><Bound bind={trancheBind(tranche, 'CAPSTACK_OUTSTANDING', 'Outstanding')} value={String(tranche.outstanding ?? '')}>{money(tranche.outstanding)}</Bound></td>
-            {!many ? points : index === 0 ? <td colSpan={5} className="cs-pari">Pari passu: see the level total</td> : <td colSpan={5} />}
-          </tr>
-        );
-      })}
+      {creditRows}
       {many && (
         <tr className="cs-levelsum">
-          <td>Level {level.priority ?? level.level} total</td>
+          <td colSpan={2}>Level {level.priority ?? level.level} total</td>
           <td className="num" colSpan={2}><Derived name={`Level ${level.priority ?? level.level} total`} how={() => levelTotalHow(view, level)}>{money(level.amount)}</Derived></td>
-          {points}
+          {creditPoints}
+          {leverageCell}
         </tr>
       )}
     </>
   );
 }
-
 function StackChart({
   series, history, colorOf, selected, projected, onPick,
 }: {

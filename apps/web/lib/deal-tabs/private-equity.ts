@@ -1,10 +1,12 @@
 /**
- * The private equity tabs on the deal page (Capital structure, Balance sheet, Exit, Waterfall, Equity cashflows):
- * the company's whole story, with their query, load and story shared by the tabs
+ * The private equity-only tabs on the deal page (Balance sheet, Exit, Waterfall, Equity cashflows):
+ * the company's story, with their query, load and story shared by the tabs
  * (components/allocation/PrivateEquityDeal.tsx) and the assistant's surface reader
- * (lib/deal-surface-reader.ts). Server-safe: no React and no '@/' imports. The figures are worked out
- * by peInvestment (packages/graphql/src/lib/private-equity); the story is built by the same builder
- * the class's own page uses (surfaces/security/src/lib/pe-publish.ts).
+ * (lib/deal-surface-reader.ts). Capital structure is the shared cap-stack view in
+ * DealCapitalStructure, with its Equity lens and ownership/waterfall blocks from this run.
+ * Server-safe: no React and no '@/' imports. The figures are worked out by peInvestment
+ * (packages/graphql/src/lib/private-equity); the story is built by the same builder the class's
+ * own page uses (surfaces/security/src/lib/pe-publish.ts).
  */
 import type { PeInputs, PeInvestment } from '../../../../surfaces/security/src/lib/pe';
 import { PE_TAB_INFO as SURFACE_TAB_INFO, peTabData, type PeTabKey } from '../../../../surfaces/security/src/lib/pe-publish';
@@ -30,17 +32,11 @@ export type PeDealTabKey = keyof typeof PE_DEAL_TAB_INFO;
 export const PE_PANEL_KEYS = Object.keys(PE_DEAL_TAB_INFO) as PeDealTabKey[];
 
 /**
- * On a private equity deal the Capital structure tab (capStructure) is the company's cap table: one view of
- * the whole capitalization, debt down to the incentive pool, with our funds marked and fully diluted
- * ownership. There is no separate Cap table tab. The surface still names the old tab's panel (pe_captable)
- * where its row is kept; the page reads it only as a sign that the deal is private equity and never shows it.
+ * On a private equity deal the Capital structure tab (capStructure) is the shared cap-stack view from
+ * DealCapitalStructure, the same model and layout as a credit deal, with the equity lens as its
+ * default and the ownership/waterfall blocks from this run. The surface still names the old Cap table
+ * panel (pe_captable) where its row is kept; the page reads it only as a sign of the PE experience.
  */
-export const PE_CAP_STRUCTURE_TAB = {
-  label: 'Capital structure',
-  purpose: SURFACE_TAB_INFO.captable.purpose,
-  howToRead: SURFACE_TAB_INFO.captable.howToRead,
-} as const;
-
 /** The retired Cap table tab's panel key: an old link to it opens Capital structure. */
 export const RETIRED_CAP_TABLE_KEY = 'pe_captable';
 
@@ -48,11 +44,6 @@ export const RETIRED_CAP_TABLE_KEY = 'pe_captable';
 export function isPeDeal(panelKeys: Iterable<string | null | undefined>): boolean {
   for (const key of panelKeys) if (key && (key === RETIRED_CAP_TABLE_KEY || (PE_PANEL_KEYS as readonly string[]).includes(key))) return true;
   return false;
-}
-
-/** The Capital structure tab of a private equity deal: the company's cap table story; data: null until the run is in. */
-export function peCapStructureTab(pe: PeInvestment | null): SurfaceTab {
-  return { ...PE_CAP_STRUCTURE_TAB, data: peTabData('captable', pe) };
 }
 
 export const PE_DEAL_QUERY = `

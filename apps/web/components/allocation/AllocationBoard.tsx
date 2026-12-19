@@ -21,7 +21,7 @@ import { DealServicing, SERVICING_TAB } from './DealServicing';
 import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
 import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './RealEstateCredit';
-import { PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
+import { PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
 import { isPeDeal, RETIRED_CAP_TABLE_KEY } from '@/lib/deal-tabs/private-equity';
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
@@ -321,7 +321,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   }, [live.pages]);
   usePublishTabs(useMemo(
     () => ({
-      ...Object.fromEntries(shownKeys.map((key) => [key, { ...(peDeal && key === 'capStructure' ? PE_CAP_STRUCTURE_TAB : DEAL_TAB_INFO[key]), data: null } satisfies TabPayload])),
+      ...Object.fromEntries(shownKeys.map((key) => [key, { ...DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
       // Real estate and private equity tabs publish themselves once their load starts; until then, by name.
       ...Object.fromEntries(reShown.map((key) => [key, { ...RE_TAB_INFO[key], data: null } satisfies TabPayload])),
       ...Object.fromEntries(peShown.map((key) => [key, { ...PE_DEAL_TAB_INFO[key], data: null } satisfies TabPayload])),
@@ -894,7 +894,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         </div>
       )}
 
-      {warmed.has('capStructure') && preview && surfaceSettled && !peDeal && (
+      {warmed.has('capStructure') && preview && surfaceSettled && (
         <div hidden={tab !== 'capStructure'}>
           <DealCapitalStructure
             dealId={dealId}
@@ -903,6 +903,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
             borrowerName={preview.borrower}
             tranches={preview.tranches}
             holds={holds}
+            peDeal={peDeal}
           />
         </div>
       )}
@@ -1010,7 +1011,7 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
         <RealEstateCredit dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={reShown} />
       )}
 
-      {peDeal && (peShown.some((key) => warmed.has(key)) || warmed.has('capStructure')) && (
+      {peDeal && peShown.some((key) => warmed.has(key)) && (
         <PrivateEquityDeal dealId={dealId} dealName={preview?.dealName || dealName} tab={tab} shown={peShown} />
       )}
 

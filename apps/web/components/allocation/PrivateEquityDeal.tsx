@@ -10,16 +10,15 @@ import { AppGrid, type ColDef } from '@/components/grid/AppGrid';
 import { usePublishTabs, type TabPayload } from '@/lib/view-context';
 import { useLatestRequest } from '@/lib/use-latest-request';
 import { pageRun } from '@/lib/deal-tabs/page-run';
-import { loadPeDeal, peCapStructureTab, peDealTabs, peInputsFrom, PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey, type PeInputs, type PeInvestment } from '@/lib/deal-tabs/private-equity';
-import type { PeBalanceSheet, PeClass, PeEvent, PeFund, PeHolder, PeSensitivity, PeStatementLine, PeWaterfall } from '@surfaces/security/src/lib/pe';
+import { loadPeDeal, peDealTabs, peInputsFrom, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey, type PeInputs, type PeInvestment } from '@/lib/deal-tabs/private-equity';
+import type { PeBalanceSheet, PeClass, PeEvent, PeFund, PeSensitivity, PeStatementLine, PeWaterfall } from '@surfaces/security/src/lib/pe';
 import {
-  attachHow, classTerm, eventHow, evHow, fdHow, fundHow, holderHow, kindHow, leverageHow, onHolderCost, onHolderUnits, onLine, oursHow, ownershipHow, sensitivityHow, stepHow, throughHow, waterfallHow,
+  classTerm, eventHow, fundHow, onLine, oursHow, sensitivityHow, stepHow, waterfallHow,
 } from '@surfaces/security/src/lib/pe-how';
 import { PE_ATTR } from '@surfaces/security/src/lib/pe';
-import { leverageThrough } from '@surfaces/security/src/lib/pe-class';
 import { fmtDay, fmtMoney, fmtPct, fmtRate, fmtShares, fmtX } from '@surfaces/security/src/lib/format';
 
-export { PE_CAP_STRUCTURE_TAB, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey };
+export { PE_DEAL_TAB_INFO, PE_PANEL_KEYS, type PeDealTabKey };
 
 /**
  * The security surface's workings carry no loader of their own, so they read as the page's
@@ -70,7 +69,7 @@ export function PrivateEquityDeal({
   dealName?: string;
   /** The open tab on the deal page. */
   tab: string;
-  /** The private equity tabs the surface qualified for this deal, in page order. Capital structure is always one: it is the cap table. */
+  /** The private equity-only tabs the surface qualified for this deal, in page order. Capital structure is shared with credit and owned by DealCapitalStructure. */
   shown: PeDealTabKey[];
 }) {
   const { asOfDate, knowledgeDate } = useSurfaceDates();
@@ -106,15 +105,14 @@ export function PrivateEquityDeal({
 
   useEffect(() => { void load(); }, [load]);
 
-  // The same story the assistant reads off the page (lib/deal-tabs/private-equity.ts). On a private equity
-  // deal the Capital structure tab is the company's cap table, so it is published from the same run.
-  usePublishTabs(useMemo(() => ({ ...peDealTabs(pe, shown), capStructure: peCapStructureTab(pe) }) as Record<string, TabPayload>, [pe, shown]));
+  // The private equity-only tabs, from the same run; Capital structure is published by DealCapitalStructure.
+  usePublishTabs(useMemo(() => peDealTabs(pe, shown) as unknown as Record<string, TabPayload>, [pe, shown]));
 
-  if (tab !== 'capStructure' && !shown.includes(tab as PeDealTabKey)) return null;
+  if (!shown.includes(tab as PeDealTabKey)) return null;
   return (
     <div className="da pe-deal">
       {error && <div className="xp-error">{error}</div>}
-      {!pe && !error && <div className="xp-empty">Loading the company&apos;s capital structure…</div>}
+      {!pe && !error && <div className="xp-empty">Loading the company&apos;s story…</div>}
       {pe && !pe.ok && <div className="pe-empty">{pe.reason || `No company cap table is linked to ${dealName || 'this deal'} yet.`}</div>}
       {pe?.ok && pe.company && (
         <>
@@ -128,7 +126,6 @@ export function PrivateEquityDeal({
               Run with the exit inputs typed on the Exit tab (exit {[inputs.exitMultiple != null ? fmtX(inputs.exitMultiple) : null, inputs.exitEbitda != null ? `on ${fmtMoney(inputs.exitEbitda)} EBITDA` : null, inputs.exitDate ? `on ${fmtDay(inputs.exitDate)}` : null, inputs.partialSoldPct != null ? `partial sale ${fmtPct(inputs.partialSoldPct, 0)}` : null].filter(Boolean).join(', ')}). Reset them there to go back to the plan on file.
             </div>
           )}
-          {tab === 'capStructure' && <CapTable pe={pe} />}
           {tab === 'pe_balance' && <BalanceSheet pe={pe} />}
           {tab === 'pe_exit' && <Exit pe={pe} running={running} onRun={onRun} />}
           {tab === 'pe_waterfall' && <Waterfall pe={pe} />}
@@ -137,171 +134,6 @@ export function PrivateEquityDeal({
       )}
     </div>
   );
-}
-
-// ---------------------------------------------------------------- Capital structure (the cap table)
-
-type CapRow = { id: string; level: 0 | 1; c: PeClass; h: PeHolder | null };
-
-function CapTable({ pe }: { pe: PeInvestment }) {
-  const c = pe.company!;
-  const rows = useMemo<CapRow[]>(() => pe.classes.flatMap((cls) => [
-    { id: cls.id, level: 0 as const, c: cls, h: null },
-    ...pe.holders.filter((h) => h.classId === cls.id).map((h) => ({ id: `${cls.id}:${h.id}`, level: 1 as const, c: cls, h })),
-  ]), [pe]);
-
-  const columns = useMemo<ColDef<CapRow>[]>(() => [
-    {
-      colId: 'name', headerName: 'Class and holder', flex: 2.4, minWidth: 280,
-      valueGetter: (p) => (p.data?.h ? p.data.h.name : p.data?.c.name),
-      cellRenderer: (p: { data?: CapRow }) => {
-        const r = p.data!;
-        if (!r.h) return <span className="pe-name"><Link href={surfaceHref(r.c.id)}><b>{r.c.name}</b></Link><small>{r.c.kindLabel}</small></span>;
-        const h = r.h;
-        const name = h.ours && h.fundId ? <Link href={fundHref(h.fundId)}>{h.fundName ?? h.name}</Link> : h.name;
-        return <span className="pe-name pe-holder"><span className={h.ours ? 'pe-ours' : undefined}>{name}</span><small>{h.kindLabel}{h.hypothetical ? ' · proposal' : ''}</small></span>;
-      },
-    },
-    {
-      colId: 'size', headerName: 'Units or balance', type: 'numericColumn', flex: 1, minWidth: 120,
-      valueGetter: (p) => (p.data?.h ? p.data.h.units : p.data?.c.debt ? p.data.c.principal : p.data?.c.units),
-      cellRenderer: (p: { data?: CapRow }) => {
-        const r = p.data!;
-        if (r.h) return <Kept bind={onHolderUnits(r.h, r.c.debt)} value={r.h.units}>{r.c.debt ? fmtMoney(r.h.units) : fmtShares(r.h.units)}</Kept>;
-        return r.c.debt
-          ? <Kept bind={classTerm(r.c, 'principal', 'Balance')} value={r.c.principal}>{fmtMoney(r.c.principal)}</Kept>
-          : <Kept bind={classTerm(r.c, 'units', 'Units outstanding')} value={r.c.units}>{fmtShares(r.c.units)}</Kept>;
-      },
-    },
-    {
-      colId: 'terms', headerName: 'Terms', minWidth: 190, flex: 1.4,
-      valueGetter: (p) => (p.data?.h ? '' : termsText(p.data!.c)),
-      cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? null : <Terms c={p.data!.c} />),
-    },
-    {
-      colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', flex: 0.8, minWidth: 100,
-      valueGetter: (p) => (p.data?.h ? p.data.h.fdPct : p.data?.c.fdPct),
-      cellRenderer: (p: { data?: CapRow }) => {
-        const r = p.data!;
-        if (r.c.debt) return '—';
-        return r.h
-          ? <Fig name={`Fully diluted, ${r.h.name}`} how={() => holderHow(pe, r.h!)}>{fmtPct(r.h.fdPct, 1)}</Fig>
-          : <Fig name={`Fully diluted, ${r.c.name}`} how={() => fdHow(pe, r.c)}>{fmtPct(r.c.fdPct, 1)}</Fig>;
-      },
-    },
-    {
-      colId: 'attach', headerName: 'Attach / detach', flex: 0.9, minWidth: 110,
-      valueGetter: (p) => (p.data?.h ? null : p.data?.c.attachPct),
-      cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? null
-        : <Fig name={`Attachment, ${p.data!.c.name}`} how={() => attachHow(pe, p.data!.c)}>{fmtPct(p.data!.c.attachPct, 0)} – {fmtPct(p.data!.c.detachPct, 0)}</Fig>),
-    },
-    {
-      colId: 'leverage', headerName: 'Leverage through', type: 'numericColumn', flex: 0.9, minWidth: 150,
-      valueGetter: (p) => (p.data?.h ? null : leverageThrough(pe, p.data!.c.id)?.turns ?? null),
-      cellRenderer: (p: { data?: CapRow }) => {
-        const r = p.data!;
-        if (r.h) return null;
-        if (!r.c.debt) return '—';
-        return <Fig name={`Leverage through ${r.c.name}`} how={() => throughHow(pe, r.c)}>{fmtX(leverageThrough(pe, r.c.id)?.turns ?? null)}</Fig>;
-      },
-    },
-    {
-      colId: 'cost', headerName: 'Cost', type: 'numericColumn', flex: 1, minWidth: 110,
-      valueGetter: (p) => p.data?.h?.cost ?? null,
-      cellRenderer: (p: { data?: CapRow }) => (p.data?.h ? <Kept bind={onHolderCost(p.data.h)} value={p.data.h.cost}>{fmtMoney(p.data.h.cost)}</Kept> : null),
-    },
-    {
-      colId: 'value', headerName: 'Value at the mark', type: 'numericColumn', flex: 1, minWidth: 120,
-      valueGetter: (p) => (p.data?.h ? p.data.h.valueNow : p.data?.c.valueNow),
-      cellRenderer: (p: { data?: CapRow }) => {
-        const r = p.data!;
-        return r.h
-          ? <Fig name={`Value, ${r.h.name}`} how={() => holderHow(pe, r.h!)}>{fmtMoney(r.h.valueNow)}</Fig>
-          : pe.valueNow ? <Fig name={`Value, ${r.c.name}`} how={() => stepHow(pe, pe.valueNow!, r.c.id)}>{fmtMoney(r.c.valueNow)}</Fig> : fmtMoney(r.c.valueNow);
-      },
-    },
-  ], [pe]);
-
-  const byKind = pe.ownership.byKind;
-  const kindColumns = useMemo<ColDef<(typeof byKind)[number]>[]>(() => [
-    { colId: 'kind', headerName: 'Holder', flex: 2, minWidth: 220, valueGetter: (p) => p.data?.label },
-    { colId: 'holders', headerName: 'Holders', type: 'numericColumn', minWidth: 100, valueGetter: (p) => p.data?.holders, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Holders, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{p.data!.holders}</Fig> },
-    { colId: 'fd', headerName: 'Fully diluted', type: 'numericColumn', flex: 1, minWidth: 110, valueGetter: (p) => p.data?.fdPct, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Fully diluted, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{fmtPct(p.data!.fdPct, 1)}</Fig> },
-    { colId: 'value', headerName: 'Equity value at the mark', type: 'numericColumn', flex: 1, minWidth: 110, valueGetter: (p) => p.data?.valueNow, cellRenderer: (p: { data?: (typeof byKind)[number] }) => <Fig name={`Equity value, ${p.data!.label}`} how={() => kindHow(pe, p.data!.kind)}>{fmtMoney(p.data!.valueNow)}</Fig> },
-  ], [pe]);
-
-
-  return (
-    <>
-      <section className="da-sec">
-        <Head title="At a glance">The company&apos;s capitalization at the As Of date, as known at Known, from its debt down to common and the incentive pool.</Head>
-        <div className="da-ribbon">
-          <div className="da-facts six">
-            <Fact title="Enterprise value" sub={c.evFrom === 'MULTIPLE' ? `${fmtX(c.evMultiple)} LTM EBITDA` : undefined}><Fig name="Enterprise value" how={() => evHow(pe)}>{fmtMoney(c.enterpriseValueNow)}</Fig></Fact>
-            <Fact title="LTM EBITDA"><Kept bind={c.id ? { entityId: c.id, entityName: c.name, domainCode: 'ISSUER', code: PE_ATTR.company.ebitda, name: 'LTM EBITDA' } : null} value={c.ltmEbitda}>{fmtMoney(c.ltmEbitda)}</Kept></Fact>
-            <Fact title="Net debt"><Fig name="Net debt" how={() => leverageHow(pe, 'netDebt')}>{fmtMoney(c.netDebt)}</Fig></Fact>
-            <Fact title="Net leverage"><Fig name="Net leverage" how={() => leverageHow(pe, 'leverage')}>{fmtX(c.netLeverage)}</Fig></Fact>
-            <Fact title="Our fully diluted"><Fig name="Our fully diluted ownership" how={() => ownershipHow(pe)}>{fmtPct(pe.ownership.ourFdPct, 1)}</Fig></Fact>
-            <Fact title="Our value at the mark" sub={<>cost <Fig name="Our cost" how={() => oursHow(pe, 'cost')}>{fmtMoney(pe.ours.cost)}</Fig></>}><Fig name="Our value at the mark" how={() => oursHow(pe, 'valueNow')}>{fmtMoney(pe.ours.valueNow)}</Fig></Fact>
-          </div>
-        </div>
-      </section>
-      <section className="da-sec">
-        <Head title="Capitalization">Every class from the senior debt down to the incentive pool, in order of payment, with every holder under it. Our funds and vehicles are marked. Fully diluted counts preferred as converted. Open a class for its own page.</Head>
-        <AppGrid rows={rows} columns={columns} getRowId={(r) => r.id} autoHeight getRowHeight={TALL} getRowClass={(p) => (p.data?.level === 0 ? 'pe-classrow' : 'pe-holderrow')} />
-      </section>
-      <section className="da-sec">
-        <Head title="Ownership by holder">Fully diluted ownership and the equity value each kind of holder takes at the mark.</Head>
-        <AppGrid rows={byKind} columns={kindColumns} getRowId={(r) => r.kind} autoHeight />
-      </section>
-      {pe.valueNow && (
-        <section className="da-sec">
-          <Head title="Waterfall at the mark">
-            <Fig name="Waterfall at the mark" how={() => waterfallHow(pe, pe.valueNow!, 'Waterfall at the mark')}>{fmtMoney(pe.valueNow.enterpriseValue)}</Fig> of enterprise value plus cash, paid down the classes in order.
-          </Head>
-          <StepsGrid pe={pe} w={pe.valueNow} />
-        </section>
-      )}
-    </>
-  );
-}
-
-function termsText(c: PeClass): string {
-  if (c.debt) return [c.couponPct != null ? `${fmtPct(c.couponPct)}${c.pik ? ' PIK' : ''}` : 'Floating', c.maturity ? `due ${fmtDay(c.maturity)}` : null].filter(Boolean).join(', ');
-  if (c.kind === 'PREFERRED') return [c.prefRatePct != null ? `${fmtPct(c.prefRatePct)} pref` : null, c.liqPrefMultiple != null ? `${fmtX(c.liqPrefMultiple)} liq pref` : null, c.participating ? 'participating' : null].filter(Boolean).join(', ');
-  if (c.kind === 'INCENTIVE') return [c.strikePrice != null ? `strike ${fmtMoney(c.strikePrice)}` : null, c.vestedPct != null ? `${fmtPct(c.vestedPct, 0)} vested` : null].filter(Boolean).join(', ');
-  return '';
-}
-
-function Terms({ c }: { c: PeClass }) {
-  if (c.debt) {
-    return (
-      <span>
-        {c.couponPct != null
-          ? <Kept bind={classTerm(c, 'coupon', 'Coupon')} value={c.couponPct}>{`${fmtPct(c.couponPct)}${c.pik ? ' PIK' : ''}`}</Kept>
-          : <Kept bind={classTerm(c, 'spread', 'Spread')} value={null}>Floating</Kept>}
-        {c.maturity ? <>, due <Kept bind={classTerm(c, 'maturity', 'Maturity')} value={c.maturity}>{fmtDay(c.maturity)}</Kept></> : null}
-      </span>
-    );
-  }
-  if (c.kind === 'PREFERRED') {
-    return (
-      <span>
-        <Kept bind={classTerm(c, 'prefRate', 'Preferred return')} value={c.prefRatePct}>{fmtPct(c.prefRatePct)}</Kept> pref,{' '}
-        <Kept bind={classTerm(c, 'liqPref', 'Liquidation preference')} value={c.liqPrefMultiple}>{fmtX(c.liqPrefMultiple)}</Kept>
-        {c.participating ? ', participating' : ''}
-      </span>
-    );
-  }
-  if (c.kind === 'INCENTIVE') {
-    return (
-      <span>
-        strike <Kept bind={classTerm(c, 'strike', 'Strike price')} value={c.strikePrice}>{fmtMoney(c.strikePrice)}</Kept>,{' '}
-        <Kept bind={classTerm(c, 'vested', 'Vested')} value={c.vestedPct}>{fmtPct(c.vestedPct, 0)}</Kept> vested
-      </span>
-    );
-  }
-  return <span>—</span>;
 }
 
 // ---------------------------------------------------------------- Equity cashflows
@@ -563,7 +395,7 @@ function Exit({ pe, running, onRun }: { pe: PeInvestment; running: boolean; onRu
           </div>
         </div>
       </section>
-      {!x ? <div className="pe-empty">The plan has no exit after the As Of date: add a PE plan line of kind Exit linked to the company.</div> : (
+      {!x ? <div className="pe-empty">The plan has no exit after the As Of date: add a capital plan line of kind Exit linked to the company.</div> : (
         <>
           <section className="da-sec">
             <Head title="At the exit">{fmtDay(x.date)}{x.evFrom === 'PAGE' ? ', at the inputs typed above' : ''}: what the exit enterprise value pays each holder, ours first.</Head>
@@ -676,7 +508,7 @@ function Waterfall({ pe }: { pe: PeInvestment }) {
     { colId: 'amount', headerName: 'Amount', type: 'numericColumn', flex: 1, minWidth: 130, valueGetter: (p) => p.data?.amount, cellRenderer: (p: { data?: PeEvent }) => <Fig name={`Amount, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.amount)}</Fig> },
     { colId: 'ev', headerName: 'Enterprise value', type: 'numericColumn', flex: 1, minWidth: 140, valueGetter: (p) => p.data?.enterpriseValue, cellRenderer: (p: { data?: PeEvent }) => (p.data!.enterpriseValue == null ? <span className="pe-nil">—</span> : <Fig name={`Enterprise value, ${p.data!.name}`} how={() => eventHow(pe, p.data!)}>{fmtMoney(p.data!.enterpriseValue)}</Fig>) },
   ], [pe]);
-  if (!events.length) return <div className="pe-empty">No planned events after the As Of date: add PE plan lines (infusions, bridge takeouts, recaps, partial sales, the exit) linked to the company.</div>;
+  if (!events.length) return <div className="pe-empty">No planned events after the As Of date: add capital plan lines (infusions, bridge takeouts, recaps, partial sales, the exit) linked to the company.</div>;
   return (
     <>
       <section className="da-sec">

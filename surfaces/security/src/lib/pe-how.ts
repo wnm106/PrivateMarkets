@@ -17,11 +17,11 @@ export const onCompany = (pe: PeInvestment, code: string, name: string): BindTar
 /** A holder's units: on the position for our funds, on the cap table holding for everyone else. */
 export const onHolderUnits = (h: PeHolder, debt: boolean): BindTarget => (h.source === 'POSITION'
   ? { entityId: h.id, entityName: h.name, domainCode: 'POSITION', code: debt ? PE_ATTR.position.par : PE_ATTR.position.units, name: `${debt ? 'Funded par' : 'Units held'}, ${h.fundName ?? h.name}` }
-  : { entityId: h.id, entityName: h.name, domainCode: 'CAP_TABLE_HOLDING', code: PE_ATTR.holding.units, name: `Units held, ${h.name}` });
+  : { entityId: h.id, entityName: h.name, domainCode: 'CAPITAL_STACK_HOLDER', code: PE_ATTR.holding.units, name: `Units held, ${h.name}` });
 export const onHolderCost = (h: PeHolder): BindTarget => (h.source === 'POSITION'
   ? { entityId: h.id, entityName: h.name, domainCode: 'POSITION', code: PE_ATTR.position.cost, name: `Cost, ${h.fundName ?? h.name}` }
-  : { entityId: h.id, entityName: h.name, domainCode: 'CAP_TABLE_HOLDING', code: PE_ATTR.holding.cost, name: `Cost, ${h.name}` });
-export const onLine = (e: Pick<PeEvent, 'lineId' | 'name'>, code: string, name: string): BindTarget => ({ entityId: e.lineId, entityName: e.name, domainCode: 'PE_PLAN_LINE', code, name: `${name}, ${e.name}` });
+  : { entityId: h.id, entityName: h.name, domainCode: 'CAPITAL_STACK_HOLDER', code: PE_ATTR.holding.cost, name: `Cost, ${h.name}` });
+export const onLine = (e: Pick<PeEvent, 'lineId' | 'name'>, code: string, name: string): BindTarget => ({ entityId: e.lineId, entityName: e.name, domainCode: 'CAPITAL_PLAN_LINE', code, name: `${name}, ${e.name}` });
 
 /** The enterprise value the cap table is valued at: kept on the company, or LTM EBITDA times the multiple. */
 export function evHow(pe: PeInvestment): Derivation {

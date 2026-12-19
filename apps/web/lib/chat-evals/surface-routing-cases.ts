@@ -1034,8 +1034,16 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
-    // A private equity deal's Capital structure tab is the company's cap table (there is no separate Cap table tab),
-    // read with Equity cashflows (PRIVATE_EQUITY experience), pro forma before closing.
+    // The deal page's Capital structure tab on a credit deal: the shared cap stack in its Credit lens.
+    name: 'deal credit capital structure',
+    question: 'On Project Brightwater, what does the cap stack at the latest statement period show for attachment, detachment, leverage through each level and the equity cushion below debt?',
+    recordName: 'Project Brightwater',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // On a private equity deal the Capital structure tab is the same shared cap stack, with the Equity lens
+    // default and the ownership/waterfall blocks; the other PE tabs follow (PRIVATE_EQUITY experience).
     name: 'deal pe cap table',
     question: 'On the Pellridge Veterinary Partners buyout, how is the cap table split between our funds, the founder and management, and how much does each of our vehicles fund at closing?',
     recordName: 'Pellridge Veterinary Partners buyout',
@@ -1043,9 +1051,9 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
-    // On a private equity deal the Capital structure tab is the cap table: debt to incentive pool, fully diluted.
+    // On a private equity deal the Capital structure tab uses the shared stack model: periods over time, Equity lens, holders.
     name: 'deal pe capital structure',
-    question: 'Walk me through the Corvane Industrial Software capital structure: each class from the term loan down to the incentive units, leverage through the debt, and our funds\' fully diluted share.',
+    question: 'Walk me through the Corvane Industrial Software capital structure over time: each class from the term loan down to the incentive units, leverage through the debt, and our funds\' fully diluted share.',
     recordName: 'Corvane Industrial Software buyout',
     expectSurface: true,
     surfaceName: 'Deal record',
