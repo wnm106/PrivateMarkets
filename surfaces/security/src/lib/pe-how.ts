@@ -5,7 +5,7 @@
  * of these. No React here.
  */
 import type { BindTarget, Derivation } from './binds';
-import { PE_ATTR, type PeClass, type PeEvent, type PeFlowRow, type PeFund, type PeHolder, type PeInvestment, type PeWaterfall } from './pe';
+import { PE_ATTR, type PeClass, type PeEvent, type PeFlowRow, type PeFund, type PeHolder, type PeInvestment, type PeSensitivity, type PeWaterfall } from './pe';
 import { fmtDay, fmtMoney, fmtNum, fmtPct, fmtRate, fmtX } from './format';
 
 const money = (v: number | null | undefined) => fmtMoney(v);
@@ -214,18 +214,32 @@ export function fundHow(pe: PeInvestment, f: PeFund, what: 'paidIn' | 'distribut
   };
 }
 
-/** Our funds together. */
-export function oursHow(pe: PeInvestment, what: 'cost' | 'valueNow' | 'paidIn' | 'distributed' | 'projectedCalls' | 'projectedDistributions' | 'irrToDate' | 'irrProjected' | 'moicToDate' | 'moicProjected'): Derivation {
+/** Our funds together: equity-only returns for irrProjected/moicProjected, all-funds returns when credit debt is included. */
+export function oursHow(pe: PeInvestment, what: 'cost' | 'valueNow' | 'paidIn' | 'distributed' | 'projectedCalls' | 'projectedDistributions' | 'irrToDate' | 'irrProjected' | 'moicToDate' | 'moicProjected' | 'allFundsIrr' | 'allFundsMoic'): Derivation {
   const o = pe.ours;
-  const shown = what.startsWith('irr') ? fmtRate(o[what] as number | null) : what.startsWith('moic') ? fmtX(o[what] as number | null) : money(o[what] as number);
+  const shown = what.startsWith('irr') || what === 'allFundsIrr' ? fmtRate(o[what] as number | null) : what.startsWith('moic') || what === 'allFundsMoic' ? fmtX(o[what] as number | null) : money(o[what] as number);
+  if (what === 'allFundsIrr' || what === 'allFundsMoic') {
+    const allRows = (pe.exit?.waterfall?.byHolder ?? []).filter((h) => h.ours).map((h) => ({
+      label: h.name, sub: h.kindLabel, value: `${money(h.costBasis)} cost · ${money(h.amount)} at exit${h.interimProceeds ? ` · ${money(h.interimProceeds)} interim` : ''}`,
+    }));
+    return {
+      title: what === 'allFundsMoic' ? 'All-funds MOIC' : 'All-funds IRR', value: shown,
+      formula: 'Every flow made and planned across all our funds and positions, including our credit funds\' debt holdings: (money back + exit proceeds) ÷ (money put in + planned calls); IRR is solved from the same dated flows. Equity MOIC and IRR exclude those credit positions.',
+      rows: allRows,
+    };
+  }
   const per = (f: PeFund): string => ({
     cost: money(f.cost), valueNow: money(f.valueNow), paidIn: money(f.actual.paidIn), distributed: money(f.actual.distributed), projectedCalls: money(f.projected.calls),
     projectedDistributions: money(f.projected.distributions), irrToDate: fmtRate(f.irrToDate), irrProjected: fmtRate(f.irrProjected), moicToDate: fmtX(f.moicToDate), moicProjected: fmtX(f.moicProjected),
   })[what];
   const key = ({ cost: 'valueNow', valueNow: 'valueNow', paidIn: 'paidIn', distributed: 'distributed', projectedCalls: 'calls', projectedDistributions: 'distributions', irrToDate: 'irrToDate', irrProjected: 'irrProjected', moicToDate: 'moicToDate', moicProjected: 'moicProjected' } as const)[what];
+  const formula = what === 'irrProjected'
+    ? 'The IRR of every flow made and planned on our funds\' equity and bridge stakes; our credit funds\' debt positions are excluded.'
+    : what === 'moicProjected'
+      ? '(Money back + planned distributions + what is left) ÷ (money put in + planned calls), counting only our funds\' equity and bridge stakes; our credit funds\' debt positions are excluded. Every flow made and planned counts.'
+      : what.startsWith('irr') || what.startsWith('moic') ? 'Worked out from every one of our funds\' flows together, not averaged.' : 'Each of our funds and vehicles added up.';
   return {
-    title: `Our funds: ${what}`, value: shown,
-    formula: what.startsWith('irr') || what.startsWith('moic') ? 'Worked out from every one of our funds\' flows together, not averaged.' : 'Each of our funds and vehicles added up.',
+    title: `Our funds: ${what}`, value: shown, formula,
     rows: pe.funds.map((f) => ({ label: f.fundName, sub: f.kindLabel, value: per(f), how: () => fundHow(pe, f, key) })),
   };
 }
@@ -255,18 +269,38 @@ export function eventHow(pe: PeInvestment, e: PeEvent): Derivation {
   };
 }
 
-/** The exit at another multiple. */
-export function sensitivityHow(pe: PeInvestment, row: { multiple: number; enterpriseValue: number; toUs: number; moic: number | null }): Derivation {
-  const ebitda = pe.exit?.ebitda ?? pe.company?.ltmEbitda ?? null;
+/** One holder's share of the exit: paid at exit, interim proceeds, cost basis and total MOIC. */
+export function holderExitHow(h: PeWaterfall['byHolder'][number]): Derivation {
+  const zeroCost = h.costBasis != null && h.costBasis <= 0;
   return {
-    title: `Exit at ${fmtX(row.multiple)}`, value: money(row.toUs),
-    formula: 'The whole plan run again with the exit at this multiple of the exit EBITDA; everything else as on file. moic counts every flow made and planned.',
+    title: `${h.name} at the exit`, value: money(h.amount),
+    formula: `Paid at exit is the holder's share of what the exit waterfall pays each class it holds. Cost basis is the cost on file plus planned capital calls before the exit; interim proceeds are settled distributions plus cash paid to the holder before the exit. Total MOIC = (interim proceeds + paid at exit) ÷ cost basis.${zeroCost ? ' Cost basis is zero, so a multiple is not meaningful.' : ''}`,
     rows: [
-      { label: 'Exit EBITDA', value: money(ebitda) },
-      { label: 'Multiple', value: fmtX(row.multiple) },
+      { label: 'Paid at exit', value: money(h.amount) },
+      { label: 'Interim proceeds', value: money(h.interimProceeds) },
+      { label: 'Total proceeds', value: money(h.amount + h.interimProceeds) },
+      { label: 'Cost on file', value: money(h.costOnFile) },
+      ...(h.plannedCalls ? [{ label: 'Planned calls before exit', value: money(h.plannedCalls) }] : []),
+      { label: 'Cost basis', value: money(h.costBasis) },
+      { label: 'Total MOIC', value: fmtX(h.moic) },
+    ],
+  };
+}
+
+/** The exit run again at one multiple and EBITDA. */
+export function sensitivityHow(row: Pick<PeSensitivity, 'multiple' | 'ebitda' | 'enterpriseValue' | 'toUs' | 'equityMoic' | 'equityIrr' | 'allFundsMoic' | 'allFundsIrr'>): Derivation {
+  return {
+    title: `Exit at ${fmtX(row.multiple)} / ${money(row.ebitda)} EBITDA`, value: fmtX(row.equityMoic),
+    formula: 'The whole plan run again with the exit at this multiple of this exit EBITDA; everything else as on file. Equity MOIC and IRR count only our funds\' equity and bridge stakes, every flow made and planned; all-funds MOIC and IRR add our credit funds\' debt positions. Paid to our funds at exit includes every class we hold.',
+    rows: [
+      { label: 'Exit EBITDA', value: money(row.ebitda) },
+      { label: 'Exit multiple', value: fmtX(row.multiple) },
       { label: 'Enterprise value', value: money(row.enterpriseValue) },
-      { label: 'Paid to our funds at the exit', value: money(row.toUs) },
-      { label: 'Multiple on what we put in', value: fmtX(row.moic) },
+      { label: 'To our funds at exit (all classes)', value: money(row.toUs) },
+      { label: 'Equity MOIC (all flows)', value: fmtX(row.equityMoic) },
+      { label: 'Equity IRR (all flows)', value: fmtRate(row.equityIrr) },
+      { label: 'All-funds MOIC (incl. credit debt)', value: fmtX(row.allFundsMoic) },
+      { label: 'All-funds IRR (incl. credit debt)', value: fmtRate(row.allFundsIrr) },
     ],
   };
 }

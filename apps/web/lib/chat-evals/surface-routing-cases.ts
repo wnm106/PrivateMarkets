@@ -849,6 +849,23 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Documents',
   },
   {
+    // Document analysis, standalone: a record with an analyzed agreement linked to it (as its borrower or deal) is
+    // covered and read for the newest analyzed document. Scorecard gives the score, caps, variance and leakage.
+    name: 'document analysis scorecard',
+    question: 'How does the Halyard Senior Credit Fund II credit agreement score against our house playbook, and which protections are short of it?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Document analysis',
+  },
+  {
+    // The same surface's Negotiation tab, read by name: the rubric's recommended changes and precedent clauses.
+    name: 'document analysis negotiation',
+    question: 'What should we push for in the Halyard Senior Credit Fund II credit agreement to lift its score, and where have stronger terms been used?',
+    recordName: 'Halyard Senior Credit Fund II',
+    expectSurface: true,
+    surfaceName: 'Document analysis',
+  },
+  {
     // The Data Fabric pop-out under Tools > Domains, a standalone and client-wide surface: any record with a link is covered,
     // listed under alsoOn. Its Data Fabric tab holds the sources behind the records and the links by relationship and date,
     // each relationship with its ends (one or many, drawn as an arrow or a split end) and whether it is declared both ways.
@@ -1026,9 +1043,17 @@ export const SURFACE_ROUTING_CASES: SurfaceRoutingCase[] = [
     surfaceName: 'Deal record',
   },
   {
-    // The deal page's Balance sheet tab: the company's reported quarters tied to the cap table.
-    name: 'deal pe balance sheet',
-    question: 'What does the Corvane Industrial Software balance sheet show for debt and cash last quarter, and does it tie to the cap table?',
+    // The deal page's Exit tab: explicit equity vs all-funds returns, holder cost/MOIC and the multiple x EBITDA grid.
+    name: 'deal pe exit sensitivity',
+    question: 'On the Pellridge Veterinary Partners buyout, what are the equity and all-funds MOIC and IRR at the 13.5x exit, what cost basis and total MOIC does each holder show, and how do the equity returns change across exit multiples and exit EBITDA levels?',
+    recordName: 'Pellridge Veterinary Partners buyout',
+    expectSurface: true,
+    surfaceName: 'Deal record',
+  },
+  {
+    // The deal page's Waterfall tab: each class at book against what the waterfall pays it now.
+    name: 'deal pe classes at book',
+    question: 'On the Corvane Industrial Software buyout, what does each class stand at on the books against what the waterfall pays it now, and which classes are worth a multiple of book?',
     recordName: 'Corvane Industrial Software buyout',
     expectSurface: true,
     surfaceName: 'Deal record',

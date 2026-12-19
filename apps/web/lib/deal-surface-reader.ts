@@ -27,7 +27,7 @@ import { BORROWING_BASE_TAB, borrowingBaseTab, borrowingBaseView, loadBorrowingB
 import { COMPLIANCE_TAB, dealComplianceTab, loadComplianceScore } from './deal-tabs/compliance';
 import { loadMemo, MEMO_TAB, memoTab, SECTIONS } from './deal-tabs/memo';
 import { loadReBook, RE_PANEL_KEYS, RE_TAB_INFO, reTabs, reView, type ReTabKey } from './deal-tabs/re-credit';
-import { isPeDeal, loadPeDeal, peDealTabs, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, RETIRED_CAP_TABLE_KEY, type PeDealTabKey, type PeInvestment } from './deal-tabs/private-equity';
+import { isPeDeal, loadPeDeal, peDealTabs, PE_DEAL_TAB_INFO, PE_PANEL_KEYS, RETIRED_BALANCE_SHEET_KEY, RETIRED_CAP_TABLE_KEY, type PeDealTabKey, type PeInvestment } from './deal-tabs/private-equity';
 import type { Loaded } from './deal-tabs/common';
 import { loadNarrativeBook, NARRATIVE_TAB, narrativeTab } from './narrative-tab';
 import { DEAL_PANE } from './deal-tabs/pane';
@@ -265,9 +265,10 @@ export async function readDealTabs(
   const preview = await loadPreview(run, { dealId, ...dates });
   if (!('value' in preview)) throw new Error('error' in preview ? preview.error : 'Could not preview the allocation');
   // The tabs the deal's surface rules render; only the ones asked for when tabs were named.
-  // A private equity deal's Capital structure is the shared cap-stack view with the Equity lens; the retired Cap table panel is never read on its own.
+  // A private equity deal's Capital structure is the shared cap-stack view with the Equity lens; the retired
+  // Cap table and Balance sheet panels are never read on their own (Balance sheet's story is on Waterfall).
   const pe = isPeDeal(request.open);
-  const keys = [...request.open].filter((key) => key !== RETIRED_CAP_TABLE_KEY && (!request.requested || request.requested.has(key)));
+  const keys = [...request.open].filter((key) => key !== RETIRED_CAP_TABLE_KEY && key !== RETIRED_BALANCE_SHEET_KEY && (!request.requested || request.requested.has(key)));
   let scoring: ReturnType<typeof loadComplianceScore> | null = null;
   const score = () => (scoring ??= loadComplianceScore(run, { dealId, ...dates }));
   let booking: Promise<Loaded<ReBook>> | null = null;

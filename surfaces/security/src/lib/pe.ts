@@ -48,7 +48,14 @@ export interface PeWaterfallStep { classId: string; name: string; kind: ClassKin
 export interface PeWaterfall {
   date: string; enterpriseValue: number; cash: number; equityValue: number; commonPerUnit: number;
   steps: PeWaterfallStep[];
-  byHolder: Array<{ name: string; kind: HolderKind; kindLabel: string; ours: boolean; fundId: string | null; amount: number }>;
+  /**
+   * What each holder is paid at this waterfall. At the exit, costBasis adds planned calls to the cost on file,
+   * interimProceeds is cash paid to the holder before the exit, and moic = (interimProceeds + amount) / costBasis.
+   */
+  byHolder: Array<{
+    name: string; kind: HolderKind; kindLabel: string; ours: boolean; fundId: string | null; amount: number;
+    costBasis: number | null; costOnFile: number | null; plannedCalls: number; interimProceeds: number; moic: number | null;
+  }>;
   toUs: number;
 }
 
@@ -63,8 +70,20 @@ export interface PeEvent {
   after: Array<{ classId: string; className: string; kind: ClassKind; debt: boolean; balance: number }>;
 }
 
-/** The whole plan run again with the exit at another multiple; byClass is what each class is paid at that exit. */
-export interface PeSensitivity { multiple: number; enterpriseValue: number; toUs: number; moic: number | null; byClass: Array<{ classId: string; paid: number }> }
+/**
+ * The whole plan run again with the exit at one multiple and EBITDA; byClass is what each class is paid at that exit.
+ * toUs is what the exit pays all our funds together (equity and credit debt). Equity MOIC and IRR count only our
+ * equity and bridge stakes; all-funds MOIC and IRR add our credit funds' debt positions. All four count every flow
+ * made and planned. At the base case, equityMoic/equityIrr equal ours.moicProjected/irrProjected.
+ */
+export interface PeSensitivity {
+  multiple: number; ebitda: number; enterpriseValue: number; toUs: number;
+  equityMoic: number | null; equityIrr: number | null; allFundsMoic: number | null; allFundsIrr: number | null;
+  byClass: Array<{ classId: string; paid: number }>;
+}
+
+/** The whole plan run again across exit multiples (rows) and exit EBITDA levels (columns). */
+export interface PeSensitivityGrid { multiples: number[]; ebitdas: number[]; cells: PeSensitivity[] }
 
 /** One line of the company's balance sheet, newest quarter first (values line up with columns). */
 export interface PeStatementLine { code: string; name: string; section: 'Assets' | 'Liabilities' | 'Equity' | 'Check'; role: string; indent: boolean; /** Worked out from other lines (a total, retained earnings), not stored on the statement. */ derived: boolean; values: Array<number | null> }
@@ -103,10 +122,12 @@ export interface PeInvestment {
   funds: PeFund[];
   ours: {
     cost: number; fairValue: number; valueNow: number; paidIn: number; distributed: number; projectedCalls: number; projectedDistributions: number; residual: number;
-    irrToDate: number | null; moicToDate: number | null; irrProjected: number | null; moicProjected: number | null; nextFlow: PeFlowRow | null;
+    irrToDate: number | null; moicToDate: number | null; irrProjected: number | null; moicProjected: number | null;
+    /** All our funds, credit debt included: every flow made and planned. */
+    allFundsIrr: number | null; allFundsMoic: number | null; nextFlow: PeFlowRow | null;
   };
   events: PeEvent[];
-  exit: (PeEvent & { sensitivity: PeSensitivity[] }) | null;
+  exit: (PeEvent & { sensitivity: PeSensitivity[]; sensitivityGrid: PeSensitivityGrid | null }) | null;
   balanceSheet: PeBalanceSheet | null;
   byYear: Array<{ year: string; paidIn: number; distributed: number; net: number; cumulative: number; projected: boolean }>;
   flags: PeFlag[];

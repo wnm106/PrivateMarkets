@@ -7,10 +7,13 @@
  * here and publishes documentsTabs as the screen data; read_surface builds the same tabs on
  * the server from the same query. No React here.
  */
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { COMPARE_TAB_INFO, compareStory, readCompareTab } from './document-analysis-tabs';
+import type { ComparisonMatrix } from './document-analysis';
 import type { SurfaceTab } from './fund-surface-tabs';
 import type { RunQuery } from './run-as-caller';
 
-export type DocumentsTabKey = 'library' | 'ask';
+export type DocumentsTabKey = 'library' | 'ask' | 'compare';
 export type DocumentsGroupBy = 'type' | 'record' | 'date' | 'name';
 
 export const DOCUMENTS_TAB_INFO: Record<DocumentsTabKey, Omit<SurfaceTab, 'data'>> = {
@@ -24,6 +27,7 @@ export const DOCUMENTS_TAB_INFO: Record<DocumentsTabKey, Omit<SurfaceTab, 'data'
     purpose: 'Questions asked across the documents, each with a short answer and the numbered passages it rests on, quoted in the document\'s own words with the page they are on.',
     howToRead: 'The answer is a model\'s summary; the sources are the document\'s own words and are what to quote. Scope names the documents the question was asked across. Nothing here until a question is asked on the page.',
   },
+  compare: COMPARE_TAB_INFO,
 };
 
 export const DOCUMENTS_GROUP_LABEL: Record<DocumentsGroupBy, string> = { type: 'Type', record: 'Record', date: 'Date', name: 'Name' };
@@ -275,13 +279,15 @@ export interface DocumentsTabsInput {
   selected?: string | null;
   /** The questions asked on the page, oldest first. Off the page there are none. */
   asked?: AskTurn[];
+  /** The Compare tab's comparison. Undefined until the tab is opened and has loaded. */
+  compared?: { matrix: ComparisonMatrix | null; problems: string[]; leftOut: string[] } | null;
 }
 
 const clip = (text: string, length: number) => (text.length > length ? `${text.slice(0, length - 1)}…` : text);
 
 /** Every tab of the Documents page. */
 export function documentsTabs(input: DocumentsTabsInput): Record<DocumentsTabKey, SurfaceTab> {
-  const { documents, dates, groupBy, selected = null, asked = [] } = input;
+  const { documents, dates, groupBy, selected = null, asked = [], compared } = input;
   let library: SurfaceTab['data'] = null;
   if (documents) {
     const { shown, addedAfterKnown, datedAfterAsOf } = documentsAtDates(documents, dates);
@@ -326,14 +332,22 @@ export function documentsTabs(input: DocumentsTabsInput): Record<DocumentsTabKey
           })),
         },
     },
+    compare: { ...COMPARE_TAB_INFO, data: compared === undefined ? null : compareStory(compared) },
   };
 }
 
-/** read_surface: the Documents page as it opens with a record chosen under Record. */
-export async function readDocumentsTabs(run: RunQuery, entityId: string, dates: LibraryDates): Promise<Record<string, SurfaceTab>> {
+/**
+ * read_surface: the Documents page as it opens with a record chosen under Record. Compare, when asked
+ * for by name, sets every analyzed agreement linked to the record side by side.
+ */
+export async function readDocumentsTabs(
+  run: RunQuery, entityId: string, dates: LibraryDates, options: { supabase?: SupabaseClient; requested?: ReadonlySet<string> | null } = {},
+): Promise<Record<string, SurfaceTab>> {
   const result = await run<{ documents: LibraryDocument[] }>(DOCUMENTS_LIBRARY_QUERY, {});
   if (result.error) throw new Error(result.error.message);
-  return documentsTabs({ documents: result.data?.documents ?? [], dates, groupBy: 'record', selected: `record:${entityId}` });
+  const tabs = documentsTabs({ documents: result.data?.documents ?? [], dates, groupBy: 'record', selected: `record:${entityId}` });
+  if (options.supabase && options.requested?.has('compare')) tabs.compare = await readCompareTab(options.supabase, run, entityId, dates);
+  return tabs;
 }
 
 /** Whether a record has a document linked to it. */

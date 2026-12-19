@@ -15,7 +15,14 @@ import { omitSurfacesFromTools, surfaceLinkActive, type SurfaceNavLink } from '@
 import { BrandLogo } from './BrandLogo';
 import { SupportNavLink } from '@/components/support/SupportNavLink';
 import { UserMenu } from './UserMenu';
-import { startsCollapsed } from '@/lib/sidebar-collapse';
+import {
+  NAV_ADMIN_KEY,
+  NAV_COLLAPSED_KEY,
+  NAV_DOMAINS_KEY,
+  NAV_FINANCE_KEY,
+  NAV_TOOLS_KEY,
+  startsCollapsed,
+} from '@/lib/sidebar-collapse';
 import { ADMIN_LINKS, navIcon, sortByNav, surfaceNavKey } from '@/lib/nav-catalog';
 import { NavIcon } from './NavIcon';
 
@@ -45,13 +52,12 @@ const ADMIN = sortByNav(
   (item) => item.href,
 );
 
-const COLLAPSED_KEY = 'tapestr-nav-collapsed';
-const TOOLS_KEY = 'tapestr-nav-tools';
-// Domains (browse records by type) sits inside Tools, folded on its own. A new key, so the
-// old top-level section's default of open does not carry over.
-const DOMAINS_KEY = 'tapestr-nav-tools-domains';
-const ADMIN_KEY = 'tapestr-nav-admin';
-const FINANCE_KEY = 'tapestr-nav-finance';
+const COLLAPSED_KEY = NAV_COLLAPSED_KEY;
+const TOOLS_KEY = NAV_TOOLS_KEY;
+// Domains (browse records by type) sits inside Tools, folded on its own.
+const DOMAINS_KEY = NAV_DOMAINS_KEY;
+const ADMIN_KEY = NAV_ADMIN_KEY;
+const FINANCE_KEY = NAV_FINANCE_KEY;
 
 type NavSection = 'finance' | 'tools' | 'admin';
 
@@ -66,7 +72,7 @@ function writeOpenSection(section: NavSection | null) {
 }
 
 function readOpenSection(): NavSection | null {
-  const tools = localStorage.getItem(TOOLS_KEY) !== '0';
+  const tools = localStorage.getItem(TOOLS_KEY) === '1';
   const admin = localStorage.getItem(ADMIN_KEY) === '1';
   const finance = localStorage.getItem(FINANCE_KEY) === '1';
   const open: NavSection[] = [];
@@ -145,7 +151,7 @@ export function AppSidebar({
   ], (link) => link.navKey), [financeTools, financeSurfaces]);
   const adminLinks = useMemo(() => ADMIN.filter((item) => adminLinkAllowed(item.href, enabledToolHrefs)), [enabledToolHrefs]);
   const [collapsed, setCollapsed] = useState(false);
-  const [openSection, setOpenSection] = useState<NavSection | null>('tools');
+  const [openSection, setOpenSection] = useState<NavSection | null>(null);
   const [domainsOpen, setDomainsOpen] = useState(false);
   const [domains, setDomains] = useState<DomainLink[]>([]);
   const [openExceptions, setOpenExceptions] = useState(0);

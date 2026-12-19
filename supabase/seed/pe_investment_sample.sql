@@ -1,7 +1,7 @@
 -- ============================================================================
 -- Private equity sample: the Ashcombe Capital Partners V program and two portfolio companies, for the
--- private equity security surface (security-pe) and the deal page's Capital structure, Balance sheet, Exit,
--- Waterfall and Equity cashflows tabs.
+-- private equity security surface (security-pe) and the deal page's Capital structure, Exit, Waterfall and
+-- Equity cashflows tabs.
 --
 --   Ashcombe Capital Partners V, V-A (parallel), V Co-Invest LP and Employee Co-Invest 2024 LP:
 --   four allocation-eligible funds the buyouts are allocated across.

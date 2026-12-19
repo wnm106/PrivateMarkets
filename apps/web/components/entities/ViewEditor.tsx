@@ -1034,7 +1034,7 @@ export function ViewEditor({
           <div className="ve-grid-2">
             <section className="ve-card">
               <h2 className="ve-h">Filter tree</h2>
-              <p className="ve-hint">Shown beside the grid when Filters above the grid is expanded; it starts collapsed. Each field lists its distinct values with record counts; people tick a subset, clear them all, or reset them all to selected. Conditional columns and KPI cards follow the filters.</p>
+              <p className="ve-hint">Shown beside the grid when Filters above the grid is expanded; it starts collapsed. Each field lists its distinct values with record counts; people tick a subset, clear them all, or reset them all to selected. Conditional columns follow the filters; KPI cards stay over every row the view returns for its population filter, across all pages.</p>
               {facets.map((facet, index) => {
                 const column = columns.find((item) => viewGridField(item) === facet.field);
                 return (
@@ -1091,7 +1091,7 @@ export function ViewEditor({
           <div className="ve-kpi-editor">
             <div className="ve-kpi-head">
               <h2 className="ve-h">KPI cards</h2>
-              <p className="ve-hint">Figures above the grid, worked out over the rows the filters leave. Each card answers right-click.</p>
+              <p className="ve-hint">Figures above the grid, worked out over every row the view returns for its population filter, across all pages. Each card answers right-click.</p>
             </div>
             <div className="ve-kpi-grid">
               {kpis.map((kpi, index) => {

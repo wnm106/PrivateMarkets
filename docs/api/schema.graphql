@@ -5829,6 +5829,27 @@ type Query {
   documentTags: [DocumentTag!]!
   searchDocuments(query: String!, tags: [String!], entityIds: [ID!], typeCodes: [String!], documentIds: [ID!], first: Int): DocumentSearchResult!
   documentFileUrl(id: ID!): String
+  # Document analysis: frameworks, playbooks, families, scorecards (see docs/DOCUMENT_ANALYSIS.md)
+  """Frameworks a document type is read into and scored on, shared and the caller's client's own, newest version first."""
+  documentFrameworks(typeId: ID): [DocumentFramework!]!
+  """House playbooks a document type is held to, shared and the caller's client's own."""
+  documentPlaybooks(typeId: ID): [DocumentPlaybook!]!
+  """The framework and playbook (shared, with the client's own laid over it) the caller's documents of a type are scored with at the Known date."""
+  documentAnalysisConfig(typeId: ID!, knowledgeDate: DateTime): JSON
+  """Document families (an agreement with its amendments, side letters and drafts) known at the Known date."""
+  documentFamilies(typeId: ID, knowledgeDate: DateTime): [DocumentFamily!]!
+  """One document's analysis: its fields with citations, scorecard, family, score drift across versions and across readings. Shape: DocumentAnalysisView in lib/document-analysis-store.ts."""
+  documentAnalysis(documentId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Two versions of one deal, each field and criterion classed Exact match, Favorable, Minor deviation or Material drift. Shape: VersionDiffView."""
+  documentVersionDiff(beforeId: ID!, afterId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Deals side by side, one row per criterion and per field; a family as its agreement in force at the As Of date. Shape: { matrix, problems, leftOut }."""
+  documentComparison(documentIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Documents with a reading on file at the Known date, for choosing what to compare."""
+  documentAnalysisIndex(typeId: ID, knowledgeDate: DateTime): JSON
+  """What would strengthen a document: each change the rubric needs to lift a criterion, scored on the whole agreement, best first; precedent clauses from the client's other deals and the clause library; drafts so far. Shape: ImprovementsView in lib/document-improvement-store.ts."""
+  documentImprovements(documentId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON
+  """Reference clauses for a document type, shared (public filings) and the client's own model clauses, offered at the Known date."""
+  clauseLibrary(typeId: ID!, criterion: String, knowledgeDate: DateTime): JSON
   """When the caller wants a summary, and whether delivery is on."""
   assistantSettings: AssistantSettings!
   """The focus areas of the caller's brief, their persona's overlaid with their own choices."""
@@ -6498,6 +6519,30 @@ type Mutation {
   retagDocument(id: ID!): DocumentResult!
   assignDocumentSection(sectionId: ID!, templateSectionCode: String): DocumentResult!
   refineDocumentChunk(chunkId: ID!, summary: String, topics: [String!]): MutationResult!
+  # Document analysis
+  """Saves a framework draft, or starts a new draft for the caller's client (or a shared one, tenant admins only) when no id is given."""
+  saveDocumentFramework(input: SaveDocumentFrameworkInput!): DocumentFrameworkResult!
+  """Publishes a framework draft that has no problems. The version it replaces is retired and kept."""
+  publishDocumentFramework(id: ID!): DocumentFrameworkResult!
+  deleteDocumentFramework(id: ID!): MutationResult!
+  saveDocumentPlaybook(input: SaveDocumentPlaybookInput!): DocumentPlaybookResult!
+  publishDocumentPlaybook(id: ID!): DocumentPlaybookResult!
+  deleteDocumentPlaybook(id: ID!): MutationResult!
+  saveDocumentFamily(input: SaveDocumentFamilyInput!): DocumentFamilyResult!
+  deleteDocumentFamily(id: ID!): MutationResult!
+  """Puts a document in a family, or changes its role, place or effective date there."""
+  setDocumentFamilyMember(input: SetDocumentFamilyMemberInput!): DocumentFamilyResult!
+  removeDocumentFamilyMember(documentId: ID!): MutationResult!
+  """Queues a reading of the document into its framework's fields. Each reading is kept; the newest is current."""
+  analyzeDocument(documentId: ID!): AnalyzeDocumentResult!
+  """A person's answer for one field. The model's answer is kept, superseded, and the person's is kept over later readings."""
+  correctDocumentField(fieldId: ID!, status: String!, value: JSON, note: String): MutationResult!
+  """Queues a model draft of language that lifts one criterion of a document to a tier. The draft is read back and scored before it is shown as reaching the tier."""
+  draftClauseLanguage(documentId: ID!, criterion: String!, targetTier: String!, asOfDate: Date, knowledgeDate: DateTime): DraftClauseResult!
+  """Adds or changes a clause in the clause library: the caller's client's own, or a shared one (tenant admins only)."""
+  saveClauseLibraryEntry(input: SaveClauseLibraryEntryInput!): ClauseLibraryResult!
+  """Retires a clause from the library. It stays readable at earlier Known dates."""
+  retireClauseLibraryEntry(id: ID!): MutationResult!
 
   saveAssistantSettings(input: SaveAssistantSettingsInput!): SaveAssistantSettingsResult!
   """Who the caller's brief is written for and how far back it looks. Null returns either to the default."""
@@ -10417,6 +10462,164 @@ type PublishDocumentTemplateResult {
 
 type DocumentResult {
   document: Document
+  errors: [MutationError!]!
+}
+
+"""What a type of document is read into and scored on. definition: { domains, fields, pillars, criteria, hardCaps, leakage, autoAnalyze, instructions }."""
+type DocumentFramework {
+  id: ID!
+  clientId: ID
+  typeId: ID!
+  typeCode: String
+  typeName: String
+  code: String!
+  name: String!
+  version: Int!
+  """DRAFT, PUBLISHED or RETIRED."""
+  status: String!
+  definition: JSON!
+  notes: String
+  """What stops the framework from being published. Empty when it is sound."""
+  problems: [String!]!
+  createdAt: DateTime!
+  publishedAt: DateTime
+  retiredAt: DateTime
+}
+
+"""The house standard a type's documents are held to. definition: { targets: { criterion: tier }, settings: { tierShares, riskBands, leakageBands, materialShortfall, materialChange } }."""
+type DocumentPlaybook {
+  id: ID!
+  clientId: ID
+  typeId: ID!
+  typeCode: String
+  typeName: String
+  name: String!
+  version: Int!
+  status: String!
+  definition: JSON!
+  notes: String
+  problems: [String!]!
+  createdAt: DateTime!
+  publishedAt: DateTime
+  retiredAt: DateTime
+}
+
+type DocumentFamilyMember {
+  documentId: ID!
+  title: String!
+  documentDate: Date
+  """ORIGINAL, AMENDED_AND_RESTATED, AMENDMENT, SIDE_LETTER, FEE_LETTER, COMMITMENT_LETTER, INTERCREDITOR, TERM_SHEET, DRAFT or OTHER."""
+  role: String!
+  roleLabel: String!
+  """FULL (a whole text in force), OVERLAY (changes what it addresses) or VERSION (a draft, not in force)."""
+  effect: String!
+  label: String
+  seq: Int!
+  effectiveDate: Date
+  addedAt: DateTime!
+  """The current reading at the Known date, if any."""
+  readAt: DateTime
+  """QUEUED, RUNNING, READY or FAILED: the latest reading, whatever the Known date."""
+  readingStatus: String
+  readingMessage: String
+}
+
+type DocumentFamily {
+  id: ID!
+  clientId: ID!
+  typeId: ID!
+  typeCode: String
+  title: String!
+  notes: String
+  createdAt: DateTime!
+  members: [DocumentFamilyMember!]!
+}
+
+input SaveDocumentFrameworkInput {
+  id: ID
+  typeId: ID
+  """True for a shared draft (tenant admins only)."""
+  shared: Boolean
+  name: String
+  definition: JSON!
+  notes: String
+}
+
+input SaveDocumentPlaybookInput {
+  id: ID
+  typeId: ID
+  shared: Boolean
+  name: String
+  definition: JSON!
+  notes: String
+}
+
+input SaveDocumentFamilyInput {
+  id: ID
+  typeId: ID
+  title: String!
+  notes: String
+}
+
+input SetDocumentFamilyMemberInput {
+  familyId: ID!
+  documentId: ID!
+  role: String!
+  label: String
+  seq: Int
+  effectiveDate: Date
+}
+
+type DocumentFrameworkResult {
+  framework: DocumentFramework
+  errors: [MutationError!]!
+}
+
+type DocumentPlaybookResult {
+  playbook: DocumentPlaybook
+  errors: [MutationError!]!
+}
+
+type DocumentFamilyResult {
+  family: DocumentFamily
+  errors: [MutationError!]!
+}
+
+type DraftClauseResult {
+  """The draft queued: { id, criterion, targetTier, status, precedents }."""
+  draft: JSON
+  errors: [MutationError!]!
+}
+
+input SaveClauseLibraryEntryInput {
+  id: ID
+  typeId: ID!
+  """True for a shared clause (tenant admins only)."""
+  shared: Boolean
+  criterion: String!
+  """STRONG, MARKET or WEAK."""
+  tier: String!
+  title: String!
+  text: String!
+  """What the clause sets in the framework's fields, e.g. { "serta_blocker": "ALL_LENDERS_FULL" }."""
+  fields: JSON
+  """MODEL_CLAUSE or PUBLIC_FILING."""
+  sourceKind: String
+  sourceName: String
+  sourceUrl: String
+  sourceDate: Date
+  section: String
+  notes: String
+}
+
+type ClauseLibraryResult {
+  clause: JSON
+  errors: [MutationError!]!
+}
+
+type AnalyzeDocumentResult {
+  """The reading queued, or the one already open: { id, status, mode, framework_version }."""
+  extraction: JSON
   errors: [MutationError!]!
 }
 

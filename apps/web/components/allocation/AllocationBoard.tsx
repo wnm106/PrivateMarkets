@@ -22,7 +22,7 @@ import { DealFinancials, FINANCIALS_TAB } from './DealFinancials';
 import { DealPerformance, PERFORMANCE_TAB } from './DealPerformance';
 import { RE_PANEL_KEYS, RE_TAB_INFO, RealEstateCredit, type ReTabKey } from './RealEstateCredit';
 import { PE_DEAL_TAB_INFO, PE_PANEL_KEYS, PrivateEquityDeal, type PeDealTabKey } from './PrivateEquityDeal';
-import { isPeDeal, RETIRED_CAP_TABLE_KEY } from '@/lib/deal-tabs/private-equity';
+import { isPeDeal, RETIRED_BALANCE_SHEET_KEY, RETIRED_CAP_TABLE_KEY } from '@/lib/deal-tabs/private-equity';
 import { COLLATERAL_TAB, DealCollateral } from './DealCollateral';
 import { BORROWING_BASE_TAB, DealBorrowingBase } from './DealBorrowingBase';
 import { CAP_STRUCTURE_TAB, DealCapitalStructure } from './DealCapitalStructure';
@@ -270,8 +270,9 @@ export function AllocationBoard({ dealId, dealName }: { dealId: string; dealName
   // The open tab is in the URL (?tab=compliance), so a reload or a shared link opens it.
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  // The retired Cap table tab of a private equity deal is its Capital structure now, so an old link opens that.
-  const askedTab = searchParams.get('tab') === RETIRED_CAP_TABLE_KEY ? 'capStructure' : searchParams.get('tab');
+  // Retired private equity tabs: Cap table is Capital structure now, and Balance sheet's classes-at-book story is on Waterfall, so old links open those.
+  const asked = searchParams.get('tab');
+  const askedTab = asked === RETIRED_CAP_TABLE_KEY ? 'capStructure' : asked === RETIRED_BALANCE_SHEET_KEY ? 'pe_waterfall' : asked;
   const [tab, setOpenTab] = useState<DealTabKey>(askedTab && (DEAL_TAB_KEYS as readonly string[]).includes(askedTab) ? (askedTab as DealTabKey) : 'capital');
   const setTab = useCallback((next: DealTabKey) => {
     setOpenTab(next);

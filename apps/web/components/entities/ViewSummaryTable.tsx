@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { CellContextMenuEvent, ColDef, ColGroupDef, RowSelectionOptions } from 'ag-grid-community';
+import type { CellContextMenuEvent, ColDef, ColGroupDef, GridApi, RowSelectionOptions } from 'ag-grid-community';
 import { AppGrid } from '@/components/grid/AppGrid';
 import { tableCellAlign } from '@/lib/attribute-display';
 import { RECORD_COUNT, viewColumnKey, viewGridField, type EntityView, type EntityViewColumn, type ViewHighlightRule } from '@/lib/entity-views';
@@ -56,6 +56,9 @@ export function ViewSummaryTable({
   targets,
   format,
   highlights,
+  pageSize,
+  paginationResetKey,
+  onPaginationChanged,
   onOpen,
   onExplain,
 }: {
@@ -70,6 +73,10 @@ export function ViewSummaryTable({
   targets: Array<Pick<EntityView, 'id' | 'viewName'>>;
   format: (column: EntityViewColumn, value: unknown, dataType?: string) => string;
   highlights?: ViewHighlightRule[];
+  /** Rows shown on one page of the grid. */
+  pageSize: number;
+  paginationResetKey?: string;
+  onPaginationChanged?: (api: GridApi<Record<string, unknown>>) => void;
   /** Open a view narrowed to the chosen rows. Null rows means every row. */
   onOpen: (targetId: string, rows: SummaryRow[] | null) => void;
   /** Right-click on a figure: how it is worked out. A null row is the total; a null column the record count. */
@@ -232,6 +239,12 @@ export function ViewSummaryTable({
           rowSelection={SELECTION}
           onSelectionChanged={(selected) => setChosen(selected.filter((row) => Array.isArray(row[SUMMARY_ROW_KEYS])) as SummaryRow[])}
           pinnedBottomRowData={totalRow}
+          pagination
+          paginationPageSize={pageSize}
+          paginationPageSizeSelector={false}
+          paginationPanels={['rowSummary', 'pageSummary']}
+          paginationResetKey={paginationResetKey}
+          onPaginationChanged={onPaginationChanged}
           onRowDoubleClicked={(row) => { if (!row[TOTAL_ROW]) onOpen(RECORDS_TARGET, [row as SummaryRow]); }}
           onCellContextMenu={explain}
           suppressContextMenu

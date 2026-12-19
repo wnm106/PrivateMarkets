@@ -1,9 +1,11 @@
 /**
- * The private equity-only tabs on the deal page (Balance sheet, Exit, Waterfall, Equity cashflows):
+ * The private equity-only tabs on the deal page (Exit, Waterfall, Equity cashflows):
  * the company's story, with their query, load and story shared by the tabs
  * (components/allocation/PrivateEquityDeal.tsx) and the assistant's surface reader
  * (lib/deal-surface-reader.ts). Capital structure is the shared cap-stack view in
  * DealCapitalStructure, with its Equity lens and ownership/waterfall blocks from this run.
+ * Waterfall carries each class at book against what the waterfall pays it now, then cash down
+ * the stack at each planned event.
  * Server-safe: no React and no '@/' imports. The figures are worked out by peInvestment
  * (packages/graphql/src/lib/private-equity); the story is built by the same builder the class's
  * own page uses (surfaces/security/src/lib/pe-publish.ts).
@@ -19,14 +21,13 @@ export type { PeInputs, PeInvestment };
  * DEAL_STRATEGY = PRIVATE_EQUITY), not here: the page passes the keys that qualified.
  */
 export const PE_DEAL_TAB_INFO = {
-  pe_balance: { label: 'Balance sheet', purpose: SURFACE_TAB_INFO.balance.purpose, howToRead: SURFACE_TAB_INFO.balance.howToRead },
   pe_exit: { label: 'Exit', purpose: SURFACE_TAB_INFO.exit.purpose, howToRead: SURFACE_TAB_INFO.exit.howToRead },
   pe_waterfall: { label: 'Waterfall', purpose: SURFACE_TAB_INFO.waterfall.purpose, howToRead: SURFACE_TAB_INFO.waterfall.howToRead },
   pe_flows: { label: 'Equity cashflows', purpose: SURFACE_TAB_INFO.equityflows.purpose, howToRead: SURFACE_TAB_INFO.equityflows.howToRead },
 } as const;
 
 /** Which story each deal tab tells. */
-const STORY: Record<keyof typeof PE_DEAL_TAB_INFO, PeTabKey> = { pe_balance: 'balance', pe_exit: 'exit', pe_waterfall: 'waterfall', pe_flows: 'equityflows' };
+const STORY: Record<keyof typeof PE_DEAL_TAB_INFO, PeTabKey> = { pe_exit: 'exit', pe_waterfall: 'waterfall', pe_flows: 'equityflows' };
 
 export type PeDealTabKey = keyof typeof PE_DEAL_TAB_INFO;
 export const PE_PANEL_KEYS = Object.keys(PE_DEAL_TAB_INFO) as PeDealTabKey[];
@@ -40,9 +41,14 @@ export const PE_PANEL_KEYS = Object.keys(PE_DEAL_TAB_INFO) as PeDealTabKey[];
 /** The retired Cap table tab's panel key: an old link to it opens Capital structure. */
 export const RETIRED_CAP_TABLE_KEY = 'pe_captable';
 
+/** The retired Balance sheet tab's panel key: its classes-at-book story is on Waterfall now, so an old link opens that. */
+export const RETIRED_BALANCE_SHEET_KEY = 'pe_balance';
+
 /** Whether the surface qualified the deal for the private equity tabs, from the panel keys it renders. */
 export function isPeDeal(panelKeys: Iterable<string | null | undefined>): boolean {
-  for (const key of panelKeys) if (key && (key === RETIRED_CAP_TABLE_KEY || (PE_PANEL_KEYS as readonly string[]).includes(key))) return true;
+  for (const key of panelKeys) {
+    if (key && (key === RETIRED_CAP_TABLE_KEY || key === RETIRED_BALANCE_SHEET_KEY || (PE_PANEL_KEYS as readonly string[]).includes(key))) return true;
+  }
   return false;
 }
 

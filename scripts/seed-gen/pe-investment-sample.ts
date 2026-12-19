@@ -323,7 +323,7 @@ for (const co of COMPANIES) {
     ] as Array<[string, string | number | boolean]>) fixedAt(code, a, x, co.deal.opened);
   });
 
-  // ---------- the company's quarterly statements: what the deal's Financials and Balance sheet tabs read ----------
+  // ---------- the company's quarterly statements: what the deal's Financials tab reads ----------
   // Revenue is the run-rate EBITDA over the margin; the balance sheet ties its debt to the cap table and its cash to
   // PE_CASH_BALANCE, and goodwill and intangibles take what is left so it balances (retained earnings are the
   // statements' own running net income, as the statement book works them out).
@@ -495,8 +495,8 @@ const relRows = rels.map(([p, c, rel, from]) => `        (${q(p)}, ${q(c)}, ${q(
 
 const sql = `-- ============================================================================
 -- Private equity sample: the Ashcombe Capital Partners V program and two portfolio companies, for the
--- private equity security surface (security-pe) and the deal page's Capital structure, Balance sheet, Exit,
--- Waterfall and Equity cashflows tabs.
+-- private equity security surface (security-pe) and the deal page's Capital structure, Exit, Waterfall and
+-- Equity cashflows tabs.
 --
 --   Ashcombe Capital Partners V, V-A (parallel), V Co-Invest LP and Employee Co-Invest 2024 LP:
 --   four allocation-eligible funds the buyouts are allocated across.

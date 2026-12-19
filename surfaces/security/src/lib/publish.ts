@@ -16,8 +16,9 @@ export type TabKey = FlagArea | 'valuation' | AbsTabKey;
 export const ABS_PROJECTION_TABS: readonly TabKey[] = ['overview', 'collateral', 'structure', 'cashflows'];
 /**
  * The private equity tabs drawn from the investment run (peInvestment), not the book. A class's own page
- * keeps the paradigm of every security; the company's cap table, balance sheet, exit, waterfall and equity
- * cash flows are on its deal page (apps/web/lib/deal-tabs/private-equity.ts), from the same run.
+ * keeps the paradigm of every security; the company's cap table, exit, waterfall (each class at book
+ * against what the waterfall pays it now, then each planned event) and equity cash flows are on its
+ * deal page (apps/web/lib/deal-tabs/private-equity.ts), from the same run.
  */
 export const PE_RUN_TABS: readonly TabKey[] = ['overview', 'valuation'];
 
