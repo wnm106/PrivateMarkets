@@ -39,10 +39,12 @@ checked by a machine, so they hold no matter who or what writes the change.
      pro forma panel and for capacity's probe alike. Every attribute a scored
      position rule measures must be one it fills; `npm run guard:db` checks
      this (`scripts/guard/proforma-coverage.sql`).
-   - `compliance.entity_matches_condition_set` matches a rule's conditions,
-     saved or not. The evaluator reaches it through
-     `entity_matches_conditions`; the editor's preview through
-     `compliance.preview_population`. A result's contributors and their
+   - `compliance.entities_matching_condition_set` matches a rule's
+     conditions, saved or not, for a set of records at once (an attribute
+     compared with a fixed value is read for every record in one call).
+     `compliance.entity_matches_condition_set` is the same matcher for one
+     record. The evaluator reaches it through `entities_matching_conditions`;
+     the editor's preview through `compliance.preview_population`. A result's contributors and their
      amounts come from `compliance.result_contributor_values`.
    - A population (which records a view or an agent's question covers) is a
      `public.population_filters` row whose conditions are matched by
