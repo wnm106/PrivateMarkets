@@ -70,7 +70,8 @@ other half of the budget; the cases here are its database share.
 
 A heavy answer that many visits ask again can be kept until anything it could read
 changes (`20270101140000_kept_answers_follow_sources`, `20270630100000_kept_warm`). Kept
-today: the Data quality dashboard (`data_quality_dashboard_kept`), the CLO book and Pro forma
+today: the Data quality dashboard (`data_quality_dashboard_kept`) and the stale values beside it
+(`stale_attributes_kept`, `20270720100000_dq_dashboard_lean`), the CLO book and Pro forma
 scores (`compliance.proforma_snapshot_kept`), Deal allocation's capacity calls
 (`compliance.deal_capacity_observations_kept`), shape facts, and two answers worked out in
 the app: the Operations book and the Fund rec board (`keptAppAnswer` in

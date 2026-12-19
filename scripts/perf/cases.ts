@@ -552,9 +552,16 @@ export const CASES: PerfCase[] = [
   },
   {
     name: 'data_quality_dashboard_all',
-    why: 'The Data quality page as it opens: every entity type, today, without the per-record lists (3 s signed in on 2026-12-08)',
+    why: 'The Data quality page as it opens: every entity type, today, without the per-record lists (3 s signed in on 2026-12-08; 9.7 s and a 17 MB answer on 2026-12-18 before 20270720100000)',
     signedIn: true,
     sql: `SELECT length(public.data_quality_dashboard(NULL, $1::date, $1::date, NULL, NULL, ARRAY[]::text[], false)::text)`,
+    params: (f) => [f.asOf],
+  },
+  {
+    name: 'dq_override_matches_all',
+    why: "The Overrides card's All on the Data quality page: every manual override in effect, read on its own (20270720100000)",
+    signedIn: true,
+    sql: `SELECT length(public.data_quality_dashboard(NULL, $1::date, $1::date, NULL, NULL, ARRAY['allOverrides', 'overridesOnly']::text[], false)::text)`,
     params: (f) => [f.asOf],
   },
   {

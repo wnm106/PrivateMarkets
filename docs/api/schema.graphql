@@ -858,6 +858,7 @@ type DataQualityDashboard {
   availability: [AttributeAvailability!]!
   quality: [RuleQuality!]!
   trajectory: [AttributeTrajectory!]!
+  """The manual overrides ready to clear: they match the highest-ranked system source. dqOverrideMatches lists every override in effect."""
   overrideMatches: [OverrideMatch!]!
   entities: [EntityQualityResult!]!
 }
@@ -5888,6 +5889,8 @@ type Query {
   dqExceptions(filter: DQExceptionFilter, pagination: PaginationInput): DQExceptionConnection!
   """With mine, only the records the caller is accountable for under Data quality: the nearest assignment names them."""
   dataQualityDashboard(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DataQualityDashboard!
+  """Every manual override in effect as of the end date, ready to clear or not. The dashboard's overrideMatches lists only the ready ones."""
+  dqOverrideMatches(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): [OverrideMatch!]!
   """What gating data quality rules hold out of the golden record, by rule, at the Knowledge date and over the period."""
   dqGateSummary(domainCode: String, fromDate: Date, toDate: Date, knowledgeDate: DateTime, entityId: ID, mine: Boolean): DQGateSummary!
   """One gating rule's held values, record by record, open ones first."""
