@@ -10,11 +10,12 @@ import {
 import { Derived, type Derivation } from '@/components/detail/DerivedValue';
 import { graphqlQuery } from '@/lib/graphql';
 import { useTemporalStore } from '@/lib/store';
-import { usePublishAssist, usePublishTabs, usePublishViewContext } from '@/lib/view-context';
+import { useOpenedTabs, usePublishAssist, usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { DOCUMENT_FIELDS, TYPE_FIELDS, type DocumentRow, type DocumentTypeRow, type EntityLink } from './shared';
 import { DocumentsLibrary } from './DocumentsLibrary';
 import { DocumentsAsk, type AskScope, type AskTurnView } from './DocumentsAsk';
+import { COMPARE_MAX, DocumentsCompare, type Compared } from './DocumentsCompare';
 import { AddDocumentDrawer } from './AddDocumentDrawer';
 
 const PAGE_QUERY = `
@@ -25,7 +26,8 @@ const PAGE_QUERY = `
   }
 `;
 
-type PageTab = 'library' | 'ask';
+type PageTab = 'library' | 'ask' | 'compare';
+const PAGE_TABS: PageTab[] = ['library', 'ask', 'compare'];
 const GROUPINGS: DocumentsGroupBy[] = ['type', 'record', 'date', 'name'];
 const TURNS_KEY = 'documents.ask.turns';
 
@@ -41,17 +43,22 @@ export function documentsHow(title: string, formula: string, documents: readonly
 
 /**
  * The Documents page: Library (pick a group or a document in the tree, see it in the panel)
- * and Ask (questions across the documents, each answer with the passages it rests on).
+ * Ask (questions across the documents, each answer with the passages it rests on) and Compare
+ * (analyzed agreements, ticked in its own rail, side by side; loaded once the tab is opened).
  * Laid out as Accounting is: a pinned ribbon and tab menu, a tree beside one panel. The open
- * tab, the grouping and the tree item are in the URL (?tab=, ?by=, ?item=). Every tab is
+ * tab, the grouping, the tree item and the documents compared are in the URL (?tab=, ?by=,
+ * ?item=, ?compare=). Every tab is
  * published to the assistant from documentsTabs, the builder read_surface uses too.
  */
 export function DocumentsWorkspace() {
   const pathname = usePathname();
   const params = useSearchParams();
-  const tab: PageTab = params.get('tab') === 'ask' ? 'ask' : 'library';
+  const tab: PageTab = PAGE_TABS.includes(params.get('tab') as PageTab) ? params.get('tab') as PageTab : 'library';
   const by: DocumentsGroupBy = GROUPINGS.includes(params.get('by') as DocumentsGroupBy) ? params.get('by') as DocumentsGroupBy : 'type';
   const item = params.get('item');
+  const compareParam = params.get('compare') || '';
+  const compareIds = useMemo(() => [...new Set(compareParam.split(',').filter(Boolean))].slice(0, COMPARE_MAX), [compareParam]);
+  const opened = useOpenedTabs(tab);
   const asOfDate = useTemporalStore((state) => state.asOfDate);
   const knowledgeDate = useTemporalStore((state) => state.knowledgeDate);
 
@@ -63,6 +70,8 @@ export function DocumentsWorkspace() {
   const [adding, setAdding] = useState<{ entities: EntityLink[]; error?: string } | null>(null);
   const [scope, setScope] = useState<AskScope>({ kind: 'all' });
   const [turns, setTurns] = useState<AskTurnView[]>([]);
+  // The Compare tab's comparison: undefined until the tab is opened and has loaded.
+  const [compared, setCompared] = useState<Compared | null | undefined>(undefined);
 
   // The conversation lasts the browser session, so a reload or a visit to a document keeps it.
   useEffect(() => {
@@ -121,7 +130,7 @@ export function DocumentsWorkspace() {
     };
   }, [linkId]);
 
-  const writeUrl = useCallback((next: { tab?: PageTab; by?: DocumentsGroupBy; item?: string | null; link?: null }) => {
+  const writeUrl = useCallback((next: { tab?: PageTab; by?: DocumentsGroupBy; item?: string | null; link?: null; compare?: string[] }) => {
     const query = new URLSearchParams(params.toString());
     if (next.tab) {
       if (next.tab === 'library') query.delete('tab');
@@ -136,6 +145,10 @@ export function DocumentsWorkspace() {
       else query.delete('item');
     }
     if (next.link === null) query.delete('link');
+    if (next.compare) {
+      if (next.compare.length) query.set('compare', next.compare.join(','));
+      else query.delete('compare');
+    }
     const search = query.toString();
     // History API, not router.replace: the tab, grouping and tree item are read on this page alone, and
     // router.replace waits for the server to render the whole page again (sign-in check, app menus)
@@ -158,11 +171,11 @@ export function DocumentsWorkspace() {
 
   // documentsTabs is given every document, so it applies the dates itself and counts what they leave out.
   const published = useMemo(
-    () => documentsTabs({ documents, dates: { asOfDate, knowledgeDate }, groupBy: by, selected: item, asked }),
-    [documents, asOfDate, knowledgeDate, by, item, asked],
+    () => documentsTabs({ documents, dates: { asOfDate, knowledgeDate }, groupBy: by, selected: item, asked, compared }),
+    [documents, asOfDate, knowledgeDate, by, item, asked, compared],
   );
   usePublishTabs(published);
-  usePublishViewContext({ activity: 'viewing', kind: 'documents', label: 'Documents', summary: 'Stored documents by type, record, date or name, and questions asked across them' });
+  usePublishViewContext({ activity: 'viewing', kind: 'documents', label: 'Documents', summary: 'Stored documents by type, record, date or name, questions asked across them, and analyzed agreements compared side by side' });
   usePublishAssist(documents ? {
     summary: `${totals.documents} documents (${totals.pages.toLocaleString()} pages) across ${totals.types} types and ${totals.records} records${leftOut ? `; ${leftOut} left out at your dates` : ''}.`,
     suggestions: [
@@ -228,6 +241,9 @@ export function DocumentsWorkspace() {
           <button type="button" role="tab" aria-selected={tab === 'ask'} className={tab === 'ask' ? 'on' : ''} onClick={() => writeUrl({ tab: 'ask' })}>
             Ask{turns.length > 0 ? <span className="dw-count">{turns.length}</span> : null}
           </button>
+          <button type="button" role="tab" aria-selected={tab === 'compare'} className={tab === 'compare' ? 'on' : ''} onClick={() => writeUrl({ tab: 'compare' })}>
+            Compare{compareIds.length > 0 ? <span className="dw-count">{compareIds.length}</span> : null}
+          </button>
         </div>
       </div>
 
@@ -274,6 +290,18 @@ export function DocumentsWorkspace() {
           typeName={typeName}
         />
       </div>
+      {opened.has('compare') && (
+        <div hidden={tab !== 'compare'}>
+          <DocumentsCompare
+            chosen={compareIds}
+            onChoose={(ids) => writeUrl({ compare: ids })}
+            types={types}
+            asOfDate={asOfDate}
+            knowledgeDate={knowledgeDate}
+            onCompared={setCompared}
+          />
+        </div>
+      )}
 
       {adding && (
         <AddDocumentDrawer

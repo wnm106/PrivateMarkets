@@ -62,6 +62,8 @@ export function documentProcessHandler(supabase: SupabaseClient, env: Record<str
     if (result.status === 'PROCESSING') {
       throw new JobError(result.message || 'The embedding service is limiting requests.', { retryable: true });
     }
-    return { ...result };
+    // A type whose framework reads every new document (autoAnalyze) is analyzed now. A failure here leaves the passages as read.
+    const analysis = await supabase.rpc('document_analysis_auto_queue', { p_document_id: documentId });
+    return { ...result, analysisQueued: !analysis.error && !!analysis.data };
   };
 }

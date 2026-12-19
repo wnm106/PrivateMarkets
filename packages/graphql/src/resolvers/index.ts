@@ -37,6 +37,7 @@ import { jobResolvers } from './jobs';
 import { workflowResolvers } from './workflows';
 import { feedResolvers } from './feeds';
 import { documentResolvers } from './documents';
+import { documentAnalysisResolvers } from './document-analysis';
 import { assistantResolvers } from './assistant';
 import { homeResolvers } from './home';
 import { agentUsageResolvers } from './agent-usage';
@@ -111,6 +112,7 @@ export const resolvers = {
     ...workflowResolvers.Query,
     ...feedResolvers.Query,
     ...documentResolvers.Query,
+    ...documentAnalysisResolvers.Query,
     ...assistantResolvers.Query,
     ...homeResolvers.Query,
     ...responsibilityResolvers.Query,
@@ -179,6 +181,7 @@ export const resolvers = {
     ...workflowResolvers.Mutation,
     ...feedResolvers.Mutation,
     ...documentResolvers.Mutation,
+    ...documentAnalysisResolvers.Mutation,
     ...assistantResolvers.Mutation,
     ...homeResolvers.Mutation,
     ...responsibilityResolvers.Mutation,

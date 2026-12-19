@@ -4,8 +4,8 @@
  *
  *   a class (SECURITY) or a deal -> the portfolio company (SECURITY_ISSUER, or DEAL_ISSUER)
  *   the company -> its classes (SECURITY_ISSUER) -> our positions (POSITION_SECURITY -> POSITION_FUND)
- *                                                   and everyone else's holdings (CTH_SECURITY)
- *               -> its plan lines (PEP_ISSUER, each optionally PEP_SECURITY, a takeout PEP_FUNDED_BY)
+ *                                                   and everyone else's holdings (CAPSTACK_HOLDER_SECURITY)
+ *               -> its plan lines (CAPPLAN_ISSUER, each optionally CAPPLAN_SECURITY, a takeout CAPPLAN_FUNDED_BY)
  *               -> its reported quarterly statements (STATEMENT_ISSUER), for the balance sheet
  *   our positions -> their cash flows (POSITION_CASHFLOW), settled to the As Of date
  *   the company -> its deal (DEAL_ISSUER), preferring a private equity one
@@ -21,7 +21,7 @@ import { projectStatementBook, statementAttributesFromRegister } from './stateme
 
 const REL = {
   issuer: 'SECURITY_ISSUER', dealIssuer: 'DEAL_ISSUER', position: 'POSITION_SECURITY', positionFund: 'POSITION_FUND', cashFlow: 'POSITION_CASHFLOW',
-  holding: 'CTH_SECURITY', planIssuer: 'PEP_ISSUER', planSecurity: 'PEP_SECURITY', planFundedBy: 'PEP_FUNDED_BY',
+  holding: 'CAPSTACK_HOLDER_SECURITY', planIssuer: 'CAPPLAN_ISSUER', planSecurity: 'CAPPLAN_SECURITY', planFundedBy: 'CAPPLAN_FUNDED_BY',
 } as const;
 
 /** The attribute each field is read from. The surface binds each value it shows to the same code. */
@@ -35,8 +35,8 @@ export const PE_ATTR = {
     liqPref: 'PE_LIQ_PREF_MULTIPLE', participating: 'PE_PARTICIPATING', conversion: 'PE_CONVERSION_RATIO', strike: 'PE_STRIKE_PRICE', vested: 'PE_VESTED_PCT',
     principal: 'CURRENT_OUTSTANDING_AMOUNT', coupon: 'COUPON_RATE', pik: 'PIK_TOGGLE_FLAG', maturity: 'MATURITY_DATE', price: 'PRICE', instrumentType: 'INSTRUMENT_TYPE',
   },
-  holding: { name: 'CTH_HOLDER_NAME', kind: 'CTH_HOLDER_KIND', units: 'CTH_UNITS', cost: 'CTH_COST', note: 'CTH_NOTE' },
-  plan: { date: 'PEP_DATE', kind: 'PEP_KIND', amount: 'PEP_AMOUNT', ev: 'PEP_ENTERPRISE_VALUE', ebitda: 'PEP_EBITDA', multiple: 'PEP_EV_MULTIPLE', sold: 'PEP_SOLD_PCT', note: 'PEP_NOTE' },
+  holding: { name: 'CAPSTACK_HOLDER_NAME', kind: 'CAPSTACK_HOLDER_KIND', units: 'CAPSTACK_HOLDER_UNITS', cost: 'CAPSTACK_HOLDER_COST', note: 'CAPSTACK_HOLDER_NOTE' },
+  plan: { date: 'CAPPLAN_DATE', kind: 'CAPPLAN_KIND', amount: 'CAPPLAN_AMOUNT', ev: 'CAPPLAN_ENTERPRISE_VALUE', ebitda: 'CAPPLAN_EBITDA', multiple: 'CAPPLAN_EV_MULTIPLE', sold: 'CAPPLAN_SOLD_PCT', note: 'CAPPLAN_NOTE' },
   position: { units: ['SHARES_HELD', 'QUANTITY'], par: 'FUNDED_PAR_AMOUNT', cost: ['POSITION_COST', 'COST_BASIS'], fairValue: ['MARKET_VALUE', 'CURRENT_VALUE'], hypothetical: 'POSITION_IS_HYPOTHETICAL' },
   fund: { role: 'FUND_VEHICLE_ROLE' },
   deal: { stage: 'DEAL_STAGE', strategy: 'DEAL_STRATEGY', targetClose: 'DEAL_TARGET_CLOSE_DATE' },

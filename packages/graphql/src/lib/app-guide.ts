@@ -491,11 +491,22 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
-        title: 'Read a private equity company\'s cap table',
+        title: 'Read a deal\'s capital structure',
         steps: [
-          'Open the Capital structure tab of a private equity deal. It is the company\'s full cap table: every class from the senior debt down to the incentive pool, in order of payment, with every holder under it and our funds and vehicles marked.',
-          'Fully diluted counts preferred as converted; Attach / detach and Leverage through place each class in the enterprise value and in turns of LTM EBITDA; Value at the mark is what each class and holder is paid through the waterfall.',
-          'Before the deal closes, our proposed amounts are shown as if it closed on the target close date. Balance sheet, Exit, Waterfall and Equity cashflows tell the rest of the company\'s story from the same run.',
+          'Open the Capital structure tab of a deal, credit or private equity. The top strip shows enterprise value, LTM EBITDA, total debt, leverage and equity cushion, with Period and Drawn / Fully drawn; the stacked bars and the matrix under Over time show how the stack moved period by period.',
+          'Use the lens toggle. Credit lens shows commitment, outstanding, attach/detach, cushion below and leverage through each level; Equity lens shows units or balance, fully diluted share, cost and value at the mark, with expandable holder rows for our funds and everyone else.',
+          'On a private equity deal the Equity lens opens first, and Ownership by holder and Waterfall at the mark appear under the stack whenever our funds hold equity, preferred or incentive units. Before closing, our proposed amounts are shown as if the deal closed on the target close date.',
+          'Right-click any value to see its sources or how it is worked out. Exit, Waterfall (each class at book against what the waterfall pays it now, then cash down the stack at each planned event) and Equity cashflows on a private equity deal tell the rest of the company\'s story.',
+        ],
+      },
+      {
+        title: 'Run a private equity exit sensitivity',
+        steps: [
+          'Open the Exit tab of a private equity deal. Exit multiple (x), Exit EBITDA, Exit date and, when the plan has one, Partial sale (%) start at the plan line\'s values; change them and choose Run the plan. Reset inputs goes back to the plan on file. Nothing is saved, and the other private equity tabs on the deal run at the same inputs.',
+          'At the exit shows the exit enterprise value and who it pays, ours first. Next to Paid at exit are Interim proceeds, Cost / basis and Total MOIC: cost basis is cost on file plus planned calls, and Total MOIC = (interim proceeds + paid at exit) ÷ cost basis. Right-click a holder figure for its workings.',
+          'Exit multiple sensitivity runs the whole plan again at each exit multiple. Equity MOIC and Equity IRR match the KPI strip and count only our funds\' equity and bridge stakes, every flow made and planned; All-funds MOIC and All-funds IRR add our credit funds\' debt positions, and To our funds at exit includes every class we hold.',
+          'Choose Multiple × EBITDA for a grid across exit multiples and exit EBITDA levels (base +/- 10% and 20%). Each cell shows Equity MOIC and Equity IRR; right-click a cell for the all-funds returns.',
+          'On the Waterfall at the exit, a badge on a debt class such as Term Loan B names any planned bridge takeout that adds to its balance, with the amount and month.',
         ],
       },
       {
@@ -526,8 +537,8 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'See every position across funds',
         steps: [
-          'Open the All positions tab. It mounts the saved view All positions by fund: every position across every fund, grouped by fund with all groups open.',
-          'Use the filter tree on the left to search each field\'s values and tick a subset. When every value is selected, the field action says Clear Values and deselects them all; once any is deselected it says All Values and selects them all again. Choose Clear all to reset every field. The KPI cards, conditional columns and grid follow the rows that remain.',
+          'Open the All positions tab. It mounts the saved view All positions by fund: every position across every fund, grouped by fund with all groups open, 100 grid rows to a page. Choose Rows per page above the grid to show fewer or more, up to All, and use the page controls at the bottom of the grid to move between pages.',
+          'Use the filter tree on the left to search each field\'s values and tick a subset. When every value is selected, the field action says Clear Values and deselects them all; once any is deselected it says All Values and selects them all again. Choose Clear all to reset every field. The grid and conditional columns follow the rows that remain; the KPI cards stay over every row the view returns for its population filter, across all pages.',
           'Click a position row or its chevron to expand its dashboard directly beneath the row; click the row or chevron again to collapse it. The dashboard is chosen from the position\'s facts at your As Of and Known dates and loads only when the row is expanded. It shows cards for that product type: entry vs current metrics for private equity, credit or deal metrics otherwise, terms, collateral, properties or class ownership, valuation, and other exposure to the issuer.',
         ],
       },
@@ -630,7 +641,7 @@ export const PAGE_GUIDES: PageGuide[] = [
           'In the Relationships view each translucent sphere is a parent entity type with the types listed under it in its category, or the rest of that category, so a busy category reads as smaller groups. Colour and shape still follow the category.',
           'In the View box choose Relationships, Sources or Time: the types laid out by what they connect to, standing on the plane of the source behind most of their values, or at the height of the date their first link began.',
           'Under Show, untick Group labels to hide the names and counts above the spheres, or Names on entity types to hide the type names.',
-          'Under Show, choose Show entity types to draw the busiest entity types, one category and what it links to, or all of them. Choosing an entity type on the graph shows only it and what it relates to; clear the selection to return to that filter.',
+          'Under Show, Show entity types opens on All entity types; choose the busiest entity types or one category and what it links to instead. Choosing an entity type on the graph shows only it and what it relates to; clear the selection to return to that filter.',
           'Drag to turn the graph, right-drag to move it, scroll to zoom. Choose Controls or Details to hide either side panel.',
           'Choose a type to hide every unrelated entity type and see only it and the types it relates to, with its sources, relationships and dates on the right. Choose Clear selection, or click empty space, to bring the rest back. The Open button goes to its records.',
           'Choose a line to see what the relationship says and how many links it holds over time.',
@@ -908,7 +919,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'documents',
     title: 'Documents',
     paths: ['/documents'],
-    summary: 'Agreements, statements and reports read into their sections, tagged to the records they are about. Library browses them by type, record, date or name; Ask answers a question across them with the passages it rests on.',
+    summary: 'Agreements, statements and reports read into their sections, tagged to the records they are about. Library browses them by type, record, date or name; Ask answers a question across them with the passages it rests on; Compare sets analyzed agreements side by side.',
     tasks: [
       {
         title: 'Find a document',
@@ -933,6 +944,16 @@ export const PAGE_GUIDES: PageGuide[] = [
       {
         title: 'Read a document again or delete it',
         steps: ['Choose the document in the tree.', 'At the foot of its card, choose Read again to read the file again, or Delete to remove it with its sections and passages.'],
+      },
+      {
+        title: 'Compare agreements across deals',
+        steps: [
+          'Open the Compare tab.',
+          'Under Documents to compare, tick up to 12 analyzed documents, or type in Find a document or family to narrow the list. A family has one box: it is shown as its agreement in force at the As Of date. Documents of one type are compared at a time; Clear unticks them all.',
+          'The Comparison shows a column per deal: the Summary rows first (score, house score, downside and net variance, leakage, caps), then each criterion by pillar, then each field by domain, with the Spread (low / mid / high) of each figure.',
+          'Under Rows, choose All, Criteria, Fields or Only differences. Rows that differ across the deals have an amber edge; a Material drift badge marks a deal short of the house on a criterion.',
+          'Right-click a value for the words it was read from, or a score for how it is worked out. Choose a deal\'s title to open its document.',
+        ],
       },
     ],
     terms: [
@@ -1089,11 +1110,61 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'document',
     title: 'A document',
     paths: ['/documents/:id'],
-    summary: 'One document: its headings and text, and which records it is about.',
+    summary: 'One document: its headings and text, and which records it is about. A type with a framework (credit agreements) is also read into canonical fields and scored: Scorecard, Terms, Versions, and Negotiation for what would strengthen it.',
     tasks: [
-      { title: 'Read a section', steps: ['Choose a heading in the outline to show its passages.'] },
-      { title: 'Link it to a record', steps: ['Open About and add the record it is about.'] },
+      { title: 'Read a section', steps: ['Open Sections and passages and choose a heading to show its passages.'] },
+      { title: 'Link it to a record', steps: ['Open Details and add the record it is about under its records, then Save.'] },
+      {
+        title: 'Analyze an agreement',
+        steps: [
+          'Open the Scorecard tab and choose Analyze (Analyze again once it has a reading). The document must have finished being read; the reading runs in the background and the tab updates when it is done.',
+          'The strip gives the score after hard caps out of 100, the raw score and any binding cap, the house score, net and downside variance with its band, material drifts, and day-one leakage in turns of EBITDA with where EBITDA came from.',
+          'Pillars, Criteria and Day-one leakage break it down. Right-click a criterion\'s tier for the tests that decided it, or any figure for how it is worked out.',
+        ],
+      },
+      {
+        title: 'Check what the agreement says',
+        steps: [
+          'Open the Terms tab. Choose a domain under Domain, or All.',
+          'Each field shows its Value, Status, Where it was read (choose it to open the passage) and whether the quote was Verified word for word. From names the amendment that set a value.',
+          'Right-click a value for the document\'s own words, the page, the note and the defined terms behind it.',
+        ],
+      },
+      {
+        title: 'Correct a field',
+        steps: [
+          'On Terms, choose Correct on the field\'s row.',
+          'Set its Status, its Value and a Note, then Save correction. The reading\'s answer is kept, superseded, and yours is used from now on, also after the document is analyzed again.',
+          'A value set by another document of the family says so; correct it on that document.',
+        ],
+      },
+      {
+        title: 'Track amendments and drafts',
+        steps: [
+          'Open the Versions tab. To start a family, give it a Family name and Effective date and choose Start a family; to join one, choose the Family, Role, Label and Effective date and choose Join the family.',
+          'In a family, choose Add a document to add an amendment, side letter, draft or term sheet with its Role and Effective date, then Add to the family. Edit or Remove a member on its row.',
+          'Score drift shows the score of the agreement in force after each member, and of each draft on its own, with the criteria that moved; Readings of this document shows how each reading of this document scored.',
+          'Under Differences, choose Before and After to class every field and criterion as Exact match, Favorable variance, Minor deviation or Material drift. Show matches lists the fields that did not change too.',
+        ],
+      },
+      {
+        title: 'Strengthen the agreement',
+        steps: [
+          'Open the Negotiation tab. The strip gives the Score now and what it would be If every change to the house is made, with the downside variance and caps left then.',
+          'Recommended changes lists each change that lifts a criterion, best first: the field changes, the score after, caps lifted, and Reaches house or Clears drift. These come from the rubric, not a model. Choose one.',
+          'This agreement now shows its own words for the criterion. Precedents shows where the stronger term has been used: Your deal (choose Open the deal), Your model clause, or Public filing (choose Open the source), with the tier it would reach here.',
+          'Under Drafted language, choose Draft language. A model drafts the language from the agreement\'s clauses and the best precedents, then it is read back and scored: Reaches <tier> means it earns the tier; Reads as means it does not. Copy takes the text. A draft is a starting point for counsel, not the agreement\'s words.',
+        ],
+      },
     ],
+    terms: [
+      { term: 'Score', meaning: 'The rubric\'s points out of 100, held under every hard cap that applies. The raw score is before the caps.' },
+      { term: 'Downside variance', meaning: 'The points the agreement is short of the house playbook, adding only the shortfalls, read against the playbook\'s bands.' },
+      { term: 'Material drift', meaning: 'A criterion short of the house by at least the playbook\'s material share of its points, or a figure that moved against the lender by at least its material change.' },
+      { term: 'Day-one leakage', meaning: 'Free-and-clear debt, unrestricted subsidiary capacity and day-one restricted payments over EBITDA.' },
+      { term: 'Agreement in force', meaning: 'The last original or amended and restated agreement in force at the As Of date, with every later amendment laid over it.' },
+    ],
+    related: ['documents', 'admin-document-templates'],
   },
   {
     id: 'assistant',
@@ -1266,9 +1337,10 @@ export const PAGE_GUIDES: PageGuide[] = [
           'On Tools, Views, open a view and choose Edit. On the Columns tab select a column and use Shown in: choose Core for always shown, or Only when… and add its Condition. Type a Column set to group related conditional columns; with it left blank the set is named from the first condition value.',
           'On the Filters tab, add fields under Filter tree with + Add field. Above the grid, choose Filters to expand or collapse the filter panel; it starts collapsed to give the view more space. Beneath the Filters heading in the same panel, the Filter dropdown chooses the saved population filter the view uses, or No filter. The tree below lists each field\'s distinct values and row counts over the rows left by the other filter fields. Expand or collapse a field, search its values, or tick a subset. When every value is selected, the field action says Clear Values and deselects them all; once any is deselected it says All Values and resets them all to selected. Clear all resets every field. The visible records narrow as you filter, and the Applicable column set then shows only conditional columns whose conditions match those rows.',
           'Choose a named column set or All columns above the grid to override Applicable.',
+          'Above the grid, choose Rows per page to set how many grid rows show on a page; it starts at 100 and remembers your choice in this browser, and All shows every loaded row. The controls at the bottom of the grid move between pages and show the page number and row range.',
           'For a records view grouped by a column such as Fund, open Grouping and order and use + Add grouping under Group rows by, up to four columns. Each group name spans its full group row, while the grouped columns still show their values on the record rows; tick Hide grouped columns above the grid to hide those columns and make room for the others. The records stay separate expandable rows inside their group nodes, and all groups open.',
           'On the Columns tab, tick a column under Filter tree to list its values in the tree.',
-          'On the KPI cards tab choose + KPI card, or use + KPI card from this column in Column settings. Above the grid each card answers right-click with how it is worked out.',
+          'On the KPI cards tab choose + KPI card, or use + KPI card from this column in Column settings. Above the grid each card answers right-click with how it is worked out; cards aggregate every row the view returns for its population filter, across all pages, not only the filtered or visible rows.',
           'In Column settings, use Highlights to add a + Highlight rule for the selected column, choosing its Tone, Badge and conditions. Other highlights on removed columns are listed under Other highlights.',
           'On the Row detail tab choose + Detail section, give it a Title and a Kind: Dashboard (chosen by the row\'s values), fields of the row, a before/after comparison, related records through a view lookup, or other records sharing a field. Add Applies to rows where conditions so each record type opens its own sections.',
           'For a Dashboard section, enter its Dashboard family (such as POSITION_DETAIL) or an exact Or dashboard code, and optionally choose a Subject record through a view lookup; blank uses the row\'s own record. A dashboard in the family qualifies from the subject record\'s facts at your As Of and Known dates; the lowest priority wins, with an unconditional dashboard as the fallback. Only the expanded row\'s dashboard is loaded.',
@@ -1332,7 +1404,7 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Summary', meaning: 'A view with one row for each combination of its Group by values. A record counts once in a row and once in the total. A record with related records in two groups is in both rows, so rows can add up to more than the total.' },
       { term: 'Conditional column', meaning: 'A column shown only when every visible row meets its conditions. Core columns have no conditions and always show. The Applicable column set follows the visible rows after the filter tree and search: a set switches on when the rows narrow to that kind, and stays off while several kinds are mixed.' },
       { term: 'Column section', meaning: 'A heading above columns that share the same Section value, such as Security Details or Position Details. Columns with the same section stay together under the heading at the first position of the section; Lock left columns stay ungrouped on the left.' },
-      { term: 'Filter tree', meaning: 'The collapsible panel beside a view, opened with Filters above the grid and collapsed by default. It has one branch per filter field, listing each field\'s distinct values and record counts over the rows left by the other filter fields. Values can be searched and ticked as a subset. When every value is selected, the field action says Clear Values and deselects them all; when any is deselected it says All Values and resets every value to selected. Within a field the selected values are ORed; across fields they are ANDed. It narrows the visible records, and therefore which conditional columns and KPI cards apply.' },
+      { term: 'Filter tree', meaning: 'The collapsible panel beside a view, opened with Filters above the grid and collapsed by default. It has one branch per filter field, listing each field\'s distinct values and record counts over the rows left by the other filter fields. Values can be searched and ticked as a subset. When every value is selected, the field action says Clear Values and deselects them all; when any is deselected it says All Values and resets every value to selected. Within a field the selected values are ORed; across fields they are ANDed. It narrows the visible records, and therefore which conditional columns apply; KPI cards stay over every row the view returns for its population filter.' },
       { term: 'Row grouping', meaning: 'The Group rows by columns of a records view. Each group name spans the full group row, and the grouped columns still show their values on the record rows; Hide grouped columns above the grid hides those columns to save width. Rows stay their underlying records, shown under group nodes, and click a row to expand its detail; all groups open. Unlike a summary, the rows are not aggregated.' },
       { term: 'KPI card', meaning: 'A figure above the grid worked out over the rows the filters leave. Count counts records once; a missing value is shown as "—", never zero. Right-click a card for how it is worked out.' },
       { term: 'Row detail', meaning: 'Sections shown directly beneath a record row when it is expanded. Click the row or its chevron to expand it, and click again to collapse it; one row\'s detail stays open at a time. A section with Applies to rows where conditions opens only for rows that match, so each record type can show its own drill-down. A Dashboard section names a dashboard family or dashboard code; the dashboard is selected from the subject record\'s facts at the As Of and Known dates by applicability rules and qualification priority, and is loaded only when the row is expanded.' },
@@ -1541,12 +1613,36 @@ export const PAGE_GUIDES: PageGuide[] = [
     id: 'admin-document-templates',
     title: 'Document types and templates',
     paths: ['/admin/document-templates'],
-    summary: 'The kinds of document the platform reads, and for each the template of sections its headings are tagged to.',
+    summary: 'The kinds of document the platform reads, and for each: the Template of sections its headings are tagged to, the Framework its documents are read into and scored on, your firm\'s Playbook they are held to, and the Clause library of reference clauses.',
     tasks: [
       { title: 'Add a document type', steps: ['Choose New document type and name it.'] },
       {
         title: 'Build a template from examples',
-        steps: ['Open the type and tick documents of this type under Documents of this type.', 'Choose Draw a template from the ticked documents, then adjust it: Add a section, Add a section under it, Move up or Move down.', 'Publish it. New documents of this type are tagged against it.'],
+        steps: ['Choose the type, open the Template tab and tick documents of this type under Documents of this type.', 'Choose Draw a template from the ticked documents, then adjust it: Add a section, Add a section under it, Move up or Move down.', 'Publish it. New documents of this type are tagged against it.'],
+      },
+      {
+        title: 'Set your house playbook',
+        steps: [
+          'Choose the type and open the Playbook tab. It shows the playbook in force: the shared one with your firm\'s own laid over it.',
+          'Under House targets, choose the tier your firm expects on each criterion. Under Scoring settings, set the share of points each tier earns, the Material shortfall and the Material change. Under Bands, set the Risk bands and Leakage bands (Add a band, Remove).',
+          'Choose Save draft, then Publish. Anything that stops it is listed and Publish waits. Delete draft drops a draft. Show the playbook in force returns to it.',
+        ],
+      },
+      {
+        title: 'Change what is read and how it is scored',
+        steps: [
+          'Choose the type and open the Framework tab. Fields by domain, Rubric and hard caps and Leakage show the framework in force; Versions lists every version, yours and the shared one.',
+          'Choose Start a draft from this (tick Shared with every client for a shared draft, tenant admins only) and edit the Definition (JSON).',
+          'Choose Save draft. What stops it from being published is listed under Before it can be published. Publish it once there is nothing there; documents read after that use it.',
+        ],
+      },
+      {
+        title: 'Keep your model clauses',
+        steps: [
+          'Choose the type and open the Clause library tab. Narrow it with Criterion and Source (Public filings or Your model clauses). Open shows a clause in full with what it sets.',
+          'Choose Add a model clause. Give its Criterion, Tier, Title and Text, the Fields it sets (for example {"serta_blocker": "ALL_LENDERS_FULL"}), and where it comes from: Source kind, Source name, Source URL, Source date, Section. Save.',
+          'Your clauses are offered as precedents on every agreement\'s Negotiation tab, after your own deals. Edit changes one; Retire takes it out of what is offered from now on.',
+        ],
       },
     ],
   },

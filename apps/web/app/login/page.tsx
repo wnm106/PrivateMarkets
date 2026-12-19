@@ -1,11 +1,20 @@
 'use client';
 
+import { useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { safeNextPath } from '@/lib/safe-next-path';
+import { resetNavSections } from '@/lib/sidebar-collapse';
 import { SignInForm } from '@/components/auth/SignInForm';
 
 export default function LoginPage() {
   const searchParams = useSearchParams();
+  useEffect(() => {
+    try {
+      resetNavSections(localStorage);
+    } catch {
+      /* Storage can be unavailable in private modes. */
+    }
+  }, []);
   return (
     <SignInForm
       store="app"

@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 291 | 147 |
-| Mutations | 371 | 169 |
+| Queries | 301 | 157 |
+| Mutations | 386 | 177 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -95,6 +95,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `certificationRule(processCode: String!, subjectEntityId: ID!): CertificationRule!`  
   The certification rule in force for a process on a record: whether a second person must certify and whether the step after needs a certification. Both are off until the record's client sets them.
 - `checkRecordExperience(input: JSON!): ExperienceCheck!`
+- `clauseLibrary(typeId: ID!, criterion: String, knowledgeDate: DateTime): JSON`  
+  Reference clauses for a document type, shared (public filings) and the client's own model clauses, offered at the Known date.
 - `client(id: ID!): Client`
 - `clientAuthRequirements(clientId: ID!): ClientAuthRequirements`
 - `clientCatalogSettings(domainCode: String!): ClientCatalogSettings!`
@@ -171,13 +173,31 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `dealStage(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): DealStage!`  
   A deal's pipeline stage at As Of, the stages it went through as known at Known, and the committee's standing.
 - `document(id: ID!): Document`
+- `documentAnalysis(documentId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
+  One document's analysis: its fields with citations, scorecard, family, score drift across versions and across readings. Shape: DocumentAnalysisView in lib/document-analysis-store.ts.
+- `documentAnalysisConfig(typeId: ID!, knowledgeDate: DateTime): JSON`  
+  The framework and playbook (shared, with the client's own laid over it) the caller's documents of a type are scored with at the Known date.
+- `documentAnalysisIndex(typeId: ID, knowledgeDate: DateTime): JSON`  
+  Documents with a reading on file at the Known date, for choosing what to compare.
 - `documentChunks(documentId: ID!, sectionId: ID, first: Int, offset: Int): [DocumentChunk!]!`
+- `documentComparison(documentIds: [ID!]!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
+  Deals side by side, one row per criterion and per field; a family as its agreement in force at the As Of date. Shape: { matrix, problems, leftOut }.
+- `documentFamilies(typeId: ID, knowledgeDate: DateTime): [DocumentFamily!]!`  
+  Document families (an agreement with its amendments, side letters and drafts) known at the Known date.
 - `documentFileUrl(id: ID!): String`
+- `documentFrameworks(typeId: ID): [DocumentFramework!]!`  
+  Frameworks a document type is read into and scored on, shared and the caller's client's own, newest version first.
+- `documentImprovements(documentId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
+  What would strengthen a document: each change the rubric needs to lift a criterion, scored on the whole agreement, best first; precedent clauses from the client's other deals and the clause library; drafts so far. Shape: ImprovementsView in lib/document-improvement-store.ts.
+- `documentPlaybooks(typeId: ID): [DocumentPlaybook!]!`  
+  House playbooks a document type is held to, shared and the caller's client's own.
 - `documents(typeId: ID, entityId: ID, first: Int): [Document!]!`
 - `documentTags: [DocumentTag!]!`
 - `documentTemplates(typeId: ID): [DocumentTemplate!]!`
 - `documentText(id: ID!, start: Int!, end: Int!): DocumentText`
 - `documentTypes: [DocumentType!]!`
+- `documentVersionDiff(beforeId: ID!, afterId: ID!, asOfDate: Date, knowledgeDate: DateTime): JSON`  
+  Two versions of one deal, each field and criterion classed Exact match, Favorable, Minor deviation or Material drift. Shape: VersionDiffView.
 - `domainGroups: [DomainGroup!]!`
 - `domainRecordCounts: [DomainRecordCount!]!`
 - `domainTemplates(domainCode: String): [Template!]!`
@@ -335,7 +355,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `operationsBook(fundIds: [ID!], asOfDate: Date, knowledgeDate: DateTime): JSON!`  
   The Operations hub's facts across every fund the caller can read, or the funds given: bank accounts and balances, credit facilities and their stored facility tests, positions, fundings, delayed draws, capital activity, forecast quarters, facility movements, borrowing base reports, affiliations, transfers, payments and each fund's cash reconciliation summary.
 - `peInvestment(securityId: ID, dealId: ID, asOfDate: Date, knowledgeDate: DateTime, scenario: JSON): JSON!`  
-  One private equity investment as the private equity surface and the deal page's PE tabs show it: the portfolio company's whole capitalization (term loans, bonds, bridge financing, preferred, common and incentive units) with every holder (our funds and vehicles through positions, everyone else through cap table holdings) and their fully diluted share; what each class and holder is worth at the enterprise value on file through the waterfall (debt by rank, preferred preference or conversion, common and incentive units over their strike); the company's plan (infusions, follow-ons, bridge draws and takeouts, dividend recaps, partial realizations, the exit) stepped into each holder's cash flows; each of our funds' actual and projected flows, IRR and multiple; and the exit with a multiple sensitivity. Give securityId (a class of the company) or dealId. scenario overrides exitMultiple, exitEbitda, exitDate and partialSoldPct. Nothing is saved.
+  One private equity investment as the private equity surface and the deal page's PE tabs show it: the portfolio company's whole capitalization (term loans, bonds, bridge financing, preferred, common and incentive units) with every holder (our funds and vehicles through positions, everyone else through capital stack holders) and their fully diluted share; what each class and holder is worth at the enterprise value on file through the waterfall (debt by rank, preferred preference or conversion, common and incentive units over their strike); the company's plan (infusions, follow-ons, bridge draws and takeouts, dividend recaps, partial realizations, the exit) stepped into each holder's cash flows; each of our funds' actual and projected flows, IRR and multiple; and the exit with a multiple sensitivity. Give securityId (a class of the company) or dealId. scenario overrides exitMultiple, exitEbitda, exitDate and partialSoldPct. Nothing is saved.
 - `performanceBook(fundIds: [ID!]!, windows: [PerformanceWindowInput!], filter: PerformanceFilterInput, asOfDate: Date, knowledgeDate: DateTime): PerformanceBook!`
 - `performanceIncome(fundIds: [ID!]!, from: Date, to: Date, asOfDate: Date, knowledgeDate: DateTime): JSON!`
 - `periodReturns(entityIds: [ID!]!, attributeCodes: [String!]!, startDate: Date, endDate: Date): [PeriodReturn!]!`
@@ -463,6 +483,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `addSupportMessage(requestId: ID!, body: String!): SupportWriteResult!`  
   Adds a message to a support request. A staff reply marks it answered; a client reply reopens it.
 - `addValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!`
+- `analyzeDocument(documentId: ID!): AnalyzeDocumentResult!`  
+  Queues a reading of the document into its framework's fields. Each reading is kept; the newest is current.
 - `analyzeImportMap(input: AnalyzeImportMapInput!): AnalyzeImportMapResult!`
 - `applyStatementTemplate(input: ApplyStatementTemplateInput!): ApplyStatementTemplateResult!`
 - `approveAccountingWorkflow(batchId: ID!): AccountingResult!`  
@@ -539,6 +561,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Replace a covenant's definition from a first test date with a copy of a library definition. Earlier quarters keep the definition they were tested under.
 - `correctAgentNotice(id: ID!, corrections: JSON!, note: String): AccountingResult!`  
   Corrects what was read from an agent notice: corrections { kind, fields { name: value } }, a null value clears a correction. Needs accounting.manage.
+- `correctDocumentField(fieldId: ID!, status: String!, value: JSON, note: String): MutationResult!`  
+  A person's answer for one field. The model's answer is kept, superseded, and the person's is kept over later readings.
 - `createAttribute(input: CreateAttributeInput!): CreateAttributeResult!`
 - `createAttributeSection(domainCode: String!, sectionName: String!): AttributeSectionResult!`
 - `createClient(input: CreateClientInput!): MutationResult!`
@@ -638,6 +662,9 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `deleteDataLoader(id: ID!): DeleteDataLoaderResult!`
 - `deleteDataSource(id: ID!): DeleteDataSourceResult!`
 - `deleteDocument(id: ID!): MutationResult!`
+- `deleteDocumentFamily(id: ID!): MutationResult!`
+- `deleteDocumentFramework(id: ID!): MutationResult!`
+- `deleteDocumentPlaybook(id: ID!): MutationResult!`
 - `deleteDocumentTemplate(id: ID!): MutationResult!`
 - `deleteDomainType(id: ID!): DeleteDomainTypeResult!`
 - `deleteEntityAlias(id: ID!): MutationResult!`
@@ -674,6 +701,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `discardOnboardingDraft(runId: ID!): AccountingResult!`  
   Lets a draft onboarding go. A run that made records cannot be discarded. data: the run.
 - `discardReportDraft(templateId: ID!): ReportTemplateResult!`
+- `draftClauseLanguage(documentId: ID!, criterion: String!, targetTier: String!, asOfDate: Date, knowledgeDate: DateTime): DraftClauseResult!`  
+  Queues a model draft of language that lifts one criterion of a document to a tier. The draft is read back and scored before it is shown as reaching the tier.
 - `draftFromAgentNotice(id: ID!, asOfDate: Date, knowledgeDate: DateTime): AccountingResult!`  
   Makes the draft an agent notice proposes in its workflow (paydown, contract roll or restructuring), refused while a check stops it. The draft is approved and booked on Workflows. Needs accounting.manage.
 - `endJournalSchedule(id: ID!, endsOn: Date!, reason: String!): AccountingResult!`  
@@ -732,6 +761,9 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Write a draft: every record, link and value at once, or nothing. Refused while BundleDraft.check names a blocker; overrideReason lifts a data quality block.
 - `proposeCashRule(fundId: ID!, ruleId: ID, rule: JSON!, backtestFundIds: [ID!], periods: Int, reason: String, asOfDate: Date): JSON!`  
   Propose a new client cash match rule, or a change to one of the fund's rules. Backtested here and kept as Proposed (or as the rule's pending change) until a controller who did not propose it approves.
+- `publishDocumentFramework(id: ID!): DocumentFrameworkResult!`  
+  Publishes a framework draft that has no problems. The version it replaces is retired and kept.
+- `publishDocumentPlaybook(id: ID!): DocumentPlaybookResult!`
 - `publishDocumentTemplate(id: ID!): PublishDocumentTemplateResult!`
 - `publishNarrativeRun(id: ID!, label: String): NarrativeRun!`
 - `publishReportTemplate(templateId: ID!, definition: JSON, note: String): ReportTemplateResult!`
@@ -749,6 +781,7 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `releaseInboundMessage(id: ID!): MutationResult!`  
   Screens a quarantined email again without the sender and authentication checks. File type and malware checks still apply.
 - `removeClientTypeWord(clientId: ID!, domainCode: String!, aliasId: ID!): ClientCatalogTypeResult!`
+- `removeDocumentFamilyMember(documentId: ID!): MutationResult!`
 - `removeRecordSurface(clientId: ID, domainCode: String!): Boolean!`  
   Remove a row, so the client follows the default again, or the type opens on the record.
 - `removeValueSynonyms(input: AddSynonymsInput!): ReferenceListValueResult!`
@@ -774,6 +807,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `resolveGoldenSource(entityId: ID!, attributeCode: String!, domainCode: String!, templateId: ID, validFrom: Date): ResolveGoldenSourceResult!`
 - `resolveReconciliationLine(input: ResolveReconciliationLineInput!): ReconciliationRunResult!`
 - `retagDocument(id: ID!): DocumentResult!`
+- `retireClauseLibraryEntry(id: ID!): MutationResult!`  
+  Retires a clause from the library. It stays readable at earlier Known dates.
 - `retireJournalTemplate(id: ID!): AccountingResult!`
 - `retryJobRun(id: ID!): JobRunResult!`  
   Puts a failed or cancelled run back in the queue.
@@ -810,6 +845,12 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Who the caller's brief is written for and how far back it looks. Null returns either to the default.
 - `saveCashRules(fundId: ID!, periodEnd: Date!, rules: JSON!, asOfDate: Date): JSON!`  
   Save a fund's cash match rules: every rule in the order it runs, with whether it is on.
+- `saveClauseLibraryEntry(input: SaveClauseLibraryEntryInput!): ClauseLibraryResult!`  
+  Adds or changes a clause in the clause library: the caller's client's own, or a shared one (tenant admins only).
+- `saveDocumentFamily(input: SaveDocumentFamilyInput!): DocumentFamilyResult!`
+- `saveDocumentFramework(input: SaveDocumentFrameworkInput!): DocumentFrameworkResult!`  
+  Saves a framework draft, or starts a new draft for the caller's client (or a shared one, tenant admins only) when no id is given.
+- `saveDocumentPlaybook(input: SaveDocumentPlaybookInput!): DocumentPlaybookResult!`
 - `saveDocumentTemplate(input: SaveDocumentTemplateInput!): DocumentTemplateResult!`
 - `saveDocumentType(input: SaveDocumentTypeInput!): DocumentTypeResult!`
 - `saveEntityAlias(input: SaveEntityAliasInput!): SaveEntityAliasResult!`
@@ -880,6 +921,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   Marks a data pattern NORMAL for this data (with the reason; it comes back if it grows) or OPEN again. Needs data quality management in the client.
 - `setDealStage(dealId: ID!, stage: String!, asOfDate: Date, reason: String): DealStageResult!`  
   Move a deal to a stage from asOfDate. Moving to IC approved or later while the IC memo does not show approval needs a reason. Moving to or from Closing or Funded books or takes back the allocation.
+- `setDocumentFamilyMember(input: SetDocumentFamilyMemberInput!): DocumentFamilyResult!`  
+  Puts a document in a family, or changes its role, place or effective date there.
 - `setDqAutoReview(on: Boolean!): DqReviewerResult!`  
   Turns reviewing new data quality failures automatically on or off. Runs start as the caller.
 - `setDQRuleForClient(ruleId: ID!, active: Boolean!, reason: String, clientId: ID): CreateDQRuleResult!`  

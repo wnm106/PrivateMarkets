@@ -30,8 +30,8 @@ const ALLOCATION: PaneField[] = [
   { label: 'Booked into funds', path: 'booking.confirmed', format: 'yesNo' },
 ];
 
-// A private equity deal's Capital structure is the company's cap table (company, totalDebt, netLeverage, ourFdPct,
-// asOf); a credit deal's is the borrower's stack (borrower, leverage rows, period). Each field reads either.
+// Both credit and private equity deals publish the shared capital stack: borrower, period, leverage rows,
+// total debt, EV, LTM EBITDA and ourFdPct. The fallback keys keep older saved reads working.
 const CAPITAL_STRUCTURE: PaneField[] = [
   { label: 'Borrower', value: (data) => data.borrower ?? data.company ?? null },
   { label: 'Enterprise value', path: 'enterpriseValue', format: 'amount' },
