@@ -8,7 +8,7 @@ export const STATIC_ROUTES: ReadonlySet<string> = new Set([
   '.well-known', 'accounting', 'admin', 'api', 'assistant', 'auth', 'chat', 'choose-client', 'compliance', 'data-fabric', 'deals',
   'documents', 'excel', 'experiences', 'fonts', 'fund-surface', 'funds', 'imports', 'intersections', 'investors',
   'issuers', 'lists', 'load', 'login', 'maps', 'merge', 'no-access', 'oauth', 'onboarding', 'pipeline', 'portal',
-  'positions', 'profile', 'quality', 'reconcile', 'records', 'reports', 'resolve', 's', 'securities', 'support',
+  'positions', 'profile', 'quality', 'reconcile', 'records', 'reports', 'resolve', 's', 'securities', 'settings', 'support',
   'views', 'welcome', 'workflows',
 ]);
 

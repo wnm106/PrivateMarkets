@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  addDesignedWidget,
   addWidget,
   addable,
   defaultWidgets,
@@ -77,5 +78,26 @@ describe('home widgets', () => {
     assert.equal(scopeName('ALL', options), 'Every record');
     assert.equal(scopeName('s1', options), 'Direct Lending');
     assert.equal(scopeName('gone', options), 'A scope no longer defined');
+  });
+});
+
+describe('designed widgets', () => {
+  const design = '11111111-2222-4333-8444-555555555555';
+  it('adds a design once, before the dock, and keeps its design through tidy', () => {
+    const base: HomeWidget[] = [
+      { id: 'brief', widget: 'brief', size: 'L', scope: null },
+      { id: 'places', widget: 'places', size: 'L', scope: null },
+    ];
+    const added = addDesignedWidget(base, design, 'S');
+    assert.deepEqual(added.map((item) => item.id), ['brief', 'custom', 'places']);
+    assert.equal(added[1].design, design);
+    assert.equal(added[1].size, 'S');
+    assert.equal(addDesignedWidget(added, design).length, 3);
+    assert.equal(tidy(added)[1].design, design);
+  });
+
+  it('drops a designed widget that names no design, and never offers the kind in the gallery', () => {
+    assert.equal(tidy([{ id: 'custom', widget: 'custom', size: 'M', scope: null }]).length, 0);
+    assert.ok(!addable([]).some((def) => def.kind === 'custom'));
   });
 });

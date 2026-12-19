@@ -6,8 +6,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 
 | Kind | Operations | With a description |
 |---|---|---|
-| Queries | 300 | 156 |
-| Mutations | 384 | 175 |
+| Queries | 301 | 157 |
+| Mutations | 386 | 177 |
 | Subscriptions | 3 | 0 |
 
 ## Queries
@@ -274,6 +274,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
   What the caller follows, each with its latest change.
 - `homeLayout: HomeLayout!`  
   Where the caller's home page differs from their role default, for the client in this session.
+- `homeWidgetDesigns: [HomeWidgetDesign!]!`  
+  The home widgets the caller designed, their client's widget templates, then the built-in ones.
 - `homeWidgetTemplates: [HomeWidgetTemplate!]!`  
   Every role profile in the caller's client with its home template (role.manage).
 - `icMemo(dealId: ID!, asOfDate: Date, knowledgeDate: DateTime): IcMemo!`
@@ -671,6 +673,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `deleteFeed(id: ID!): MutationResult!`  
   Deletes the feed, its poll schedule and its file history.
 - `deleteFeedConnection(id: ID!): MutationResult!`
+- `deleteHomeWidgetDesign(id: ID!): MutationResult!`  
+  Deletes one of the caller's widget designs, or a client widget template (role.manage).
 - `deleteImportMap(id: ID!): DeleteImportMapResult!`
 - `deleteIntersection(id: ID!): DeleteIntersectionResult!`
 - `deleteIntersectionType(id: ID!): DeleteIntersectionTypeResult!`
@@ -855,6 +859,8 @@ Every operation is one field of `Query`, `Mutation` or `Subscription`, sent to `
 - `saveFeedConnection(input: SaveFeedConnectionInput!): FeedConnectionResult!`
 - `saveHomeLayout(input: SaveHomeLayoutInput!): SaveHomeLayoutResult!`  
   Saves the caller's home page choices. Null for a list returns it to the default.
+- `saveHomeWidgetDesign(input: SaveHomeWidgetDesignInput!): SaveHomeWidgetDesignResult!`  
+  Creates (no id) or changes a home widget design. allowedSources records the caller's say-so for what it reads from outside Tapestrai; null keeps the say-so on the design.
 - `saveHomeWidgets(widgets: [HomeWidgetInput!]): SaveHomeLayoutResult!`  
   Saves the caller's home widgets. Null returns them to the role profile template, else the default.
 - `saveHomeWidgetTemplate(roleId: ID!, widgets: [HomeWidgetInput!]): SaveHomeWidgetTemplateResult!`  

@@ -5862,6 +5862,8 @@ type Query {
   homeLayout: HomeLayout!
   """Every role profile in the caller's client with its home template (role.manage)."""
   homeWidgetTemplates: [HomeWidgetTemplate!]!
+  """The home widgets the caller designed, their client's widget templates, then the built-in ones."""
+  homeWidgetDesigns: [HomeWidgetDesign!]!
   """Recent changes to what the caller follows, newest first."""
   homeActivity(days: Int, first: Int): [HomeActivityItem!]!
   """The caller's latest assistant brief, and whether the assistant is on."""
@@ -6707,6 +6709,10 @@ type Mutation {
   saveHomeWidgets(widgets: [HomeWidgetInput!]): SaveHomeLayoutResult!
   """Sets the home widgets a role profile opens with (role.manage). Null removes the template."""
   saveHomeWidgetTemplate(roleId: ID!, widgets: [HomeWidgetInput!]): SaveHomeWidgetTemplateResult!
+  """Creates (no id) or changes a home widget design. allowedSources records the caller's say-so for what it reads from outside Tapestrai; null keeps the say-so on the design."""
+  saveHomeWidgetDesign(input: SaveHomeWidgetDesignInput!): SaveHomeWidgetDesignResult!
+  """Deletes one of the caller's widget designs, or a client widget template (role.manage)."""
+  deleteHomeWidgetDesign(id: ID!): MutationResult!
 }
 
 # Root Subscription Type
@@ -10111,6 +10117,8 @@ type HomeWidget {
   size: String!
   """A view scope pinned to this widget (a scope id, ALL or MY_FOLLOWS). Null follows the top bar's scope."""
   scope: String
+  """For a widget of kind custom: the id of the design it draws."""
+  design: ID
 }
 
 input HomeWidgetInput {
@@ -10118,6 +10126,42 @@ input HomeWidgetInput {
   widget: String!
   size: String!
   scope: String
+  design: ID
+}
+
+"""A home widget designed in words: what it shows, how it looks and where its figures come from. Data, never code."""
+type HomeWidgetDesign {
+  id: ID!
+  """MINE, CLIENT_TEMPLATE or SHARED_TEMPLATE."""
+  kind: String!
+  code: String
+  name: String!
+  description: String
+  """The design (packages/graphql/src/lib/home-widget-designs.ts)."""
+  spec: JSON!
+  """The connector tools and website hosts the person allowed it to read."""
+  allowedSources: JSON!
+  allowedAt: DateTime
+  """Set when the person asked for it on their home: the page adds it there, at this size, when Home next opens."""
+  homeSize: String
+  canEdit: Boolean!
+  updatedAt: DateTime
+}
+
+input SaveHomeWidgetDesignInput {
+  id: ID
+  name: String!
+  description: String
+  spec: JSON!
+  allowedSources: JSON
+  asTemplate: Boolean
+  """S, M or L: put the caller's own design on their home at this size."""
+  homeSize: String
+}
+
+type SaveHomeWidgetDesignResult {
+  design: HomeWidgetDesign
+  errors: [MutationError!]!
 }
 
 """The home widgets one role profile opens with in the client."""

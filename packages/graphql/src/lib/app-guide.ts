@@ -197,6 +197,15 @@ export const PAGE_GUIDES: PageGuide[] = [
         ],
       },
       {
+        title: 'Design a widget of my own',
+        steps: [
+          'Choose Edit home, then Describe a widget to the assistant (or ask the assistant from anywhere).',
+          'Say what it should show, how it should look (a colour and a style) and where its data comes from: your records, one of your firm\'s assistant connections, or a website.',
+          'The assistant shows the widget before it is saved. Choose Confirm. If it reads a connection or a website, confirming allows it to.',
+          'It is added to your home the next time Home opens. To change it later, tell the assistant what to change.',
+        ],
+      },
+      {
         title: 'Follow a record or feed',
         steps: ['Choose Choose what to follow.', 'Pick records, feeds or kinds of alerts. Their latest changes show on your home.'],
       },
@@ -217,6 +226,37 @@ export const PAGE_GUIDES: PageGuide[] = [
       { term: 'Widget', meaning: 'One tile of the home page. S takes one column, M two, and L two columns and two rows.' },
       { term: 'Follow the top bar', meaning: "A widget that lists records reads the scope chosen under Scope in the top bar. One kept on its own scope shows that scope's name in its heading." },
       { term: 'Template', meaning: "The home a role profile opens with, set by someone who manages roles. Your own arrangement wins over it; Reset to my role's home goes back to it." },
+    ],
+  },
+  {
+    id: 'settings-widgets',
+    title: 'Settings > Widgets',
+    paths: ['/settings', '/settings/widgets'],
+    summary: 'The widgets for your home page that you designed with the assistant, your firm\'s widget templates and the built-in ones. Choose one to preview it, see what it reads, and put it on your home.',
+    tasks: [
+      {
+        title: 'Start a widget from a template',
+        steps: [
+          'Choose a widget under Your firm\'s templates or Built-in templates.',
+          'Choose Use this template to put a copy of your own on your home, or Copy to my widgets to change it first.',
+          'If it reads a website or a connection, the button says Allow and add to Home: choosing it is your say-so for that source.',
+        ],
+      },
+      {
+        title: 'Design a new widget',
+        steps: ['Choose Describe a new widget.', 'Tell the assistant what it should show, how it should look and where its data comes from, then choose Confirm on what it proposes.'],
+      },
+      {
+        title: 'Change or remove one of my widgets',
+        steps: [
+          'Choose it under Your widgets.',
+          'Choose Change it with the assistant and say what to change, then Confirm. Delete removes it from your home too.',
+          'Someone who manages roles can choose Save as a template to share it with everyone in the firm.',
+        ],
+      },
+    ],
+    terms: [
+      { term: 'Allowed source', meaning: 'A website or connection a widget reads from outside Tapestrai. It is read only after you allow it, and changing the address or tool needs a new say-so. What it shows is not as of your As Of date.' },
     ],
   },
   {

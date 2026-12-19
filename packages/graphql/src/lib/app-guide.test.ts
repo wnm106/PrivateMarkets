@@ -7,6 +7,8 @@ describe('guideForPath', () => {
   it.each([
     ['/', 'home'],
     ['/support', 'support'],
+    ['/settings/widgets', 'settings-widgets'],
+    ['/settings/widgets?widget=abc', 'settings-widgets'],
     ['/funds', 'entity-list'],
     ['/issuers', 'entity-list'],
     ['/funds/abc-123', 'record'],

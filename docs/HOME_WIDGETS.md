@@ -43,6 +43,40 @@ A widget with no scope reads the way the rest of the app does (`X-View-Scope` fr
 
 Each figure on Funds and Compliance opens how it is worked out (the funds behind it) on right-click. The page publishes every widget to the assistant under `widgets`, in the order shown, with its size, the scope it reads and what it shows (`fundsStory`, `complianceStory` in `apps/web/lib/home-fund-widgets.ts`, the same functions the widgets draw from); a widget still loading publishes `data: null`.
 
+## Widgets you design
+
+A person describes a widget in plain words to the assistant, or starts from a template on **Settings > Widgets** (`/settings/widgets`, also in the user menu under Settings). A designed widget is data, never code: a design says what it shows, how it looks and where its figures come from, and the app draws it.
+
+| Piece | Where |
+|---|---|
+| The design and its checks (`checkWidgetSpec`), the say-so rules, `WIDGET_DESIGN_GUIDE` for the assistant | `packages/graphql/src/lib/home-widget-designs.ts` |
+| Turning a page, feed, JSON or tool answer into rows | `packages/graphql/src/lib/home-widget-reads.ts` |
+| Table and functions: `home_widget_designs()`, `home_widget_design_save`, `home_widget_design_delete`; `home_widgets_save` clears the ask to add a design | `supabase/migrations/20270730100000_home_widget_designs.sql` |
+| Built-in templates | `supabase/seed/home_widget_designs.sql` |
+| Assistant tools `list_home_widgets`, `preview_home_widget`, `save_home_widget` (write), `remove_home_widget` (write), category `home` | `packages/mcp-server/src/tools/home-widget-tools.ts` |
+| Drawing one, with right-click on every value | `apps/web/components/home/DesignedWidget.tsx`, stories in `apps/web/lib/home-widget-designs.ts` |
+| Reading a website or connector | `apps/web/app/api/home/widget-source/route.ts` |
+| Settings > Widgets | `apps/web/components/settings/WidgetSettings.tsx` |
+
+**A design.** `title`, `subtitle`, `display` (`number`, `list`, `bars`, `table`, `note`, `links`), `accent` (one of the house accents: blue, teal, green, amber, red, violet, slate), `style` (`plain`, `tinted`, `bold`), `rows`, and `data`:
+
+- `tapestrai`: a DOMAIN data query (the engine dashboards use), read at the page's As Of and Known dates, as the person can see the records;
+- `connector`: a tool on one of the client's assistant connections (`docs/ASSISTANT_CONNECTIONS.md`). Only a tool that is turned on, not marked as changing data and not marked destructive by its server is ever called;
+- `website`: a public https page, RSS or Atom feed, or JSON address. Fetched without cookies, from a public address only, at most 1 MB, and shown as text;
+- `note`: text the person wrote.
+
+**Who owns a design.** A person's own (kept per client, theirs alone), a client's template (everyone in the client reads it; `role.manage` saves it), or a shared built-in template (seeded, changed by nobody; a person uses a copy). On a home list a designed widget is kind `custom` with `design` naming it.
+
+**Allowing an outside source.** A design that reads a connector or website is read only while its `allowed_sources` cover what it names: the host, or the connection and tool. The person gives that say-so by confirming the assistant's save (the confirmation card names the source), by Allow it on the widget, or by Use this template / Allow … and add to Home on Settings > Widgets. Changing the address or tool needs a new say-so. What an outside widget shows says where and when it was read and that it is not as of the As Of date.
+
+**Putting one on Home.** Where a home's widgets come from (own list, role template, built-in default) is worked out by the page, so a save asks for the design on the person's home (`home_size`) and Home adds it the next time it opens; saving the list clears the ask.
+
+**Changing one later.** The person tells the assistant what to change. It reads the design with `list_home_widgets`, changes only what was asked, tries it with `preview_home_widget` and saves it under its id; the person confirms.
+
+**Right-click.** A row that is one record's attribute opens its sources. Every other figure opens how it is worked out: what the design reads, the dates, and the records behind it (the widget's query with the row's group as a filter). A headline says where it was read.
+
+**Not covered yet.** Designed widgets do not follow the top bar's view scope (`runDataQueries` does not narrow by it). Phone home screen widgets are not built.
+
 ## Adding a widget kind
 
 1. Add it to `WIDGETS` with its sizes; mark `scoped` if a view scope narrows what it lists.

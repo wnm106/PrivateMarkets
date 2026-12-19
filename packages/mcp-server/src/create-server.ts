@@ -25,6 +25,7 @@ import { registerSpecialistTools } from './tools/specialist-tools';
 import { registerComplianceTools } from './tools/compliance-tools';
 import { registerAccountingTools } from './tools/accounting-tools';
 import { registerReportingTools } from './tools/reporting-tools';
+import { registerHomeWidgetTools } from './tools/home-widget-tools';
 import { registerQueryTools } from './tools/query-data';
 import { registerPopulationTools } from './tools/population-tools';
 import { registerNarrativeTools } from './tools/narrative-tools';
@@ -80,6 +81,7 @@ export function registerAllTools(registry: ToolRegistry = new ToolRegistry()): T
   registerViewTools(registry);
   registerGuideTools(registry);
   registerSupportTools(registry);
+  registerHomeWidgetTools(registry);
   return registry;
 }
 
