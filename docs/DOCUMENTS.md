@@ -1,6 +1,6 @@
 # Documents
 
-Load data turns a file into values. Documents keeps the words: an agreement is read into its sections and clauses, each tied to the records it is about, tagged, and searchable by meaning. Documents are at `/documents`; types and templates are at `/admin/document-templates`.
+Load data turns a file into values. Documents keeps the words: an agreement is read into its sections and clauses, each tied to the records it is about, tagged, and searchable by meaning. Documents are at `/documents`; types and templates are at `/admin/document-templates`. Reading a type's documents into canonical fields, scoring them and comparing versions and deals is [DOCUMENT_ANALYSIS.md](DOCUMENT_ANALYSIS.md).
 
 ## Parts
 

@@ -19,15 +19,18 @@ import {
   type StackTrancheInput,
   type StackView,
 } from '../capital-structure';
+import type { PeInvestment } from '../../../../surfaces/security/src/lib/pe';
 import { type DealDates, type Loaded as TabLoaded, type Run, type SurfaceTab } from './common';
+
+export type CapStackLens = 'credit' | 'equity';
 
 /** What the Capital structure tab is, for the assistant. The deal page publishes it before the tab has loaded. */
 export const CAP_STRUCTURE_TAB = {
   label: 'Capital structure',
-  purpose: 'The borrower\'s whole cap stack at each statement period: every tranche of debt and equity, leverage through each level, and where each tranche attaches and detaches. On a private equity deal it is the company\'s full cap table instead: every class from the senior debt down to the incentive pool, every holder with our funds marked, fully diluted ownership and value through the waterfall.',
+  purpose: 'The borrower\'s whole capital stack at each statement period for every deal, credit or private equity: the KPI strip and stacked history, each class in seniority order with attach/detach and cushion, leverage by level, and over time. A lens shows the credit columns (commitment, outstanding, cushion) or the ownership columns (units, fully diluted, cost, value at the mark with holders); ownership and the waterfall at the mark show when our funds hold equity.',
 };
 
-export const HOW_TO_READ = 'One capital structure per statement period of the borrower, struck at the period end. subordinationLevel is the level the tranches carry, 1 most senior, and position is the order in this stack; tranches at one level are pari passu and attach and detach together. attach is the sum of every level senior to the tranche; detach is attach plus its level. Each point is given in dollars, in turns of LTM EBITDA (Turns) and as a share of the valueBase (Share), which is the enterprise value when the structure has one, else debt plus equity. cushion is the value left below the level once it is paid: how much must be lost before the tranche loses anything. basis drawn counts what is outstanding; committed counts every debt commitment fully drawn. Leverage is debt only, never equity: through a level is the debt down to and including that level over LTM EBITDA, net is total debt less the period\'s cash. thisDeal marks the tranches that are this deal\'s securities. debtTiesToStatement compares the stack\'s drawn debt with the statement period\'s debt. A period after the As Of date is projected. LTM EBITDA is blank until four quarters are reported.';
+export const HOW_TO_READ = 'One capital structure per statement period of the borrower, struck at the period end. subordinationLevel is the level the tranches carry, 1 most senior, and position is the order in this stack; tranches at one level are pari passu and attach and detach together. attach is the sum of every level senior to the tranche; detach is attach plus its level. Each point is given in dollars, in turns of LTM EBITDA (Turns) and as a share of the valueBase (Share), which is the enterprise value when the structure has one, else debt plus equity. cushion is the value left below the level once it is paid: how much must be lost before the tranche loses anything. basis drawn counts what is outstanding; committed counts every debt commitment fully drawn. Leverage is debt only, never equity: through a level is the debt down to and including that level over LTM EBITDA, net is total debt less the period\'s cash. The credit lens shows commitment, outstanding, attach/detach, cushion and terms; the equity lens shows units or balance, fully diluted share, attach/detach, cost and value at the mark, with expandable holder rows. kind is the class kind (SENIOR_DEBT, BOND, BRIDGE, PREFERRED, COMMON, INCENTIVE or OTHER). ownershipByKind and waterfallNow come from the same waterfall the class page uses, when the deal has equity or private equity data. thisDeal marks the tranches that are this deal\'s securities. debtTiesToStatement compares the stack\'s drawn debt with the statement period\'s debt. A period after the As Of date is projected. LTM EBITDA is blank until four quarters are reported.';
 
 export const LTM_EBITDA = 'STATEMENT_LTM_EBITDA';
 export const QUARTER_EBITDA = 'STATEMENT_EBITDA';
@@ -175,17 +178,29 @@ export async function loadCapitalStructure(
       const structureId = node.childRelationships.find((rel) => rel.relationshipCode === OF_STRUCTURE && structureIds.has(rel.childEntityId))?.childEntityId;
       if (!structureId) continue;
       const priority = amount(node.attributes.CAPSTACK_PRIORITY);
+      const boolAttr = (code: string) => text(node.attributes[code]).toLowerCase() === 'true';
+      const dateAttr = (code: string) => text(node.attributes[code]).slice(0, 10) || null;
       byStructure.set(structureId, [...(byStructure.get(structureId) || []), {
         id: node.id,
         name: node.entityName,
         priority: priority == null ? null : Math.round(priority),
         lien: text(node.attributes.CAPSTACK_LIEN) || null,
-        isEquity: text(node.attributes.CAPSTACK_IS_EQUITY).toLowerCase() === 'true',
+        isEquity: boolAttr('CAPSTACK_IS_EQUITY'),
         holder: text(node.attributes.CAPSTACK_HOLDER) || null,
         commitment: amount(node.attributes.CAPSTACK_COMMITMENT),
         outstanding: amount(node.attributes.CAPSTACK_OUTSTANDING),
         coupon: text(node.attributes.CAPSTACK_COUPON) || null,
         securityId: node.childRelationships.find((rel) => rel.relationshipCode === IS_SECURITY)?.childEntityId || null,
+        kind: text(node.attributes.CAPSTACK_KIND) || null,
+        units: amount(node.attributes.CAPSTACK_UNITS),
+        issuePrice: amount(node.attributes.CAPSTACK_ISSUE_PRICE),
+        prefRatePct: amount(node.attributes.CAPSTACK_PREF_RATE_PCT),
+        accrualStart: dateAttr('CAPSTACK_PREF_ACCRUAL_START'),
+        liqPrefMultiple: amount(node.attributes.CAPSTACK_LIQ_PREF_MULTIPLE),
+        participating: text(node.attributes.CAPSTACK_PARTICIPATING) ? boolAttr('CAPSTACK_PARTICIPATING') : null,
+        conversionRatio: amount(node.attributes.CAPSTACK_CONVERSION_RATIO),
+        strikePrice: amount(node.attributes.CAPSTACK_STRIKE_PRICE),
+        vestedPct: amount(node.attributes.CAPSTACK_VESTED_PCT),
       }]);
     }
 
@@ -198,8 +213,8 @@ export async function loadCapitalStructure(
         end: column.end,
         enterpriseValue: amount(node.attributes.CAPSTRUCT_ENTERPRISE_VALUE),
         valuationBasis: text(node.attributes.CAPSTRUCT_VALUATION_BASIS) || null,
-        ltmEbitda: column.values[LTM_EBITDA] ?? null,
-        cash: column.values[CASH] ?? null,
+        ltmEbitda: amount(node.attributes.CAPSTRUCT_LTM_EBITDA) ?? column.values[LTM_EBITDA] ?? null,
+        cash: amount(node.attributes.CAPSTRUCT_CASH) ?? column.values[CASH] ?? null,
         statementDebt: column.values[DEBT] ?? null,
         tranches: byStructure.get(node.id) || [],
       };
@@ -236,10 +251,16 @@ export function capStructureView(loaded: Loaded | null, input: { basis: StackBas
 export function capStructureTab(input: {
   borrowerId?: string | null; borrowerName?: string | null; loading: boolean; loaded: Loaded | null;
   basis: StackBasis; holds: Record<string, number>; view: ReturnType<typeof capStructureView>;
+  pe?: PeInvestment | null; lens?: CapStackLens;
 }): SurfaceTab {
   const { borrowerId, borrowerName, loading, loaded, basis, holds } = input;
   const { series, view, dealBySecurity, ourKeys } = input.view;
+  const pe = input.pe?.ok ? input.pe : null;
+  const lens: CapStackLens = input.lens ?? (pe ? 'equity' : 'credit');
   const projected = (end: string) => isProjected(loaded, end);
+  const classOfSecurity = new Map((pe?.classes ?? []).map((c) => [c.id, c]));
+  const holdersOfClass = (classId: string | null | undefined) => (pe?.holders ?? []).filter((h) => h.classId === classId);
+  const valueAtMark = (securityId: string | null, isEquity: boolean, amount: number) => classOfSecurity.get(securityId || '')?.valueNow ?? (isEquity ? amount : null);
   return {
   ...CAP_STRUCTURE_TAB,
   howToRead: HOW_TO_READ,
@@ -251,6 +272,8 @@ export function capStructureTab(input: {
       period: view.end,
       projected: projected(view.end),
       basis,
+      lens,
+      hasEquity: view.levels.some((level) => level.isEquity),
       valueBase: view.valueBaseLabel,
       enterpriseValue: view.enterpriseValue,
       valuationBasis: view.valuationBasis,
@@ -260,6 +283,7 @@ export function capStructureTab(input: {
       totalEquity: view.totalEquity,
       undrawn: view.undrawn,
       netDebt: view.netDebt,
+      ourFdPct: pe?.ownership.ourFdPct ?? null,
       leverage: view.leverage.map((row) => ({ label: row.label, debt: row.debt, turns: row.turns == null ? null : Number(row.turns.toFixed(2)) })),
       debtTiesToStatement: view.statementDebt == null ? null : { statementDebt: view.statementDebt, stackDebt: view.statementDebt + (view.debtDifference || 0), ties: !debtBreaks(view) },
       levels: view.levels.map((level) => ({
@@ -275,17 +299,40 @@ export function capStructureTab(input: {
         attachShare: level.attachShare == null ? null : Number((level.attachShare * 100).toFixed(1)),
         detachShare: level.detachShare == null ? null : Number((level.detachShare * 100).toFixed(1)),
         cushion: level.cushion,
-        tranches: level.tranches.map((tranche) => ({
-          name: baseName(tranche.name),
-          holder: tranche.holder,
-          coupon: tranche.coupon,
-          commitment: tranche.commitment,
-          outstanding: tranche.outstanding,
-          thisDeal: tranche.securityId && dealBySecurity.has(tranche.securityId)
-            ? { tranche: dealBySecurity.get(tranche.securityId)!.name, ourHoldPct: holds[dealBySecurity.get(tranche.securityId)!.id] ?? dealBySecurity.get(tranche.securityId)!.holdPct }
-            : null,
-        })),
+        cushionShare: level.cushionShare == null ? null : Number((level.cushionShare * 100).toFixed(1)),
+        leverageThrough: level.leverageThrough == null ? null : Number(level.leverageThrough.toFixed(2)),
+        tranches: level.tranches.map((tranche) => {
+          const cls = classOfSecurity.get(tranche.securityId || '');
+          const holders = holdersOfClass(tranche.securityId);
+          return {
+            name: baseName(tranche.name),
+            kind: tranche.kind ?? null,
+            holder: tranche.holder,
+            coupon: tranche.coupon,
+            commitment: tranche.commitment,
+            outstanding: tranche.outstanding,
+            units: tranche.units ?? null,
+            issuePrice: tranche.issuePrice ?? null,
+            prefRatePct: tranche.prefRatePct ?? null,
+            liqPrefMultiple: tranche.liqPrefMultiple ?? null,
+            conversionRatio: tranche.conversionRatio ?? null,
+            strikePrice: tranche.strikePrice ?? null,
+            vestedPct: tranche.vestedPct ?? null,
+            fullyDilutedPct: cls?.fdPct == null ? null : Number(cls.fdPct.toFixed(2)),
+            cost: holders.reduce((total, h) => total + (h.cost ?? 0), 0) || null,
+            valueAtMark: valueAtMark(tranche.securityId, tranche.isEquity, tranche.amount),
+            holders: holders.map((h) => ({ holder: h.ours ? h.fundName ?? h.name : h.name, kind: h.kindLabel, ours: h.ours, units: h.units, pctOfClass: h.pctOfClass == null ? null : Number(h.pctOfClass.toFixed(2)), fullyDilutedPct: h.fdPct == null ? null : Number(h.fdPct.toFixed(2)), cost: h.cost, valueAtMark: h.valueNow, proposal: h.hypothetical })),
+            thisDeal: tranche.securityId && dealBySecurity.has(tranche.securityId)
+              ? { tranche: dealBySecurity.get(tranche.securityId)!.name, ourHoldPct: holds[dealBySecurity.get(tranche.securityId)!.id] ?? dealBySecurity.get(tranche.securityId)!.holdPct }
+              : null,
+          };
+        }),
       })),
+      ownershipByKind: (pe?.ownership.byKind ?? []).map((k) => ({ kind: k.label, fdPct: Number(k.fdPct.toFixed(2)), valueNow: k.valueNow, holders: k.holders })),
+      waterfallNow: pe?.valueNow ? {
+        date: pe.valueNow.date, enterpriseValue: pe.valueNow.enterpriseValue, cash: pe.valueNow.cash, equityValue: pe.valueNow.equityValue, commonPerUnit: pe.valueNow.commonPerUnit, toUs: pe.valueNow.toUs,
+        steps: pe.valueNow.steps.map((s) => ({ class: s.name, kind: s.kindLabel, rank: s.rank, claim: s.claim, paid: s.paid, shortfall: s.shortfall, perUnit: s.perUnit, converted: s.converted, toUs: s.toUs })),
+      } : null,
       overTime: series.slice(-16).map((item) => ({
         period: item.end,
         projected: projected(item.end),

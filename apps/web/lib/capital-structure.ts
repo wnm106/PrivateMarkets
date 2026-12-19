@@ -36,6 +36,17 @@ export interface StackTrancheInput {
   outstanding: number | null;
   coupon: string | null;
   securityId: string | null;
+  /** Shared equity-class details, used by the ownership/equity lens. */
+  kind?: string | null;
+  units?: number | null;
+  issuePrice?: number | null;
+  prefRatePct?: number | null;
+  accrualStart?: string | null;
+  liqPrefMultiple?: number | null;
+  participating?: boolean | null;
+  conversionRatio?: number | null;
+  strikePrice?: number | null;
+  vestedPct?: number | null;
 }
 
 export interface StackPeriodInput {

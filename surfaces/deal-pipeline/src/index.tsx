@@ -180,6 +180,8 @@ function DealPipeline() {
   const [view, setView] = useState<'list' | 'timeline'>('list');
   const [group, setGroup] = useState<'strategy' | 'stage' | 'none'>('strategy');
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  // A split strategy's sub types in the grid stay collapsed until its arrow is chosen.
+  const [expandedSubs, setExpandedSubs] = useState<Set<string>>(new Set());
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'stage', dir: 1 });
 
   const load = useCallback(async () => {
@@ -430,6 +432,12 @@ function DealPipeline() {
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   });
+  const toggleSubs = (id: string) => setExpandedSubs((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const splitIds = [...subtypesOf.entries()].filter(([, list]) => list.length > 0).map(([code]) => code || 'none');
 
   return (
     <div className="view-fade da pipe">
@@ -486,13 +494,29 @@ function DealPipeline() {
               <tbody>
                 {strategies.map((code) => {
                   const inStrategy = searched.filter((row) => row.strategyCode === code);
+                  const strategyId = code || 'none';
+                  const subs = subtypesOf.get(code) || [];
+                  // Sub types show under the strategy while it is expanded, or while one of them is chosen.
+                  const subsOpen = expandedSubs.has(strategyId) || (sub !== 'all' && subs.includes(sub));
                   // One matrix row: the strategy, or one of its sub types under it.
-                  const matrixRow = (key: string, subCode: string, list: typeof inStrategy, label: string) => {
+                  const matrixRow = (key: string, subCode: string, list: typeof inStrategy, label: string, hasSubs: boolean, open: boolean) => {
                     const rowOn = strategy === code && sub === subCode;
                     const rowName = subCode === 'all' ? label : `${labelOf(code)}: ${label}`;
                     return (
-                      <tr key={key} className={subCode === 'all' ? '' : 'subrow'}>
+                      <tr key={key} className={`${subCode === 'all' ? '' : 'subrow'}${hasSubs ? ' hassubs' : ''}`}>
                         <th>
+                          {hasSubs && (
+                            <button
+                              type="button"
+                              className="subtog"
+                              aria-expanded={open}
+                              aria-label={`${open ? 'Hide' : 'Show'} ${label} sub types`}
+                              title={`${open ? 'Hide' : 'Show'} ${label} sub types`}
+                              onClick={() => toggleSubs(strategyId)}
+                            >
+                              <span aria-hidden="true" style={{ display: 'inline-block', transform: `rotate(${open ? 90 : 0}deg)` }}>▸</span>
+                            </button>
+                          )}
                           <button type="button" className="hb" aria-pressed={rowOn && stage === 'all'} onClick={() => { if (rowOn && stage === 'all') selectStrategy('all'); else selectStrategy(code, subCode); setStage('all'); }}>
                             {label}
                             <span className="sx">
@@ -534,12 +558,14 @@ function DealPipeline() {
                   };
                   return (
                     <Fragment key={code || 'none'}>
-                      {matrixRow(code || 'none', 'all', inStrategy, labelOf(code))}
-                      {(subtypesOf.get(code) || []).map((value) => matrixRow(
-                        `${code || 'none'}:${value}`,
+                      {matrixRow(strategyId, 'all', inStrategy, labelOf(code), subs.length > 0, subsOpen)}
+                      {subsOpen && subs.map((value) => matrixRow(
+                        `${strategyId}:${value}`,
                         value,
                         inStrategy.filter((row) => subOf(row) === value),
                         subLabel(value),
+                        false,
+                        false,
                       ))}
                     </Fragment>
                   );
@@ -569,8 +595,8 @@ function DealPipeline() {
                   </button>
                 ))}
               </div>
-              <button type="button" className="btn" onClick={() => setCollapsed(new Set())}>Expand all</button>
-              <button type="button" className="btn" onClick={() => setCollapsed(new Set(groups.flatMap((item) => [item.id, ...(item.children || []).map((child) => child.id)])))}>Collapse all</button>
+              <button type="button" className="btn" onClick={() => { setCollapsed(new Set()); setExpandedSubs(new Set(splitIds)); }}>Expand all</button>
+              <button type="button" className="btn" onClick={() => { setCollapsed(new Set(groups.flatMap((item) => [item.id, ...(item.children || []).map((child) => child.id)]))); setExpandedSubs(new Set()); }}>Collapse all</button>
             </div>
           </div>
           <div className="pipe-count">Showing <Derived name="Shown" measure="count" list={visible} shown={String(visible.length)}>{visible.length}</Derived> of <Derived name="All deals" measure="count" list={rows} shown={String(rows.length)}>{rows.length}</Derived> deals</div>

@@ -161,6 +161,46 @@ describe('the deal story', () => {
     expect(takeoutRow.after.find((a) => a.classId === 'BRIDGE')!.balance).toBe(0);
   });
 
+  it('separates equity and all-funds returns on the same basis in the KPI, sensitivity table and grid', () => {
+    const priced = holders.map((h) => (h.fundId ? { ...h, cost: h.units } : h));
+    const actual = priced.filter((h) => h.fundId).map((h) => ({ id: `pay-${h.id}`, name: 'Purchase', positionId: h.id, date: '2027-01-01', type: 'PURCHASE', signed: -h.units }));
+    const pe = buildPeInvestment({ asOfDate: '2027-01-01', securityId: 'COMMON', company, deal: null, classes: CLASSES, holders: priced, plan: takeout, funds, actual, page: NO_OVERRIDES });
+    const exit = pe.exit!;
+    const base = exit.sensitivity.find((s) => s.multiple === exit.multiple && Math.abs(s.ebitda - (exit.ebitda ?? 0)) < 1e-6)!;
+    expect(base.toUs).toBeCloseTo(exit.toUs, 6);
+    expect(base.equityMoic).toBeCloseTo(pe.ours.moicProjected!, 10);
+    expect(base.equityIrr).toBeCloseTo(pe.ours.irrProjected!, 10);
+    expect(base.allFundsMoic).toBeCloseTo(pe.ours.allFundsMoic!, 10);
+    expect(base.allFundsIrr).toBeCloseTo(pe.ours.allFundsIrr!, 10);
+    // Our credit fund holds 100 of the term loan, so the all-funds returns include its debt flows and differ from the equity-only returns.
+    expect(base.allFundsMoic).not.toBeCloseTo(base.equityMoic!, 4);
+
+    const grid = exit.sensitivityGrid!;
+    expect(grid.multiples).toHaveLength(5);
+    expect(grid.ebitdas).toHaveLength(5);
+    expect(grid.ebitdas[2]).toBe(exit.ebitda);
+    expect(grid.cells).toHaveLength(25);
+    const gridBase = grid.cells.find((c) => c.multiple === exit.multiple && c.ebitda === exit.ebitda)!;
+    expect(gridBase.equityMoic).toBeCloseTo(base.equityMoic!, 10);
+    expect(gridBase.allFundsMoic).toBeCloseTo(base.allFundsMoic!, 10);
+    expect(grid.cells.find((c) => c.multiple === exit.multiple && c.ebitda === grid.ebitdas[4])!.equityMoic).toBeGreaterThan(base.equityMoic!);
+
+    // Exit holders carry their cost basis, interim proceeds and total MOIC.
+    const byHolder = exit.waterfall!.byHolder;
+    const credit = byHolder.find((h) => h.fundId === 'C')!;
+    expect(credit.costBasis).toBeCloseTo(100, 6);
+    expect(credit.interimProceeds).toBe(0);
+    expect(credit.amount).toBeGreaterThan(100);
+    expect(credit.moic).toBeCloseTo(credit.amount / 100, 10);
+    const fundA = byHolder.find((h) => h.fundId === 'A')!;
+    expect(fundA.costOnFile).toBeCloseTo(330, 6); // bridge 30 + preferred 100 + common 200
+    expect(fundA.plannedCalls).toBeCloseTo(50, 6); // the follow-on into preferred
+    expect(fundA.costBasis).toBeCloseTo(380, 6);
+    expect(fundA.interimProceeds).toBeGreaterThan(0);
+    expect(fundA.amount).toBeGreaterThan(0);
+    expect(fundA.moic).toBeCloseTo((fundA.amount + fundA.interimProceeds) / fundA.costBasis!, 10);
+  });
+
   it('ties the reported balance sheet to the cap table', () => {
     const statements = {
       columns: [{ end: '2026-12-31', statementId: 'S1', statementName: 'Q4' }],

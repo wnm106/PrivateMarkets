@@ -55,6 +55,8 @@ export interface Fixtures {
   hasAccountingWatch?: boolean;
   hasComplianceWatch?: boolean;
   hasKeptWarm?: boolean;
+  /** Whether the database has the document analysis readers yet (checked each run, never saved). */
+  hasDocumentAnalysis?: boolean;
   /** Whether the database can score legs as a fund's only positions (20270300110000; checked each run). */
   hasLegsAlone?: boolean;
   /** metadata_register.list_property exists (20270350100000). */
@@ -620,6 +622,22 @@ export const CASES: PerfCase[] = [
     signedIn: true,
     sql: `SELECT length(public.kyc_review_queue(ARRAY(SELECT id FROM public.master_entities WHERE domain_code = 'INVESTOR' AND is_active), $1::date, $2::timestamptz)::text)`,
     params: (f) => [f.asOf, f.knowledge],
+  },
+  {
+    name: 'document_analysis_index',
+    why: 'Documents, Compare: every document with a reading on file at the Known date, each read through extraction_at',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.document_analysis_index(NULL, $1::timestamptz)`,
+    params: (f) => [f.knowledge],
+    needs: (f) => !!f.hasDocumentAnalysis,
+  },
+  {
+    name: 'document_analysis_read',
+    why: 'A document\'s Scorecard and its family: the readings and fields of up to 50 documents at the Known date',
+    signedIn: true,
+    sql: `SELECT count(*) FROM public.document_analysis_read(ARRAY(SELECT (d ->> 'id')::uuid FROM public.documents_list(NULL, NULL, 50) AS d), $1::timestamptz)`,
+    params: (f) => [f.knowledge],
+    needs: (f) => !!f.hasDocumentAnalysis,
   },
   {
     name: 'data_quality_dashboard',

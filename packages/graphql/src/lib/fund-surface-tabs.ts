@@ -184,7 +184,7 @@ export const FUND_TAB_INFO = {
   positions: {
     label: 'All positions',
     purpose: 'Every position across every fund, grouped by fund, with the saved view\'s filters, KPIs, highlights and expandable row detail.',
-    howToRead: 'The tab mounts the saved position view "All positions by fund". Rows are grouped by fund and all groups open. The filter tree lists each field\'s distinct values and row counts, and narrows the visible records; KPI cards summarize the rows the tree and search leave. Expand a position row to resolve its dashboard from the row\'s facts at your As Of and Known dates; only the expanded row\'s dashboard loads.',
+    howToRead: 'The tab mounts the saved position view "All positions by fund". Rows are grouped by fund and all groups open. The filter tree lists each field\'s distinct values and row counts, and narrows the visible records; KPI cards summarize every row the server returned for the view and its population filter, each record counted once, and do not change with the tree, search or page. The grid shows one page at a time: pagination.page is the page on screen (1 based), pagination.pages is how many pages there are, and pagination.pageSize is the rows a page is set to; matched is every row the server returned, shown is the rows left by the filter tree and search across all loaded rows, and rows lists up to 60 of those loaded rows, not only the current page. Expand a position row to resolve its dashboard from the row\'s facts at your As Of and Known dates; only the expanded row\'s dashboard loads.',
   },
   accounts: {
     label: 'Capital accounts',

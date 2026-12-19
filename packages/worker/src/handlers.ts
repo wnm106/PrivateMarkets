@@ -7,6 +7,8 @@ import { notifyDeliverHandler } from './notify';
 import { portalCodeHandler } from './portal-code';
 import { assistantBriefHandler, assistantSweepHandler, assistantWatchHandler, workflowReviewsDueHandler } from './assistant';
 import { documentProcessHandler } from './documents';
+import { documentAnalyzeHandler } from './document-analysis-job';
+import { documentDraftHandler } from './document-draft-job';
 import { emailScreenHandler, scannerFromEnv } from './email';
 import { connectionCheckHandler, feedCheckHandler, feedPollHandler } from './feeds';
 import { loadPromoteHandler, loadStageHandler } from './loads';
@@ -422,6 +424,8 @@ export function buildHandlers(supabase: SupabaseClient): Record<string, JobHandl
     'notify.deliver': notifyDeliverHandler(supabase),
     'workflow.portal_code': portalCodeHandler(supabase),
     'document.process': documentProcessHandler(supabase),
+    'document.analyze': documentAnalyzeHandler(supabase),
+    'document.draft': documentDraftHandler(supabase),
     'email.screen': emailScreenHandler({ supabase, scan: scannerFromEnv(), requireScan: process.env.EMAIL_REQUIRE_SCAN === 'true' }),
     'workflow.advance': workflowAdvanceHandler(engineDeps(supabase, tools)),
     'workflow.start': workflowStartHandler(supabase),

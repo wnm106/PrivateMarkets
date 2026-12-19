@@ -461,7 +461,7 @@ const AGGREGATE_WORDS: Record<ViewAggregate, string> = {
 
 export function kpiFormula(kpi: ViewKpi, labelOf: (field: string) => string = (field) => field): string {
   const what = kpi.aggregate === 'count' && !kpi.field
-    ? 'Records matching the current filters'
+    ? 'Records the view returns'
     : `${AGGREGATE_WORDS[kpi.aggregate]} ${kpi.field ? labelOf(kpi.field) : 'records'}`;
   const where = kpi.where && kpi.where.length ? `, by records where ${conditionSummary(kpi.where, labelOf)}` : '';
   const weight = kpi.aggregate === 'weighted_avg' && kpi.weightField ? `, weighted by ${labelOf(kpi.weightField)}` : '';
