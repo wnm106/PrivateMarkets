@@ -285,7 +285,7 @@ export function ViewExperienceEditor({
       <section className="ev-editor-section">
         <div className="ev-editor-head">
           <h4>Filter tree</h4>
-          <span className="entity-views-hint">Fields shown in the filter tree beside the view. The tree lists each field’s distinct values and record counts; values can be searched and ticked as a subset. The field action clears every value when all are selected, and resets them all when any is deselected. Filters narrow the visible records, and conditional columns and KPI cards follow them.</span>
+          <span className="entity-views-hint">Fields shown in the filter tree beside the view. The tree lists each field’s distinct values and record counts; values can be searched and ticked as a subset. The field action clears every value when all are selected, and resets them all when any is deselected. Filters narrow the visible records and conditional columns; KPI cards stay over every row the view returns for its population filter, across all pages.</span>
         </div>
         {facets.map((facet, index) => (
           <div className="ev-editor-row" key={index}>
@@ -311,7 +311,7 @@ export function ViewExperienceEditor({
       <section className="ev-editor-section">
         <div className="ev-editor-head">
           <h4>KPI cards</h4>
-          <span className="entity-views-hint">Figures above the grid, worked out over the rows the filters leave. Each card answers right-click.</span>
+          <span className="entity-views-hint">Figures above the grid, worked out over every row the view returns for its population filter, across all pages. Each card answers right-click.</span>
         </div>
         {kpis.map((kpi, index) => (
           <div className="ev-editor-card" key={index}>

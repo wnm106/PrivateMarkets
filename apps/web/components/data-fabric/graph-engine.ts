@@ -115,6 +115,15 @@ interface EnvelopeTag extends Tag {
 const BACKGROUND = new THREE.Color(0xf8fafc);
 const SEGMENTS = 14;
 const MAX_PLANES = 5;
+/** Padding between a sphere's outermost node and its translucent surface. */
+const ENVELOPE_PAD = 34;
+/** Minimum empty space kept between the surfaces of the closest two spheres. */
+const MIN_SPHERE_GAP = 40;
+const MIN_RECORD_SPHERE_GAP = 28;
+/** The opening camera angle, also the plane on which spheres are kept visually apart. */
+const VIEW_DIRECTION = new THREE.Vector3(0.6, 0.45, 0.66).normalize();
+const VIEW_RIGHT = new THREE.Vector3(0, 1, 0).cross(VIEW_DIRECTION).normalize();
+const VIEW_UP = new THREE.Vector3().crossVectors(VIEW_DIRECTION, VIEW_RIGHT).normalize();
 
 const SHAPES: THREE.BufferGeometry[] = [
   new THREE.SphereGeometry(1, 28, 20),
@@ -169,7 +178,7 @@ export class GraphEngine {
   private readonly events: EngineEvents;
   private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(46, 1, 1, 4500);
+  private readonly camera = new THREE.PerspectiveCamera(46, 1, 1, 12000);
   private readonly controls: OrbitControls;
   private readonly clock = new THREE.Clock();
   private readonly guides = new THREE.Group();
@@ -220,7 +229,7 @@ export class GraphEngine {
     this.options = options;
 
     this.scene.background = BACKGROUND;
-    this.scene.fog = new THREE.FogExp2(0xf8fafc, 0.00024);
+    this.scene.fog = new THREE.FogExp2(0xf8fafc, 0.00012);
     this.camera.position.set(420, 310, 460);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -242,7 +251,7 @@ export class GraphEngine {
     this.controls.dampingFactor = 0.065;
     this.controls.rotateSpeed = 0.85;
     this.controls.minDistance = 90;
-    this.controls.maxDistance = 3000;
+    this.controls.maxDistance = 7000;
     this.controls.maxPolarAngle = Math.PI;
     this.controls.autoRotateSpeed = 1.2;
 
@@ -531,7 +540,7 @@ export class GraphEngine {
       const key = this.groupOf.get(item.id) ?? '';
       const held = byGroup.get(key);
       if (held) held.members.push(item);
-      else byGroup.set(key, { members: [item], cx: 0, cy: 0, cz: 0, radius: types ? 35 : 25 });
+      else byGroup.set(key, { members: [item], cx: 0, cy: 0, cz: 0, radius: 35 });
     }
     const states: GroupState[] = [...byGroup.values()];
     for (const state of states) {
@@ -539,13 +548,13 @@ export class GraphEngine {
       for (const member of state.members) { cx += member.sim.x; cy += member.sim.y; cz += member.sim.z; }
       const count = state.members.length;
       state.cx = cx / count; state.cy = cy / count; state.cz = cz / count;
-      let radius = types ? 35 : 25;
+      let radius = 35;
       for (const member of state.members) {
         radius = Math.max(radius, Math.hypot(member.sim.x - state.cx, member.sim.y - state.cy, member.sim.z - state.cz));
       }
       state.radius = radius;
     }
-    const gap = types ? 90 : 80;
+    const gap = 2 * ENVELOPE_PAD + (types ? MIN_SPHERE_GAP : MIN_RECORD_SPHERE_GAP);
     for (let i = 0; i < states.length; i++) {
       for (let j = i + 1; j < states.length; j++) {
         const a = states[i], b = states[j];
@@ -564,13 +573,21 @@ export class GraphEngine {
         for (const member of b.members) { member.sim.vx += ux * force; member.sim.vy += uy * force; member.sim.vz += uz * force; }
       }
     }
-    // A weak pull on each sphere's centre keeps the whole picture near the origin without flattening the spheres together.
+    // Keep each sphere's own nodes close to its centre, and the whole picture near the origin.
     for (const state of states) {
       const gx = state.cx * 0.004 * alpha, gy = state.cy * 0.004 * alpha, gz = state.cz * 0.004 * alpha;
-      for (const member of state.members) { member.sim.vx -= gx; member.sim.vy -= gy; member.sim.vz -= gz; }
+      for (const member of state.members) {
+        const inner = 0.016 * alpha;
+        member.sim.vx -= (member.sim.x - state.cx) * inner + gx;
+        member.sim.vy -= (member.sim.y - state.cy) * inner + gy;
+        member.sim.vz -= (member.sim.z - state.cz) * inner + gz;
+      }
     }
 
+    // Springs only inside one sphere: a link between two spheres is drawn as a curve, but must not
+    // pull nodes away from their own centre and stretch the sphere or drag the spheres back together.
     for (const edge of springs) {
+      if (this.groupOf.get(edge.parentId) !== this.groupOf.get(edge.childId)) continue;
       const a = this.sims.get(edge.parentId);
       const b = this.sims.get(edge.childId);
       if (!a || !b) continue;
@@ -585,7 +602,92 @@ export class GraphEngine {
       sim.vx *= 0.84; sim.vy *= 0.84; sim.vz *= 0.84;
       sim.x += sim.vx; sim.y += sim.vy; sim.z += sim.vz;
     }
+    // A hard floor under the gaps: springs between spheres can pull harder than the soft push above,
+    // so after moving, shift whole spheres apart until every closest pair keeps its minimum space.
+    this.separateSpheres(live, types);
     if (!this.dragging) this.alpha *= 0.986;
+  }
+
+  /** Shifts whole spheres apart, without changing their shape, to keep a minimum gap between every pair. */
+  private separateSpheres(live: Array<{ id: string; sim: Sim }>, types: boolean) {
+    if (live.length < 2) return;
+    const gap = types ? MIN_SPHERE_GAP : MIN_RECORD_SPHERE_GAP;
+    const byGroup = new Map<string, Array<{ id: string; sim: Sim }>>();
+    for (const item of live) {
+      const key = this.groupOf.get(item.id) ?? '';
+      const list = byGroup.get(key);
+      if (list) list.push(item);
+      else byGroup.set(key, [item]);
+    }
+    const groups = [...byGroup.values()];
+    if (groups.length < 2) return;
+    for (let pass = 0; pass < 8; pass++) {
+      const states = groups.map((members) => {
+        let cx = 0, cy = 0, cz = 0;
+        for (const member of members) { cx += member.sim.x; cy += member.sim.y; cz += member.sim.z; }
+        const count = members.length;
+        cx /= count; cy /= count; cz /= count;
+        let far = 35;
+        for (const member of members) far = Math.max(far, Math.hypot(member.sim.x - cx, member.sim.y - cy, member.sim.z - cz));
+        return { members, cx, cy, cz, radius: far + ENVELOPE_PAD };
+      });
+      let moved = false;
+      for (let i = 0; i < states.length; i++) {
+        for (let j = i + 1; j < states.length; j++) {
+          const a = states[i], b = states[j];
+          if (this.dragging && (a.members.some((member) => member.id === this.dragging) || b.members.some((member) => member.id === this.dragging))) continue;
+          let dx = b.cx - a.cx, dy = b.cy - a.cy, dz = b.cz - a.cz;
+          let d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (d < 0.001) {
+            const angle = i * 2.399 + j;
+            dx = Math.cos(angle); dy = i % 2 === 0 ? 0.35 : -0.35; dz = Math.sin(angle);
+            d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          }
+          const want = a.radius + b.radius + gap;
+          if (d >= want) continue;
+          moved = true;
+          const push = (want - d) / 2;
+          const ux = dx / d, uy = dy / d, uz = dz / d;
+          for (const member of a.members) { member.sim.x -= ux * push; member.sim.y -= uy * push; member.sim.z -= uz * push; }
+          for (const member of b.members) { member.sim.x += ux * push; member.sim.y += uy * push; member.sim.z += uz * push; }
+          // The centers moved by the shift, so the next pair in this pass sees the new place.
+          a.cx -= ux * push; a.cy -= uy * push; a.cz -= uz * push;
+          b.cx += ux * push; b.cy += uy * push; b.cz += uz * push;
+        }
+      }
+      // Also keep a minimum gap on screen from the opening camera angle: two spheres can be far apart
+      // in 3D yet sit one behind the other, and the one behind would still look crowded. Push them
+      // apart in the plane across the opening view direction, without changing their depth.
+      for (let i = 0; i < states.length; i++) {
+        for (let j = i + 1; j < states.length; j++) {
+          const a = states[i], b = states[j];
+          if (this.dragging && (a.members.some((member) => member.id === this.dragging) || b.members.some((member) => member.id === this.dragging))) continue;
+          const dx = b.cx - a.cx, dy = b.cy - a.cy, dz = b.cz - a.cz;
+          const depth = dx * VIEW_DIRECTION.x + dy * VIEW_DIRECTION.y + dz * VIEW_DIRECTION.z;
+          let px = dx - depth * VIEW_DIRECTION.x;
+          let py = dy - depth * VIEW_DIRECTION.y;
+          let pz = dz - depth * VIEW_DIRECTION.z;
+          let p = Math.sqrt(px * px + py * py + pz * pz);
+          const want = a.radius + b.radius + gap;
+          if (p >= want) continue;
+          moved = true;
+          if (p < 0.001) {
+            const angle = i * 2.399 + j;
+            px = Math.cos(angle) * VIEW_RIGHT.x + Math.sin(angle) * VIEW_UP.x;
+            py = Math.cos(angle) * VIEW_RIGHT.y + Math.sin(angle) * VIEW_UP.y;
+            pz = Math.cos(angle) * VIEW_RIGHT.z + Math.sin(angle) * VIEW_UP.z;
+            p = Math.sqrt(px * px + py * py + pz * pz);
+          }
+          const push = (want - p) / 2;
+          const ux = px / p, uy = py / p, uz = pz / p;
+          for (const member of a.members) { member.sim.x -= ux * push; member.sim.y -= uy * push; member.sim.z -= uz * push; }
+          for (const member of b.members) { member.sim.x += ux * push; member.sim.y += uy * push; member.sim.z += uz * push; }
+          a.cx -= ux * push; a.cy -= uy * push; a.cz -= uz * push;
+          b.cx += ux * push; b.cy += uy * push; b.cz += uz * push;
+        }
+      }
+      if (!moved) break;
+    }
   }
 
   // ---- drawing ---------------------------------------------------------------------------
@@ -952,7 +1054,7 @@ export class GraphEngine {
       held.fill.visible = held.wire.visible = true;
       held.fill.position.copy(centre);
       held.wire.position.copy(centre);
-      const radius = far + 34;
+      const radius = far + ENVELOPE_PAD;
       held.fill.scale.setScalar(radius);
       held.wire.scale.setScalar(radius);
       if (showLabels) {
@@ -1102,28 +1204,30 @@ export class GraphEngine {
     this.tween = { fromTarget: this.controls.target.clone(), toTarget: target.clone(), fromCam: this.camera.position.clone(), toCam: camera.clone(), t: 0 };
   }
 
-  /** The centre and radius of every record drawn, so the camera can frame the graph as it really is. */
+  /** The centre and radius of the nodes drawn, so the camera frames what is shown, not hidden scopes. */
   private graphBounds(): { centre: THREE.Vector3; radius: number } {
     const centre = new THREE.Vector3();
-    const nodes = this.graph?.nodes ?? [];
-    const points = nodes.map((node) => this.target(node));
+    const visible = this.view.nodes.length
+      ? this.view.nodes.map((vn) => ({ point: this.target(vn.node), radius: vn.radius }))
+      : (this.graph?.nodes ?? []).map((node) => ({ point: this.target(node), radius: 0 }));
+    const points = visible.map((item) => item.point);
     for (const p of points) centre.add(p);
     if (points.length) centre.divideScalar(points.length);
     let radius = 60;
-    for (const p of points) radius = Math.max(radius, p.distanceTo(centre));
+    for (const item of visible) radius = Math.max(radius, item.point.distanceTo(centre) + item.radius);
     return { centre, radius };
   }
 
   frameAll() {
     const { centre, radius } = this.graphBounds();
-    const dir = new THREE.Vector3(0.6, 0.45, 0.66).normalize();
-    const distance = Math.min(2800, Math.max(360, radius * 2.8));
+    const dir = VIEW_DIRECTION.clone();
+    const distance = Math.min(6500, Math.max(360, radius * 2.8));
     this.flyTo(centre, centre.clone().addScaledVector(dir, distance));
   }
 
   preset(name: 'iso' | 'top' | 'front' | 'side') {
     const { centre, radius } = this.graphBounds();
-    const distance = Math.min(2800, Math.max(360, radius * 2.4));
+    const distance = Math.min(6500, Math.max(360, radius * 2.4));
     if (name === 'iso') this.frameAll();
     else if (name === 'top') this.flyTo(centre, new THREE.Vector3(centre.x, centre.y + distance, centre.z));
     else if (name === 'front') this.flyTo(centre, new THREE.Vector3(centre.x, centre.y, centre.z + distance));
@@ -1142,7 +1246,7 @@ export class GraphEngine {
     const at = entry ? entry.group.position.clone() : this.target(node);
     // Approach from a fixed, upright angle rather than the camera's current one, which the
     // auto-rotate may have tipped: the node lands centred with its neighbours around it.
-    const dir = new THREE.Vector3(0.6, 0.45, 0.66).normalize();
+    const dir = VIEW_DIRECTION.clone();
     // Step back with how many relationships are drawn on the node: a hub opens wider than a leaf.
     const links = this.view.nodes.find((vn) => vn.node.id === id)?.links ?? 0;
     const distance = Math.min(1200, Math.max(420, 420 + links * 16));

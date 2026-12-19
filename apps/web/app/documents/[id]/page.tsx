@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useParams, useSearchParams } from 'next/navigation';
+import { useParams, usePathname, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePublishTabs, usePublishViewContext } from '@/lib/view-context';
+import { analysisTabs, ANALYSIS_TAB_INFO } from '@tapestrai/graphql/src/lib/document-analysis-tabs';
+import type { VersionDiffView } from '@tapestrai/graphql/src/lib/document-analysis-store';
+import { useOpenedTabs, usePublishTabs, usePublishViewContext } from '@/lib/view-context';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import { AnswerView, askDocuments, citedSections, type DocumentAnswer } from '@/components/documents/AnswerView';
 import {
@@ -13,6 +15,12 @@ import {
 } from '@/components/documents/shared';
 import { useVisiblePolling } from '@/lib/use-visible-polling';
 import { Derived } from '@/components/detail/DerivedValue';
+import { useDocumentAnalysis } from '@/components/documents/analysis/use-document-analysis';
+import { ScorecardTab } from '@/components/documents/analysis/ScorecardTab';
+import { TermsTab } from '@/components/documents/analysis/TermsTab';
+import { VersionsTab } from '@/components/documents/analysis/VersionsTab';
+import { NegotiationTab } from '@/components/documents/analysis/NegotiationTab';
+import { useDocumentImprovements } from '@/components/documents/analysis/use-document-improvements';
 
 const DOCUMENT_QUERY = `
   query Document($id: ID!) {
@@ -77,6 +85,10 @@ function sameHeading(heading: string, templateTitle: string): boolean {
 
 const PAGE_SIZE = 60;
 
+const TAB_KEYS = ['passages', 'scorecard', 'terms', 'versions', 'negotiation', 'details'] as const;
+type TabKey = (typeof TAB_KEYS)[number];
+const ANALYSIS_KEYS: TabKey[] = ['scorecard', 'terms', 'versions'];
+
 export default function DocumentPage() {
   const params = useParams();
   const search = useSearchParams();
@@ -94,7 +106,26 @@ export default function DocumentPage() {
   const [sectionId, setSectionId] = useState<string | null>(null);
   const [chunks, setChunks] = useState<ChunkRow[]>([]);
   const [more, setMore] = useState(false);
-  const [tab, setTab] = useState<'passages' | 'details'>('passages');
+  // The open tab is in the URL (?tab=); with none, or arriving at a passage (?at=), it is the passages.
+  const pathname = usePathname();
+  const askedTab = search?.get('tab') || '';
+  const tab: TabKey = (TAB_KEYS as readonly string[]).includes(askedTab) ? askedTab as TabKey : 'passages';
+  const setTab = useCallback((next: TabKey) => {
+    const query = new URLSearchParams(search?.toString() || '');
+    if (next === 'passages') query.delete('tab');
+    else query.set('tab', next);
+    const text = query.toString();
+    // History API, as on the Documents page: router.replace would wait for the server to render the page again.
+    window.history.replaceState(null, '', text ? `${pathname}?${text}` : pathname);
+  }, [search, pathname]);
+  const opened = useOpenedTabs(tab);
+  // The Scorecard, Terms and Versions tabs share one load, started when the first of them is opened.
+  const analysis = useDocumentAnalysis(id, ANALYSIS_KEYS.some((key) => opened.has(key)));
+  // Negotiation has its own load, started when it is opened; a new reading of the document reloads it.
+  const improvements = useDocumentImprovements(
+    id, opened.has('negotiation'), analysis.view ? analysis.view.reading?.recordedAt ?? 'none' : undefined,
+  );
+  const [diff, setDiff] = useState<VersionDiffView | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   // True while the Details form holds changes that are not saved.
   const [dirty, setDirty] = useState(false);
@@ -164,7 +195,13 @@ export default function DocumentPage() {
 
   const sections = useMemo(() => document?.sections || [], [document]);
 
-  // Every tab, loaded or not: until the document has loaded each publishes data: null.
+  // Every tab, loaded or not: until the document has loaded each publishes data: null; the analysis
+  // tabs until one of them has been opened and read (analysisTabs gives each data: null without a view),
+  // and Negotiation until its own load is back.
+  const analysisPublished = useMemo(
+    () => analysisTabs(analysis.view, diff, improvements.improvements),
+    [analysis.view, diff, improvements.improvements],
+  );
   usePublishTabs({
     passages: {
       label: 'Passages',
@@ -188,6 +225,7 @@ export default function DocumentPage() {
         records: document.entities.map((link) => ({ name: link.entityName, code: link.entityCode || null, type: link.typeName || link.domainCode || null, role: link.role })),
       },
     },
+    ...analysisPublished,
   });
 
   // Arriving from a search result: open the heading that holds the passage.
@@ -243,7 +281,8 @@ export default function DocumentPage() {
       // Only read further into the section on screen. Just after a jump the old section's passages are still showing.
       loadChunks(chunks.length);
     }
-  }, [chunks, chunksFor, sectionId, more, target, loadChunks]);
+    // tab: arriving from the Terms tab, the passage is in view only once the passages tab shows.
+  }, [chunks, chunksFor, sectionId, more, target, loadChunks, tab]);
 
   /** Shows the passage at this place in the document, in the section that holds it. */
   const jumpTo = (charStart: number) => {
@@ -255,6 +294,12 @@ export default function DocumentPage() {
     setSectionId(deepest ? deepest.id : null);
     setJumpDone(true);
     setAnswer(null);
+  };
+
+  /** From a field's citation on the Terms tab: the passage it was read from, on the passages tab. */
+  const openPassage = (charStart: number) => {
+    setTab('passages');
+    jumpTo(charStart);
   };
 
   const ask = async () => {
@@ -412,15 +457,44 @@ export default function DocumentPage() {
             </div>
           </div>
 
-          <Tabs
-            label="Document"
-            tabs={[
-              { id: 'passages', label: 'Sections and passages' },
-              { id: 'details', label: dirty ? 'Details (not saved)' : 'Details' },
-            ]}
-            current={tab}
-            onChange={(next) => setTab(next as 'passages' | 'details')}
-          />
+          <div className="da-stick">
+            <Tabs
+              label="Document"
+              tabs={[
+                { id: 'passages', label: 'Sections and passages' },
+                { id: 'scorecard', label: ANALYSIS_TAB_INFO.scorecard.label },
+                { id: 'terms', label: ANALYSIS_TAB_INFO.terms.label },
+                { id: 'versions', label: ANALYSIS_TAB_INFO.versions.label },
+                { id: 'negotiation', label: ANALYSIS_TAB_INFO.negotiation.label },
+                { id: 'details', label: dirty ? 'Details (not saved)' : 'Details' },
+              ]}
+              current={tab}
+              onChange={(next) => setTab(next as TabKey)}
+            />
+          </div>
+
+          {opened.has('scorecard') && (
+            <div hidden={tab !== 'scorecard'}>
+              <ScorecardTab view={analysis.view} loading={analysis.loading} error={analysis.error} document={document} reload={analysis.reload} />
+            </div>
+          )}
+          {opened.has('terms') && (
+            <div hidden={tab !== 'terms'}>
+              <TermsTab view={analysis.view} loading={analysis.loading} error={analysis.error} reload={analysis.reload} onOpenPassage={openPassage} />
+            </div>
+          )}
+          {opened.has('versions') && (
+            <div hidden={tab !== 'versions'}>
+              <VersionsTab view={analysis.view} loading={analysis.loading} error={analysis.error} reload={analysis.reload} document={document}
+                diff={diff} onDiff={setDiff} asOfDate={analysis.asOfDate} knowledgeDate={analysis.knowledgeDate} />
+            </div>
+          )}
+          {opened.has('negotiation') && (
+            <div hidden={tab !== 'negotiation'}>
+              <NegotiationTab improvements={improvements.improvements} loading={improvements.loading} error={improvements.error} reload={improvements.reload}
+                asOfDate={improvements.asOfDate} knowledgeDate={improvements.knowledgeDate} onOpenPassage={openPassage} onOpenScorecard={() => setTab('scorecard')} />
+            </div>
+          )}
 
           {tab === 'details' && draft && (
             <form onSubmit={(event) => { event.preventDefault(); save(); }} style={{ ...formBox, marginTop: 4 }}>

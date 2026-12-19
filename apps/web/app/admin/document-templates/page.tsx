@@ -1,14 +1,25 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usePublishViewContext } from '@/lib/view-context';
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { usePathname, useSearchParams } from 'next/navigation';
+import { useOpenedTabs, usePublishViewContext } from '@/lib/view-context';
 import { graphqlMutation, graphqlQuery } from '@/lib/graphql';
 import {
-  DOCUMENT_FIELDS, TEMPLATE_FIELDS, TYPE_FIELDS, bodyRow, cell, danger, field, fieldLabel, formBox, formRow, headRow, hint, mono,
+  DOCUMENT_FIELDS, TEMPLATE_FIELDS, TYPE_FIELDS, Tabs, bodyRow, cell, danger, field, fieldLabel, formBox, formRow, headRow, hint, mono,
   sectionHead, sectionTitle, shortDate, splitList, table,
   type DocumentRow, type DocumentTypeRow, type TemplateRow, type TemplateSection, type TemplateTopic,
 } from '@/components/documents/shared';
+import { FrameworkSettings, PlaybookSettings } from '@/components/documents/AnalysisSettings';
+import { ClauseLibrary } from '@/components/documents/ClauseLibrary';
+
+type PageTab = 'template' | 'framework' | 'playbook' | 'clauses';
+const PAGE_TABS: Array<{ id: PageTab; label: string }> = [
+  { id: 'template', label: 'Template' },
+  { id: 'framework', label: 'Framework' },
+  { id: 'playbook', label: 'Playbook' },
+  { id: 'clauses', label: 'Clause library' },
+];
 
 const PAGE_QUERY = `query { documentTypes { ${TYPE_FIELDS} } }`;
 const TYPE_QUERY = `
@@ -56,9 +67,42 @@ function arrange(sections: TemplateSection[]): TemplateSection[] {
   return out.map((section, index) => ({ ...section, order: index + 1 }));
 }
 
+/**
+ * Document types and templates: pick a document type, then one of its facets in tabs. Template is the
+ * sections its documents are tagged with; Framework and Playbook are what its documents are read into
+ * and scored on, and the house standard they are held to. The type and the tab are in the URL (?type=, ?tab=).
+ */
 export default function DocumentTemplatesPage() {
+  return (
+    <Suspense fallback={null}>
+      <DocumentTemplatesScreen />
+    </Suspense>
+  );
+}
+
+function DocumentTemplatesScreen() {
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const tab: PageTab = PAGE_TABS.some((item) => item.id === params.get('tab')) ? params.get('tab') as PageTab : 'template';
+  const opened = useOpenedTabs(tab);
   const [types, setTypes] = useState<DocumentTypeRow[]>([]);
-  const [typeId, setTypeId] = useState('');
+  const [fallbackType, setFallbackType] = useState('');
+  const typeId = params.get('type') || fallbackType;
+  const writeUrl = useCallback((next: { type?: string; tab?: PageTab }) => {
+    const query = new URLSearchParams(params.toString());
+    if (next.type !== undefined) {
+      if (next.type) query.set('type', next.type);
+      else query.delete('type');
+    }
+    if (next.tab) {
+      if (next.tab === 'template') query.delete('tab');
+      else query.set('tab', next.tab);
+    }
+    const search = query.toString();
+    // As on the Documents page: the history API, so the click shows at once.
+    window.history.replaceState(null, '', search ? `${pathname}?${search}` : pathname);
+  }, [params, pathname]);
+  const setTypeId = (id: string) => writeUrl({ type: id });
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [documents, setDocuments] = useState<DocumentRow[]>([]);
   const [templateId, setTemplateId] = useState('');
@@ -73,7 +117,7 @@ export default function DocumentTemplatesPage() {
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState('');
 
-  usePublishViewContext({ activity: 'viewing', kind: 'document-templates', label: 'Document templates', summary: 'Document types and the sections each is expected to have' });
+  usePublishViewContext({ activity: 'viewing', kind: 'document-templates', label: 'Document templates', summary: 'Document types: the sections each is expected to have (Template), what its documents are read into and scored on (Framework), the house standard they are held to (Playbook), and the reference clauses offered as precedents when negotiating (Clause library)' });
 
   const loadTypes = useCallback(async () => {
     const response = await graphqlQuery<{ documentTypes: DocumentTypeRow[] }, Record<string, never>>(PAGE_QUERY, {}, 'network-only');
@@ -81,7 +125,7 @@ export default function DocumentTemplatesPage() {
     if (response.error) setMessage(response.error.message);
     else if (response.data) {
       setTypes(response.data.documentTypes);
-      setTypeId((current) => current || response.data!.documentTypes.find((type) => type.documentCount > 0)?.id || response.data!.documentTypes[0]?.id || '');
+      setFallbackType(response.data!.documentTypes.find((type) => type.documentCount > 0)?.id || response.data!.documentTypes[0]?.id || '');
     }
     setLoading(false);
   }, []);
@@ -287,7 +331,7 @@ export default function DocumentTemplatesPage() {
           <div>
             <div className="page-title">Document types and templates</div>
             <div className="page-meta">
-              A template lists the sections a kind of document is expected to have. Draw one from documents you have added, refine it, and publish it. Every document of that type is then tagged section by section.
+              A template lists the sections a kind of document is expected to have. Draw one from documents you have added, refine it, and publish it. Every document of that type is then tagged section by section. A type that is analyzed also has a Framework (the fields its documents are read into and the rubric they are scored on), a Playbook (the house standard they are held to) and a Clause library (reference clauses offered as precedents on a document&rsquo;s Negotiation tab).
             </div>
           </div>
         </div>
@@ -337,6 +381,28 @@ export default function DocumentTemplatesPage() {
         </form>
       )}
 
+      <Tabs label="Document type" tabs={PAGE_TABS} current={tab} onChange={(id) => {
+        if (tab === 'template' && dirty && !window.confirm('Leave this draft without saving your changes?')) return;
+        writeUrl({ tab: id as PageTab });
+      }} />
+
+      {typeId && opened.has('framework') && (
+        <div hidden={tab !== 'framework'}>
+          <FrameworkSettings key={typeId} typeId={typeId} />
+        </div>
+      )}
+      {typeId && opened.has('playbook') && (
+        <div hidden={tab !== 'playbook'}>
+          <PlaybookSettings key={typeId} typeId={typeId} />
+        </div>
+      )}
+      {typeId && opened.has('clauses') && (
+        <div hidden={tab !== 'clauses'}>
+          <ClauseLibrary key={typeId} typeId={typeId} />
+        </div>
+      )}
+
+      <div hidden={tab !== 'template'}>
       <div style={sectionHead}>
         <h2 style={sectionTitle}>Documents of this type</h2>
         <div style={{ display: 'flex', gap: 8 }}>
@@ -522,6 +588,7 @@ export default function DocumentTemplatesPage() {
           {editable && tops.length > 0 && dirty && <div style={{ ...hint, marginTop: 8 }}>You have changes that are not saved.</div>}
         </>
       )}
+      </div>
     </div>
   );
 }

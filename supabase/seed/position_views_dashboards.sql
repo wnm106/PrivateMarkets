@@ -400,9 +400,9 @@ DECLARE
           bars+=bar('Our funds',ourPct,derived(fmtPct(ourPct,1),'Shares held by our funds in this class divided by the class units outstanding.'),'is-equity');
         }
         for(var j=0;j<capTable.length&&j<5;j++){
-          var u=num(raw(capTable[j],'CTH_UNITS'));if(!u)continue;capSum+=u;
+          var u=num(raw(capTable[j],'CAPSTACK_HOLDER_UNITS'));if(!u)continue;capSum+=u;
           var hp=u/unitsOut*100;if(hp<0.05)continue;
-          bars+=bar(capTable[j].CTH_HOLDER_NAME||'Holder',hp,derived(fmtPct(hp,1),'Holder units divided by the class units outstanding.','capTable','CTH_UNITS'),'is-muted');
+          bars+=bar(capTable[j].CAPSTACK_HOLDER_NAME||'Holder',hp,derived(fmtPct(hp,1),'Holder units divided by the class units outstanding.','capTable','CAPSTACK_HOLDER_UNITS'),'is-muted');
         }
         var rest=unitsOut-ourUnits-capSum;
         if(rest>unitsOut*0.005){
@@ -506,7 +506,7 @@ $html$;
 
     v_properties jsonb := $q${"key":"properties","label":"Properties","start":"CONTEXT","path":[{"direction":"DOWN","relationshipCode":"POSITION_TRANCHE","domainCode":"DEAL_TRANCHE"},{"direction":"DOWN","relationshipCode":"TRANCHE_DEAL","domainCode":"DEAL"},{"direction":"UP","relationshipCode":"RE_PROPERTY_DEAL","domainCode":"RE_PROPERTY"}],"select":["entity_code","entity_name","RE_PROPERTY_TYPE","RE_CITY","RE_STATE","RE_RENTABLE_SF","RE_UNITS","RE_APPRAISAL_CAP_RATE","RE_APPRAISAL_DATE","RE_APPRAISED_VALUE","RE_LIEN_POSITION","RE_BUSINESS_PLAN"],"limit":20}$q$::jsonb;
 
-    v_cap_table jsonb := $q${"key":"capTable","label":"Cap table","start":"CONTEXT","path":[{"direction":"DOWN","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY"},{"direction":"UP","relationshipCode":"CTH_SECURITY","domainCode":"CAP_TABLE_HOLDING"}],"select":["entity_code","entity_name","CTH_HOLDER_NAME","CTH_HOLDER_KIND","CTH_UNITS","CTH_COST","CTH_NOTE"],"limit":50}$q$::jsonb;
+    v_cap_table jsonb := $q${"key":"capTable","label":"Cap table","start":"CONTEXT","path":[{"direction":"DOWN","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY"},{"direction":"UP","relationshipCode":"CAPSTACK_HOLDER_SECURITY","domainCode":"CAPITAL_STACK_HOLDER"}],"select":["entity_code","entity_name","CAPSTACK_HOLDER_NAME","CAPSTACK_HOLDER_KIND","CAPSTACK_HOLDER_UNITS","CAPSTACK_HOLDER_COST","CAPSTACK_HOLDER_NOTE"],"limit":50}$q$::jsonb;
 
     v_class_positions jsonb := $q${"key":"classPositions","label":"Positions in this class","start":"CONTEXT","path":[{"direction":"DOWN","relationshipCode":"POSITION_SECURITY","domainCode":"SECURITY"},{"direction":"UP","relationshipCode":"POSITION_SECURITY","domainCode":"POSITION"}],"lookups":[{"alias":"fund","direction":"DOWN","relationshipCode":"POSITION_FUND","domainCode":"FUND","label":"Fund"}],"select":["entity_code","entity_name","SHARES_HELD","MARKET_VALUE","POSITION_COST","fund.entity_name"],"limit":30}$q$::jsonb;
 

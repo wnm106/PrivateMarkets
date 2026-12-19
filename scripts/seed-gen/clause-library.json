@@ -1,0 +1,1331 @@
+[
+    {
+        "criterion":  "JCREW",
+        "tier":  "STRONG",
+        "title":  "No Unrestricted Subsidiary may own or exclusively license Material IP; no transfer of Material IP to Unrestricted Subsidiaries by any route",
+        "text":  "Notwithstanding anything herein to the contrary, (i) no Unrestricted Subsidiary may be the owner, holder or exclusive licensee of Material Intellectual Property or own the Equity Interests of any Person that is the owner, holder, or exclusive licensee of any Material Intellectual Property, (ii) none of Holdings, the Borrower or any Restricted Subsidiary may transfer (whether as an asset sale, Investment, Restricted Payment or otherwise) any Material Intellectual Property or the Equity Interests of any Person that is the owner, holder, or exclusive licensee of any Material Intellectual Property to an Unrestricted Subsidiary...",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 6.13(a)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: covers ownership and exclusive licensing by Unrestricted Subsidiaries and transfers \u0027whether as an asset sale, Investment, Restricted Payment or otherwise\u0027, closing the investment-basket trapdoor."
+    },
+    {
+        "criterion":  "JCREW",
+        "tier":  "STRONG",
+        "title":  "Standalone Material IP covenant — Material IP may only move to U.S. Loan Parties",
+        "text":  "Notwithstanding anything to the contrary in this Agreement or in any Loan Document, in no event shall any Loan Party be permitted to dispose of, distribute, or grant an exclusive license to, any Material Intellectual Property or the Equity Interests of any Person that owns or exclusively licenses any Material Intellectual Property, whether as an asset sale, Investment, Restricted Payment or otherwise to Kore Holdings or any of its Subsidiaries other than to the Borrower or a Restricted Subsidiary that is a Loan Party organized in the United States.",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 7.15",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: blanket override prohibiting disposition, distribution or exclusive licensing of Material IP (or equity of IP owners) to anyone other than a U.S. Loan Party; note \u0027Material Intellectual Property\u0027 is defined broadly as IP material to the business taken as a whole."
+    },
+    {
+        "criterion":  "JCREW",
+        "tier":  "STRONG",
+        "title":  "Material IP must stay within Credit Parties (private credit, OHA)",
+        "text":  "Notwithstanding anything herein to the contrary, (a), the Borrower shall not permit any Person that is not a Credit Party to own, or hold exclusive rights in, any Material Intellectual Property and (b) no Credit Party may transfer (by means of Investment, Disposition, Restricted Payment or otherwise) any Material Intellectual Property to any other Subsidiary that is not a Credit Party; provided, that, for the avoidance of doubt, this Section 9.17 shall not restrict the Borrower or the other Credit Parties from (x) licensing Intellectual Property on a non-exclusive basis to any Subsidiary that is not a Credit Party to the extent not otherwise prohibited herein or (y) transferring or licensing Intellectual Property as part of a bona fide sale to a third party to the extent expressly permitted hereunder.",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 9.17",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: no non-Credit Party may own or hold exclusive rights in Material IP; carve-outs limited to non-exclusive licenses and bona fide third-party sales."
+    },
+    {
+        "criterion":  "JCREW",
+        "tier":  "STRONG",
+        "title":  "No transfer or exclusive license of Material IP to non-Loan Parties, JVs or affiliates",
+        "text":  "No Loan Party shall transfer (including by way of investment, restricted payment, disposition, designation or other transfer), or grant an exclusive license in, any Material IP of the Loan Parties and their Subsidiaries to any Subsidiary that is not a Loan Party, any non-Subsidiary joint venture (or any Affiliate thereof) or any Affiliate of a Loan Party that is not itself a Loan Party.",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 6.13",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "STRONG: reaches non-guarantor restricted subsidiaries, non-subsidiary JVs and affiliates, and expressly includes transfers by investment, restricted payment or designation."
+    },
+    {
+        "criterion":  "JCREW",
+        "tier":  "STRONG",
+        "title":  "\u0027Drop Down Provision\u0027 — Material IP may only be transferred to Loan Parties",
+        "text":  "Notwithstanding anything to the contrary contained in this Agreement or in any other Loan Document, the Borrower will not, and will not permit any of its respective Restricted Subsidiaries to, make or permit any dividend, distribution or other Disposition (including, without limitation, any transfer assignment, exclusive license or exclusive sublicence) of Material Intellectual Property (or the Equity Interests of any Person that has an interest in Material Intellectual Property) in any other Person other than (i) to another Loan Party or (ii) the grant of non-exclusive licenses in such Material Intellectual Property in the ordinary course of business.",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 6.08 (final paragraph)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "STRONG: covers dividends, distributions, transfers, exclusive licenses and sublicenses of Material IP or equity of IP holders; the following sentence separately bars transfers to Unrestricted Subsidiaries of IP covering any product above 10% of revenue / $8.5 million."
+    },
+    {
+        "criterion":  "JCREW",
+        "tier":  "STRONG",
+        "title":  "Material IP must be owned at all times by the Borrower or a Subsidiary Guarantor (HPS / Fortress)",
+        "text":  "Notwithstanding anything to the contrary contained in this Agreement, the Loan Parties shall cause all Material Intellectual Property to be owned at all times by the Borrower or a Subsidiary Guarantor; provided that this Section 6.15 shall not prohibit the transfer of Material Intellectual Property to any Person that is not an Affiliate of the Borrower (or Joint Venture) in connection with a transaction permitted under this Agreement for a legitimate business purpose.",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Section 6.15",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: affirmative ownership requirement; only exception is a transfer to a non-Affiliate (non-JV) in a permitted transaction for a legitimate business purpose."
+    },
+    {
+        "criterion":  "JCREW",
+        "tier":  "MARKET",
+        "title":  "Exclusive transfer/licence of Material IP to Unrestricted or non-Loan Party subsidiaries blocked, with ordinary-course commercial carve-out",
+        "text":  "...notwithstanding anything to the contrary in this Section 6.04, Holdings and its Restricted Subsidiaries shall not be permitted to transfer or license on an exclusive basis any Material Intellectual Property to any Unrestricted Subsidiary and no Loan Party shall be permitted to transfer or license on an exclusive basis any Material Intellectual Property to any Restricted Subsidiary that is not a Loan Party (other than under manufacturing, distribution, marketing (including influencer collaborations), retail or other similar agreements in the ordinary course of business in a manner not materially adverse to the interests of the Lenders in the Material Intellectual Property)...",
+        "fields":  {
+                       "jcrew_blocker":  "QUALIFIED"
+                   },
+        "sourceName":  "Celsius Holdings, Inc. — Credit Agreement dated as of April 1, 2025, UBS AG, Stamford Branch as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2025-04-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1341766/000134176625000069/projecthedgehog-creditag.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1341766/000134176625000069/projecthedgehog-creditag.htm",
+        "sourceDate":  "2025-04-01",
+        "section":  "Section 6.04 (proviso)",
+        "borrower":  "Celsius Holdings, Inc. and Celsius, Inc.",
+        "notes":  "MARKET: blocks exclusive transfers/licenses to Unrestricted Subsidiaries and non-Loan Party Restricted Subsidiaries, but carves out manufacturing, distribution, marketing and similar ordinary-course agreements and permits non-exclusive licenses."
+    },
+    {
+        "criterion":  "SERTA",
+        "tier":  "STRONG",
+        "title":  "Payment subordination requires each Lender (only DIP carve-out)",
+        "text":  "(j) subordinate in right of payment or amend the priority of payment in an adverse manner any of the Obligations without the written consent of each Lender (other than in connection with any debtor-in-possession or equivalent financing in a bankruptcy or other insolvency proceeding); or",
+        "fields":  {
+                       "serta_blocker":  "ALL_LENDERS_FULL"
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 12.2(j)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: each Lender (not just affected lenders) must consent to payment subordination or adverse change in payment priority; no open-market or offered-to-all exception, only a DIP carve-out."
+    },
+    {
+        "criterion":  "SERTA",
+        "tier":  "STRONG",
+        "title":  "Payment and lien subordination (contractual, structural or otherwise) requires each Lender",
+        "text":  "(x) subordinate, or have the effect of subordinating (whether by contract, structurally or otherwise), the right of payment of all or any portion of the Secured Obligations to any other Indebtedness or other obligations or liabilities or (y) subordinate, or have the effect of subordinating (whether by contract, structurally or otherwise), the Liens on a material portion of the Collateral securing (or purporting to secure) all or any portion of the Secured Obligations to Liens securing (or purporting to secure) any other Indebtedness or other obligation or liabilities, in each case, without the written consent of each Lender...",
+        "fields":  {
+                       "serta_blocker":  "ALL_LENDERS_FULL"
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 9.02(b)(x)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "STRONG: each-Lender consent, captures \u0027effect of subordinating\u0027 including structural subordination, and applies to liens on a material portion (not all or substantially all) of the Collateral; no offered-to-all exception."
+    },
+    {
+        "criterion":  "SERTA",
+        "tier":  "MARKET",
+        "title":  "Serta blocker for affected lenders with \u0027offered to all\u0027 pro rata participation exception",
+        "text":  "Notwithstanding anything to the contrary in this Section 10.01, no amendment, waiver or consent shall without the written consent of each Lender directly and adversely affected thereby, (a) contractually subordinate any Obligations in right of payment to any other Indebtedness of the Loan Parties or (b) contractually subordinate the Liens securing the Obligations to Liens securing any other Indebtedness or other obligation (in each case, except as contemplated by Section 9.11 (any such other Indebtedness or other obligations, to which such Obligations or such Liens securing any of the Obligations, as applicable, are subordinated (\"Senior Indebtedness\"); provided that, in either the case of clause (a) or (b), each directly and adversely affected Lender shall be offered a bona fide opportunity to fund or otherwise provide its pro rata share...",
+        "fields":  {
+                       "serta_blocker":  "OPEN_MARKET_EXCEPTION"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 10.01",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: each directly and adversely affected Lender consents to payment or lien subordination, unless each such Lender is offered a bona fide pro rata opportunity to provide the Senior Indebtedness (the sentence, trimmed here, continues: on the same terms as other providers, excluding backstop and similar Ancillary Fees, with a 10 Business Day offer period); carve-out for Section 9.11."
+    },
+    {
+        "criterion":  "SERTA",
+        "tier":  "MARKET",
+        "title":  "Subordination blocker with pro rata participation exception",
+        "text":  "(x)(A) contractually subordinate, or have the effect of subordinating, the Loan Document Obligations in right of payment to any other Indebtedness of the type referred to in clause (a) or (b) of the definition of \"Indebtedness\" or (B) except as permitted by the Credit Agreement on the Effective Date, contractually subordinate, or have the effect of subordinating, all or substantially all of the Collateral securing the Secured Obligations to the Liens on such Collateral securing any other Indebtedness of the type referred to in clause (a) or (b) of the definition of \"Indebtedness\" (any such Indebtedness in the immediately foregoing clause (A) or (B), the \"Priority Debt\"), except (x) pursuant to a transaction in which each adversely affected Lender (including, without limitation, any Lender that is holding the Loan Document Obligations (or the benefit of Collateral) that would be primed by such Priority Debt) has been afforded an opportunity to participate in such Priority Debt on a pro rata basis...",
+        "fields":  {
+                       "serta_blocker":  "OPEN_MARKET_EXCEPTION"
+                   },
+        "sourceName":  "Viavi Solutions Inc. — Term Loan Credit Agreement dated as of October 16, 2025, Wells Fargo Bank, N.A. as Administrative Agent (Exhibit 10.1 to Form 10-Q filed 2025-10-30)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/912093/000091209325000153/termloancreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/912093/000091209325000153/termloancreditagreement.htm",
+        "sourceDate":  "2025-10-16",
+        "section":  "Section 9.02(b)(x)",
+        "borrower":  "Viavi Solutions Inc.",
+        "notes":  "MARKET: covers payment subordination and subordination of liens on all or substantially all Collateral, except where each adversely affected Lender is offered a pro rata opportunity to participate in the Priority Debt."
+    },
+    {
+        "criterion":  "SERTA",
+        "tier":  "MARKET",
+        "title":  "Affected-lender consent, dropping to Required Lenders where pro rata participation offered",
+        "text":  "...in either the case of clause (i) or (ii), without the written consent of each Lender directly and adversely affected thereby; provided that only the consent of the Required Lenders shall be required so long as each such directly and adversely affected Lender (other than a Defaulting Lender) shall have been offered a bona fide opportunity to fund or otherwise provide its pro rata share (based on the amount to Obligations that are directly and adversely affected thereby held by each Lender (other than a Defaulting Lender) as compared to the total amount of Obligations and all other obligations then outstanding that are secured by a Lien on the Collateral on a pari passu basis to the Lien securing the Obligations) of the Senior Indebtedness on the same terms (other than Ancillary Fees) as offered to all other providers (or their Affiliates) of the Senior Indebtedness...",
+        "fields":  {
+                       "serta_blocker":  "OPEN_MARKET_EXCEPTION"
+                   },
+        "sourceName":  "Karman Holdings Inc. — Credit Agreement dated as of April 1, 2025, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-04-07)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/2040127/000095017025051611/ck0002040127-ex10_1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/2040127/000095017025051611/ck0002040127-ex10_1.htm",
+        "sourceDate":  "2025-04-01",
+        "section":  "Section 10.01",
+        "borrower":  "Karman Holdings Inc.",
+        "notes":  "MARKET: affected-lender consent to subordination falls back to Required Lenders if every directly and adversely affected Lender was offered its pro rata share of the Senior Indebtedness on the same terms."
+    },
+    {
+        "criterion":  "CHEWY",
+        "tier":  "STRONG",
+        "title":  "Non-wholly-owned guarantor release only for bona fide FMV transaction with a non-Affiliate, not primarily to evade guarantee",
+        "text":  "...provided further, in the case of a release under clause (x) and (y), the release of any Subsidiary Guarantor from its obligations under the Loan Guaranty if such Subsidiary Guarantor becomes an Excluded Subsidiary of the type described in clause (a) of the definition thereof shall only be permitted if such Guarantor becomes an Excluded Subsidiary of such type as a result of a transaction with a bona fide business for fair market value with a Person that is not an Affiliate of Holdings or its Subsidiaries and the primary purpose of such transaction was not to evade the Collateral and Guarantee Requirement (as reasonably determined by the Administrative Borrower).",
+        "fields":  {
+                       "chewy_blocker":  "FMV_BONA_FIDE"
+                   },
+        "sourceName":  "Celsius Holdings, Inc. — Credit Agreement dated as of April 1, 2025, UBS AG, Stamford Branch as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2025-04-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1341766/000134176625000069/projecthedgehog-creditag.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1341766/000134176625000069/projecthedgehog-creditag.htm",
+        "sourceDate":  "2025-04-01",
+        "section":  "Section 9.22 (guarantor release provisions)",
+        "borrower":  "Celsius Holdings, Inc. and Celsius, Inc.",
+        "notes":  "STRONG: release on becoming a non-wholly owned (Excluded) Subsidiary requires a bona fide transaction for fair market value with a non-Affiliate whose primary purpose was not to evade the Collateral and Guarantee Requirement (Borrower determination)."
+    },
+    {
+        "criterion":  "CHEWY",
+        "tier":  "STRONG",
+        "title":  "Chewy blocker: FMV sale to non-Affiliate third party, no affiliate co-owners, no Material IP",
+        "text":  "no such release shall occur, and no such Subsidiary Guarantor shall constitute a Released Guarantor, if such Subsidiary Guarantor becomes an Excluded Subsidiary solely as a result of becoming a non-wholly owned Subsidiary of the Borrower after the Closing Date (unless pursuant to (1) a sale to a bona fide third-party that is not an Affiliate of any Loan Party for fair market value and otherwise legitimate business purposes, (2) the other owners of the Equity Interests in such Subsidiary are not Affiliates of the Borrower or any Restricted Subsidiary, (3) such Subsidiary does not (A) own or have an exclusive license of any Material Intellectual Property or (B) own any Equity Interests of any Person that owns or is the exclusive licensee of any Material Intellectual Property,...",
+        "fields":  {
+                       "chewy_blocker":  "FMV_BONA_FIDE"
+                   },
+        "sourceName":  "Perimeter Holdings, LLC (Perimeter Solutions, Inc.) — Amended and Restated Credit Agreement dated as of December 19, 2025 (revolving facility), Morgan Stanley Senior Funding, Inc. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-29)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1880319/000149315225029414/ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1880319/000149315225029414/ex10-1.htm",
+        "sourceDate":  "2025-12-19",
+        "section":  "Section 11.09",
+        "borrower":  "Perimeter Holdings, LLC",
+        "notes":  "STRONG: release on becoming non-wholly owned requires a bona fide FMV sale to an unaffiliated third party, no Affiliate co-owners and no Material IP in the released entity; the provision continues with a deemed-Investment test and no-Event-of-Default condition (trimmed)."
+    },
+    {
+        "criterion":  "CHEWY",
+        "tier":  "MARKET",
+        "title":  "Chewy blocker: non-Affiliate, not primary purpose, bona fide joint venture (no FMV test)",
+        "text":  "Notwithstanding the foregoing, no Subsidiary Guarantor shall be released solely on the basis of the applicable Guarantor ceasing to be a Wholly-Owned Subsidiary unless (I) such Guarantor ceases to be a Wholly-Owned Subsidiary as a result of (x) the issuance or other Disposition of equity interests of such Subsidiary in either case to a Person that is not a Loan Party or an Affiliate of a Loan Party, (y) such issuance or Disposition was not entered into for the primary purpose of such Subsidiary\u0027s ceasing to constitute a Loan Party or to invoke the release provisions of this Section 9.22 and (z) such issuance or Disposition was pursuant to a bona fide joint venture (as determined by the Borrower in good faith) and is otherwise permitted to exist under the other terms of this Agreement and (II) at the time of such transaction, no Specified Event of Default has occurred and is continuing or would immediately result therefrom...",
+        "fields":  {
+                       "chewy_blocker":  "BONA_FIDE_ONLY"
+                   },
+        "sourceName":  "Ranpak Corp. (Ranpak Holdings Corp.) — First Lien Credit Agreement dated as of June 3, 2019, as conformed through Amendment No. 3 dated as of June 5, 2023 (Exhibit A to Amendment No. 3, filed as Exhibit 10.1 to Form 8-K filed 2023-06-06)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1712463/000121390023046538/ea179733ex10-1_ranpakhold.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1712463/000121390023046538/ea179733ex10-1_ranpakhold.htm",
+        "sourceDate":  "2023-06-05",
+        "section":  "Section 9.22",
+        "borrower":  "Ranpak Corp.",
+        "notes":  "MARKET: requires disposition/issuance to a non-Affiliate, not for the primary purpose of release, pursuant to a bona fide joint venture (Borrower good-faith determination) and no Specified Event of Default; no fair market value requirement. A parallel proviso in the agent release authority refers to a bona fide business purpose."
+    },
+    {
+        "criterion":  "CHEWY",
+        "tier":  "MARKET",
+        "title":  "\u0027Chewy Provision\u0027 — bona fide business purpose and non-Affiliate, or requisite lender approval",
+        "text":  "...provided further that, if any Subsidiary Guarantor that is a Wholly-Owned Subsidiary becomes a non-Wholly-Owned Subsidiary as a result of (x) the sale of Equity Interests to a Person or (y) issuance of Equity Interests by such Subsidiary, release under this Section 9.14(b) shall only be given effect if (I) (A) such sale, disposition, transfer or issuance has been consummated for a bona fide business purpose (as determined by the Borrower (in good faith) in consultation with the Administrative Agent) and (B) such sale, disposition, transfer or issuance is not to an Affiliate of the Borrower or (II) such release is approved, authorized or ratified by the requisite Lenders pursuant to Section 9.02(b) (this proviso to this clause (a), the \"Chewy Provision\").",
+        "fields":  {
+                       "chewy_blocker":  "BONA_FIDE_ONLY"
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 9.14(a)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "MARKET: release requires bona fide business purpose (Borrower, in consultation with Agent) and non-Affiliate counterparty, or lender approval; no FMV test (but amendment of the Chewy Provision is a sacred right)."
+    },
+    {
+        "criterion":  "DOUBLE_DIP",
+        "tier":  "STRONG",
+        "title":  "\u0027Double Dip Provision\u0027 — Loan Parties may not support non-Loan Party debt in a way that creates double claims",
+        "text":  "Notwithstanding anything to the contrary in this Agreement or any other Loan Document, no Loan Party shall be permitted to create, incur, assume, guaranty or otherwise become or remain directly or indirectly liable with respect to any Indebtedness that is from or of a Subsidiary that is not a Loan Party (such creation, incurrence, assumption or guaranty being referred to as \"Non-Loan Party Indebtedness of Loan Parties\"), in each case, to the extent that the structuring of any claims with respect to any Indebtedness created, assumed, incurred or guaranteed by such Loan Parties, together with any Non-Loan Party Indebtedness of Loan Parties, could reasonably be expected to result in two or more bankruptcy claims against the same Loan Party or a double claim for direct and indirect obligations against the same Loan Party, arising from one transaction or series of transactions relating to the same underlying Non-Loan Party Indebtedness of Loan Parties (this paragraph, the \"Double Dip Provision\").",
+        "fields":  {
+                       "plenum_double_dip":  "FULL"
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 6.01 (final paragraphs)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "STRONG: express prohibition on structures (guarantee plus intercompany claim) giving two bankruptcy claims against the same Loan Party for non-Loan Party Indebtedness."
+    },
+    {
+        "criterion":  "DOUBLE_DIP",
+        "tier":  "STRONG",
+        "title":  "Aggregate cap on non-Loan Party debt (greater of $130m / 15% EBITDA)",
+        "text":  "Notwithstanding anything in this Section 6.01 or elsewhere in this Agreement or any other Loan Document to the contrary, Indebtedness of Subsidiaries that are not Loan Parties shall not, in the aggregate and at any time outstanding, exceed the greater of (x) $130,000,000 and (y) 15.0% of Consolidated EBITDA for the most recently ended Test Period (this paragraph, the \"Non-Loan Party Indebtedness Cap\").",
+        "fields":  {
+
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 6.01 (final paragraphs)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "STRONG: hard aggregate cap on all non-guarantor subsidiary Indebtedness overriding every basket; amendment requires each Lender."
+    },
+    {
+        "criterion":  "DOUBLE_DIP",
+        "tier":  "STRONG",
+        "title":  "Intercompany loans to non-Loan Parties count against both the debt cap and the investment cap",
+        "text":  "(d) For the avoidance of any doubt, the incurrence of any Indebtedness by any non-Loan Party Subsidiary that is owing to any Loan Party shall reduce both the Non-Loan Party Indebtedness Cap and the Non-Loan Party Investment Cap by the amount of such Indebtedness.",
+        "fields":  {
+                       "plenum_double_dip":  "INTERCOMPANY_CAP"
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 1.06(d)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "STRONG: intercompany claims of Loan Parties against non-Loan Parties are capped twice (debt and investment caps), limiting the intercompany leg of a double-dip."
+    },
+    {
+        "criterion":  "DOUBLE_DIP",
+        "tier":  "MARKET",
+        "title":  "Non-Guarantor Debt Cap across ratio, acquisition and other baskets",
+        "text":  "...provided, further, that Indebtedness incurred pursuant to this clause (a)(ix) by non-Loan Parties, together with Indebtedness incurred pursuant to clauses (a)(xiii) and (a)(xxiv) by non-Loan Parties, shall not exceed the greater of $12,000,000 and 33% of Consolidated EBITDA for the Test Period then last ended in the aggregate at any time outstanding (the \"Non-Guarantor Debt Cap\");",
+        "fields":  {
+
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 6.01(a)(ix)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "MARKET: shared cap (greater of $12m / 33% EBITDA) on non-Loan Party debt under specified baskets; does not itself address guarantees/intercompany double claims."
+    },
+    {
+        "criterion":  "SACRED_RIGHTS",
+        "tier":  "STRONG",
+        "title":  "Payment date, principal and rate changes require each directly and adversely affected Lender",
+        "text":  "(b) waive, extend or postpone any date fixed by this Agreement or any other Loan Document for any payment of principal, interest, fees or other amounts due to the Lenders (or any of them) hereunder or under any other Loan Document without the written consent of each Lender directly and adversely affected thereby; (c) reduce the principal of, or the rate of interest specified herein on, any Loan...",
+        "fields":  {
+                       "sacred_rights":  "STANDARD"
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 12.2(b)-(c)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "Standard affected-lender sacred rights for payment dates, principal and interest; clause (c) (trimmed) continues with fees and a Required Lender carve-out for default interest and financial covenant definitions."
+    },
+    {
+        "criterion":  "SACRED_RIGHTS",
+        "tier":  "STRONG",
+        "title":  "Pro rata sharing and waterfall changes require each affected Lender",
+        "text":  "(d) change Section 5.6 or Section 10.4 in a manner that would alter the pro rata sharing of payments or order of application required thereby without the written consent of each Lender directly and adversely affected thereby;",
+        "fields":  {
+
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 12.2(d)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "Protects pro rata sharing (Section 5.6) and the post-default application waterfall (Section 10.4)."
+    },
+    {
+        "criterion":  "SACRED_RIGHTS",
+        "tier":  "STRONG",
+        "title":  "Release or subordination of all/substantially all guarantees or Collateral requires each Lender",
+        "text":  "(g) release (i) all of the Guarantors or (ii) Guarantors comprising substantially all of the credit support for the Secured Obligations, in any case, from any Guaranty Agreement, in each case without the written consent of each Lender; (h) release or subordinate all or substantially all of the Collateral or release or subordinate any Collateral Document (or any Lien created thereby) which would have the effect of releasing all or substantially all of the Collateral without the written consent of each Lender (other than, in the case of subordination of the Collateral or the Collateral Documents (or any Lien created thereby), in connection with any debtor-in-possession or equivalent financing in a bankruptcy or other insolvency proceeding or the use of Collateral in an insolvency proceeding) without the consent of each Lender;",
+        "fields":  {
+                       "sacred_rights":  "CLEAN"
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 12.2(g)-(h)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: all-lender consent for release of all or substantially all guarantee credit support and for release or subordination of substantially all Collateral (DIP carve-out only)."
+    },
+    {
+        "criterion":  "SACRED_RIGHTS",
+        "tier":  "STRONG",
+        "title":  "LME protections (drop-down, double-dip, Chewy, non-Loan Party caps) entrenched as each-Lender sacred rights",
+        "text":  "(xi) amend the Drop Down Provision, the Double Dip Provision, Section 1.06(c), Section 1.06(d), the Chewy Provision, the Non-Loan Party Indebtedness Cap, the Non-Loan Party Investment Cap, the definition of the term \"subsidiary\", Section 5.13 or any defined term used in any of the foregoing provisions, in each case, without the written consent of each Lender;",
+        "fields":  {
+                       "sacred_rights":  "CLEAN"
+                   },
+        "sourceName":  "Supernus, Inc. (Supernus Pharmaceuticals, Inc.) — Credit Agreement dated as of November 2, 2026, Citibank, N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-11-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1356576/000110465926121014/tm2628719d1_ex10-1.htm",
+        "sourceDate":  "2026-11-02",
+        "section":  "Section 9.02(b)(xi)",
+        "borrower":  "Supernus, Inc.",
+        "notes":  "STRONG: J.Crew, double-dip, Chewy, voting-threshold and non-Loan Party cap provisions (and their defined terms) cannot be amended by Required Lenders."
+    },
+    {
+        "criterion":  "SACRED_RIGHTS",
+        "tier":  "MARKET",
+        "title":  "All-lender consent for release of substantially all Collateral/Guarantees, with carve-out for permitted transactions",
+        "text":  "(e) release all or substantially all of the Collateral, in each case in any transaction or series of related transactions except as expressly provided in the Loan Documents as in effect on the Effective Date (including any transaction permitted under Section 7.04 or Section 7.05), without the written consent of each Lender; (f) release all or substantially all of the Guarantees in any transaction or series of related transactions except as expressly provided in the Loan Documents as in effect on the Effective Date (including any transaction permitted under Section 7.04 or Section 7.05), without the written consent of each Lender; (g) solely to the extent such change would alter the ratable sharing of payments, change any provision of Section 2.06(c), Section 2.12(a), Section 2.13 or Section 8.04 without the written consent of each Lender (but not the Required Lenders) directly and adversely affected thereby;",
+        "fields":  {
+                       "sacred_rights":  "STANDARD"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 10.01(e)-(g)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: each Lender for release of all or substantially all Collateral or Guarantees except as permitted by the Loan Documents (including Sections 7.04/7.05); ratable sharing changes need affected lenders."
+    },
+    {
+        "criterion":  "SACRED_RIGHTS",
+        "tier":  "STRONG",
+        "title":  "Anti-vote-manipulation: no debt issued to influence voting thresholds without affected lender consent",
+        "text":  "No Loan Party shall, and no Loan Party shall permit any of its Subsidiaries to, enter into any transaction, agreement, waiver, amendment or modification to this Agreement or any Loan Document that authorizes additional Indebtedness for the primary purpose of influencing voting thresholds unless consented to by each Lender directly and adversely affected thereby.",
+        "fields":  {
+
+                   },
+        "sourceName":  "Perimeter Holdings, LLC (Perimeter Solutions, Inc.) — Amended and Restated Credit Agreement dated as of December 19, 2025 (revolving facility), Morgan Stanley Senior Funding, Inc. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-29)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1880319/000149315225029414/ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1880319/000149315225029414/ex10-1.htm",
+        "sourceDate":  "2025-12-19",
+        "section":  "Section 7.16 (Voting Threshold Influences)",
+        "borrower":  "Perimeter Holdings, LLC",
+        "notes":  "STRONG supplement to sacred rights: prohibits incurring additional debt for the primary purpose of influencing Required Lender votes (a tool used in non-pro rata LMEs)."
+    },
+    {
+        "criterion":  "MAINTENANCE",
+        "tier":  "STRONG",
+        "title":  "Quarterly Total Net Leverage covenant with step-downs (plus separate First Lien Net Leverage covenant)",
+        "text":  "SECTION 7.09 Financial Covenants. Subject to Section 8.05, the Borrower shall not permit: (a) the Total Net Leverage Ratio calculated on a Pro Forma Basis as of the last day of any Test Period ending after the Closing Date, commencing with the Test Period ending March 31, 2024, to be greater than the ratio level set forth below opposite the last day of such Test Period (the \"Total Net Leverage Ratio Covenant\"): Test Period Ending Ratio Level March 31, 2024 6.25:1.00 June 30, 2024 6.25:1.00 September 30, 2024 5.75:1.00 December 31, 2024 5.75:1.00 March 31, 2025 5.50:1.00 June 30, 2025 5.50:1.00 September 30, 2025 5.50:1.00 December 31, 2025 and thereafter 5.25:1.00",
+        "fields":  {
+                       "maintenance_covenant":  "LEVERAGE_ONLY"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 7.09(a)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: tested every quarter (not springing) with step-downs from 6.25x to 5.25x; Section 7.09(b) adds a First Lien Net Leverage covenant stepping 3.50x to 2.50x."
+    },
+    {
+        "criterion":  "MAINTENANCE",
+        "tier":  "STRONG",
+        "title":  "Quarterly Total Net Leverage covenant 7.00x stepping to 5.00x (HPS / Fortress)",
+        "text":  "SECTION 7.12 Financial Covenant. The Borrower and each of the Subsidiaries covenant and agree that, commencing with the Test Period ending March 31, 2026, the Borrower shall not permit the Total Net Leverage Ratio as of the last day of any Test Period to be greater than the corresponding ratio set forth below (in each case, such compliance to be determined on the basis of the financial information most recently delivered to the Administrative Agent pursuant to Section 6.01(1) and Section 6.01(2) for such Test Period) (the \"Financial Covenant\"): Test Period ending: Total Net Leverage Ratio March 31, 2026 7.00:1.00 June 30, 2026 7.00:1.00 September 30, 2026 7.00:1.00 December 31, 2026 7.00:1.00 March 31, 2027 6.25:1.00 June 30, 2027 6.25:1.00 September 30, 2027 6.25:1.00 December 31, 2027 6.25:1.00 March 31, 2028 and each fiscal quarter ending thereafter 5.00:1.00",
+        "fields":  {
+                       "maintenance_covenant":  "LEVERAGE_ONLY"
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Section 7.12",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: all-lender (term loan) maintenance covenant tested quarterly with two step-downs."
+    },
+    {
+        "criterion":  "MAINTENANCE",
+        "tier":  "STRONG",
+        "title":  "Quarterly First Lien Leverage (3.00x) and Fixed Charge Coverage (1.25x) covenants",
+        "text":  "(a)First Lien Leverage Ratio. On the last day of any Test Period ending on or after the last day of the fiscal quarter ending on December 31, 2025, the Borrower shall not permit the Consolidated First Lien Leverage Ratio to be greater than 3.00:1.00. (b)Fixed Charge Coverage Ratio. On the last day of any Test Period ending on or after the last day of the fiscal quarter ending on December 31, 2025, the Borrower shall not permit the Financial Covenant Fixed Charge Coverage Ratio to be less 1.25:1.00.",
+        "fields":  {
+                       "maintenance_covenant":  "FULL_LEVERAGE_AND_FCCR"
+                   },
+        "sourceName":  "Pagaya Technologies Ltd. — Credit Agreement dated as of October 1, 2025, BMO Bank N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-10-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1883085/000188308525000187/pagaya-2025creditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1883085/000188308525000187/pagaya-2025creditagreement.htm",
+        "sourceDate":  "2025-10-01",
+        "section":  "Section 7.1(a)-(b)",
+        "borrower":  "Pagaya Technologies Ltd. and Pagaya US Holding Company LLC",
+        "notes":  "STRONG: both leverage and fixed charge coverage tested every quarter."
+    },
+    {
+        "criterion":  "MAINTENANCE",
+        "tier":  "STRONG",
+        "title":  "Gross leverage covenant with step-downs plus bi-weekly $75m minimum liquidity",
+        "text":  "(a) Consolidated Gross Leverage Ratio. Beginning with the first full fiscal quarter ending December 31, 2025, permit the Consolidated Gross Leverage Ratio as of the last day of any Measurement Period of the Borrower to be greater than the corresponding ratio set forth below: Period Maximum Ratio Fiscal quarter ending December 31, 2025 5.10:1.00 Fiscal quarter ending March 30, 2026 5.00:1.00 Fiscal quarter ending June 30, 2026 4.40:1.00 Fiscal quarter ending September 30, 2026 4.15:1.00 Fiscal quarter ending December 31, 2026, and thereafter 4.00:1.00 (b) Minimum Liquidity. Permit Liquidity to be less than $75,000,000 commencing on September 30, 2024 and as of the last Business Day of each two-week period thereafter.",
+        "fields":  {
+                       "maintenance_covenant":  "LEVERAGE_ONLY"
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 9.11",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: gross (not net) leverage tested quarterly plus a minimum liquidity covenant tested every two weeks."
+    },
+    {
+        "criterion":  "MAINTENANCE",
+        "tier":  "MARKET",
+        "title":  "Springing First Lien Net Leverage covenant (revolver-only, 40% utilization trigger)",
+        "text":  "(a)Solely to the extent a Covenant Period is in effect, as determined on the last day of any fiscal quarter (commencing with the second full fiscal quarter ending after the Effective Date), the Borrower will not permit the Senior Secured First Lien Net Leverage Ratio as of the end of the last day of the Test Period to exceed 6.50 to 1.00 (the \"Financial Performance Covenant\").",
+        "fields":  {
+                       "maintenance_covenant":  "SPRINGING_REVOLVER"
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 6.11(a)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "MARKET/LOOSE: tested only during a \u0027Covenant Period\u0027 (revolving exposure at least 40% of revolving commitments) at 6.50x."
+    },
+    {
+        "criterion":  "ADDBACK_CAP",
+        "tier":  "STRONG",
+        "title":  "Non-recurring/synergy add-backs capped at 15% of EBITDA (pre-add-back)",
+        "text":  "Notwithstanding the foregoing to the contrary, (w) the aggregate amount added pursuant to clauses (b)(vi) contained in this definition above for any period shall in no event exceed, 15% of Consolidated EBITDA for such period (calculated prior to any such add-backs pursuant to clauses (b)(vi)), provided, that actions the Borrower has already publicly announced its intention to undertake and future actions related to non-core business lines or restructuring of existing business lines shall not be subject to the cap set forth in this clause (w),...",
+        "fields":  {
+                       "addback_cap_pct":  15,
+                       "addback_uncapped_categories":  true
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Definition of \"Consolidated EBITDA\"",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG cap level (15%, measured before the add-backs), but publicly announced actions and non-core/restructuring actions are carved out of the cap."
+    },
+    {
+        "criterion":  "ADDBACK_CAP",
+        "tier":  "STRONG",
+        "title":  "Run-rate synergies plus other add-backs capped at 25% of EBITDA (pre-add-back), 12-month realization",
+        "text":  "...provided that (A) such cost savings, synergies, operating improvements and operating expenses are reasonably identifiable and (B) the aggregate amount of any adjustments increasing Consolidated EBITDA pursuant to this clause (1)(l) in any period, together with the aggregate amount of adjustments pursuant to Section 1.07 and adjustments increasing Consolidated EBITDA pursuant to clauses (1)(k) (in an amount equal to the aggregate amount of Securities Class Action Payments paid in cash in such period (including if the add-back to Consolidated EBITDA pursuant to clause (1)(k) was made in a prior period as a result of an accrual or reserve) but excluding Securities Class Action Payments funded solely by Junior Financing Proceeds), (1)(p) and (1)(q) of this definition and the aggregate amount excluded from Consolidated Net Income pursuant to clause (1) (other than sub-clauses (x) and (y) thereof) of the definition of \"Consolidated Net Income\" for such period, shall not exceed in the aggregate 25% of Consolidated EBITDA for such period (as calculated before giving effect to any such adjustments)",
+        "fields":  {
+                       "addback_cap_pct":  25,
+                       "addback_lookforward_months":  12
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Definition of \"Consolidated EBITDA\", clause (1)(l)",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: single aggregate cap shared with pro forma adjustments, litigation, new-store and other add-backs, calculated before add-backs; 12-month action window (stated earlier in clause (l))."
+    },
+    {
+        "criterion":  "ADDBACK_CAP",
+        "tier":  "MARKET",
+        "title":  "Cost savings add-backs: 24-month realization, 25% cap (post-add-back)",
+        "text":  "...(i) any such adjustments pursuant to this clause (e) shall reasonably be expected to be realized within 24 months of the event giving rise thereto and (ii) the aggregate amount added back pursuant to this clause (e) in any four Fiscal Quarter period shall not exceed 25% of Consolidated Adjusted EBITDA for such period (calculated after to giving effect to such add-backs)",
+        "fields":  {
+                       "addback_cap_pct":  25,
+                       "addback_lookforward_months":  24
+                   },
+        "sourceName":  "Cano Health, LLC — Credit Agreement dated as of June 28, 2024, Wilmington Savings Fund Society, FSB as Administrative Agent (Exhibit 10.2 to Cano Health, Inc. Form 8-K filed 2024-07-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "sourceDate":  "2024-06-28",
+        "section":  "Definition of \"Consolidated Adjusted EBITDA\", clause (e)",
+        "borrower":  "Cano Health, LLC",
+        "notes":  "MARKET: 25% cap calculated after giving effect to add-backs, 24-month look-forward."
+    },
+    {
+        "criterion":  "ADDBACK_CAP",
+        "tier":  "MARKET",
+        "title":  "Shared 30% cap on restructuring, cost savings and pro forma add-backs (post-add-back), 18-month window",
+        "text":  "...provided, that the aggregate amounts added back pursuant to this clause (viii), together with clause (v)(i), clause (xxi), clause (xxii) (to the extent set forth therein), clause (xxvii), and any Pro Forma Adjustments shall not exceed 30.0% of Consolidated EBITDA in the aggregate for such measurement period (calculated after giving effect to any such add back)",
+        "fields":  {
+                       "addback_cap_pct":  30,
+                       "addback_lookforward_months":  18
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Definition of \"Consolidated EBITDA\", clause (viii)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: 30% shared cap calculated after add-backs; the cost-savings clause permits actions expected within 18 months."
+    },
+    {
+        "criterion":  "ADDBACK_CAP",
+        "tier":  "MARKET",
+        "title":  "35% shared cap with uncapped categories",
+        "text":  "...provided, further, that addbacks under this clause (b)(i) (when taken together with any addbacks pursuant to clauses (b)(ii) below and clause (a)(xvii) above and in the definitions of \"Pro Forma Adjustment\" or \"Pro Forma Disposal Adjustment\") shall not exceed 35% of Consolidated EBITDA as of the last day of the most recently ended Test Period (calculated after giving effect to all addbacks and adjustments) (it being understood that such 35% cap shall not apply to any addbacks or adjustments under this clause (b)(i)...",
+        "fields":  {
+                       "addback_cap_pct":  35,
+                       "addback_uncapped_categories":  true
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Definition of \"Consolidated EBITDA\", clause (b)(i)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "MARKET/LOOSE: 35% cap (post-add-back), with stated categories excluded from the cap (sentence continues)."
+    },
+    {
+        "criterion":  "EBITDA_DEFINITION",
+        "tier":  "STRONG",
+        "title":  "Synergies only for consummated Permitted Acquisitions; factually supportable, 12 months, officer\u0027s certificate",
+        "text":  "(E) synergies, operating expense reductions and other net cost savings and integration costs projected by the Borrower in connection with Permitted Acquisitions that have been consummated during the applicable Measurement Period (calculated on a pro forma basis as though such synergies, expense reductions and cost savings had been realized on the first day of the period for which consolidated EBITDA is being determined), net of the amount of actual benefits realized during such period from such actions; provided that (i) such synergies, expense reductions and cost savings are reasonably identifiable, factually supportable, expected to have a continuing impact on the operations of the Borrower and its subsidiaries and have been determined by the Borrower in good faith to be reasonably anticipated to be realizable within 12 months following any such Permitted Acquisition as set forth in reasonable detail on a certificate of a responsible officer of the Borrower delivered to the Administrative Agent...",
+        "fields":  {
+                       "addback_lookforward_months":  12
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Definition of \"Consolidated EBITDA\", clause (b)(vi)(E)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: limited to consummated Permitted Acquisitions, net of realized benefits, must be reasonably identifiable and factually supportable, realizable within 12 months, certified in reasonable detail, no duplication."
+    },
+    {
+        "criterion":  "EBITDA_DEFINITION",
+        "tier":  "STRONG",
+        "title":  "Acquired EBITDA must be factually supported by historical financial statements",
+        "text":  "\"Acquired EBITDA\" means, with respect to any Person or business acquired pursuant to a Permitted Acquisition for any period, the amount for such period of Consolidated EBITDA of any such Person or business so acquired (determined using such definitions as if references to the Borrower and its Subsidiaries therein were to such Person or business), as calculated by the Borrower in good faith and which shall be factually supported by historical financial statements...",
+        "fields":  {
+
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Definition of \"Acquired EBITDA\"",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: pro forma credit for acquired businesses limited to historical, factually supported EBITDA."
+    },
+    {
+        "criterion":  "EBITDA_DEFINITION",
+        "tier":  "STRONG",
+        "title":  "Run-rate add-back excludes revenue synergies; 12-month window",
+        "text":  "(l) (x) the amount of \"run-rate\" cost savings, synergies (excluding revenue synergies), operating improvements and operating expense reductions resulting from, or related to, the Transactions that are reasonably identifiable and projected by the Borrower in good faith to result from actions either taken or with respect to which substantial steps have been taken or are expected to be taken (in the good faith determination of the Borrower) within 12 months after the Closing Date...",
+        "fields":  {
+                       "addback_lookforward_months":  12
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Definition of \"Consolidated EBITDA\", clause (1)(l)",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: revenue synergies expressly excluded and 12-month window; subject to 25% aggregate cap."
+    },
+    {
+        "criterion":  "EQUITY_CURE",
+        "tier":  "STRONG",
+        "title":  "Cure limits: 5 total, 2 quarters in every 4 without cure, no overcure",
+        "text":  "...provided that (i) the Cure Right may be exercised on no more than five (5) occasions, (ii) in each four fiscal quarter period, there shall be at least two fiscal quarters in respect of which no Cure Right is exercised and (iii) with respect to any exercise of the Cure Right, the Cure Amount shall be no greater than the amount required to cause the Borrower to be in compliance with both the Financial Covenants.",
+        "fields":  {
+                       "equity_cure_per_4q":  2,
+                       "equity_cure_total":  5
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 8.05(b)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: standard tight frequency limits and no over-cure."
+    },
+    {
+        "criterion":  "EQUITY_CURE",
+        "tier":  "STRONG",
+        "title":  "Cure only for covenant test: no basket/pricing credit, no debt reduction or netting",
+        "text":  "...provided that (x) such Pro Forma Adjustment to Consolidated EBITDA shall be given solely for the purpose of determining the existence of a Default or an Event of Default under any Financial Covenant with respect to any Test Period that includes the fiscal quarter for which such Cure Right was exercised and not for any other purpose under any Loan Document (including, without limitation, for purposes of determining pricing, mandatory prepayments and the availability or amount (including the Available Amount) permitted pursuant to any covenant under Article VII) for the quarter with respect to which such Cure Right was exercised and (y) there shall be no reduction in Indebtedness in connection with any Cure Amounts for determining compliance with Section 7.09 and no Cure Amounts will reduce (or count towards, whether by netting or otherwise) the First Lien Net Leverage Ratio, the Secured Net Leverage Ratio or the Total Net Leverage Ratio for purposes of any calculation thereof, in each case, for the fiscal quarter with respect to which such Cure Right was exercised.",
+        "fields":  {
+                       "equity_cure_netting":  false,
+                       "equity_cure_builder_credit":  false
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 8.05(a)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: cure amount disregarded for pricing, mandatory prepayments, Available Amount and other baskets; no pro forma debt reduction or cash netting in the cure quarter."
+    },
+    {
+        "criterion":  "EQUITY_CURE",
+        "tier":  "STRONG",
+        "title":  "Cure limits 2-in-4 / 5 total, with mandatory prepayment of all Cure Amounts",
+        "text":  "In each period of four consecutive fiscal quarters, there shall be no more than two (2) fiscal quarters in which the cure right set forth in Section 8.04(1) is exercised. (3) There shall be no more than five (5) fiscal quarters in which the cure rights set forth in Section 8.04(1) are exercised during the term of the Facilities. (4) All Cure Amounts shall be applied to prepay Term Loans in accordance with Section 2.05(2)(c).",
+        "fields":  {
+                       "equity_cure_per_4q":  2,
+                       "equity_cure_total":  5,
+                       "equity_cure_mandatory_paydown":  true
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Section 8.04(2)-(4)",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: all Cure Amounts must be applied to prepay Term Loans (Section 8.04(1) separately prohibits pro forma debt reduction and basket credit)."
+    },
+    {
+        "criterion":  "EQUITY_CURE",
+        "tier":  "STRONG",
+        "title":  "No cures in consecutive quarters; 5 total; no overcure",
+        "text":  "Notwithstanding anything herein to the contrary, (i) the Cure Right shall not be exercised in consecutive fiscal quarters, (ii) during the term of this Agreement, the Cure Right shall not be exercised more than five times, (iii) the Cure Amount shall be no greater than the amount required for the purpose of complying with Sections 7.1(a) and (b)...",
+        "fields":  {
+                       "equity_cure_per_4q":  2,
+                       "equity_cure_total":  5
+                   },
+        "sourceName":  "Pagaya Technologies Ltd. — Credit Agreement dated as of October 1, 2025, BMO Bank N.A. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-10-02)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1883085/000188308525000187/pagaya-2025creditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1883085/000188308525000187/pagaya-2025creditagreement.htm",
+        "sourceDate":  "2025-10-01",
+        "section":  "Section 7.1(c)",
+        "borrower":  "Pagaya Technologies Ltd. and Pagaya US Holding Company LLC",
+        "notes":  "STRONG: bar on consecutive-quarter cures is tighter than the usual 2-in-4 test."
+    },
+    {
+        "criterion":  "EQUITY_CURE",
+        "tier":  "STRONG",
+        "title":  "Cure limits 2-in-4 / 5 total / no overcure (springing covenant)",
+        "text":  "(b)Notwithstanding anything herein to the contrary, (i) in each four (4) consecutive fiscal quarter period of the Borrower there shall be at least two (2) fiscal quarters in which the Cure Right is not exercised, (ii) during the term of this Agreement, the Cure Right shall not be exercised more than five (5) times, (iii) for purposes of this Section 7.02, the Cure Amount shall be no greater than the amount required for purposes of complying with the Financial Performance Covenant and any amounts in excess thereof shall not be deemed to be a Cure Amount...",
+        "fields":  {
+                       "equity_cure_per_4q":  2,
+                       "equity_cure_total":  5
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 7.02(b)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "Standard tight limits; Section 7.02(a)(ii) also disregards any debt repayment or balance-sheet cash from the Cure Amount."
+    },
+    {
+        "criterion":  "INCREMENTAL",
+        "tier":  "STRONG",
+        "title":  "Free-and-clear incremental: greater of $25m and 25% of EBITDA, shared with ratio debt",
+        "text":  "\"Shared Fixed Incremental Amount\" means the greater of (x) $25,000,000 and (y) 25.0% of Consolidated Adjusted EBITDA for the most recently ended Test Period...",
+        "fields":  {
+                       "incremental_free_clear":  {
+                                                      "fixedUsd":  25000000,
+                                                      "growerPctEbitda":  25,
+                                                      "testType":  "GREATER_OF"
+                                                  }
+                   },
+        "sourceName":  "Cano Health, LLC — Credit Agreement dated as of June 28, 2024, Wilmington Savings Fund Society, FSB as Administrative Agent (Exhibit 10.2 to Cano Health, Inc. Form 8-K filed 2024-07-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "sourceDate":  "2024-06-28",
+        "section":  "Definition of \"Shared Fixed Incremental Amount\"",
+        "borrower":  "Cano Health, LLC",
+        "notes":  "STRONG: modest grower (25%) shared between incremental facilities, incremental equivalent debt and ratio debt."
+    },
+    {
+        "criterion":  "INCREMENTAL",
+        "tier":  "MARKET",
+        "title":  "Free-and-clear incremental: greater of $34.8m and 60% of EBITDA",
+        "text":  "\"Fixed Incremental Amount\" means (i) the greater of $34,800,000 and 60% of Consolidated EBITDA of the Borrower as of the last day of the most recently ended Test Period as of the date of incurrence of the applicable Indebtedness minus (ii) the aggregate outstanding principal amount of all Incremental Facilities and/or Incremental Equivalent Debt incurred or issued in reliance on this definition.",
+        "fields":  {
+                       "incremental_free_clear":  {
+                                                      "fixedUsd":  34800000,
+                                                      "growerPctEbitda":  60,
+                                                      "testType":  "GREATER_OF"
+                                                  }
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Definition of \"Fixed Incremental Amount\"",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: 60% grower; ratio prong separately capped at 3.20x first lien net leverage."
+    },
+    {
+        "criterion":  "INCREMENTAL",
+        "tier":  "MARKET",
+        "title":  "Ratio-based incremental at 3.20x first lien / secured, 5.30x total, no netting of proceeds",
+        "text":  "(c) an unlimited amount so long as, in the case of this clause (c), after giving effect to the incurrence of the relevant Incremental Facility, (i) if such Incremental Facility is secured by a Lien on the Collateral that is pari passu with the Lien securing the Obligations (without regard to control of remedies) on a first lien basis, the First Lien Net Leverage Ratio as of the end of the most recently ended Test Period does not exceed 3.20:1.00, (ii) if such Incremental Facility is secured by a Lien on the Collateral that is junior to the Lien securing the Obligations that are secured on a first lien basis, the Secured Net Leverage Ratio as of the end of the most recently ended Test Period does not exceed 3.20:1.00 or (iii) if such Incremental Facility is unsecured, the Total Net Leverage Ratio as of the end of the most recently ended Test Period does not exceed 5:30:1.00, in each case described in this clause (c), calculated on a Pro Forma Basis...",
+        "fields":  {
+
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Definition of \"Incremental Cap\", clause (c)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "Ratio tests (3.20x first lien / 3.20x secured / 5.30x total, the last printed as \"5:30:1.00\" in the source) sit below the opening First Lien covenant level (3.50x); the clause continues (trimmed) with a prohibition on netting incremental proceeds. Whether 3.20x equals closing leverage is not stated."
+    },
+    {
+        "criterion":  "INCREMENTAL",
+        "tier":  "MARKET",
+        "title":  "Free-and-clear incremental: greater of $405m and 100% of EBITDA (BSL)",
+        "text":  "\"Incremental Base Amount\" means, as of any date of determination, (a) the greater of $405,000,000 and 100% of Consolidated EBITDA for the Test Period most recently ended on or prior to the date of the incurrence of the proposed Incremental Facilities...",
+        "fields":  {
+                       "incremental_free_clear":  {
+                                                      "fixedUsd":  405000000,
+                                                      "growerPctEbitda":  100,
+                                                      "testType":  "GREATER_OF"
+                                                  }
+                   },
+        "sourceName":  "GBT US III LLC — Amended and Restated Credit Agreement dated as of July 26, 2024, as amended by Amendment No. 1 dated as of February 4, 2025 (Annex A to Amendment No. 1, Exhibit 10.1 to Global Business Travel Group, Inc. Form 8-K filed 2025-02-04)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1820872/000110465925009109/tm255352d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1820872/000110465925009109/tm255352d1_ex10-1.htm",
+        "sourceDate":  "2025-02-04",
+        "section":  "Definition of \"Incremental Base Amount\"",
+        "borrower":  "GBT US III LLC (Global Business Travel Group, Inc.)",
+        "notes":  "MARKET/LOOSE broadly syndicated example: 100% of EBITDA grower plus prepayment build-back."
+    },
+    {
+        "criterion":  "UNSUB_INVESTMENTS",
+        "tier":  "STRONG",
+        "title":  "Unrestricted Subsidiaries capped at 10% of total assets and 10% of EBITDA",
+        "text":  "...(iii) prior to and immediately after giving effect to each such designation, all Unrestricted Subsidiaries, when taken as a whole, shall not have (A) total assets greater than 10% of consolidated total assets of the Borrower and its Restricted Subsidiaries as reflected in the financial statements most recently delivered on or prior to such date or (B) Consolidated EBITDA as of the last day of the most recently ended Test Period that is greater than 10% of Consolidated EBITDA of the Borrower and its Restricted Subsidiaries as of such date...",
+        "fields":  {
+
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 5.13(a)(iii)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "STRONG: size cap on all Unrestricted Subsidiaries in aggregate, in addition to the Investment-basket test."
+    },
+    {
+        "criterion":  "UNSUB_INVESTMENTS",
+        "tier":  "STRONG",
+        "title":  "No designation of IP-owning subsidiaries; IP created by an Unrestricted Subsidiary must be transferred to a Loan Party",
+        "text":  "...(ii) no Subsidiary that owns or has an exclusive license to any Material IP may be designated as an Unrestricted Subsidiary, and no Material IP may be transferred or contributed to, or exclusively licensed by, an Unrestricted Subsidiary; provided that nothing in this Section 5.13 shall prohibit an Unrestricted Subsidiary from owning Material IP created by such Unrestricted Subsidiary (provided that, upon any such Intellectual Property created by an Unrestricted Subsidiary becoming Material IP, such Unrestricted Subsidiary shall promptly transfer such Material IP to a Loan Party)...",
+        "fields":  {
+                       "jcrew_blocker":  "HARD"
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 5.13(a)(ii)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "STRONG: designation-side J.Crew protection, including a requirement to transfer newly-material IP created by an Unrestricted Subsidiary to a Loan Party."
+    },
+    {
+        "criterion":  "UNSUB_INVESTMENTS",
+        "tier":  "MARKET",
+        "title":  "Single shared JV/Unrestricted Subsidiary investment basket (greater of $10.75m / 30% EBITDA)",
+        "text":  "(ak)(i) Investments in any joint venture or Unrestricted Subsidiary; provided that,the aggregate amount of Investments by the Borrower or any Restricted Subsidiary in any joint venture or Unrestricted Subsidiary shall not exceed the greater of (x) $10,750,000 and (y) 30% of Consolidated EBITDA for the Test Period then last ended at the time of making any such Investment",
+        "fields":  {
+
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 6.04(ak)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "MARKET: sized basket shared with joint ventures; combined with the \u0027only basket\u0027 rule and no-rebuild provision this limits unrestricted subsidiary leakage."
+    },
+    {
+        "criterion":  "UNSUB_INVESTMENTS",
+        "tier":  "STRONG",
+        "title":  "Unrestricted Subsidiaries may not hold claims on Restricted Group or have recourse debt to Loan Parties",
+        "text":  "...(iii) no Unrestricted Subsidiary or any of its Subsidiaries shall hold any Equity Interests in, or any Indebtedness issued by or any Liens on the assets of any Restricted Subsidiary, and (iv) no Subsidiary may be an Unrestricted Subsidiary hereunder if (A) it is a Restricted Subsidiary in respect of any other Indebtedness of the Borrower or its Restricted Subsidiaries, or (B) at the time of its designation as an Unrestricted Subsidiary, or any time thereafter, such Subsidiary or any of the Subsidiaries of such Subsidiary creates, incurs, issues, assumes, guarantees or otherwise becomes directly or indirectly liable with respect to any Indebtedness pursuant to which the lender has recourse to any of the assets of any Loan Party or any Restricted Subsidiary (other than a non-recourse pledge of the Equity Interests of such Unrestricted Subsidiary).",
+        "fields":  {
+
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 6.13(a)(iii)-(iv)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: blocks Unrestricted Subsidiaries holding equity, debt or liens of Restricted Subsidiaries and any debt with recourse to Loan Party assets."
+    },
+    {
+        "criterion":  "RESTRICTED_PAYMENTS",
+        "tier":  "STRONG",
+        "title":  "General RP basket limited to $10m per fiscal year (shared with junior debt payments)",
+        "text":  "(d) so long as no Default or Event of Default shall have occurred and be continuing or would result therefrom, the Borrower may make Restricted Payments (including, without limitation, any purchase, redemption or other acquisition of the Borrower\u0027s common Equity Interests pursuant to stock purchase programs entered into by the Borrower from time to time); provided that the aggregate amount of Restricted Payments made pursuant to this Section 9.6(d) (or, to the extent utilized for payments on Subject Indebtedness, pursuant to Section 9.14(b)) shall not exceed $10,000,000 per Fiscal Year;",
+        "fields":  {
+
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 9.6(d)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: small fixed-dollar annual basket, no EBITDA grower, no Default condition."
+    },
+    {
+        "criterion":  "RESTRICTED_PAYMENTS",
+        "tier":  "STRONG",
+        "title":  "Ratio RP basket at 3.25x gross leverage, also subject to $30m annual Shared Cap",
+        "text":  "(k) the Borrower may make additional Restricted Payments not otherwise permitted pursuant to this Section; provided, that, immediately before and immediately after giving pro forma effect to the making of any such Restricted Payment (and any Indebtedness incurred in connection therewith) (i) no Event of Default shall have occurred and (ii) the Consolidated Gross Leverage Ratio is less than 3.25 to 1.00 as of the last day of the most recently ended Measurement Period for which financial statements have been (or are required to have been) delivered pursuant to Sections 8.1(b) or (c); provided, further, that Restricted Payments made in reliance on this section (k), together with Investments made in reliance on Section 9.2(l) and payments of Subject Indebtedness made in reliance on Section 9.14(a) shall not exceed the Shared Cap at any time;",
+        "fields":  {
+
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 9.6(k)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: ratio test (3.25x gross) well inside the 4.00x-5.10x covenant and still dollar-capped ($30m per fiscal year shared with investments and junior debt payments)."
+    },
+    {
+        "criterion":  "RESTRICTED_PAYMENTS",
+        "tier":  "MARKET",
+        "title":  "Builder basket with large starter amount (greater of $145m / 35% EBITDA) plus 50% CNI",
+        "text":  "\"Available Amount\" means, at any time (the \"Available Amount Reference Time\"), an amount equal at such time to (a) the sum (which shall not be less than zero) of, without duplication: (i) the greater of (x) $145,000,000 or (y) 35% of Consolidated EBITDA for the Test Period most recently ended on or prior to the Available Amount Reference Time; (ii) the amount (which amount shall not be less than zero) equal to 50% of the Cumulative Consolidated Net Income of GBT...",
+        "fields":  {
+
+                   },
+        "sourceName":  "GBT US III LLC — Amended and Restated Credit Agreement dated as of July 26, 2024, as amended by Amendment No. 1 dated as of February 4, 2025 (Annex A to Amendment No. 1, Exhibit 10.1 to Global Business Travel Group, Inc. Form 8-K filed 2025-02-04)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1820872/000110465925009109/tm255352d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1820872/000110465925009109/tm255352d1_ex10-1.htm",
+        "sourceDate":  "2025-02-04",
+        "section":  "Definition of \"Available Amount\"",
+        "borrower":  "GBT US III LLC (Global Business Travel Group, Inc.)",
+        "notes":  "MARKET/LOOSE BSL example: large starter amount available for RPs/investments in addition to 50% CNI build."
+    },
+    {
+        "criterion":  "ASSET_SALES",
+        "tier":  "STRONG",
+        "title":  "100% asset sale sweep within 3 Business Days, small de minimis thresholds",
+        "text":  "(ii) Dispositions and Casualty Events. The Borrower shall make mandatory principal prepayments of the Term Loans in the manner set forth in clause (vi) below in amounts equal to one hundred percent (100%) of the aggregate Net Cash Proceeds from (A) any Disposition by the Borrower or any of its Subsidiaries (other than any Disposition permitted pursuant to Section 9.5(p); provided, that, with respect to such Dispositions occurring from and after the Closing Date, no such mandatory principal prepayment shall be required unless the aggregate Net Cash Proceeds received from such Dispositions exceeds $10,000,000 in the aggregate per Fiscal Year or, on a per transaction basis, exceeds $5,000,000 or (B) any Casualty Event. Such prepayments shall be made within three (3) Business Days after the date of receipt of the Net Cash Proceeds;",
+        "fields":  {
+                       "asset_sale_sweep_pct":  100
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 4.4(b)(ii)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: 100% sweep with $5m per-transaction / $10m annual thresholds and 3 Business Day payment."
+    },
+    {
+        "criterion":  "ASSET_SALES",
+        "tier":  "STRONG",
+        "title":  "12-month reinvestment right, unavailable during an Event of Default, no commitment extension",
+        "text":  "(iii) Reinvestment Option. With respect to any Net Cash Proceeds realized or received with respect to any Disposition or any Casualty Event by the Borrower or any of its Subsidiaries (in each case, to the extent not excluded pursuant to Section 4.4(b)(ii)), and so long as no Event of Default shall have occurred and be continuing, at the option of the Borrower, the Borrower or such Subsidiary may (subject to the last sentence of this Section 4.4(b)(iii)) reinvest all or any portion of such Net Cash Proceeds in assets used or useful for the business of the Borrower and its Subsidiaries within (x) twelve (12) months following receipt of such Net Cash Proceeds;...",
+        "fields":  {
+                       "asset_sale_reinvestment_days":  365
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 4.4(b)(iii)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: 12 months with no committed-to-reinvest extension; unavailable during an Event of Default; the clause (trimmed) further requires Credit Party proceeds to be reinvested in Credit Party assets."
+    },
+    {
+        "criterion":  "ASSET_SALES",
+        "tier":  "STRONG",
+        "title":  "100% sweep of asset sale and casualty proceeds",
+        "text":  "(A) Subject to Section 2.05(b)(ii)(B), if following the Closing Date (x) the Borrower or any Restricted Subsidiary makes any Prepayment Asset Sale, or (y) any Casualty Event occurs, which in the aggregate results in the realization or receipt by the Borrower or such Restricted Subsidiary of Net Cash Proceeds, the Borrower shall make a prepayment, in accordance with Section 2.05(b)(i)(3), of an aggregate principal amount of Term Loans equal to 100.0% of such Net Cash Proceeds realized or received...",
+        "fields":  {
+                       "asset_sale_sweep_pct":  100
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 2.05(b)(ii)(A)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: 100% sweep, no leverage-based step-downs."
+    },
+    {
+        "criterion":  "ASSET_SALES",
+        "tier":  "MARKET",
+        "title":  "Reinvestment 12 months + 180 days if committed",
+        "text":  "(B) With respect to any Net Cash Proceeds realized or received with respect to any Disposition (other than any Disposition specifically excluded from the application of Section 2.05(b)(i)(1)) or any Casualty Event, at the option of the Borrower, so long as no Event of Default under Section 8.01(a), Section 8.01(f) or Section 8.01(g) has occurred and is continuing, the Borrower may reinvest an amount equal to all or any portion of such Net Cash Proceeds in assets useful for its business (other than intercompany investments and working capital, except short term capital assets) and in Permitted Acquisitions and other similar Investments not prohibited hereunder and Capital Expenditures, in each case, within (x) twelve (12) months following receipt of such Net Cash Proceeds or (y) if the Borrower enters into a legally binding commitment to reinvest such Net Cash Proceeds in assets useful for its business within twelve (12) months following receipt thereof, one hundred eighty (180) days after the twelve (12) month period that follows receipt of such Net Cash Proceeds...",
+        "fields":  {
+                       "asset_sale_reinvestment_days":  365
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 2.05(b)(ii)(B)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: 12-month reinvestment plus 180-day extension if committed; reinvestment blocked during payment/bankruptcy Events of Default."
+    },
+    {
+        "criterion":  "RECLASSIFICATION",
+        "tier":  "STRONG",
+        "title":  "Single basket for unrestricted subsidiary investments; no rebuilding and no reclassification",
+        "text":  "Notwithstanding anything to the contrary in this Agreement, the only basket available for Investments in Unrestricted Subsidiaries and designations of Unrestricted Subsidiaries shall be the basket set forth in Section 6.04(kk) (the \"Unrestricted Subsidiary Investment Basket\"), and there shall be no (i) \"rebuilding\" of the Unrestricted Subsidiary Investment Basket with proceeds received on account of any Indebtedness incurred by an Unrestricted Subsidiary or (ii) reclassification or reallocation of any amount invested in or otherwise transferred to an Unrestricted Subsidiary in reliance on the Unrestricted Subsidiary Investment Basket.",
+        "fields":  {
+
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Section 6.04 (final paragraph)",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "STRONG (targeted): prohibits reclassifying or reallocating unrestricted subsidiary investments out of the dedicated basket and bars rebuilding it with Unrestricted Subsidiary debt proceeds; general reclassification flexibility elsewhere is not shown."
+    },
+    {
+        "criterion":  "RECLASSIFICATION",
+        "tier":  "MARKET",
+        "title":  "Reclassification permitted only within the same negative covenant",
+        "text":  "(j) If at any time any action or transaction meets the criteria of one or more than one of the categories of exceptions, thresholds or baskets set forth within each negative covenant set forth in Section 8 or any definition used therein, the Parent Borrower may divide, classify and/or designate such action or transaction (or any portion thereof), and later (on one or more occasions) may re-divide, re-classify and/or re-designate such action or transaction (or any portion thereof), as consummated in reliance on one or more of such exceptions, thresholds and baskets within such negative covenant (but not, for the avoidance of doubt, as consummated in reliance on one or more exception, threshold or basket within any other negative covenant) as the Parent Borrower may determine in its sole discretion from time to time...",
+        "fields":  {
+                       "reclassification":  "ONE_WAY"
+                   },
+        "sourceName":  "The Hertz Corporation — Credit Agreement as amended by Amendment No. 9 dated as of May 3, 2024 (Exhibit 10.3 to Hertz Global Holdings, Inc. Form 10-Q/A filed 2024-08-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1657853/000165785324000112/ex103-amendmentno9tocredit.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1657853/000165785324000112/ex103-amendmentno9tocredit.htm",
+        "sourceDate":  "2024-05-03",
+        "section":  null,
+        "borrower":  "The Hertz Corporation",
+        "notes":  "MARKET: reclassification allowed but expressly not across different negative covenants; the clause continues with fixed-to-incurrence automatic reclassification and a bar on reclassifying the credit facility debt itself."
+    },
+    {
+        "criterion":  "RECLASSIFICATION",
+        "tier":  "MARKET",
+        "title":  "Unrestricted reclassification at Borrower\u0027s sole discretion",
+        "text":  "For purposes of determining compliance with Section 7, in the event that any Lien or Indebtedness (whether at the time of incurrence or upon application of all or a portion of the proceeds thereof) meets the criteria of one, or more than one, of the \"baskets\" or categories of transactions then permitted pursuant to any clause or subsection of Section 7, such transaction (or portion thereof) at any time shall be permitted under one or more of such clauses at the time of such transaction or any later time from time to time, in each case, as determined by the Borrower in its sole discretion at such time and thereafter may be reclassified by the Borrower from time to time in any manner not expressly prohibited by this Agreement.",
+        "fields":  {
+                       "reclassification":  "UNRESTRICTED"
+                   },
+        "sourceName":  "Perimeter Holdings, LLC (Perimeter Solutions, Inc.) — Amended and Restated Credit Agreement dated as of December 19, 2025 (revolving facility), Morgan Stanley Senior Funding, Inc. as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-29)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1880319/000149315225029414/ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1880319/000149315225029414/ex10-1.htm",
+        "sourceDate":  "2025-12-19",
+        "section":  "Section 1.15",
+        "borrower":  "Perimeter Holdings, LLC",
+        "notes":  "LOOSE: Borrower may reclassify among baskets from time to time in its sole discretion."
+    },
+    {
+        "criterion":  "MFN",
+        "tier":  "STRONG",
+        "title":  "50 bps MFN on pari passu incremental term loans, no sunset",
+        "text":  "...provided, that in the case of any Incremental Term Facility that is secured on a pari passu basis with the Delayed Draw Term Facility, the Effective Yield applicable thereto (determined on the date of the effectiveness thereof) may not be more than 0.50% higher than the Effective Yield applicable to the Delayed Draw Term Facility (determined as of such date but prior to any adjustment thereto pursuant to this clause (v)), unless the Effective Yield (and/or, as provided in the proviso below, the Alternate Base Rate floor or Adjusted Term SOFR floor) with respect to the Delayed Draw Term Facility is adjusted to be equal to the Effective Yield with respect to such Incremental Facility minus 0.50%...",
+        "fields":  {
+                       "mfn_present":  true,
+                       "mfn_bps":  50,
+                       "mfn_life_of_loan":  true,
+                       "mfn_scope":  "TERM_LOANS_ONLY"
+                   },
+        "sourceName":  "Cano Health, LLC — Credit Agreement dated as of June 28, 2024, Wilmington Savings Fund Society, FSB as Administrative Agent (Exhibit 10.2 to Cano Health, Inc. Form 8-K filed 2024-07-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "sourceDate":  "2024-06-28",
+        "section":  "Section 2.21 (Incremental Facilities), clause (v)",
+        "borrower":  "Cano Health, LLC",
+        "notes":  "STRONG: 50 bps cushion, no sunset or size/maturity carve-outs stated in this clause."
+    },
+    {
+        "criterion":  "MFN",
+        "tier":  "STRONG",
+        "title":  "MFN (50 bps) extends to other permitted debt basket; no make-wholes",
+        "text":  "...provided, further (I) that in the event that the Effective Yield applicable Indebtedness incurred under this clause (ii) exceeds the Effective Yield for the Term Loans by more than 50 basis points, then the interest rate margins and/or interest rate floor for the Term Loans shall be adjusted to the extent necessary so that the Effective Yield for the Term Loans are equal to the Effective Yield of such Indebtedness minus 50 basis points and (II) such Indebtedness shall not include \"make-whole\" or similar provisions;",
+        "fields":  {
+                       "mfn_present":  true,
+                       "mfn_bps":  50,
+                       "mfn_life_of_loan":  true
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 9.3(s)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: MFN protection applied to non-incremental general debt basket with no sunset."
+    },
+    {
+        "criterion":  "MFN",
+        "tier":  "MARKET",
+        "title":  "50 bps MFN on incremental term facilities (as amended), late-maturity carve-out",
+        "text":  "...the Effective Yield applicable thereto may not be more than 0.50% higher than the Effective Yield applicable to (in the case of any Dollar-denominated Incremental Term Facility) the Initial Dollar Term Loans or (in the case of any Euro-denominated Incremental Term Facility) the Initial Euro Term Loans, as applicable, unless the Applicable Rate (and/or, as provided in the proviso below, the Floor) with respect to the Initial Dollar Term Loans or the Initial Euro Term Loans, as applicable, is adjusted such that the Effective Yield on the applicable Initial Dollar Term Loans or the Initial Euro Term Loans is not more than 0.50% per annum less than the Effective Yield with respect to such Incremental Term Facility (this proviso, the \"MFN Provision\")...",
+        "fields":  {
+                       "mfn_present":  true,
+                       "mfn_bps":  50
+                   },
+        "sourceName":  "Ranpak Corp. (Ranpak Holdings Corp.) — First Lien Credit Agreement dated as of June 3, 2019, as conformed through Amendment No. 3 dated as of June 5, 2023 (Exhibit A to Amendment No. 3, filed as Exhibit 10.1 to Form 8-K filed 2023-06-06)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1712463/000121390023046538/ea179733ex10-1_ranpakhold.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1712463/000121390023046538/ea179733ex10-1_ranpakhold.htm",
+        "sourceDate":  "2023-06-05",
+        "section":  null,
+        "borrower":  "Ranpak Corp.",
+        "notes":  "MARKET: 50 bps MFN with no sunset; as conformed through Amendment No. 3 (stricken text removed), the only stated carve-out is for incremental term facilities maturing two or more years after the Initial Term Loan Maturity Date (a prior greater-of $47.5m / 50% EBITDA size carve-out appears as deleted text)."
+    },
+    {
+        "criterion":  "MFN",
+        "tier":  "MARKET",
+        "title":  "MFN limited to ratio-basket Qualifying Term Loans",
+        "text":  "...provided that in the event that the Effective Yield for any such Incremental Facilities that are Qualifying Term Loans incurred in reliance on Section 2.14(b)(B) is greater than the Effective Yield for the Restatement Date Term Loans by more than 0.50% per annum, then the Applicable Rates for the Restatement Date Term Loans shall be increased to the extent necessary so that the Effective Yield for the Restatement Date Term Loans are equal to the Effective Yield for the Incremental Term Loans minus 0.50% per annum...",
+        "fields":  {
+                       "mfn_present":  true,
+                       "mfn_bps":  50
+                   },
+        "sourceName":  "GBT US III LLC — Amended and Restated Credit Agreement dated as of July 26, 2024, as amended by Amendment No. 1 dated as of February 4, 2025 (Annex A to Amendment No. 1, Exhibit 10.1 to Global Business Travel Group, Inc. Form 8-K filed 2025-02-04)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1820872/000110465925009109/tm255352d1_ex10-1.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1820872/000110465925009109/tm255352d1_ex10-1.htm",
+        "sourceDate":  "2025-02-04",
+        "section":  "Section 2.14",
+        "borrower":  "GBT US III LLC (Global Business Travel Group, Inc.)",
+        "notes":  "MARKET/LOOSE: MFN applies only to Qualifying Term Loans incurred under the ratio prong (Section 2.14(b)(B))."
+    },
+    {
+        "criterion":  "CALL_PROTECTION",
+        "tier":  "STRONG",
+        "title":  "Make-whole in year 1 plus 4.00% premium stepping down 0.25%",
+        "text":  "\"Prepayment Premium\" means (i) from the Closing Date through and including the first anniversary of the Closing Date, an amount equal 4.00% of the principal amount repaid or prepaid plus the Make-Whole Premium and (ii) after the first anniversary of the Closing Date, an amount equal 4.00% of the principal amount repaid or prepaid, which percentage shall be reduced by 0.25% as set forth on Schedule 1.1(d).",
+        "fields":  {
+                       "call_protection":  "MAKE_WHOLE",
+                       "call_protection_months":  12
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Definition of \"Prepayment Premium\"",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: make-whole for the first year plus a 4% premium thereafter declining by 0.25% per schedule."
+    },
+    {
+        "criterion":  "CALL_PROTECTION",
+        "tier":  "STRONG",
+        "title":  "Hard call 102/101 over 24 months incl. acceleration and yank-a-bank",
+        "text":  "(iii) Prepayment Premium. In connection with any (1) prepayment made pursuant to Section 2.05(a) or Section 2.05(b)(iii), (2) any prepayment in connection with mandatory assignments through the use of any \"yank-a-bank\" provision or (3) any payment of Term B Loans made following acceleration (each event described in clause (1), (2) and (3) of this Section 2.05(a)(iii), a \"Prepayment Premium Trigger Event\"), that occurs (i) prior to the date which is twelve (12) months following the Closing Date, shall be subject to a prepayment premium of 2.00% of the principal amount of the Term B Loans so prepaid and (ii) from the date which is twelve (12) months following the Closing Date to but excluding the date that is twenty-four (24) months following the Closing Date, shall be subject to a prepayment premium of 1.00% of the principal amount of the Term B Loans so prepaid...",
+        "fields":  {
+                       "call_protection":  "STEPDOWN_102_101",
+                       "call_protection_months":  24
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 2.05(a)(iii)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: applies to all voluntary and specified mandatory prepayments, yank-a-bank assignments and post-acceleration payments."
+    },
+    {
+        "criterion":  "CALL_PROTECTION",
+        "tier":  "STRONG",
+        "title":  "Hard call 103/102/101 over three years",
+        "text":  "\"Prepayment Premium\" means, for any Term Loans as of any date of determination, the following percentage of the principal amount thereof: (a) after the Closing Date but prior to the first anniversary of the Closing Date, 3.00%; (b) on or after the first anniversary of the Closing Date but prior to the second anniversary of the Closing Date, 2.00%; (c) on or after the second anniversary of the Closing Date but prior to the third anniversary of the Closing Date, 1.00%; and (d) on or after the third anniversary of the Closing Date, 0.00%.",
+        "fields":  {
+                       "call_protection_months":  36
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Definition of \"Prepayment Premium\"",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: 3.00% / 2.00% / 1.00% over 36 months; Section 2.18 applies it to voluntary and certain mandatory prepayments and acceleration (including bankruptcy). Schema has no 103/102/101 value so call_protection is left blank."
+    },
+    {
+        "criterion":  "CALL_PROTECTION",
+        "tier":  "MARKET",
+        "title":  "101 soft call for repricings within 6 months",
+        "text":  "...provided that in the event that, on or prior to the date that is six months after the Effective Date, the Borrower (i) makes any prepayment of Term Loans in connection with any Repricing Transaction the primary purpose of which is to decrease the Effective Yield on such Term Loans or (ii) effects any amendment of this Agreement resulting in a Repricing Transaction the primary purpose of which is to decrease the Effective Yield on the Term Loans, the Borrower shall pay to the Administrative Agent, for the ratable account of each of the applicable Lenders, (x) in the case of clause (i), a prepayment premium of 1.00% of the principal amount of the Term Loans being prepaid in connection with such Repricing Transaction...",
+        "fields":  {
+                       "call_protection":  "SOFT_CALL_ONLY",
+                       "call_protection_months":  6
+                   },
+        "sourceName":  "Viavi Solutions Inc. — Term Loan Credit Agreement dated as of October 16, 2025, Wells Fargo Bank, N.A. as Administrative Agent (Exhibit 10.1 to Form 10-Q filed 2025-10-30)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/912093/000091209325000153/termloancreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/912093/000091209325000153/termloancreditagreement.htm",
+        "sourceDate":  "2025-10-16",
+        "section":  "Section 2.11(a)(i)",
+        "borrower":  "Viavi Solutions Inc.",
+        "notes":  "MARKET: soft call limited to Repricing Transactions whose primary purpose is to reduce Effective Yield."
+    },
+    {
+        "criterion":  "CHANGE_OF_CONTROL",
+        "tier":  "STRONG",
+        "title":  "35% beneficial ownership change of control (public borrower, no permitted holders)",
+        "text":  "\"Change of Control\" means an event or series of events by which: (a) any \"person\" or \"group\" (as such terms are used in Sections 13(d) and 14(d) of the Exchange Act, but excluding any employee benefit plan of such person or its subsidiaries, and any person or entity acting in its capacity as trustee, agent or other fiduciary or administrator of any such plan) becomes the \"beneficial owner\" (as defined in Rules 13d-3 and 13d-5 under the Exchange Act, except that a person or group shall be deemed to have \"beneficial ownership\" of all securities that such person or group has the right to acquire, whether such right is exercisable immediately or only after the passage of time (such right, an \"option right\")), directly or indirectly, of 35% or more of the equity securities of the Borrower entitled to vote for members of the board of directors or equivalent governing body of the Borrower on a fully-diluted basis...",
+        "fields":  {
+                       "change_of_control":  "STRICT_EOD"
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Definition of \"Change of Control\"; Section 10.1(k)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: low 35% threshold on a fully diluted basis with no permitted-holder or portability exceptions; clause (b) adds a continuing-directors test."
+    },
+    {
+        "criterion":  "CHANGE_OF_CONTROL",
+        "tier":  "MARKET",
+        "title":  "Change of Control with Permitted Holders exception; Holdings must own 100% of Borrower",
+        "text":  "\"Change of Control\" means the earlier to occur of: (a) for any reason whatsoever, any \"person\" or \"group\" (as such terms are used in Sections 13(d) and 14(d) of the Exchange Act), excluding the Permitted Holders, shall become the \"beneficial owner\" (as defined in Rules 13(d)-3 and 13(d)-5 under such Act), directly or indirectly, of more than the greater of (x) thirty-five percent (35.0%) of the then outstanding voting Equity Interest of the Borrower, and (y) the percentage of the then outstanding voting Equity Interest of the Borrower owned, directly or indirectly, beneficially by the Permitted Holders, unless the Permitted Holders, directly or indirectly through one or more Parent Entities, have the right (pursuant to contract, proxy, ownership of stock or otherwise) to designate or appoint a majority of the Board of Directors of the Borrower; and (b) any time Holdings ceases to own, directly or indirectly, 100% of the Equity Interests of the Borrower.",
+        "fields":  {
+                       "change_of_control":  "STRICT_EOD"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Definition of \"Change of Control\"; Section 8.01(j)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: more-than-35% test excludes Permitted Holders and is subject to the Permitted Holders\u0027 board-control proviso; a Change of Control is an Event of Default under Section 8.01(j); no portability."
+    },
+    {
+        "criterion":  "REPORTING",
+        "tier":  "STRONG",
+        "title":  "Monthly flash reports within 30 days",
+        "text":  "(4) within thirty (30) days after the end of each fiscal month of each fiscal year of the Borrower, unaudited \"flash reports\" of Borrower and its Subsidiaries as at the end of such fiscal month;",
+        "fields":  {
+                       "monthly_financials":  true
+                   },
+        "sourceName":  "Xponential Fitness LLC (Xponential Fitness, Inc.) — Credit Agreement dated as of December 8, 2025, HPS Investment Partners, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2025-12-08)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1802156/000119312525311452/d32941dex101.htm",
+        "sourceDate":  "2025-12-08",
+        "section":  "Section 6.01(4)",
+        "borrower":  "Xponential Fitness LLC",
+        "notes":  "STRONG: monthly reporting (plus monthly KPI report under 6.01(5) and quarterly lender calls)."
+    },
+    {
+        "criterion":  "REPORTING",
+        "tier":  "STRONG",
+        "title":  "Quarterly financials within 45 days",
+        "text":  "(b) within forty-five (45) days after the end of each of the first three (3) fiscal quarters of each fiscal year of Kore Holdings, commencing with the fiscal quarter ended September 30, 2023, a consolidated balance sheet of Kore Holdings and its Subsidiaries as at the end of such fiscal quarter, and the related (i) consolidated statements of income or operations for such fiscal quarter and for the portion of the fiscal year then ended...",
+        "fields":  {
+                       "quarterly_reporting_days":  45
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 6.01(b)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "Standard 45-day quarterly delivery with management summary of operating results."
+    },
+    {
+        "criterion":  "REPORTING",
+        "tier":  "MARKET",
+        "title":  "Annual audited financials within 120 days",
+        "text":  "(a) as soon as available, but in any even within one-hundred twenty (120) days after the end of each fiscal year of Kore Holdings, a consolidated balance sheet of Kore Holdings and its Subsidiaries as at the end of such fiscal year, and the related consolidated statements of income or operations, stockholders\u0027 equity and cash flows for such fiscal year, setting forth in each case in comparative form the figures for the previous fiscal year and including a customary management summary of operating results, all in reasonable detail and prepared in accordance with GAAP, audited and accompanied by a report and opinion of an independent registered public accounting firm...",
+        "fields":  {
+                       "annual_reporting_days":  120
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 6.01(a)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: 120-day annual delivery (the source contains the typo \u0027in any even\u0027)."
+    },
+    {
+        "criterion":  "REPORTING",
+        "tier":  "STRONG",
+        "title":  "Annual audited financials within 90 days (or SEC deadline)",
+        "text":  "Audited Annual Financial Statements. Commencing with the fiscal year ended December 31, 2024, on or before the date on which such financial statements are required or permitted to be filed with the SEC (or, if such financial statements are not required to be filed with the SEC, on or before the date that is ninety (90) days after the end of each fiscal year of the Borrower)...",
+        "fields":  {
+                       "annual_reporting_days":  90
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 8.1(b)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: 90-day annual delivery tied to SEC filing deadline."
+    },
+    {
+        "criterion":  "ASSIGNMENT",
+        "tier":  "STRONG",
+        "title":  "No Borrower consent during any Event of Default; deemed consent after 10 Business Days",
+        "text":  "(A) the consent of the Borrower (such consent not to be unreasonably withheld or delayed) shall be required unless (x) an Event of Default has occurred and is continuing at the time of such assignment or (y) such assignment is to a Lender or an Affiliate of a Lender or an Approved Fund; provided, that the Borrower shall be deemed to have consented to any such assignment unless it shall object thereto by written notice to the Administrative Agent within ten (10) Business Days after having received notice thereof;",
+        "fields":  {
+                       "assignment_free_on_eod":  true
+                   },
+        "sourceName":  "Emergent BioSolutions Inc. — Credit Agreement dated as of August 30, 2024, OHA Agency LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2024-09-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1367644/000119312524211548/d873622dex101.htm",
+        "sourceDate":  "2024-08-30",
+        "section":  "Section 12.9(b)(iii)(A)",
+        "borrower":  "Emergent BioSolutions Inc.",
+        "notes":  "STRONG: any Event of Default (not only payment/bankruptcy) frees assignments from Borrower consent."
+    },
+    {
+        "criterion":  "ASSIGNMENT",
+        "tier":  "MARKET",
+        "title":  "No Borrower consent during payment or bankruptcy Event of Default",
+        "text":  "...provided, further, that no consent of the Borrower shall be required (x) for any assignment of (1) Revolving Loans or Revolving Credit Commitments to another Revolving Lender or (2) Term Loans or Term Commitments to another Lender, an Affiliate of any Lender or an Approved Fund, or (y) if an Event of Default under Section 7.01(a), 7.01(f) or 7.01(g) (solely with respect to the Borrower) exists;",
+        "fields":  {
+                       "assignment_free_on_eod":  true
+                   },
+        "sourceName":  "Cano Health, LLC — Credit Agreement dated as of June 28, 2024, Wilmington Savings Fund Society, FSB as Administrative Agent (Exhibit 10.2 to Cano Health, Inc. Form 8-K filed 2024-07-01)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1800682/000119312524172745/d840809dex102.htm",
+        "sourceDate":  "2024-06-28",
+        "section":  "Section 9.05(b)",
+        "borrower":  "Cano Health, LLC",
+        "notes":  "MARKET: consent falls away only for payment and bankruptcy Events of Default."
+    },
+    {
+        "criterion":  "ASSIGNMENT",
+        "tier":  "MARKET",
+        "title":  "Borrower consent falls away on Specified Event of Default (except to Disqualified Lenders)",
+        "text":  "(A) the Borrower, provided that, no consent of the Borrower shall be required for an assignment (1) of any Term Loan to any other Lender, any Affiliate of a Lender or any Approved Fund, (2) of any Revolving Credit Loans and/or Revolving Credit Commitments to any other Revolving Credit Lender, any Affiliate of a Revolving Credit Lender or any Approved Fund of a Revolving Credit Lender or (3) any assignment in accordance with Section 10.25, or (4) if a Specified Event of Default has occurred and is continuing, to any Assignee other than a Disqualified Lender;",
+        "fields":  {
+                       "assignment_free_on_eod":  true
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Section 10.07(b)",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "MARKET: free assignability during a Specified Event of Default; 15 Business Day deemed consent."
+    },
+    {
+        "criterion":  "ASSIGNMENT",
+        "tier":  "STRONG",
+        "title":  "Disqualified Lenders limited to competitors and their affiliates (bona fide debt funds excluded)",
+        "text":  "\"Disqualified Lenders\" means competitors of the Borrower and its Subsidiaries that have been specified in writing to the Administrative Agent prior to the Effective Date or from time to time after the Effective Date, and any of their Affiliates (other than Affiliates of Disqualified Lenders that are Bona Fide Lending Affiliates) that are (A) specified in writing to the Administrative Agent from time to time or (B) clearly identifiable on the basis of such Affiliate\u0027s name; it being understood that any subsequent designation of a Disqualified Lender shall not apply retroactively to disqualify any person that has been assigned any Loans or acquired a participation therein.",
+        "fields":  {
+                       "dq_list_scope":  "COMPETITORS_ONLY"
+                   },
+        "sourceName":  "KORE Wireless Group Inc. (KORE Group Holdings, Inc.) — Credit Agreement dated as of November 9, 2023, Whitehorse Capital Management, LLC as Administrative Agent (Exhibit 10.2 to Form 8-K filed 2023-11-09)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1855457/000119312523274584/d318950dex102.htm",
+        "sourceDate":  "2023-11-09",
+        "section":  "Definition of \"Disqualified Lenders\"",
+        "borrower":  "KORE Wireless Group Inc.",
+        "notes":  "STRONG: competitors only; no closing-date list of financial institutions; bona fide lending affiliates excluded; non-retroactive."
+    },
+    {
+        "criterion":  "ASSIGNMENT",
+        "tier":  "MARKET",
+        "title":  "Disqualified Lenders: closing-date list plus competitors and their affiliates",
+        "text":  "\"Disqualified Lenders\" means those Persons (the list of all such Persons, the \"Disqualified Lenders List\") that are (a) identified by the Borrower or the Sponsor to the Administrative Agent in writing on or prior to the Effective Date as being \"Disqualified Lenders\", (b) competitors of the Borrower and its Subsidiaries that are identified in writing by the Borrower or the Sponsor to the Administrative Agent from time to time...",
+        "fields":  {
+                       "dq_list_scope":  "STANDARD"
+                   },
+        "sourceName":  "Maravai Intermediate Holdings, LLC (Maravai LifeSciences Holdings, Inc.) — Credit Agreement dated as of June 2, 2026, BSP Agency, LLC as Administrative Agent (Exhibit 10.1 to Form 8-K filed 2026-06-03)",
+        "sourceUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "filingUrl":  "https://www.sec.gov/Archives/edgar/data/1823239/000182323926000049/newcreditagreement.htm",
+        "sourceDate":  "2026-06-02",
+        "section":  "Definition of \"Disqualified Lenders\"",
+        "borrower":  "Maravai Intermediate Holdings, LLC",
+        "notes":  "MARKET: closing-date list plus competitors designated from time to time and identifiable affiliates (bona fide debt funds excluded)."
+    }
+]

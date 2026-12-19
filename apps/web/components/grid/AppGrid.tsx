@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AgGridReact } from 'ag-grid-react';
 import { AllEnterpriseModule, LicenseManager } from 'ag-grid-enterprise';
 import {
@@ -18,6 +18,7 @@ import {
   type IAggFuncs,
   type IRowNode,
   type IsFullWidthRow,
+  type PaginationPanel,
   type PostSortRowsParams,
   type RowClassParams,
   type RowClickedEvent,
@@ -167,6 +168,14 @@ export interface AppGridProps<T> {
   grandTotalRow?: 'top' | 'bottom' | 'pinnedTop' | 'pinnedBottom';
   pagination?: boolean;
   paginationPageSize?: number;
+  paginationPageSizeSelector?: number[] | boolean;
+  paginationPanels?: PaginationPanel[];
+  /** Let group and detail rows count towards a page instead of paginating top-level rows only. */
+  paginateChildRows?: boolean;
+  /** Called after a page, page size or row count change, with the grid's API. */
+  onPaginationChanged?: (api: GridApi<T>) => void;
+  /** A change returns the grid to the first page, such as a new search or filter. */
+  paginationResetKey?: string;
   autoGroupColumnDef?: ColDef<T>;
   /** Replaces named total functions such as sum. Read once, when the grid is made. */
   aggFuncs?: IAggFuncs<T>;
@@ -243,6 +252,11 @@ export function AppGrid<T>({
   grandTotalRow,
   pagination,
   paginationPageSize,
+  paginationPageSizeSelector,
+  paginationPanels,
+  paginateChildRows,
+  onPaginationChanged,
+  paginationResetKey,
   autoGroupColumnDef,
   aggFuncs,
   pinnedTopRowData,
@@ -273,10 +287,17 @@ export function AppGrid<T>({
 }: AppGridProps<T>) {
   const [popupParent, setPopupParent] = useState<HTMLElement | undefined>(undefined);
   const [api, setApi] = useState<GridApi<T> | null>(null);
+  const paginationResetRef = useRef(paginationResetKey);
 
   useEffect(() => {
     setPopupParent(document.body);
   }, []);
+
+  useEffect(() => {
+    if (paginationResetRef.current === paginationResetKey) return;
+    paginationResetRef.current = paginationResetKey;
+    if (pagination) api?.paginationGoToFirstPage();
+  }, [api, pagination, paginationResetKey]);
 
   useEffect(() => {
     api?.resetRowHeights();
@@ -365,7 +386,10 @@ export function AppGrid<T>({
         suppressAggFuncInHeader
         pagination={pagination}
         paginationPageSize={paginationPageSize}
-        paginationPageSizeSelector={pagination ? [20, 50, 100] : undefined}
+        paginationPageSizeSelector={pagination ? (paginationPageSizeSelector ?? [20, 50, 100]) : undefined}
+        paginationPanels={pagination ? paginationPanels : undefined}
+        paginateChildRows={pagination ? paginateChildRows : undefined}
+        onPaginationChanged={pagination && onPaginationChanged ? (event) => onPaginationChanged(event.api) : undefined}
         autoGroupColumnDef={rowGroupPanelShow === 'never' ? autoGroupColumnDef : groupColumn}
         onRowClicked={onRowClicked ? handleRowClicked : undefined}
         onRowDoubleClicked={onRowDoubleClicked ? handleRowDoubleClicked : undefined}
