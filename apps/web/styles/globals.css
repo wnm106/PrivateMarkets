@@ -16733,6 +16733,13 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .entity-views .ev-search input { width: 260px; height: 38px; border: 1px solid var(--ev-line-strong); border-radius: 8px; padding: 0 10px; font-size: 13.5px; background: #fff; color: var(--ev-ink); }
 .entity-views .ev-page-size select { width: 110px; min-width: 110px; height: 38px; border: 1px solid var(--ev-line-strong); border-radius: 8px; padding: 0 8px; font-size: 13.5px; background: #fff; color: var(--ev-ink); }
 .entity-views .entity-views-grid .ag-paging-panel { border-top: 1px solid var(--ev-line); color: var(--ev-muted); font-size: 12.5px; }
+.entity-views .ev-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex: none; padding: 8px 14px; border-top: 1px solid var(--ev-line); background: #fff; color: var(--ev-muted); font-size: 12.5px; }
+.entity-views .ev-pager strong { color: var(--ev-ink); font-weight: 600; }
+.entity-views .ev-pager-nav { display: flex; align-items: center; gap: 6px; }
+.entity-views .ev-pager-page { padding: 0 6px; white-space: nowrap; }
+.entity-views .ev-pager-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 1px solid var(--ev-line); border-radius: 6px; background: #fff; color: var(--ev-ink); font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.entity-views .ev-pager-btn:hover:not(:disabled) { background: var(--ev-soft); border-color: var(--ev-line-strong); }
+.entity-views .ev-pager-btn:disabled { opacity: 0.4; cursor: default; }
 .entity-views .ev-hide-grouped { display: inline-flex; align-items: center; gap: 7px; height: 38px; align-self: flex-end; padding: 0 4px; font-size: 13px; color: var(--ev-ink); cursor: pointer; }
 .entity-views .ev-hide-grouped input { margin: 0; accent-color: var(--ev-accent); }
 .entity-views .ev-seg { padding: 3px; gap: 2px; border: 1px solid var(--ev-line); border-radius: 8px; background: var(--ev-soft); overflow: visible; }

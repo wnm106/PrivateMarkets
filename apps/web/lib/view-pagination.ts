@@ -7,7 +7,7 @@ export const VIEW_PAGE_SIZE_DEFAULT = 100;
 /** The last choice is every loaded row, up to the grid's 10,000 row limit. */
 export const VIEW_PAGE_SIZE_ALL = 10000;
 export const VIEW_PAGE_SIZE_OPTIONS = [25, 50, 100, 250, 500, 1000, VIEW_PAGE_SIZE_ALL] as const;
-export const VIEW_PAGE_SIZE_STORAGE_KEY = 'tapestrai.entityViews.pageSize';
+export const VIEW_PAGE_SIZE_STORAGE_KEY = 'tapestrai.entityViews.pageSize.v2';
 
 export interface PageSizeStorage {
   getItem(key: string): string | null;
@@ -53,4 +53,13 @@ export function pageRange(page: number, pageSize: number, total: number): { star
   if (!rows) return { start: 0, end: 0, pages };
   const start = (current - 1) * size + 1;
   return { start, end: Math.min(rows, current * size), pages };
+}
+
+/** One page of records, counting only records and not row group headers. */
+export function pageSlice<T>(rows: ReadonlyArray<T>, page: number, pageSize: number): T[] {
+  if (!rows.length) return [];
+  const size = Math.max(1, Math.floor(pageSize) || VIEW_PAGE_SIZE_DEFAULT);
+  const pages = Math.max(1, Math.ceil(rows.length / size));
+  const current = Math.min(pages, Math.max(1, Math.floor(page) || 1));
+  return rows.slice((current - 1) * size, current * size);
 }

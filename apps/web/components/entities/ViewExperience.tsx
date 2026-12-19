@@ -6,7 +6,7 @@ import { Derived } from '@/components/detail/DerivedValue';
 import { InspectValue, attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { graphqlQuery } from '@/lib/graphql';
 import { GRID_QUERY, resolveDashboardForEntity, type DashboardResolution, type GridResultPayload } from '@/lib/reporting';
-import { VIEW_PAGE_SIZE_OPTIONS, pageSizeLabel } from '@/lib/view-pagination';
+import { VIEW_PAGE_SIZE_OPTIONS, pageRange, pageSizeLabel } from '@/lib/view-pagination';
 import { DashboardRunner } from '@/components/reporting/DashboardRunner';
 import type { AttributeDisplay } from '@/lib/attribute-display';
 import {
@@ -294,6 +294,37 @@ export function ViewExperienceBar({
           <span>Hide grouped columns</span>
         </label>
       )}
+    </div>
+  );
+}
+
+/** Pager under a records grid. It counts records, not row group headers. */
+export function ViewPager({
+  page,
+  pageSize,
+  total,
+  onPageChange,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  onPageChange: (next: number) => void;
+}) {
+  const range = pageRange(page, pageSize, total);
+  const current = Math.min(range.pages, Math.max(1, page));
+  const noun = total === 1 ? 'record' : 'records';
+  return (
+    <div className="ev-pager" role="navigation" aria-label="Grid pages">
+      <span className="ev-pager-range">
+        Showing <strong>{total ? `${range.start.toLocaleString()}–${range.end.toLocaleString()}` : '0'}</strong> of {total.toLocaleString()} {noun}
+      </span>
+      <div className="ev-pager-nav">
+        <button type="button" className="ev-pager-btn" aria-label="First page" disabled={current <= 1} onClick={() => onPageChange(1)}>«</button>
+        <button type="button" className="ev-pager-btn" aria-label="Previous page" disabled={current <= 1} onClick={() => onPageChange(current - 1)}>‹</button>
+        <span className="ev-pager-page">Page <strong>{current}</strong> of {range.pages}</span>
+        <button type="button" className="ev-pager-btn" aria-label="Next page" disabled={current >= range.pages} onClick={() => onPageChange(current + 1)}>›</button>
+        <button type="button" className="ev-pager-btn" aria-label="Last page" disabled={current >= range.pages} onClick={() => onPageChange(range.pages)}>»</button>
+      </div>
     </div>
   );
 }

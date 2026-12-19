@@ -8,6 +8,7 @@ import {
   normalizePageSize,
   pageRange,
   pageSizeLabel,
+  pageSlice,
   readStoredPageSize,
   storePageSize,
   type PageSizeStorage,
@@ -63,5 +64,15 @@ describe('view pagination', () => {
     assert.deepEqual(pageRange(99, 100, 1072), { start: 1001, end: 1072, pages: 11 });
     assert.deepEqual(pageRange(1, 100, 0), { start: 0, end: 0, pages: 1 });
     assert.deepEqual(pageRange(1, 100, 40), { start: 1, end: 40, pages: 1 });
+  });
+
+  it('slices a page of records without counting group rows', () => {
+    const records = Array.from({ length: 100 }, (_, index) => index + 1);
+    assert.deepEqual(pageSlice(records, 1, 25), records.slice(0, 25));
+    assert.deepEqual(pageSlice(records, 2, 25), records.slice(25, 50));
+    assert.deepEqual(pageSlice(records, 9, 25), records.slice(75, 100));
+    assert.deepEqual(pageSlice(records, 99, 25), records.slice(75, 100));
+    assert.deepEqual(pageSlice(records, 1, 100), records);
+    assert.deepEqual(pageSlice([], 1, 25), []);
   });
 });

@@ -22,7 +22,7 @@ import { GRID_QUERY, type GridResultPayload } from '@/lib/reporting';
 import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue, recordAggFuncs, recordRows } from '@/lib/grid-aggregation';
 import { listLabel, useListLabels } from '@/lib/list-labels';
 import { usePublishTab } from '@/lib/view-context';
-import { VIEW_PAGE_SIZE_DEFAULT, pageRange, readStoredPageSize, storePageSize } from '@/lib/view-pagination';
+import { VIEW_PAGE_SIZE_DEFAULT, pageRange, pageSlice, readStoredPageSize, storePageSize } from '@/lib/view-pagination';
 import { relationshipInScope, useClientDomainCodes } from '@/lib/client-entity-types';
 import {
   POPULATION_FILTERS_QUERY,
@@ -32,7 +32,7 @@ import {
 } from '@/lib/population-filters';
 import { ViewFilterPanel } from './ViewFilterPanel';
 import { RECORDS_TARGET, ViewSummaryTable, summaryCellText, type SummaryColumnView } from './ViewSummaryTable';
-import { ViewDetailRow, ViewExperienceBar, ViewFilterTree, ViewKpis, filterExperienceRows, type ViewDetailContext } from './ViewExperience';
+import { ViewDetailRow, ViewExperienceBar, ViewFilterTree, ViewKpis, ViewPager, filterExperienceRows, type ViewDetailContext } from './ViewExperience';
 import type { ViewFieldOption } from './ViewExperienceEditor';
 import { ViewEditor } from './ViewEditor';
 import {
@@ -282,6 +282,7 @@ export function EntityViews({
   const [experienceSearch, setExperienceSearch] = useState('');
   const [openDetailKey, setOpenDetailKey] = useState<string | null>(null);
   const [pageSize, setPageSizeState] = useState(VIEW_PAGE_SIZE_DEFAULT);
+  const [recordPage, setRecordPage] = useState(1);
   const [gridPagination, setGridPagination] = useState({ page: 1, pages: 1 });
   const gridApiRef = useRef<GridApi<Record<string, unknown>> | null>(null);
   // Bumped after a value is changed from the sources panel, so the table reads again.
@@ -326,6 +327,7 @@ export function EntityViews({
 
   const changePageSize = useCallback((next: number) => {
     setPageSizeState(storePageSize(next, typeof window === 'undefined' ? null : window.localStorage));
+    setRecordPage(1);
   }, []);
 
   const handlePaginationChanged = useCallback((api: GridApi<Record<string, unknown>>) => {
@@ -609,6 +611,18 @@ export function EntityViews({
     [visibleViewColumns],
   );
   const shownRecords = useMemo(() => new Set(experienceRows.map((row) => row.entity_id)).size, [experienceRows]);
+  const recordPages = Math.max(1, Math.ceil(experienceRows.length / pageSize));
+  const currentPage = summary ? gridPagination.page : Math.min(recordPages, Math.max(1, recordPage));
+  const pageRows = pageRange(currentPage, pageSize, experienceRows.length);
+  const paginationResetKey = `${viewKey}|${activeFilterId || ''}|${experienceSearch}|${JSON.stringify(selectedFacets)}|${JSON.stringify(drills)}`;
+  useEffect(() => {
+    setRecordPage(1);
+  }, [paginationResetKey]);
+  // Records are paged here, counting records only, so group headers never consume a page or change the total.
+  const pagedExperienceRows = useMemo(
+    () => (summary ? experienceRows : pageSlice(experienceRows, currentPage, pageSize)),
+    [summary, experienceRows, currentPage, pageSize],
+  );
 
   const fieldOptionsFor = useCallback((view: EntityViewDraft): ViewFieldOption[] => {
     const out = new Map<string, string>();
@@ -1081,8 +1095,8 @@ export function EntityViews({
       })) : [],
       openRow: openDetailKey ? experienceRows.find((row) => String(row[VIEW_ROW_KEY]) === openDetailKey)?.entity_name ?? openDetailKey : null,
       pagination: {
-        page: gridPagination.page,
-        pages: gridPagination.pages,
+        page: currentPage,
+        pages: summary ? gridPagination.pages : recordPages,
         pageSize,
       },
       matched,
@@ -1460,8 +1474,6 @@ export function EntityViews({
   const rowGroupHeader = savedRowGroup.length && gridView
     ? headerOf(gridView, gridView.columns.find((column) => viewGridField(column) === savedRowGroup[0]) || gridView.columns[0])
     : 'Group';
-  const paginationResetKey = `${viewKey}|${activeFilterId || ''}|${experienceSearch}|${JSON.stringify(selectedFacets)}|${JSON.stringify(drills)}`;
-  const pageRows = pageRange(gridPagination.page, pageSize, experienceRows.length);
 
   return (
     <div className="entity-views">
@@ -1672,7 +1684,7 @@ export function EntityViews({
               <div className="data-table attr-table-wrap entity-views-grid" style={{ opacity: loading && rows.length ? 0.55 : 1 }}>
                 <AppGrid
                   key={viewKey}
-                  rows={experienceRows}
+                  rows={pagedExperienceRows}
                   columns={columnDefs}
                   getRowId={(row) => String(row[VIEW_ROW_KEY])}
                   aggFuncs={VIEW_AGG_FUNCS}
@@ -1683,13 +1695,6 @@ export function EntityViews({
                   loading={loading && rows.length === 0}
                   emptyMessage={loading ? 'Loading…' : 'No records.'}
                   grandTotalRow="bottom"
-                  pagination
-                  paginationPageSize={pageSize}
-                  paginationPageSizeSelector={false}
-                  paginationPanels={['rowSummary', 'pageSummary']}
-                  paginateChildRows={savedRowGroup.length > 0}
-                  paginationResetKey={paginationResetKey}
-                  onPaginationChanged={handlePaginationChanged}
                   autoGroupColumnDef={{ headerName: rowGroupHeader, minWidth: 220 }}
                   groupDisplayType={savedRowGroup.length ? 'groupRows' : undefined}
                   groupDefaultExpanded={savedRowGroup.length ? -1 : undefined}
@@ -1712,6 +1717,12 @@ export function EntityViews({
                     if (openDetailKey && String(data[VIEW_ROW_KEY] || '') === openDetailKey) return 'ev-row-open';
                     return rowHasDetail(data) ? 'ev-row-expandable' : undefined;
                   }}
+                />
+                <ViewPager
+                  page={currentPage}
+                  pageSize={pageSize}
+                  total={experienceRows.length}
+                  onPageChange={setRecordPage}
                 />
               </div>
             )}
