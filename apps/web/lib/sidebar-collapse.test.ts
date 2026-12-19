@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { startsCollapsed } from './sidebar-collapse';
+import { NAV_ADMIN_KEY, NAV_FINANCE_KEY, NAV_TOOLS_KEY, resetNavSections, startsCollapsed } from './sidebar-collapse';
 
 describe('sidebar start', () => {
   it('keeps the choice the person made', () => {
@@ -12,5 +12,11 @@ describe('sidebar start', () => {
     assert.equal(startsCollapsed(null, 834), true);
     assert.equal(startsCollapsed(null, 1194), false);
     assert.equal(startsCollapsed(null, 1440), false);
+  });
+
+  it('folds every menu section on login', () => {
+    const removed: string[] = [];
+    resetNavSections({ removeItem: (key) => removed.push(key) });
+    assert.deepEqual(removed, [NAV_TOOLS_KEY, NAV_ADMIN_KEY, NAV_FINANCE_KEY]);
   });
 });

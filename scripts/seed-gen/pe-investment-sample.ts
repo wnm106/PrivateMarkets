@@ -1,6 +1,6 @@
 /**
  * Writes supabase/seed/pe_investment_sample.sql: a private equity program and two portfolio companies,
- * for the private equity security surface (security-pe) and the deal page's Cap table and Equity
+ * for the private equity security surface (security-pe) and the deal page's Capital structure and Equity
  * cashflows tabs.
  *
  *   npx tsx scripts/seed-gen/pe-investment-sample.ts
@@ -63,6 +63,9 @@ const quarterEnds = (first: string, last: string): string[] => {
   }
 };
 const daysAfter = (d: string, n: number) => new Date(ms(d) + n * 86400000).toISOString().slice(0, 10);
+const isDebtKind = (k: Kind) => k === 'SENIOR_DEBT' || k === 'BOND' || k === 'BRIDGE';
+const lienOf = (c: Cls) => c.kind === 'SENIOR_DEBT' ? '1st lien senior secured' : c.kind === 'BOND' ? 'Senior unsecured' : c.kind === 'BRIDGE' ? 'Subordinated' : c.kind === 'PREFERRED' ? 'Preferred equity' : c.kind === 'COMMON' ? 'Common equity' : 'Incentive units';
+const couponOf = (c: Cls) => c.kind === 'SENIOR_DEBT' ? (c.spread != null ? `SOFR + ${c.spread} bps` : null) : c.kind === 'BOND' ? (c.coupon != null ? `${c.coupon}% fixed` : null) : c.kind === 'BRIDGE' ? (c.coupon != null ? `${c.coupon}% PIK` : null) : c.kind === 'PREFERRED' ? (c.prefRate != null ? `${c.prefRate}% PIK preferred` : null) : null;
 
 // ---------------------------------------------------------------------------------------------
 // The program: four vehicles the buyouts are allocated across.
@@ -268,39 +271,38 @@ for (const co of COMPANIES) {
     if (c.vested) dated(code, 'PE_VESTED_PCT', c.vested);
   }
 
-  // ---------- everyone else on the cap table ----------
+  // ---------- everyone else on the cap table: the shared capital stack holder type ----------
   for (const h of co.holdings) {
     const code = `${PREFIX}-CTH-${co.key}-${h.key}`;
     const c = co.classes.find((x) => x.key === h.cls)!;
-    recs.push([code, 'CAP_TABLE_HOLDING', 'CAP_TABLE_HOLDING_STANDARD', `${h.name}: ${co.name} ${c.label}`, `${h.name}'s holding of ${co.name} ${c.label} (sample).`]);
-    rels.push([code, secCode(h.cls), 'CTH_SECURITY', h.units[0][0]]);
-    fixedAt(code, 'CTH_HOLDER_NAME', h.name, h.units[0][0]);
-    fixedAt(code, 'CTH_HOLDER_KIND', h.kind, h.units[0][0]);
-    if (h.note) fixedAt(code, 'CTH_NOTE', h.note, h.units[0][0]);
-    dated(code, 'CTH_UNITS', h.units);
-    if (h.cost != null) dated(code, 'CTH_COST', [[h.units[0][0], h.cost]]);
+    recs.push([code, 'CAPITAL_STACK_HOLDER', 'CAPITAL_STACK_HOLDER_STANDARD', `${h.name}: ${co.name} ${c.label}`, `${h.name}'s holding of ${co.name} ${c.label} (sample).`]);
+    rels.push([code, secCode(h.cls), 'CAPSTACK_HOLDER_SECURITY', h.units[0][0]]);
+    fixedAt(code, 'CAPSTACK_HOLDER_NAME', h.name, h.units[0][0]);
+    fixedAt(code, 'CAPSTACK_HOLDER_KIND', h.kind, h.units[0][0]);
+    if (h.note) fixedAt(code, 'CAPSTACK_HOLDER_NOTE', h.note, h.units[0][0]);
+    dated(code, 'CAPSTACK_HOLDER_UNITS', h.units);
+    if (h.cost != null) dated(code, 'CAPSTACK_HOLDER_COST', [[h.units[0][0], h.cost]]);
   }
 
-  // ---------- the plan ----------
+  // ---------- the plan: the shared capital plan line type ----------
   for (const p of co.plan) {
     const code = `${PREFIX}-PEP-${co.key}-${p.key}`;
-    recs.push([code, 'PE_PLAN_LINE', 'PE_PLAN_LINE_STANDARD', `${co.name}: ${p.name}`, `Planned ${p.kind.toLowerCase().replace(/_/g, ' ')} for ${co.name} (sample).`]);
-    rels.push([code, coCode, 'PEP_ISSUER', co.from]);
-    if (p.cls) rels.push([code, secCode(p.cls), 'PEP_SECURITY', co.from]);
-    if (p.fundedBy) rels.push([code, secCode(p.fundedBy), 'PEP_FUNDED_BY', co.from]);
-    const v: Array<[string, string | number]> = [['PEP_DATE', p.date], ['PEP_KIND', p.kind], ['PEP_NOTE', p.note]];
-    if (p.amount != null) v.push(['PEP_AMOUNT', p.amount]);
-    if (p.ebitda != null) v.push(['PEP_EBITDA', p.ebitda]);
-    if (p.multiple != null) v.push(['PEP_EV_MULTIPLE', p.multiple]);
-    if (p.sold != null) v.push(['PEP_SOLD_PCT', p.sold]);
+    recs.push([code, 'CAPITAL_PLAN_LINE', 'CAPITAL_PLAN_LINE_STANDARD', `${co.name}: ${p.name}`, `Planned ${p.kind.toLowerCase().replace(/_/g, ' ')} for ${co.name} (sample).`]);
+    rels.push([code, coCode, 'CAPPLAN_ISSUER', co.from]);
+    if (p.cls) rels.push([code, secCode(p.cls), 'CAPPLAN_SECURITY', co.from]);
+    if (p.fundedBy) rels.push([code, secCode(p.fundedBy), 'CAPPLAN_FUNDED_BY', co.from]);
+    const v: Array<[string, string | number]> = [['CAPPLAN_DATE', p.date], ['CAPPLAN_KIND', p.kind], ['CAPPLAN_NOTE', p.note]];
+    if (p.amount != null) v.push(['CAPPLAN_AMOUNT', p.amount]);
+    if (p.ebitda != null) v.push(['CAPPLAN_EBITDA', p.ebitda]);
+    if (p.multiple != null) v.push(['CAPPLAN_EV_MULTIPLE', p.multiple]);
+    if (p.sold != null) v.push(['CAPPLAN_SOLD_PCT', p.sold]);
     for (const [a, x] of v) fixedAt(code, a, x, co.from);
   }
 
   // ---------- the deal, its tranches ----------
   recs.push([dealCode, 'DEAL', 'DEAL_STANDARD', `${co.name} buyout`, co.deal.descr]);
   rels.push([dealCode, coCode, 'DEAL_ISSUER', co.deal.opened]);
-  const isDebt = (k: Kind) => k === 'SENIOR_DEBT' || k === 'BOND' || k === 'BRIDGE';
-  const equityIn = co.positions.filter((p) => !isDebt(co.classes.find((c) => c.key === p.cls)!.kind)).reduce((s, p) => s + p.cost, 0);
+  const equityIn = co.positions.filter((p) => !isDebtKind(co.classes.find((c) => c.key === p.cls)!.kind)).reduce((s, p) => s + p.cost, 0);
   const totalIn = co.positions.reduce((s, p) => s + p.cost, 0);
   const sized = co.classes.filter((c) => c.tranche);
   const size = (c: Cls) => (c.principal ? c.principal[0][1] : (c.units ?? 0) * (c.issuePrice ?? 0));
@@ -316,12 +318,12 @@ for (const co of COMPANIES) {
     rels.push([code, dealCode, 'TRANCHE_DEAL', co.deal.opened], [code, secCode(c.key), 'TRANCHE_SECURITY', co.deal.opened]);
     for (const [a, x] of [
       ['TRANCHE_SIZE', size(c)], ['TRANCHE_RANK', i + 1], ['TRANCHE_HOLD_PCT', c.tranche!.hold], ['TRANCHE_HOLD_AMOUNT', r2(size(c) * c.tranche!.hold / 100)],
-      ['TRANCHE_IS_UNFUNDED', false], ['TRANCHE_IS_EQUITY_LINKED', !isDebt(c.kind)], ['TRANCHE_SENIORITY', c.tranche!.seniority],
+      ['TRANCHE_IS_UNFUNDED', false], ['TRANCHE_IS_EQUITY_LINKED', !isDebtKind(c.kind)], ['TRANCHE_SENIORITY', c.tranche!.seniority],
       ['TRANCHE_PRICING', c.kind === 'BRIDGE' ? `${c.coupon}% PIK` : c.spread != null ? `S+${c.spread}` : c.coupon != null ? `${c.coupon}% fixed` : c.kind === 'PREFERRED' ? `${c.prefRate}% PIK preferred at ${c.issuePrice}` : `${c.issuePrice} a unit`],
     ] as Array<[string, string | number | boolean]>) fixedAt(code, a, x, co.deal.opened);
   });
 
-  // ---------- the company's quarterly statements: what the deal's Financials and Balance sheet tabs read ----------
+  // ---------- the company's quarterly statements: what the deal's Financials tab reads ----------
   // Revenue is the run-rate EBITDA over the margin; the balance sheet ties its debt to the cap table and its cash to
   // PE_CASH_BALANCE, and goodwill and intangibles take what is left so it balances (retained earnings are the
   // statements' own running net income, as the statement book works them out).
@@ -393,13 +395,70 @@ for (const co of COMPANIES) {
   }
   for (const [k, list] of priceAt) dated(secCode(k), 'PRICE', list);
 
+  // ---------- the same cap table in the shared private debt model ----------
+  // One CAPITAL_STRUCTURE per statement period, with a CAPITAL_STACK_TRANCHE per class, linked to
+  // the class SECURITY. Credit and equity deals therefore read one model and one stack view.
+  const statementCode = (end: string) => `${PREFIX}-STMT-${co.key}-${end.slice(0, 4)}${end.slice(5, 7)}`;
+  const snapshots = co.deal.proposed
+    ? [{ statementEnd: co.books.quarters[co.books.quarters.length - 1], snapshot: co.from, from: co.from }]
+    : co.books.quarters.filter((end) => end >= co.from).map((end) => ({ statementEnd: end, snapshot: end, from: end }));
+  for (const { statementEnd, snapshot, from } of snapshots) {
+    const structureCode = `${PREFIX}-CS-${co.key}-${statementEnd.replace(/-/g, '')}`;
+    const ebitda = at(co.ebitda, snapshot);
+    const multiple = at(co.multiple, snapshot);
+    const ev = r2(ebitda * multiple);
+    const cash = at(co.cash, snapshot);
+    const classes = classesAt(snapshot);
+    const snapshotHolders = holdersAt(snapshot);
+    const state = initialState(snapshot, classes, snapshotHolders);
+    const w = waterfall(state, ev, 0, snapshot);
+    recs.push([structureCode, 'CAPITAL_STRUCTURE', 'CAPITAL_STRUCTURE_STANDARD', `${co.name} capital structure, ${statementEnd}`, `${co.name}'s whole capital stack at the end of the statement period (sample).`]);
+    rels.push([structureCode, statementCode(statementEnd), 'CAPSTRUCT_STATEMENT', from]);
+    fixedAt(structureCode, 'CAPSTRUCT_ENTERPRISE_VALUE', ev, from);
+    fixedAt(structureCode, 'CAPSTRUCT_VALUATION_BASIS', `${multiple.toFixed(1)}x LTM EBITDA`, from);
+    fixedAt(structureCode, 'CAPSTRUCT_EV_MULTIPLE', multiple, from);
+    fixedAt(structureCode, 'CAPSTRUCT_LTM_EBITDA', ebitda, from);
+    fixedAt(structureCode, 'CAPSTRUCT_CASH', cash, from);
+    for (const c of classes) {
+      const original = co.classes.find((x) => x.key === c.id)!;
+      const code = `${structureCode}-${c.id}`;
+      const debt = isDebtKind(c.kind);
+      const outstanding = debt ? (state.classes.get(c.id)?.principal ?? 0) : (w.paidTo.get(c.id) ?? 0);
+      const commitment = debt ? (original.principal?.[0]?.[1] ?? outstanding) : outstanding;
+      const names = [
+        ...new Set([
+          ...snapshotHolders.filter((h) => h.classId === c.id && h.source === 'POSITION').map(() => 'Our funds'),
+          ...snapshotHolders.filter((h) => h.classId === c.id && h.source !== 'POSITION').map((h) => h.name),
+        ]),
+      ];
+      recs.push([code, 'CAPITAL_STACK_TRANCHE', 'CAPITAL_STACK_TRANCHE_STANDARD', c.name, `${c.name} in ${co.name}'s capital stack at ${statementEnd} (sample).`]);
+      rels.push([code, structureCode, 'CAPSTACK_TRANCHE_STRUCTURE', from], [code, secCode(c.id), 'CAPSTACK_TRANCHE_SECURITY', from]);
+      for (const [a, x] of [
+        ['CAPSTACK_PRIORITY', c.rank], ['CAPSTACK_LIEN', lienOf(original)], ['CAPSTACK_IS_EQUITY', !debt], ['CAPSTACK_HOLDER', names.join(', ') || 'Holders'],
+        ['CAPSTACK_COMMITMENT', r2(commitment)], ['CAPSTACK_OUTSTANDING', r2(outstanding)], ['CAPSTACK_KIND', c.kind],
+      ] as Array<[string, string | number | boolean]>) fixedAt(code, a, x, from);
+      const coupon = couponOf(original);
+      if (coupon) fixedAt(code, 'CAPSTACK_COUPON', coupon, from);
+      if (c.units != null) fixedAt(code, 'CAPSTACK_UNITS', c.units, from);
+      if (c.issuePrice != null) fixedAt(code, 'CAPSTACK_ISSUE_PRICE', c.issuePrice, from);
+      if (c.prefRatePct != null) fixedAt(code, 'CAPSTACK_PREF_RATE_PCT', c.prefRatePct, from);
+      if (c.prefRatePct != null && c.accrualStart) fixedAt(code, 'CAPSTACK_PREF_ACCRUAL_START', c.accrualStart, from);
+      if (c.liqPrefMultiple != null) fixedAt(code, 'CAPSTACK_LIQ_PREF_MULTIPLE', c.liqPrefMultiple, from);
+      if (c.liqPrefMultiple != null) fixedAt(code, 'CAPSTACK_PARTICIPATING', c.participating === true, from);
+      if (c.conversionRatio != null) fixedAt(code, 'CAPSTACK_CONVERSION_RATIO', c.conversionRatio, from);
+      if (c.strikePrice != null) fixedAt(code, 'CAPSTACK_STRIKE_PRICE', c.strikePrice, from);
+      if (original.vested) fixedAt(code, 'CAPSTACK_VESTED_PCT', at(original.vested, snapshot), from);
+    }
+  }
+  notes.push(`${co.name}: ${snapshots.length} capital structure${snapshots.length === 1 ? '' : 's'} in the shared capital-stack model.`);
+
   // ---------- our positions ----------
   for (const p of co.positions) {
     const c = co.classes.find((x) => x.key === p.cls)!;
     const f = FUNDS.find((x) => x.key === p.fund) ?? { key: p.fund, ...CREDIT_FUNDS[p.fund] };
     const fCode = CREDIT_FUNDS[p.fund]?.code ?? fundCode(p.fund);
     const code = `${PREFIX}-POS-${co.key}-${p.cls}-${p.fund}`;
-    const debt = isDebt(c.kind);
+    const debt = isDebtKind(c.kind);
     recs.push([code, 'POSITION', 'POSITION_STANDARD', `${f.name}: ${co.name} ${c.label}`, `${f.name}'s ${co.deal.proposed ? 'proposed ' : ''}holding of ${co.name} ${c.label} (sample).`]);
     rels.push([code, fCode, 'POSITION_FUND', p.trade], [code, secCode(p.cls), 'POSITION_SECURITY', p.trade]);
     if (c.tranche) rels.push([code, trCode(p.cls), 'POSITION_TRANCHE', p.trade]);
@@ -426,7 +485,7 @@ for (const co of COMPANIES) {
     const last = points[points.length - 1];
     notes.push(`  ${f.name} ${c.label}: cost ${Math.round(p.cost / 1e6)}m, ${debt ? 'price' : 'per unit'} ${last[1].toFixed(2)} at ${last[0]}.`);
   }
-  if (co.deal.proposed) notes.push(`${co.name}: ${co.deal.stage.toLowerCase()}, ${Math.round(equityIn / 1e6)}m of equity proposed across ${new Set(co.positions.filter((p) => !isDebt(co.classes.find((c) => c.key === p.cls)!.kind)).map((p) => p.fund)).size} vehicles, target close ${co.deal.close}.`);
+  if (co.deal.proposed) notes.push(`${co.name}: ${co.deal.stage.toLowerCase()}, ${Math.round(equityIn / 1e6)}m of equity proposed across ${new Set(co.positions.filter((p) => !isDebtKind(co.classes.find((c) => c.key === p.cls)!.kind)).map((p) => p.fund)).size} vehicles, target close ${co.deal.close}.`);
 }
 
 const q = (s: string) => `'${s.replace(/'/g, "''")}'`;
@@ -436,8 +495,8 @@ const relRows = rels.map(([p, c, rel, from]) => `        (${q(p)}, ${q(c)}, ${q(
 
 const sql = `-- ============================================================================
 -- Private equity sample: the Ashcombe Capital Partners V program and two portfolio companies, for the
--- private equity security surface (security-pe) and the deal page's Cap table, Balance sheet, Exit,
--- Waterfall and Equity cashflows tabs.
+-- private equity security surface (security-pe) and the deal page's Capital structure, Exit, Waterfall and
+-- Equity cashflows tabs.
 --
 --   Ashcombe Capital Partners V, V-A (parallel), V Co-Invest LP and Employee Co-Invest 2024 LP:
 --   four allocation-eligible funds the buyouts are allocated across.
@@ -445,21 +504,23 @@ const sql = `-- ================================================================
 --                                  Series A preferred, common, incentive units; held in all four vehicles.
 --   Pellridge Veterinary Partners  in allocation, target close 15 February 2027: term loan B (92m proposed to
 --                                  four of the client's credit sleeves), a 10% PIK sponsor bridge that an
---                                  incremental term loan takes out (PEP_FUNDED_BY), and common proposed
+--                                  incremental term loan takes out (CAPPLAN_FUNDED_BY), and common proposed
 --                                  across the four vehicles (shown pro forma until it closes).
 --   Every financing is a deal tranche, so the allocation grid allocates each one. Each company has quarterly
 --   statements (STATEMENT_PERIOD, STATEMENT_ISSUER) whose debt and cash tie to the cap table.
 --
 -- Each company is an ISSUER (PE_LTM_EBITDA, PE_EV_MULTIPLE, PE_CASH_BALANCE dated), each class a SECURITY
 -- linked by SECURITY_ISSUER with its PE_CLASS_KIND, our funds' positions linked by POSITION_SECURITY,
--- POSITION_FUND and POSITION_TRANCHE, everyone else's holdings CAP_TABLE_HOLDING records (CTH_SECURITY),
--- and the plan PE_PLAN_LINE records (PEP_ISSUER, PEP_SECURITY). Corvane's marks are what the waterfall
--- pays each class at each quarter end's EBITDA times multiple.
+-- POSITION_FUND and POSITION_TRANCHE, everyone else's holdings CAPITAL_STACK_HOLDER records
+-- (CAPSTACK_HOLDER_SECURITY), and the plan CAPITAL_PLAN_LINE records (CAPPLAN_ISSUER, CAPPLAN_SECURITY).
+-- Each statement period also has a CAPITAL_STRUCTURE with one CAPITAL_STACK_TRANCHE per class, in the
+-- same private debt model the credit deals use. Corvane's marks are what the waterfall pays each class
+-- at each quarter end's EBITDA times multiple.
 ${notes.map((n) => `--   ${n}`).join('\n')}
 --
 -- Generated by scripts/seed-gen/pe-investment-sample.ts (the engine in packages/graphql/src/lib/private-equity);
 -- change the figures there and run it again: npx tsx scripts/seed-gen/pe-investment-sample.ts
--- Needs migrations 20270590100000_private_equity_investments and 20270600100000_pe_deal_tabs, and seed security_handoff.sql.
+-- Needs migrations 20270590100000_private_equity_investments, 20270600100000_pe_deal_tabs and 20270710100000_unified_capital_stack, and seed security_handoff.sql.
 -- Run: psql "$DATABASE_URL" -f supabase/seed/pe_investment_sample.sql
 -- Safe to run again: records are added once by code and this sample's values replaced.
 -- ============================================================================
@@ -477,8 +538,8 @@ BEGIN
         RAISE NOTICE 'Skipping the private equity sample: the home client (%) or the MANUAL source (%) missing', v_client, v_src;
         RETURN;
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM metadata_register.domain_types WHERE domain_code = 'CAP_TABLE_HOLDING') THEN
-        RAISE EXCEPTION 'Apply migration 20270590100000_private_equity_investments first';
+    IF NOT EXISTS (SELECT 1 FROM metadata_register.domain_types WHERE domain_code = 'CAPITAL_STACK_HOLDER') THEN
+        RAISE EXCEPTION 'Apply migration 20270710100000_unified_capital_stack first';
     END IF;
 
     CREATE TEMP TABLE t_rec (entity_code text, domain_code text, template_code text, entity_name text, description text) ON COMMIT DROP;

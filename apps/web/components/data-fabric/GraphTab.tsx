@@ -4,7 +4,6 @@ import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   ENTITY_SCOPE_ALL,
-  ENTITY_SCOPE_BUSIEST,
   entityScopeCodes,
   entityScopeOptions,
   linkLiveAt,
@@ -65,9 +64,9 @@ export const INITIAL_VIEW: GraphView = {
   selected: null,
 };
 
-/** The view a graph opens in: entity types are sized by how many records they hold and start on the busiest, as Table schema does. */
+/** The view a graph opens in: entity types are sized by how many records they hold and start on all entity types. */
 export function initialView(level: DataFabric['level']): GraphView {
-  return level === 'types' ? { ...INITIAL_VIEW, sizeBy: 'records', scope: ENTITY_SCOPE_BUSIEST } : INITIAL_VIEW;
+  return level === 'types' ? { ...INITIAL_VIEW, sizeBy: 'records', scope: ENTITY_SCOPE_ALL } : INITIAL_VIEW;
 }
 
 function modesFor(types: boolean): Array<{ key: ViewMode; label: string; hint: string }> {
@@ -137,7 +136,8 @@ export function GraphTab({
   const nodeById = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node])), [graph]);
   const domainOfNode = useMemo(() => new Map(graph.nodes.map((node) => [node.id, node.domainCode])), [graph]);
   const scopeOptions = useMemo(() => (types ? entityScopeOptions(graph) : []), [graph, types]);
-  const activeScope = types && scopeOptions.some((option) => option.value === view.scope) ? view.scope : types ? ENTITY_SCOPE_BUSIEST : ENTITY_SCOPE_ALL;
+  const activeScope = types && scopeOptions.some((option) => option.value === view.scope) ? view.scope : ENTITY_SCOPE_ALL;
+  const previousScope = useRef(activeScope);
   // A chosen entity type overrides the Show scope, as it does on Table schema, so its whole neighbourhood is visible.
   const scopedDomains = useMemo(
     () => (types && !view.isolate ? entityScopeCodes(graph, activeScope) : null),
@@ -227,6 +227,13 @@ export function GraphTab({
     ready, view.mode, at, previous, view.diff, view.colorBy, view.sizeBy, view.hiddenLinkTypes, view.showLabels, view.showGroupLabels, view.showPulses,
     view.showGrid, view.autoRotate, view.physics, view.query, view.isolate, view.selected, view.layerGap, scopedDomains,
   ]);
+
+  // A new Show scope frames the types it draws, instead of leaving the camera where the old scope fitted.
+  useEffect(() => {
+    if (!ready || previousScope.current === activeScope) return;
+    previousScope.current = activeScope;
+    engineRef.current?.frameAll();
+  }, [ready, activeScope]);
 
   useEffect(() => {
     if (!playing) return undefined;

@@ -48,8 +48,10 @@ describe('documents library', () => {
 
   it('publishes every tab, null while loading', () => {
     const loading = documentsTabs({ documents: null, dates: {}, groupBy: 'type' });
-    expect(Object.keys(loading)).toEqual(['library', 'ask']);
+    expect(Object.keys(loading)).toEqual(['library', 'ask', 'compare']);
     expect(loading.library.data).toBeNull();
+    // Compare loads only once it is opened.
+    expect(loading.compare.data).toBeNull();
     const tabs = documentsTabs({ documents: docs, dates: { knowledgeDate: '2026-12-14' }, groupBy: 'record', selected: 'record:f1' });
     const data = tabs.library.data as { showing: string; documents: Array<{ title: string }> };
     expect(data.showing).toBe('Record: Halyard Senior Credit Fund II');

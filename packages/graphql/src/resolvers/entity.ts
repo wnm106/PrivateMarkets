@@ -305,9 +305,12 @@ async function linkedEntityIds(
     let query = supabase.from('entity_relationships').select(`${own}, ${related}`)
       .lte('valid_from', asOf)
       .or(`valid_to.is.null,valid_to.gte.${asOf}`);
-    query = knowledgeDate
-      ? query.lte('system_from', knowledgeDate).gt('system_to', knowledgeDate)
-      : query.eq('system_to', OPEN_SYSTEM_TO);
+    if (knowledgeDate) {
+      const knowledge = knowledgeInstant(knowledgeDate);
+      query = query.lte('system_from', knowledge).gt('system_to', knowledge);
+    } else {
+      query = query.eq('system_to', OPEN_SYSTEM_TO);
+    }
     if (filter.relationshipCode) query = query.eq('relationship_code', filter.relationshipCode);
     if (filter.relationshipType) query = query.eq('relationship_type', filter.relationshipType);
     if (chunk) query = query.in(related, chunk);

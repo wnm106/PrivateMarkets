@@ -250,10 +250,10 @@ export function PeValuationTab({ pe, loading, error, onRun }: { pe: PeInvestment
                 <Tile label="To our funds" sub={me.ourPct != null ? `${fmtPct(me.ourPct, 1)} of the class` : undefined}>{step ? <Derived name={`To our funds, ${me.name}`} how={nowHow}>{fmtUsd(step.toUs)}</Derived> : <span className="x-nil">—</span>}</Tile>
               </Tiles>
               {a.valueNow && <WaterfallGrid pe={a} w={a.valueNow} title="Waterfall at the mark" />}
-              <p className="x-note">The whole company&apos;s cap table, balance sheet, exit and waterfall are on {a.deal ? <RecordLink path={recordPath.deal(a.deal.id)}>{a.deal.name}</RecordLink> : 'the deal page'}.</p>
+              <p className="x-note">The whole company&apos;s cap table, exit and waterfall (each class at book against what it is worth now, and at each planned event) are on {a.deal ? <RecordLink path={recordPath.deal(a.deal.id)}>{a.deal.name}</RecordLink> : 'the deal page'}.</p>
             </Section>
             <ExitBar pe={a} loading={loading} onRun={onRun} />
-            {!x || !ex ? <p className="x-note">The plan has no exit after the As Of date: add a PE plan line of kind Exit linked to the company.</p> : (
+            {!x || !ex ? <p className="x-note">The plan has no exit after the As Of date: add a capital plan line of kind Exit linked to the company.</p> : (
               <>
                 <Section title="At the exit" aside={`${fmtDay(ex.date)}${x.evFrom === 'PAGE' ? ' · inputs typed on this page' : ''}`}>
                   <Tiles>
