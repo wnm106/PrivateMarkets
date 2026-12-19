@@ -16731,6 +16731,8 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .entity-views .ev-search, .entity-views .ev-field { font-size: 12px; gap: 5px; color: var(--ev-muted); }
 .entity-views .ev-search span, .entity-views .ev-field > span { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; }
 .entity-views .ev-search input { width: 260px; height: 38px; border: 1px solid var(--ev-line-strong); border-radius: 8px; padding: 0 10px; font-size: 13.5px; background: #fff; color: var(--ev-ink); }
+.entity-views .ev-page-size select { width: 110px; min-width: 110px; height: 38px; border: 1px solid var(--ev-line-strong); border-radius: 8px; padding: 0 8px; font-size: 13.5px; background: #fff; color: var(--ev-ink); }
+.entity-views .entity-views-grid .ag-paging-panel { border-top: 1px solid var(--ev-line); color: var(--ev-muted); font-size: 12.5px; }
 .entity-views .ev-hide-grouped { display: inline-flex; align-items: center; gap: 7px; height: 38px; align-self: flex-end; padding: 0 4px; font-size: 13px; color: var(--ev-ink); cursor: pointer; }
 .entity-views .ev-hide-grouped input { margin: 0; accent-color: var(--ev-accent); }
 .entity-views .ev-seg { padding: 3px; gap: 2px; border: 1px solid var(--ev-line); border-radius: 8px; background: var(--ev-soft); overflow: visible; }

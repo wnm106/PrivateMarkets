@@ -6,6 +6,7 @@ import { Derived } from '@/components/detail/DerivedValue';
 import { InspectValue, attrBind, type AttrBind } from '@/components/detail/InspectValue';
 import { graphqlQuery } from '@/lib/graphql';
 import { GRID_QUERY, resolveDashboardForEntity, type DashboardResolution, type GridResultPayload } from '@/lib/reporting';
+import { VIEW_PAGE_SIZE_OPTIONS, pageSizeLabel } from '@/lib/view-pagination';
 import { DashboardRunner } from '@/components/reporting/DashboardRunner';
 import type { AttributeDisplay } from '@/lib/attribute-display';
 import {
@@ -222,6 +223,8 @@ export function ViewExperienceBar({
   onSearchChange,
   searchPlaceholder,
   filtersToggle,
+  pageSize,
+  onPageSizeChange,
   grouped = false,
   hideGrouped = false,
   onHideGroupedChange,
@@ -233,6 +236,8 @@ export function ViewExperienceBar({
   onSearchChange: (next: string) => void;
   searchPlaceholder?: string;
   filtersToggle?: ReactNode;
+  pageSize?: number;
+  onPageSizeChange?: (next: number) => void;
   /** True when the view groups records into group nodes. */
   grouped?: boolean;
   hideGrouped?: boolean;
@@ -240,7 +245,7 @@ export function ViewExperienceBar({
 }) {
   const choices = viewColumnChoices(view);
   return (
-    <div className="ev-bar" aria-label="View search and columns">
+    <div className="ev-bar" aria-label="View search, page size and columns">
       {filtersToggle}
       <label className="ev-search">
         <span>Search</span>
@@ -252,6 +257,20 @@ export function ViewExperienceBar({
           onChange={(event) => onSearchChange(event.target.value)}
         />
       </label>
+      {pageSize != null && onPageSizeChange && (
+        <label className="ev-field ev-page-size">
+          <span>Rows per page</span>
+          <select
+            value={pageSize}
+            aria-label="Rows per page"
+            onChange={(event) => onPageSizeChange(Number(event.target.value))}
+          >
+            {VIEW_PAGE_SIZE_OPTIONS.map((size) => (
+              <option key={size} value={size}>{pageSizeLabel(size)}</option>
+            ))}
+          </select>
+        </label>
+      )}
       {choices.length > 0 && (
         <div className="ev-field">
           <span>Columns</span>

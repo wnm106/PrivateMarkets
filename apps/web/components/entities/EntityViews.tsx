@@ -22,6 +22,7 @@ import { GRID_QUERY, type GridResultPayload } from '@/lib/reporting';
 import { aggregateNumber, attributeAggregation, gridAggFunc, numericValue, recordAggFuncs, recordRows } from '@/lib/grid-aggregation';
 import { listLabel, useListLabels } from '@/lib/list-labels';
 import { usePublishTab } from '@/lib/view-context';
+import { VIEW_PAGE_SIZE_DEFAULT, pageRange, readStoredPageSize, storePageSize } from '@/lib/view-pagination';
 import { relationshipInScope, useClientDomainCodes } from '@/lib/client-entity-types';
 import {
   POPULATION_FILTERS_QUERY,
@@ -280,6 +281,8 @@ export function EntityViews({
   const [hideGroupedColumns, setHideGroupedColumns] = useState(false);
   const [experienceSearch, setExperienceSearch] = useState('');
   const [openDetailKey, setOpenDetailKey] = useState<string | null>(null);
+  const [pageSize, setPageSizeState] = useState(VIEW_PAGE_SIZE_DEFAULT);
+  const [gridPagination, setGridPagination] = useState({ page: 1, pages: 1 });
   const gridApiRef = useRef<GridApi<Record<string, unknown>> | null>(null);
   // Bumped after a value is changed from the sources panel, so the table reads again.
   const [refreshKey, setRefreshKey] = useState(0);
@@ -316,6 +319,22 @@ export function EntityViews({
     }
     setViewsReady(true);
   }, [domainCode, viewName]);
+
+  useEffect(() => {
+    setPageSizeState(readStoredPageSize(typeof window === 'undefined' ? null : window.localStorage));
+  }, []);
+
+  const changePageSize = useCallback((next: number) => {
+    setPageSizeState(storePageSize(next, typeof window === 'undefined' ? null : window.localStorage));
+  }, []);
+
+  const handlePaginationChanged = useCallback((api: GridApi<Record<string, unknown>>) => {
+    const next = {
+      page: Math.max(1, api.paginationGetCurrentPage() + 1),
+      pages: Math.max(1, api.paginationGetTotalPages()),
+    };
+    setGridPagination((current) => (current.page === next.page && current.pages === next.pages ? current : next));
+  }, []);
 
   useEffect(() => {
     setViewsReady(false);
@@ -989,7 +1008,7 @@ export function EntityViews({
   usePublishTab(publishKey, {
     label: publishLabel,
     purpose: publishPurpose || `Saved data tables for ${domainNames[domainCode] || domainLabel(domainCode)} records: each view picks attributes of the record and of related records, reads the golden value or a named source, and can add a filter tree, conditional column sets, KPI cards, cell highlights and a row detail panel that changes with the row type. It lists records, or groups them and totals their attributes, in the order it names.`,
-    howToRead: publishHowToRead || 'In a summary view each row is one combination of the group by values and "(blank)" is a missing value. A record\'s values count once in a row and once in the totals; a record whose related records fall in two groups is in both rows, so rows can add to more than the total. A view opened from summary rows reads only the records of those rows. The filter tree has one branch per filter field, listing its distinct values and row counts over the rows left by the other filter fields. A field with allSelected true includes every value; otherwise only the values in selected are shown, and rows must match every filtered field. A conditional column shows when every visible row matches its conditions; the Applicable column set follows the rows left by the filter tree and search, while a named set or All columns overrides it. KPI cards summarize the rows the filter tree and search leave, each record counted once. In a records view, rowGroups names the columns whose equal values make one group node, with all groups open and every underlying record still a separate expandable row. Row detail sections whose conditions match the clicked row are shown; a dashboard section resolves one dashboard in its dashboardFamily from the row\'s facts at the As Of and Known dates and loads only when that row is expanded. "—" is a missing value, never zero.',
+    howToRead: publishHowToRead || 'In a summary view each row is one combination of the group by values and "(blank)" is a missing value. A record\'s values count once in a row and once in the totals; a record whose related records fall in two groups is in both rows, so rows can add to more than the total. A view opened from summary rows reads only the records of those rows. The filter tree has one branch per filter field, listing its distinct values and row counts over the rows left by the other filter fields. A field with allSelected true includes every value; otherwise only the values in selected are shown, and rows must match every filtered field. A conditional column shows when every visible row matches its conditions; the Applicable column set follows the rows left by the filter tree and search, while a named set or All columns overrides it. KPI cards summarize the rows the filter tree and search leave, each record counted once. In a records view, rowGroups names the columns whose equal values make one group node, with all groups open and every underlying record still a separate expandable row. The grid shows one page at a time: pagination.page is the page on screen (1 based), pagination.pages is how many pages there are, and pagination.pageSize is the rows a page is set to; matched is every row the server returned, shown is the rows left by the filter tree and search across all loaded rows, and rows lists up to 60 of those loaded rows, not only the current page. Row detail sections whose conditions match the clicked row are shown; a dashboard section resolves one dashboard in its dashboardFamily from the row\'s facts at the As Of and Known dates and loads only when that row is expanded. "—" is a missing value, never zero.',
     data: viewsReady && (!gridView || !loading) ? {
       views: views.map((view) => view.viewName),
       open: shown ? (shown.viewName || 'Unsaved view') : null,
@@ -1060,6 +1079,11 @@ export function EntityViews({
           : 'This row',
       })) : [],
       openRow: openDetailKey ? experienceRows.find((row) => String(row[VIEW_ROW_KEY]) === openDetailKey)?.entity_name ?? openDetailKey : null,
+      pagination: {
+        page: gridPagination.page,
+        pages: gridPagination.pages,
+        pageSize,
+      },
       matched,
       shown: experienceRows.length,
       records: summary ? current?.covered ?? 0 : shownRecords,
@@ -1435,6 +1459,8 @@ export function EntityViews({
   const rowGroupHeader = savedRowGroup.length && gridView
     ? headerOf(gridView, gridView.columns.find((column) => viewGridField(column) === savedRowGroup[0]) || gridView.columns[0])
     : 'Group';
+  const paginationResetKey = `${viewKey}|${activeFilterId || ''}|${experienceSearch}|${JSON.stringify(selectedFacets)}|${JSON.stringify(drills)}`;
+  const pageRows = pageRange(gridPagination.page, pageSize, experienceRows.length);
 
   return (
     <div className="entity-views">
@@ -1482,7 +1508,9 @@ export function EntityViews({
                 </>
               )}
               <div className="entity-views-count">
-                {gridView ? <>Showing <strong>{loading ? '…' : experienceRows.length.toLocaleString()}</strong> of {loading ? '…' : matched.toLocaleString()}</> : null}
+                {gridView ? (
+                  <>Showing <strong>{loading ? '…' : experienceRows.length ? `${pageRows.start.toLocaleString()}–${pageRows.end.toLocaleString()}` : '0'}</strong> of {loading ? '…' : experienceRows.length.toLocaleString()}{!loading && experienceRows.length < matched ? <> (from {matched.toLocaleString()} matched)</> : null}</>
+                ) : null}
                 {gridView && summary && !loading && current ? <> rows from {current.covered.toLocaleString()} {current.covered === 1 ? 'record' : 'records'}</> : null}
                 {gridView && !summary && !loading && shownRecords < experienceRows.length ? <> rows for <strong>{shownRecords.toLocaleString()}</strong> {shownRecords === 1 ? 'record' : 'records'}</> : null}
               </div>
@@ -1597,6 +1625,8 @@ export function EntityViews({
               search={experienceSearch}
               onSearchChange={setExperienceSearch}
               searchPlaceholder={summary ? 'Search rows' : 'Search records'}
+              pageSize={pageSize}
+              onPageSizeChange={changePageSize}
               grouped={savedRowGroup.length > 0}
               hideGrouped={hideGroupedColumns}
               onHideGroupedChange={setHideGroupedColumns}
@@ -1630,12 +1660,16 @@ export function EntityViews({
                 targets={views.filter((view) => view.id !== gridView.id)}
                 format={summaryFormat}
                 highlights={gridView.highlights}
+                pageSize={pageSize}
+                paginationResetKey={paginationResetKey}
+                onPaginationChanged={handlePaginationChanged}
                 onOpen={openRows}
                 onExplain={(row, column, value) => { void explainFigure(row, column, value); }}
               />
             ) : (
               <div className="data-table attr-table-wrap entity-views-grid" style={{ opacity: loading && rows.length ? 0.55 : 1 }}>
                 <AppGrid
+                  key={viewKey}
                   rows={experienceRows}
                   columns={columnDefs}
                   getRowId={(row) => String(row[VIEW_ROW_KEY])}
@@ -1647,6 +1681,13 @@ export function EntityViews({
                   loading={loading && rows.length === 0}
                   emptyMessage={loading ? 'Loading…' : 'No records.'}
                   grandTotalRow="bottom"
+                  pagination
+                  paginationPageSize={pageSize}
+                  paginationPageSizeSelector={false}
+                  paginationPanels={['rowSummary', 'pageSummary']}
+                  paginateChildRows={savedRowGroup.length > 0}
+                  paginationResetKey={paginationResetKey}
+                  onPaginationChanged={handlePaginationChanged}
                   autoGroupColumnDef={{ headerName: rowGroupHeader, minWidth: 220 }}
                   groupDisplayType={savedRowGroup.length ? 'groupRows' : undefined}
                   groupDefaultExpanded={savedRowGroup.length ? -1 : undefined}
