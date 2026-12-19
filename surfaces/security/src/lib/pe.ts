@@ -121,8 +121,8 @@ export const PE_ATTR = {
     liqPref: 'PE_LIQ_PREF_MULTIPLE', participating: 'PE_PARTICIPATING', conversion: 'PE_CONVERSION_RATIO', strike: 'PE_STRIKE_PRICE', vested: 'PE_VESTED_PCT',
     principal: 'CURRENT_OUTSTANDING_AMOUNT', coupon: 'COUPON_RATE', spread: 'SPREAD_BPS', maturity: 'MATURITY_DATE', price: 'PRICE',
   },
-  holding: { name: 'CTH_HOLDER_NAME', kind: 'CTH_HOLDER_KIND', units: 'CTH_UNITS', cost: 'CTH_COST' },
-  plan: { date: 'PEP_DATE', kind: 'PEP_KIND', amount: 'PEP_AMOUNT', ev: 'PEP_ENTERPRISE_VALUE', ebitda: 'PEP_EBITDA', multiple: 'PEP_EV_MULTIPLE', sold: 'PEP_SOLD_PCT' },
+  holding: { name: 'CAPSTACK_HOLDER_NAME', kind: 'CAPSTACK_HOLDER_KIND', units: 'CAPSTACK_HOLDER_UNITS', cost: 'CAPSTACK_HOLDER_COST' },
+  plan: { date: 'CAPPLAN_DATE', kind: 'CAPPLAN_KIND', amount: 'CAPPLAN_AMOUNT', ev: 'CAPPLAN_ENTERPRISE_VALUE', ebitda: 'CAPPLAN_EBITDA', multiple: 'CAPPLAN_EV_MULTIPLE', sold: 'CAPPLAN_SOLD_PCT' },
   position: { units: 'SHARES_HELD', par: 'FUNDED_PAR_AMOUNT', cost: 'POSITION_COST', fairValue: 'MARKET_VALUE' },
 } as const;
 

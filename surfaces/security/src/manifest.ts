@@ -159,15 +159,15 @@ export const peManifest: SurfaceManifest = {
   sdkVersion: SURFACE_SDK_VERSION,
   version: '1.0.0',
   listed: false,
-  domains: [...DOMAINS, 'CAP_TABLE_HOLDING', 'PE_PLAN_LINE', 'DEAL'],
+  domains: [...DOMAINS, 'CAPITAL_STACK_HOLDER', 'CAPITAL_PLAN_LINE', 'DEAL'],
   guide: {
     summary: 'The page a class of a private equity portfolio company opens on, laid out like every security: Overview, Positions, Valuation, Performance and Terms. It answers where the class sits in the company\'s capital stack, which of our funds hold it, what it is worth through the waterfall now and what the exit pays it at other multiples. The whole company (cap table, balance sheet, exit, waterfall at each event and equity cash flows by fund) is on the deal page.',
     tasks: [
       ...SHARED_TASKS,
       { title: 'Value the class through the waterfall', steps: ['Open Valuation.', 'Through the waterfall now shows what the class is paid at the enterprise value plus cash, per unit against the mark on file, its claim, where it attaches and what reaches our funds; the grid under it is the whole stack at the mark with this class in bold.'] },
       { title: 'Change the exit', steps: ['Open Valuation.', 'Type Exit multiple (x), Exit EBITDA, Exit date or Partial sale (%) and press Run the plan (or Enter); Reset inputs goes back to the plan on file.', 'At the exit shows what the exit pays this class and that over its value now, and the grid under it what the class is paid with the plan run again at multiples around the exit.', 'The inputs stay in the page address, so a link opens the same run. Nothing is saved.'] },
-      { title: 'See the whole company', steps: ['Open the deal from the Overview\'s company or the deal pipeline.', 'Its Capital structure (the company\'s full cap table), Balance sheet, Exit, Waterfall and Equity cashflows tabs tell the company\'s story from the same run.'] },
-      { title: 'Plan an infusion, a bridge or a realization', steps: ['Add a PE plan line record (its kind, date, amount, and for a realization its EBITDA and multiple) linked to the company, and to the class it funds or repays.', 'Reload the page: the plan is stepped in date order from the As Of date.'] },
+      { title: 'See the whole company', steps: ['Open the deal from the Overview\'s company or the deal pipeline.', 'Its Capital structure tab (the shared cap stack, with the Equity lens and the ownership and waterfall blocks) and its Balance sheet, Exit, Waterfall and Equity cashflows tabs tell the company\'s story from the same run.'] },
+      { title: 'Plan an infusion, a bridge or a realization', steps: ['Add a capital plan line record (its kind, date, amount, and for a realization its EBITDA and multiple) linked to the company, and to the class it funds or repays.', 'Reload the page: the plan is stepped in date order from the As Of date.'] },
       { title: 'See a deal before it closes', steps: ['Open the deal from the pipeline.', 'Until the deal closes our proposed positions are shown pro forma, as if they closed on the target close date.'] },
     ],
     terms: [

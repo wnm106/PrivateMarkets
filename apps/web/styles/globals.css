@@ -17155,6 +17155,19 @@ button.sb-tree-row:hover { background: var(--bg-alt); }
 .cs-statement thead th.cs-on { box-shadow: inset 0 -3px 0 var(--ink); }
 .cs-statement tbody tr:not(.band):not(.sub):not(.total):not(.net) td.num:not(.actual) { background: #f8fafc; }
 .cs-statement .cs-key { margin-right: 6px; vertical-align: -1px; }
+.cs-note { margin: 8px 0 0; font-size: 12px; color: var(--ink-3); }
+.cs-note.dn { color: #b3261e; }
+.cs-lens { min-width: 210px; }
+.cs-stack tr.cs-holderrow td { background: #fafbfd; color: var(--ink-2); }
+.cs-holder-name { padding-left: 28px; }
+.cs-expand { margin-right: 2px; font-size: 13px; line-height: 1; }
+.cs-adaptive { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.cs-adaptive details { border: 1px solid var(--da-line); border-radius: 8px; background: var(--surface); }
+.cs-adaptive summary { cursor: pointer; padding: 9px 12px; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--bg-alt); border-radius: 8px; }
+.cs-adaptive details[open] summary { border-bottom: 1px solid var(--da-line); border-radius: 8px 8px 0 0; }
+.cs-adaptive .cb-frame { margin-top: 0; border: 0; border-radius: 0 0 8px 8px; }
+.cb-subline { display: block; font-size: 12px; color: var(--da-muted); margin-top: 2px; }
+.cs-own td, .cs-own th { white-space: nowrap; }
 
 /* Compliance result drill (components/compliance/ResultDrill.tsx) */
 .rd-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.45); display: flex; align-items: flex-start; justify-content: center; padding: 3vh 16px; }
