@@ -152,7 +152,7 @@ describe('KPI cards', () => {
     { label: 'Watchlist fair value', field: 'FAIR_VALUE', aggregate: 'sum', where: [{ field: 'STATUS', operator: 'not_equals', value: 'Performing' }] },
     { label: 'Average IRR', field: 'IRR', aggregate: 'avg' },
   ];
-  it('computes each card over the visible rows', () => {
+  it('computes each card over the rows it is given', () => {
     const computed = computeKpis(kpis, rows);
     assert.equal(computed[0].value, 3);
     assert.equal(computed[1].value, 82);

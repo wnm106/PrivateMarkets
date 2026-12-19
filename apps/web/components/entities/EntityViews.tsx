@@ -1008,7 +1008,7 @@ export function EntityViews({
   usePublishTab(publishKey, {
     label: publishLabel,
     purpose: publishPurpose || `Saved data tables for ${domainNames[domainCode] || domainLabel(domainCode)} records: each view picks attributes of the record and of related records, reads the golden value or a named source, and can add a filter tree, conditional column sets, KPI cards, cell highlights and a row detail panel that changes with the row type. It lists records, or groups them and totals their attributes, in the order it names.`,
-    howToRead: publishHowToRead || 'In a summary view each row is one combination of the group by values and "(blank)" is a missing value. A record\'s values count once in a row and once in the totals; a record whose related records fall in two groups is in both rows, so rows can add to more than the total. A view opened from summary rows reads only the records of those rows. The filter tree has one branch per filter field, listing its distinct values and row counts over the rows left by the other filter fields. A field with allSelected true includes every value; otherwise only the values in selected are shown, and rows must match every filtered field. A conditional column shows when every visible row matches its conditions; the Applicable column set follows the rows left by the filter tree and search, while a named set or All columns overrides it. KPI cards summarize the rows the filter tree and search leave, each record counted once. In a records view, rowGroups names the columns whose equal values make one group node, with all groups open and every underlying record still a separate expandable row. The grid shows one page at a time: pagination.page is the page on screen (1 based), pagination.pages is how many pages there are, and pagination.pageSize is the rows a page is set to; matched is every row the server returned, shown is the rows left by the filter tree and search across all loaded rows, and rows lists up to 60 of those loaded rows, not only the current page. Row detail sections whose conditions match the clicked row are shown; a dashboard section resolves one dashboard in its dashboardFamily from the row\'s facts at the As Of and Known dates and loads only when that row is expanded. "—" is a missing value, never zero.',
+    howToRead: publishHowToRead || 'In a summary view each row is one combination of the group by values and "(blank)" is a missing value. A record\'s values count once in a row and once in the totals; a record whose related records fall in two groups is in both rows, so rows can add to more than the total. A view opened from summary rows reads only the records of those rows. The filter tree has one branch per filter field, listing its distinct values and row counts over the rows left by the other filter fields. A field with allSelected true includes every value; otherwise only the values in selected are shown, and rows must match every filtered field. A conditional column shows when every visible row matches its conditions; the Applicable column set follows the rows left by the filter tree and search, while a named set or All columns overrides it. KPI cards summarize every row the server returned for the view and its population filter, each record counted once; the filter tree, search and paging narrow only the grid and the conditional column set, not the KPI cards. In a records view, rowGroups names the columns whose equal values make one group node, with all groups open and every underlying record still a separate expandable row. The grid shows one page at a time: pagination.page is the page on screen (1 based), pagination.pages is how many pages there are, and pagination.pageSize is the rows a page is set to; matched is every row the server returned, shown is the rows left by the filter tree and search across all loaded rows, and rows lists up to 60 of those loaded rows, not only the current page. Row detail sections whose conditions match the clicked row are shown; a dashboard section resolves one dashboard in its dashboardFamily from the row\'s facts at the As Of and Known dates and loads only when that row is expanded. "—" is a missing value, never zero.',
     data: viewsReady && (!gridView || !loading) ? {
       views: views.map((view) => view.viewName),
       open: shown ? (shown.viewName || 'Unsaved view') : null,
@@ -1053,7 +1053,8 @@ export function EntityViews({
       }) : [],
       columnSets: shown ? viewColumnChoices(shown).map((choice) => ({ ...choice, selected: choice.id === columnSetChoice })) : [],
       search: experienceSearch || null,
-      kpis: gridView ? computeKpis(gridView.kpis, experienceRows, { totals: summary ? current?.rawSummary ?? null : null }).map((item, index) => {
+      // Published KPI cards match the cards on screen: all loaded rows, not the filtered or paged rows.
+      kpis: gridView ? computeKpis(gridView.kpis, rows, { totals: summary ? current?.rawSummary ?? null : null }).map((item, index) => {
         const kpi = (gridView.kpis || [])[index];
         const attr = kpi?.field ? attrOf(gridView, kpi.field) : undefined;
         return { label: item.label, value: item.value, shown: formatViewValue(item.value, kpi?.format, attr) };
@@ -1609,9 +1610,10 @@ export function EntityViews({
           ) : null}
           <div className="ev-main">
             {gridView.kpis?.length ? (
+              // KPI cards cover every loaded row, not only the filtered and paged rows in the grid.
               <ViewKpis
                 view={gridView}
-                rows={experienceRows}
+                rows={rows}
                 totals={summary ? current?.rawSummary ?? null : null}
                 attrOf={(field) => attrOf(gridView, field) ?? null}
                 bindOf={(row, field) => bindOf(gridView, row, field)}
